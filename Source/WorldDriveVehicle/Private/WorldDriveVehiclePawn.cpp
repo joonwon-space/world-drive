@@ -221,6 +221,7 @@ void AWorldDriveVehiclePawn::SetCameraMode(EWorldDriveCameraMode NewMode)
 
 void AWorldDriveVehiclePawn::ResetVehicle()
 {
+	UE_LOG(LogWorldDrive, Display, TEXT("차량 리셋 요청: 위치 %s 회전 %s"), *GetActorLocation().ToCompactString(), *GetActorRotation().ToCompactString());
 	const FVector Location = GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
 	const FRotator Rotation(0.0f, GetActorRotation().Yaw, 0.0f);
 	SetActorTransform(FTransform(Rotation, Location), false, nullptr, ETeleportType::TeleportPhysics);

@@ -95,6 +95,7 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | 첫 실행 시 `LogAutomationTest: Error: Condition failed` 다수 | 엔진 시작 프레임 0, 우리 테스트 실행 전 | 엔진 자체 검사 로그로 판단, 테스트 결과와 무관 |
 | Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
 | 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |
+| Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기면 액터만 움직이고 물리 바디는 제자리 → 영구 불일치 | UE 5.8.4 에서 진단 테스트로 확인 | 항상 `TeleportPhysics` 사용 (`PlaceVehicle`, `ResetVehicle`) |
 | Chaos 토크 커브가 비면 엔진이 꺼짐 | "no torque curve defined, disabling mechanical simulation" | C++ 에서 커브 키 입력 |
 
 ## 비밀 값 관리

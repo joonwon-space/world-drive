@@ -70,8 +70,17 @@ void AWorldDrivePlayerController::SetupInputComponent()
 
 	auto BindHold = [&](UInputAction* Action, void (FKeyboardVehicleInputSource::*Setter)(bool))
 	{
-		Eic->BindActionValueLambda(Action, ETriggerEvent::Started, [this, Setter](const FInputActionValue&) { (KeyboardSource.*Setter)(true); });
-		Eic->BindActionValueLambda(Action, ETriggerEvent::Completed, [this, Setter](const FInputActionValue&) { (KeyboardSource.*Setter)(false); });
+		const FName ActionName = Action->GetFName();
+		Eic->BindActionValueLambda(Action, ETriggerEvent::Started, [this, Setter, ActionName](const FInputActionValue&)
+		{
+			UE_LOG(LogWorldDrive, Verbose, TEXT("입력 %s 눌림"), *ActionName.ToString());
+			(KeyboardSource.*Setter)(true);
+		});
+		Eic->BindActionValueLambda(Action, ETriggerEvent::Completed, [this, Setter, ActionName](const FInputActionValue&)
+		{
+			UE_LOG(LogWorldDrive, Verbose, TEXT("입력 %s 뗌"), *ActionName.ToString());
+			(KeyboardSource.*Setter)(false);
+		});
 	};
 	BindHold(InputActions->Throttle, &FKeyboardVehicleInputSource::SetThrottlePressed);
 	BindHold(InputActions->Brake, &FKeyboardVehicleInputSource::SetBrakePressed);
@@ -127,6 +136,7 @@ void AWorldDrivePlayerController::UpdateHUD()
 
 void AWorldDrivePlayerController::OnToggleCamera()
 {
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleCamera"));
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Vehicle->ToggleCamera();
@@ -135,6 +145,7 @@ void AWorldDrivePlayerController::OnToggleCamera()
 
 void AWorldDrivePlayerController::OnResetVehicle()
 {
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ResetVehicle"));
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Vehicle->ResetVehicle();

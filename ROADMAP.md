@@ -41,12 +41,17 @@
 - `WorldDrive.Input.Keyboard.*`: 입력 없을 때 0, 램프/복귀, 양쪽 동시 0, 잘못된 dt
 - `WorldDrive.Core.Input.SelectActiveSource`: 휠 우선, 키보드 폴백
 - `WorldDrive.Functional.TestTrack.AccelerateAndBrake`: 실제 맵에서 액셀 4초 → 20 km/h 초과·130 km/h 미만·10 m 이상 이동·전복 없음, 브레이크 3초 → 정지
+- `WorldDrive.Functional.TestTrack.SteerThroughCurve`: 키보드식 on/off 조향으로 반원 곡선을 돌아 반대편 직선 도달 (13.8초)
+- `WorldDrive.Functional.TestTrack.DriveOverRamp`: 경사로 3 m 오르고 내려옴, 전복 없음
+- `WorldDrive.Functional.TestTrack.ResetFlippedVehicle`: 뒤집힌 차량이 R 키로 바로 섬
+- `WorldDrive.Functional.TestTrack.HandbrakeSlowsVehicle`: 50 km/h 에서 2초 — 핸드브레이크 50→0, 타력 50→17
 - `WorldDrive.Capture.TestTrackCameras` (`./Scripts/mac-capture.sh`): 카메라별 스크린샷 — 사람이 눈으로 확인
 
 측정값 (macOS, 2026-12-21): 액셀 2초 63 km/h, 4초 110 km/h, 브레이크 3초 후 0 km/h
 
 알려진 한계
 - 가속이 일반 승용차보다 빠름(0→100 km/h 약 3.5초). 토크를 750→250 Nm 로 낮춰도 비례해서 줄지 않아 다른 요인(헤드리스 실행의 높은 FPS 등) 가능성 — 원인 미확인, Phase 4 에서 조사
+- 타력 주행 감속이 과함(50→17 km/h / 2초, 실제 승용차는 수 km/h 수준) — Phase 4 에서 엔진 브레이크·구름 저항 조정
 - 차량 실내 모델이 없어 운전석 시점은 지붕선 아래에서 보닛을 보는 수준
 - 키보드 → 키 매핑 단계 자체는 자동 테스트하지 않음 (액션 주입으로 그 이후 경로만 검증)
 

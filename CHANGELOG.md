@@ -13,6 +13,11 @@
 - 자동화 테스트 7개 추가 (총 12개) — 실제 맵 주행 테스트, 캡처 테스트 포함
 - 스크립트: `import-engine-vehicle.*`, `mac-create-map.sh`, `win-create-map.bat`, `mac-capture.sh`
 
+### 추가 — Phase 1 자동 검증 보강
+- 주행 테스트 4개: 곡선 조향, 경사로, 뒤집힘 리셋, 핸드브레이크 (총 16개)
+- 테스트 도우미 `DriveTestUtils.h`: 키를 누르고 떼는 방식(Enhanced Input 주입)으로만 차량 조작
+- 입력 이벤트 Verbose 로그 (`LogWorldDrive`)
+
 ### 변경
 - `IVehicleControllable` 을 UInterface 로 변경 (`Cast<>` 사용 가능)
 - 테스트 실행을 TestTrack 맵 게임 모드(-game)로 변경
