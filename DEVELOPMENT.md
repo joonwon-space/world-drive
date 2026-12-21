@@ -80,6 +80,23 @@ Map Tiles API 정책과 Google Maps Platform 약관 요점:
 ### ⚠️ 미해결 법적 질문
 OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행용으로만 Google 3D Tiles 와 같은 앱에서 쓰는 것이 Google 약관 §3.2.3(e) "non-Google Map" 에 해당하는지는 **미확인**입니다. Map Tiles 정책은 제3자 데이터 오버레이를 허용하는 문구가 있어 해석이 갈립니다. Phase 2 착수 전 약관 원문 재검토가 필요하며, 상업 출시 전에는 법률 검토를 권장합니다.
 
+## 차량 에셋 (Phase 1)
+
+- 사용: 엔진 설치본의 `Templates/TemplateResources/Standard/Vehicles/Content/SportsCar` (Epic Vehicle 템플릿 리소스).
+- 엔진에 포함된 Epic 콘텐츠이므로 UE 프로젝트 안에서 사용하는 것은 일반적인 방식이지만, **공개 저장소에 원본 에셋을 재배포해도 되는지는 확인하지 않았습니다(미확인)**. 그래서 저장소에는 넣지 않고 `Scripts/import-engine-vehicle.sh` / `.bat` 로 각 PC 의 엔진 설치본에서 복사합니다(`Content/Vehicles/` 는 `.gitignore`).
+- 장기적으로는 라이선스가 명확한 자체/구매 차량 모델(실내 포함)로 교체가 필요합니다.
+
+## 알려진 문제와 우회
+
+| 문제 | 상황 | 대응 |
+|---|---|---|
+| `-nullrhi -game` 에서 `t.MaxFPS 60` 을 ExecCmds 로 주면 프레임 0 에서 멈춤 | macOS, UE 5.8.4 | 테스트 스크립트에서 사용하지 않음. 원인 미확인 |
+| 헤드리스 테스트가 수천 FPS 로 돌아감 | 위와 같은 이유로 FPS 제한 없음 | 주행 테스트 기준을 넉넉하게 설정. 물리 결과가 FPS 에 따라 다를 수 있음 |
+| 첫 실행 시 `LogAutomationTest: Error: Condition failed` 다수 | 엔진 시작 프레임 0, 우리 테스트 실행 전 | 엔진 자체 검사 로그로 판단, 테스트 결과와 무관 |
+| Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
+| 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |
+| Chaos 토크 커브가 비면 엔진이 꺼짐 | "no torque curve defined, disabling mechanical simulation" | C++ 에서 커브 키 입력 |
+
 ## 비밀 값 관리
 - API 키는 커밋하지 않습니다. 계획: `Config/Secrets.ini`(ignore 됨) 또는 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN`, `WORLDDRIVE_GOOGLE_MAPS_KEY` 에서 읽기 (Phase 2 에서 구현).
 - 키가 없으면 테스트 트랙으로 대체하고 로그에 알립니다.

@@ -4,6 +4,24 @@
 
 ## [Unreleased]
 
+### 추가 — Phase 1 (2026-12-21)
+- `WorldDriveVehicle` 모듈: Chaos 기반 `AWorldDriveVehiclePawn` (SportsCar 메시, 자동변속, 추적/운전석 카메라, 리셋)
+- `WorldDriveInput` 모듈: `FKeyboardVehicleInputSource` (조향 램프·복귀), Enhanced Input 액션/매핑 C++ 생성
+- `WorldDriveUI` 모듈: UMG HUD (속도·기어·rpm·페달·조향·입력 장치·경고)
+- `ATestTrackActor` 와 `/Game/Maps/TestTrack` (Python 스크립트로 재생성 가능)
+- `VehicleInputRouting::SelectActiveSource` — 우선순위 기반 입력 장치 선택
+- 자동화 테스트 7개 추가 (총 12개) — 실제 맵 주행 테스트, 캡처 테스트 포함
+- 스크립트: `import-engine-vehicle.*`, `mac-create-map.sh`, `win-create-map.bat`, `mac-capture.sh`
+
+### 변경
+- `IVehicleControllable` 을 UInterface 로 변경 (`Cast<>` 사용 가능)
+- 테스트 실행을 TestTrack 맵 게임 모드(-game)로 변경
+- 차량 튜닝: 템플릿 값(750 Nm, 0→86 km/h 1초)이 비현실적이라 250 Nm·질량 1500 kg·마찰 계수 2.0 으로 조정
+
+### 수정
+- 키보드 조향이 0에서 출발할 때 복귀 속도로 잘못 움직이던 문제
+- 템플릿 스켈레탈 메시만 붙여 차량이 보이지 않던 문제 (차체 스태틱 메시 부착)
+
 ### 추가 — Phase 0 (2026-12-21)
 - UE 5.8 C++ 프로젝트 `WorldDrive.uproject` (모듈: WorldDrive, WorldDriveCore, WorldDriveSteeringWheel)
 - 차량 제어 입력 규약 `FVehicleControlInput` (Steering -1~1, 페달 0~1) 과 정규화 함수 `VehicleInputMath`

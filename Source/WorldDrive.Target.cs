@@ -7,6 +7,6 @@ public class WorldDriveTarget : TargetRules
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
-		ExtraModuleNames.AddRange(new string[] { "WorldDrive", "WorldDriveCore", "WorldDriveSteeringWheel" });
+		ExtraModuleNames.AddRange(new string[] { "WorldDrive", "WorldDriveCore", "WorldDriveSteeringWheel", "WorldDriveVehicle", "WorldDriveInput", "WorldDriveUI" });
 	}
 }

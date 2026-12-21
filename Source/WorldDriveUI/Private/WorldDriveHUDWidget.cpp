@@ -1,0 +1,156 @@
+#include "WorldDriveHUDWidget.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
+#include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Modules/ModuleManager.h"
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, WorldDriveUI);
+
+#define LOCTEXT_NAMESPACE "WorldDriveHUD"
+
+namespace
+{
+	UTextBlock* MakeText(UWidgetTree* Tree, int32 Size, const FLinearColor& Color = FLinearColor::White)
+	{
+		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>();
+		FSlateFontInfo Font = Text->GetFont();
+		Font.Size = Size;
+		Text->SetFont(Font);
+		Text->SetColorAndOpacity(FSlateColor(Color));
+		Text->SetShadowOffset(FVector2D(1.0f, 1.0f));
+		Text->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f));
+		return Text;
+	}
+
+	UProgressBar* MakeBar(UWidgetTree* Tree, const FLinearColor& Color, EProgressBarFillType::Type Fill)
+	{
+		UProgressBar* Bar = Tree->ConstructWidget<UProgressBar>();
+		Bar->SetFillColorAndOpacity(Color);
+		Bar->SetBarFillType(Fill);
+		Bar->SetPercent(0.0f);
+		return Bar;
+	}
+
+	USizeBox* Sized(UWidgetTree* Tree, UWidget* Child, float W, float H)
+	{
+		USizeBox* Box = Tree->ConstructWidget<USizeBox>();
+		Box->SetWidthOverride(W);
+		Box->SetHeightOverride(H);
+		Box->AddChild(Child);
+		return Box;
+	}
+}
+
+FString UWorldDriveHUDWidget::FormatGear(int32 Gear)
+{
+	if (Gear < 0)
+	{
+		return TEXT("R");
+	}
+	if (Gear == 0)
+	{
+		return TEXT("N");
+	}
+	return FString::FromInt(Gear);
+}
+
+TSharedRef<SWidget> UWorldDriveHUDWidget::RebuildWidget()
+{
+	if (WidgetTree && !WidgetTree->RootWidget)
+	{
+		BuildTree();
+	}
+	return Super::RebuildWidget();
+}
+
+void UWorldDriveHUDWidget::BuildTree()
+{
+	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
+	WidgetTree->RootWidget = Root;
+
+	// 오른쪽 아래: 속도 / 기어 / 페달 바
+	UVerticalBox* Gauge = WidgetTree->ConstructWidget<UVerticalBox>();
+	SpeedText = MakeText(WidgetTree, 48);
+	GearText = MakeText(WidgetTree, 24, FLinearColor(1.0f, 0.8f, 0.2f));
+	Gauge->AddChildToVerticalBox(SpeedText);
+	Gauge->AddChildToVerticalBox(GearText);
+
+	auto AddLabeledBar = [&](const FText& Label, UProgressBar* Bar)
+	{
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UTextBlock* LabelText = MakeText(WidgetTree, 12);
+		LabelText->SetText(Label);
+		Row->AddChildToHorizontalBox(Sized(WidgetTree, LabelText, 60.0f, 18.0f));
+		Row->AddChildToHorizontalBox(Sized(WidgetTree, Bar, 200.0f, 14.0f));
+		Gauge->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2));
+	};
+	ThrottleBar = MakeBar(WidgetTree, FLinearColor(0.2f, 0.9f, 0.3f), EProgressBarFillType::LeftToRight);
+	BrakeBar = MakeBar(WidgetTree, FLinearColor(0.95f, 0.25f, 0.2f), EProgressBarFillType::LeftToRight);
+	AddLabeledBar(LOCTEXT("Throttle", "액셀"), ThrottleBar);
+	AddLabeledBar(LOCTEXT("Brake", "브레이크"), BrakeBar);
+
+	// 조향: 가운데서 좌우로 차는 두 개의 바
+	UHorizontalBox* SteerRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UTextBlock* SteerLabel = MakeText(WidgetTree, 12);
+	SteerLabel->SetText(LOCTEXT("Steer", "조향"));
+	SteerLeftBar = MakeBar(WidgetTree, FLinearColor(0.3f, 0.6f, 1.0f), EProgressBarFillType::RightToLeft);
+	SteerRightBar = MakeBar(WidgetTree, FLinearColor(0.3f, 0.6f, 1.0f), EProgressBarFillType::LeftToRight);
+	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLabel, 60.0f, 18.0f));
+	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLeftBar, 100.0f, 14.0f));
+	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerRightBar, 100.0f, 14.0f));
+	Gauge->AddChildToVerticalBox(SteerRow)->SetPadding(FMargin(0, 2));
+
+	UCanvasPanelSlot* GaugeSlot = Root->AddChildToCanvas(Gauge);
+	GaugeSlot->SetAnchors(FAnchors(1.0f, 1.0f));
+	GaugeSlot->SetAlignment(FVector2D(1.0f, 1.0f));
+	GaugeSlot->SetPosition(FVector2D(-40.0f, -40.0f));
+	GaugeSlot->SetAutoSize(true);
+
+	// 왼쪽 위: 입력 장치·카메라·조작법
+	InfoText = MakeText(WidgetTree, 12, FLinearColor(0.9f, 0.9f, 0.9f));
+	UCanvasPanelSlot* InfoSlot = Root->AddChildToCanvas(InfoText);
+	InfoSlot->SetPosition(FVector2D(24.0f, 24.0f));
+	InfoSlot->SetAutoSize(true);
+
+	// 화면 중앙 위: 오류 경고 (차량 에셋 없음 등)
+	WarningText = MakeText(WidgetTree, 18, FLinearColor(1.0f, 0.35f, 0.3f));
+	UCanvasPanelSlot* WarnSlot = Root->AddChildToCanvas(WarningText);
+	WarnSlot->SetAnchors(FAnchors(0.5f, 0.0f));
+	WarnSlot->SetAlignment(FVector2D(0.5f, 0.0f));
+	WarnSlot->SetPosition(FVector2D(0.0f, 80.0f));
+	WarnSlot->SetAutoSize(true);
+}
+
+void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
+{
+	if (!SpeedText)
+	{
+		return;
+	}
+	SpeedText->SetText(FText::FromString(FString::Printf(TEXT("%d km/h"), FMath::RoundToInt(FMath::Abs(Data.SpeedKmh)))));
+	GearText->SetText(FText::FromString(FString::Printf(TEXT("기어 %s   %d rpm"), *FormatGear(Data.Gear), FMath::RoundToInt(Data.EngineRPM))));
+
+	const FVehicleControlInput In = Data.Input.Normalized();
+	ThrottleBar->SetPercent(In.Throttle);
+	BrakeBar->SetPercent(In.Brake);
+	SteerLeftBar->SetPercent(FMath::Max(0.0f, -In.Steering));
+	SteerRightBar->SetPercent(FMath::Max(0.0f, In.Steering));
+
+	InfoText->SetText(FText::FromString(FString::Printf(
+		TEXT("입력: %s   휠: %s   카메라: %s%s\nW/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋"),
+		*Data.InputSourceName.ToString(), *Data.WheelStatus, *Data.CameraName,
+		In.bHandbrake ? TEXT("   [핸드브레이크]") : TEXT(""))));
+
+	WarningText->SetText(Data.bVehicleReady
+		? FText::GetEmpty()
+		: LOCTEXT("NoVehicle", "차량 에셋이 없습니다. Scripts/import-engine-vehicle 스크립트를 실행하세요."));
+}
+
+#undef LOCTEXT_NAMESPACE

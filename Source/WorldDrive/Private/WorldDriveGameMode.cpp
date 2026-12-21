@@ -1,18 +1,36 @@
 #include "WorldDriveGameMode.h"
-#include "SteeringWheelDevice.h"
+#include "TestTrackActor.h"
 #include "WorldDriveCore.h"
+#include "WorldDrivePlayerController.h"
+#include "WorldDriveVehiclePawn.h"
+#include "EngineUtils.h"
+#include "GameFramework/PlayerStart.h"
+
+AWorldDriveGameMode::AWorldDriveGameMode()
+{
+	DefaultPawnClass = AWorldDriveVehiclePawn::StaticClass();
+	PlayerControllerClass = AWorldDrivePlayerController::StaticClass();
+}
+
+AActor* AWorldDriveGameMode::ChoosePlayerStart_Implementation(AController* Player)
+{
+	// 맵에 PlayerStart 가 있으면 그것을, 없으면 테스트 트랙 시작점에 임시 PlayerStart 를 만든다.
+	AActor* Start = Super::ChoosePlayerStart_Implementation(Player);
+	if (Start && Start->IsA<APlayerStart>())
+	{
+		return Start;
+	}
+	if (TActorIterator<ATestTrackActor> It(GetWorld()); It)
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		return GetWorld()->SpawnActor<APlayerStart>(APlayerStart::StaticClass(), It->GetStartTransform(), Params);
+	}
+	return Start;
+}
 
 void AWorldDriveGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-
-	TUniquePtr<ISteeringWheelDevice> Wheel = SteeringWheel::CreatePlatformDevice();
-	const bool bWheel = Wheel.IsValid() && Wheel->Initialize() && Wheel->IsConnected();
-	UE_LOG(LogWorldDrive, Log, TEXT("WORLD DRIVE 시작. 휠 백엔드=%s, 연결=%s"),
-		Wheel.IsValid() ? *Wheel->GetBackendName().ToString() : TEXT("(없음)"),
-		bWheel ? TEXT("예") : TEXT("아니오(키보드만 사용)"));
-	if (Wheel.IsValid())
-	{
-		Wheel->Shutdown();
-	}
+	UE_LOG(LogWorldDrive, Log, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
 }

@@ -2,6 +2,8 @@
 
 #include "CoreMinimal.h"
 #include "VehicleControlInput.h"
+#include "UObject/Interface.h"
+#include "VehicleInputSource.generated.h"
 
 /**
  * 차량 제어 입력을 만들어 내는 장치 추상화.
@@ -26,11 +28,26 @@ public:
 	virtual FVehicleControlInput GetControlInput() const = 0;
 };
 
-/** 차량 쪽에서 입력을 받는 인터페이스. VehicleSystem 이 구현한다. */
+UINTERFACE(MinimalAPI, meta = (CannotImplementInterfaceInBlueprint))
+class UVehicleControllable : public UInterface
+{
+	GENERATED_BODY()
+};
+
+/** 차량 쪽에서 입력을 받는 인터페이스. VehicleSystem 이 구현한다. Cast<IVehicleControllable>(Pawn) 로 얻는다. */
 class WORLDDRIVECORE_API IVehicleControllable
 {
-public:
-	virtual ~IVehicleControllable() = default;
+	GENERATED_BODY()
 
+public:
 	virtual void ApplyControlInput(const FVehicleControlInput& Input) = 0;
 };
+
+namespace VehicleInputRouting
+{
+	/**
+	 * 우선순위 순서로 정렬된 Sources 중 IsAvailable() 인 첫 소스를 반환. 없으면 nullptr.
+	 * 예: { 휠, 키보드 } → 휠이 연결돼 있으면 휠, 아니면 키보드.
+	 */
+	WORLDDRIVECORE_API IVehicleInputSource* SelectActiveSource(TConstArrayView<IVehicleInputSource*> SourcesByPriority);
+}

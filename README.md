@@ -7,25 +7,28 @@
 - 최초 지역: 미국 캘리포니아 LA 산타모니카, Ocean Avenue
 - 개발: macOS / 실행·최종 빌드: Windows 11 x64
 
-## 현재 상태 (Phase 0 진행 중)
+## 현재 상태 (Phase 1 진행 중, 2026-12-21)
 
 | 항목 | 상태 |
 |---|---|
-| macOS 에디터 타깃 컴파일 (UE 5.8.4, Xcode 27.3) | ✅ 확인됨 |
-| 자동화 테스트 5개 (입력 정규화, 휠 미연결 폴백) | ✅ macOS 에서 통과 |
-| Windows 빌드 | ⏳ 미검증 — Windows PC 필요 |
-| 맵 / 차량 주행 | ❌ 없음 (Phase 1) |
+| macOS 컴파일 (UE 5.8.4, Xcode 27.3) | ✅ |
+| 자동화 테스트 12개 (단위 + 실제 맵 주행 테스트) | ✅ macOS 통과 |
+| 테스트 트랙 맵 + Chaos 차량 + 키보드 주행 + HUD + 카메라 2종 | ✅ macOS 자동 테스트·스크린샷 확인 / ⏳ 사람이 키보드로 직접 주행 확인 필요 |
+| Windows 빌드·패키지 | ⏳ 미검증 — Windows PC 필요 |
 | Cesium / 실제 지도 | ❌ 없음 (Phase 2) |
 | G29 입력 | ❌ 인터페이스만 있음 (Phase 3) |
-
-지금 실행하면 에디터는 열리지만 **주행할 수 있는 것은 아직 없습니다.**
 
 ## 빠른 시작 (macOS)
 
 ```bash
-./Scripts/mac-build.sh   # 에디터 타깃 컴파일
-./Scripts/mac-test.sh    # 자동화 테스트 (헤드리스)
+./Scripts/import-engine-vehicle.sh   # 최초 1회: 엔진 템플릿 차량 에셋 복사 (저장소에 없음)
+./Scripts/mac-build.sh               # 에디터 타깃 컴파일
+./Scripts/mac-test.sh                # 자동화 테스트 (헤드리스, 실제 맵 주행 포함)
+./Scripts/mac-capture.sh             # 렌더링 스크린샷 (Saved/Screenshots/WorldDrive)
 ```
+
+에디터에서 `WorldDrive.uproject` 를 열고 Play 하면 테스트 트랙에서 바로 주행합니다.
+조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋.
 
 Windows 는 [BUILD_WINDOWS.md](BUILD_WINDOWS.md) 참고.
 
@@ -46,3 +49,7 @@ API 키 없이 Phase 0~1 전체를 진행할 수 있습니다. 실제 지도(Pha
 
 Google 지도 데이터를 추출·저장·트레이싱하지 않습니다. 주행용 도로와 충돌은 별도 데이터로 관리합니다.
 자세한 내용은 [DEVELOPMENT.md](DEVELOPMENT.md#지도와-도로-데이터-라이선스).
+
+## 스크린샷 (Phase 1, macOS)
+
+`./Scripts/mac-capture.sh` 로 생성 (저장소에는 포함하지 않음). 추적 카메라에서 차량·트랙·HUD 렌더링을 확인했습니다.

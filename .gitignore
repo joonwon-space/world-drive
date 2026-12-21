@@ -23,3 +23,6 @@ Config/Secrets*.ini
 .env*
 
 .DS_Store
+
+# 엔진 템플릿에서 복사하는 Epic 콘텐츠 (Scripts/import-engine-vehicle.*)
+Content/Vehicles/

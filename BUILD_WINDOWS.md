@@ -46,14 +46,17 @@ Mac (코드)  ──push──►  GitHub joonwon-space/world-drive (main + LFS)
 ## 빌드와 테스트
 
 ```bat
-Scripts\win-build.bat     REM WorldDriveEditor Win64 Development 컴파일
-Scripts\win-test.bat      REM 자동화 테스트 (WorldDrive.*)
-Scripts\win-package.bat   REM 패키징 (Phase 1 에서 맵이 생긴 뒤 의미 있음)
+Scripts\import-engine-vehicle.bat  REM 최초 1회: 엔진 템플릿 차량 에셋을 Content\Vehicles 로 복사
+Scripts\win-build.bat              REM WorldDriveEditor Win64 Development 컴파일
+Scripts\win-test.bat               REM 자동화 테스트 (TestTrack 맵, 게임 모드)
+Scripts\win-package.bat            REM 패키징 → Build\Win64
 ```
 
-기대 결과 (Phase 0):
+기대 결과 (Phase 1, macOS 결과 기준):
 - 컴파일 성공
-- 자동화 테스트 5개 Success, 휠 백엔드 테스트는 SDK 가 없으므로 `None` 백엔드로 통과
+- 자동화 테스트 12개 Success (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과)
+- `WorldDrive.Functional.TestTrack.AccelerateAndBrake`: 4초 후 약 110 km/h, 브레이크 후 정지 (Windows 수치는 다를 수 있음)
+- 패키지 실행 시 테스트 트랙에서 키보드로 주행 가능
 
 ## Logitech Steering Wheel SDK 설치 (Phase 3, 선택)
 

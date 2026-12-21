@@ -26,20 +26,29 @@
 - Windows: `Scripts\win-build.bat` 성공, `Scripts\win-test.bat` 에서 5개 테스트 Success
 - Windows: G29 미연결 상태에서 에디터 실행 시 로그에 휠 백엔드 `None` (Phase 1 맵이 생긴 뒤 PIE 로 확인)
 
-## Phase 1 — 테스트 트랙 및 키보드 차량 주행 (⬜)
+## Phase 1 — 테스트 트랙 및 키보드 차량 주행 (⏳ macOS 자동 검증 완료, 수동·Windows 확인 남음)
 
 완료 조건
-- 평지 + 곡선 + 경사로가 있는 테스트 트랙 맵 (API 키 불필요)
-- Chaos Vehicles 기반 4륜 차량 1대 (엔진 기본 에셋 또는 자체 제작 메시, 라이선스 확인된 것만)
-- 키보드 입력이 `IVehicleInputSource` → `IVehicleControllable` 경로로 차량을 움직임
-- 추적 카메라, 운전석 카메라 전환
-- 속도·기어 HUD (UMG)
-- Windows 패키지 빌드(`win-package.bat`) 실행 가능
+- [x] 평지 + 곡선 + 경사로가 있는 테스트 트랙 맵 (API 키 불필요) — `TestTrackActor` + `/Game/Maps/TestTrack`, 스크린샷 확인
+- [x] Chaos Vehicles 기반 4륜 차량 1대 — 엔진 템플릿 SportsCar (저장소 미포함, 스크립트로 복사)
+- [x] 키보드 입력이 `IVehicleInputSource` → `IVehicleControllable` 경로로 차량을 움직임 — 주행 테스트(Enhanced Input 액션 주입)
+- [x] 추적 / 운전석 카메라 전환 — 캡처 테스트 스크린샷 확인 (운전석: 실내 모델 없음, 아래 한계 참고)
+- [x] 속도·기어·입력 HUD (UMG, C++ 위젯 트리) — 스크린샷 확인
+- [ ] **사람이 실제 키보드로 트랙 한 바퀴 주행** (Mac) — 미확인
+- [ ] **Windows 에서 빌드·테스트·패키지(`win-package.bat`)** — Windows 미검증
 
-테스트 항목
-- 자동화: 키보드 소스가 키 입력 없을 때 0, 동시 입력 시 규약 범위 유지
-- 자동화(Functional Test): 차량이 Throttle 1.0 으로 N초 후 전진 속도 > 0, Brake 로 정지
-- 수동: Mac PIE, Windows 패키지에서 트랙 한 바퀴 주행
+테스트 항목 (자동, `./Scripts/mac-test.sh`)
+- `WorldDrive.Input.Keyboard.*`: 입력 없을 때 0, 램프/복귀, 양쪽 동시 0, 잘못된 dt
+- `WorldDrive.Core.Input.SelectActiveSource`: 휠 우선, 키보드 폴백
+- `WorldDrive.Functional.TestTrack.AccelerateAndBrake`: 실제 맵에서 액셀 4초 → 20 km/h 초과·130 km/h 미만·10 m 이상 이동·전복 없음, 브레이크 3초 → 정지
+- `WorldDrive.Capture.TestTrackCameras` (`./Scripts/mac-capture.sh`): 카메라별 스크린샷 — 사람이 눈으로 확인
+
+측정값 (macOS, 2026-12-21): 액셀 2초 63 km/h, 4초 110 km/h, 브레이크 3초 후 0 km/h
+
+알려진 한계
+- 가속이 일반 승용차보다 빠름(0→100 km/h 약 3.5초). 토크를 750→250 Nm 로 낮춰도 비례해서 줄지 않아 다른 요인(헤드리스 실행의 높은 FPS 등) 가능성 — 원인 미확인, Phase 4 에서 조사
+- 차량 실내 모델이 없어 운전석 시점은 지붕선 아래에서 보닛을 보는 수준
+- 키보드 → 키 매핑 단계 자체는 자동 테스트하지 않음 (액션 주입으로 그 이후 경로만 검증)
 
 ## Phase 2 — LA 산타모니카 실제 지도 연동 (⬜)
 

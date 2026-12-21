@@ -1,0 +1,56 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "TestTrackActor.generated.h"
+
+class UStaticMeshComponent;
+class UInstancedStaticMeshComponent;
+
+/**
+ * API 키 없이 쓰는 오프라인 테스트 트랙 (Phase 1).
+ * 엔진 기본 도형(/Engine/BasicShapes)만으로 절차적으로 만든다.
+ *  - 넓은 평지 (월드 그리드 머티리얼: 속도감 확인용)
+ *  - 타원형 코스 (직선 + 반원 곡선, 양쪽 방호벽)
+ *  - 경사로 (오르막 - 평탄부 - 내리막)
+ * 단위: cm. 원점 = 트랙 중심.
+ */
+UCLASS()
+class WORLDDRIVE_API ATestTrackActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATestTrackActor();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+
+	/** 차량 시작 위치(액터 로컬): 아래쪽 직선 위, +X 방향. */
+	UFUNCTION(BlueprintPure, Category = "TestTrack")
+	FTransform GetStartTransform() const;
+
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Ground") float GroundHalfSize = 60000.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float StraightHalfLength = 15000.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float CurveRadius = 6000.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float TrackWidth = 1400.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float BarrierSpacing = 400.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampLength = 3000.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampHeight = 300.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampPlateauLength = 2000.0f;
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampWidth = 1000.0f;
+	/** 경사로 시작점(로컬). 기본값: 코스 바깥 남쪽. */
+	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") FVector RampStart = FVector(-4000.0f, -15000.0f, 0.0f);
+
+private:
+	void BuildGround();
+	void BuildOval();
+	void BuildRamp();
+	void AddBarrierRing(UInstancedStaticMeshComponent* Ism, float Offset);
+
+	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Ground;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> InnerBarriers;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> OuterBarriers;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> RampPieces;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> CenterLine;
+};

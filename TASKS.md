@@ -2,31 +2,30 @@
 
 표기: [x] 완료(검증 방법) · [ ] 미완료 · 🔒 사용자 결정/승인 필요
 
-## Phase 0 — 진행 중
+## Phase 0 — Mac 쪽 완료, Windows 확인 남음
 
-- [x] Mac 하드웨어·도구 확인 — 실측, DEVELOPMENT.md 기록
-- [x] UE 5.8.4 / Xcode 27.3 설치 확인 — `Build.version`, `xcodebuild -version`
-- [x] Cesium for Unreal 5.8 호환 확인 — GitHub 릴리스 v2.32.0 (설치는 Phase 2)
-- [x] 아키텍처 설계 — ARCHITECTURE.md
-- [x] Git + LFS 구성 — `.gitattributes`, `.gitignore`, `git lfs install --local`
-- [x] 최소 C++ 프로젝트 (WorldDrive, WorldDriveCore, WorldDriveSteeringWheel)
-- [x] macOS 컴파일 — `Scripts/mac-build.sh` 성공 (2026-12-21)
-- [x] 자동화 테스트 5개 — `Scripts/mac-test.sh` 5/5 Success (2026-12-21)
-- [x] GitHub 원격 push — origin/main (2026-12-21)
-- [ ] Windows PC: clone → `win-build.bat` (Windows 미검증)
-- [ ] Windows PC: `win-test.bat` 5/5 (Windows 미검증)
+- [x] Mac 환경·UE 5.8.4·Xcode 27.3 확인, 호환성 조사 — DEVELOPMENT.md
+- [x] 최소 C++ 프로젝트, Git LFS, 문서 8종, GitHub push
+- [ ] Windows PC: clone → `import-engine-vehicle.bat` → `win-build.bat` → `win-test.bat` (Windows 미검증)
 - [ ] Windows PC: 툴체인 버전 기록 (VS, MSVC, Windows SDK)
-- [ ] 🔒 Mac 디스크 여유 공간 확보 (현재 약 21 GB)
 
-## Phase 0 에서 확인하지 못한 것
-- `AWorldDriveGameMode::BeginPlay` 로그 — 맵이 없어 실행 경로 미검증 (Phase 1 맵 생성 후 PIE 로 확인)
-- Cesium macOS arm64 바이너리 포함 여부 — 설치 시 확인
-- Logitech SDK 재배포 라이선스, ZIP 내부 폴더 구조
-- Google 약관 §3.2.3(e) 와 OSM 주행 도로 결합 가능 여부
+## Phase 1 — 진행 중
 
-## Phase 1 — 다음 작업 (준비)
-- [ ] 테스트 트랙 맵 생성 (평지/곡선/경사)
-- [ ] `WorldDriveVehicle` 모듈: Chaos 차량 Pawn, `IVehicleControllable` 구현
-- [ ] `WorldDriveInput` 모듈: 키보드 Enhanced Input 소스
-- [ ] 카메라 2종, 속도 HUD
-- [ ] Functional Test: 가속·제동
+- [x] `WorldDriveVehicle`: Chaos 차량 Pawn, `IVehicleControllable` 구현 — 주행 테스트 통과
+- [x] `WorldDriveInput`: 키보드 소스(램프·복귀), Enhanced Input 액션 C++ 생성 — 단위 테스트 3개
+- [x] 활성 입력 소스 선택(`SelectActiveSource`) — 단위 테스트
+- [x] `ATestTrackActor` (평지·타원 코스·경사로) + `/Game/Maps/TestTrack` (Python 생성) — 스크린샷
+- [x] 추적/운전석 카메라, C 키 전환 — 캡처 테스트 스크린샷
+- [x] `WorldDriveUI`: UMG HUD (속도·기어·rpm·페달·조향·입력 장치) — 스크린샷
+- [x] 실제 맵 주행 자동 테스트 (액셀·브레이크) — macOS 통과
+- [ ] 🔒 사람이 키보드로 직접 주행해 조작감 확인 (Mac 에디터 Play)
+- [ ] Windows 빌드·테스트·패키지 (Windows 미검증)
+- [ ] 경사로·곡선 구간 자동 주행 테스트 (조향 포함) — 아직 직선만 자동 검증
+- [ ] 차량 리셋(R), 핸드브레이크 동작 자동 테스트
+
+## 확인하지 못한 것 / 알려진 한계
+- 가속이 일반 승용차보다 빠름 (0→100 약 3.5초). 원인 미확인 → Phase 4
+- 차량 실내 모델 없음 → 운전석 시점 제한. 라이선스 명확한 차량 에셋 필요
+- 엔진 템플릿 차량 에셋의 공개 재배포 가능 여부 미확인 → 저장소 미포함, 스크립트 복사
+- `t.MaxFPS` + `-nullrhi` 멈춤 원인 미확인
+- Cesium macOS arm64 바이너리, Logitech SDK 재배포 라이선스, Google §3.2.3(e) 해석 — Phase 2~3 전 확인

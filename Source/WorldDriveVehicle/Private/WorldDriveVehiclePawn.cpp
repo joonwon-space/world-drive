@@ -1,0 +1,229 @@
+#include "WorldDriveVehiclePawn.h"
+#include "WorldDriveWheels.h"
+#include "WorldDriveCore.h"
+#include "Camera/CameraComponent.h"
+#include "ChaosWheeledVehicleMovementComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "Components/StaticMeshComponent.h"
+#include "GameFramework/SpringArmComponent.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	// Scripts/import-engine-vehicle.* 가 복사하는 엔진 템플릿 에셋 경로
+	const TCHAR* SportsCarMeshPath = TEXT("/Game/Vehicles/SportsCar/SKM_SportsCar.SKM_SportsCar");
+	const TCHAR* SportsCarAnimPath = TEXT("/Game/Vehicles/SportsCar/ABP_SportsCar");
+	const TCHAR* SportsCarBodyPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar");
+	const TCHAR* SportsCarGlassPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Glass.SM_SportsCar_Glass");
+	const TCHAR* SportsCarWheelPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel");
+	const FName WheelBoneNames[4] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
+}
+
+AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
+{
+	PrimaryActorTick.bCanEverTick = true;
+
+	USkeletalMeshComponent* MeshComp = GetMesh();
+	MeshComp->SetSimulatePhysics(true);
+	MeshComp->SetCollisionProfileName(FName("Vehicle"));
+
+	static ConstructorHelpers::FObjectFinderOptional<USkeletalMesh> MeshFinder(SportsCarMeshPath);
+	if (MeshFinder.Succeeded())
+	{
+		MeshComp->SetSkeletalMesh(MeshFinder.Get());
+	}
+	static ConstructorHelpers::FClassFinder<UAnimInstance> AnimFinder(SportsCarAnimPath);
+	if (AnimFinder.Succeeded())
+	{
+		MeshComp->SetAnimInstanceClass(AnimFinder.Class);
+	}
+
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> BodyFinder(SportsCarBodyPath);
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> GlassFinder(SportsCarGlassPath);
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> WheelFinder(SportsCarWheelPath);
+
+	auto MakeVisual = [&](const TCHAR* Name, UStaticMesh* Mesh, FName Socket)
+	{
+		UStaticMeshComponent* Comp = CreateDefaultSubobject<UStaticMeshComponent>(Name);
+		Comp->SetupAttachment(MeshComp, Socket);
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetStaticMesh(Mesh);
+		return Comp;
+	};
+	BodyMesh = MakeVisual(TEXT("BodyMesh"), BodyFinder.Get(), NAME_None);
+	GlassMesh = MakeVisual(TEXT("GlassMesh"), GlassFinder.Get(), NAME_None);
+	const TCHAR* WheelCompNames[4] = { TEXT("WheelFL"), TEXT("WheelFR"), TEXT("WheelBL"), TEXT("WheelBR") };
+	for (int32 i = 0; i < 4; ++i)
+	{
+		UStaticMeshComponent* Wheel = MakeVisual(WheelCompNames[i], WheelFinder.Get(), WheelBoneNames[i]);
+		// 오른쪽 바퀴는 휠 메시를 뒤집어 림이 바깥을 향하게 한다.
+		if (i % 2 == 1)
+		{
+			Wheel->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
+		}
+		WheelMeshes.Add(Wheel);
+	}
+
+	ChaseSpringArm = CreateDefaultSubobject<USpringArmComponent>(TEXT("ChaseSpringArm"));
+	ChaseSpringArm->SetupAttachment(MeshComp);
+	ChaseSpringArm->TargetArmLength = 650.0f;
+	ChaseSpringArm->SocketOffset.Z = 150.0f;
+	ChaseSpringArm->bDoCollisionTest = false;
+	ChaseSpringArm->bInheritPitch = false;
+	ChaseSpringArm->bInheritRoll = false;
+	ChaseSpringArm->bEnableCameraRotationLag = true;
+	ChaseSpringArm->CameraRotationLagSpeed = 2.0f;
+
+	ChaseCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ChaseCamera"));
+	ChaseCamera->SetupAttachment(ChaseSpringArm);
+
+	// 운전석 시점. 템플릿 SportsCar 에는 실내 모델이 없어 지붕선 바로 아래, 운전석 쪽에 둔다(측정으로 조정).
+	// 실제 실내(대시보드·스티어링 휠)는 별도 차량 에셋이 필요하다 — TASKS.md 참고.
+	DriverCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("DriverCamera"));
+	DriverCamera->SetupAttachment(MeshComp);
+	DriverCamera->SetRelativeLocation(FVector(-40.0f, -35.0f, 132.0f));
+	DriverCamera->SetRelativeRotation(FRotator(-4.0f, 0.0f, 0.0f));
+	DriverCamera->SetFieldOfView(80.0f);
+	DriverCamera->bAutoActivate = false;
+
+	ChaosMovement = CastChecked<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement());
+	ChaosMovement->ChassisHeight = 144.0f;
+	ChaosMovement->DragCoefficient = 0.31f;
+	ChaosMovement->bLegacyWheelFrictionPosition = true;
+
+	ChaosMovement->WheelSetups.SetNum(4);
+	for (int32 i = 0; i < 4; ++i)
+	{
+		ChaosMovement->WheelSetups[i].WheelClass = i < 2 ? UWorldDriveWheelFront::StaticClass() : UWorldDriveWheelRear::StaticClass();
+		ChaosMovement->WheelSetups[i].BoneName = WheelBoneNames[i];
+	}
+
+	// 질량: 일반 중형 세단 수준
+	ChaosMovement->Mass = 1500.0f;
+
+	// 엔진: 토크 커브가 비어 있으면 Chaos 가 기계 시뮬레이션을 끄므로 반드시 키를 넣는다.
+	// 임시 튜닝값: 최대 250 Nm (일반 승용차 체감에 맞춰 측정으로 조정). 템플릿 값(750 Nm)은 0→86 km/h 가 1초로 비현실적이었다.
+	// Phase 4 에서 차량 데이터 에셋으로 옮기고 실측 기준으로 조정한다.
+	ChaosMovement->EngineSetup.MaxTorque = 250.0f;
+	ChaosMovement->EngineSetup.MaxRPM = 7000.0f;
+	ChaosMovement->EngineSetup.EngineIdleRPM = 900.0f;
+	ChaosMovement->EngineSetup.EngineBrakeEffect = 0.2f;
+	ChaosMovement->EngineSetup.EngineRevUpMOI = 5.0f;
+	ChaosMovement->EngineSetup.EngineRevDownRate = 600.0f;
+	FRichCurve* Torque = ChaosMovement->EngineSetup.TorqueCurve.GetRichCurve();
+	Torque->Reset();
+	Torque->AddKey(0.0f, 0.55f);
+	Torque->AddKey(1500.0f, 0.75f);
+	Torque->AddKey(4000.0f, 1.0f);
+	Torque->AddKey(6000.0f, 0.95f);
+	Torque->AddKey(7000.0f, 0.7f);
+
+	ChaosMovement->TransmissionSetup.bUseAutomaticGears = true;
+	ChaosMovement->TransmissionSetup.bUseAutoReverse = true;
+	ChaosMovement->TransmissionSetup.FinalRatio = 2.81f;
+	ChaosMovement->TransmissionSetup.ChangeUpRPM = 6000.0f;
+	ChaosMovement->TransmissionSetup.ChangeDownRPM = 2000.0f;
+	ChaosMovement->TransmissionSetup.GearChangeTime = 0.2f;
+	ChaosMovement->TransmissionSetup.TransmissionEfficiency = 0.9f;
+	ChaosMovement->TransmissionSetup.ForwardGearRatios = { 4.25f, 2.52f, 1.66f, 1.22f, 1.0f };
+	ChaosMovement->TransmissionSetup.ReverseGearRatios = { 4.04f };
+
+	ChaosMovement->SteeringSetup.SteeringType = ESteeringType::Ackermann;
+	ChaosMovement->SteeringSetup.AngleRatio = 0.7f;
+}
+
+void AWorldDriveVehiclePawn::BeginPlay()
+{
+	Super::BeginPlay();
+	if (!HasValidVehicleMesh())
+	{
+		UE_LOG(LogWorldDrive, Error,
+			TEXT("차량 메시가 없습니다(%s). Scripts/import-engine-vehicle.sh(.bat) 를 실행해 엔진 템플릿 에셋을 복사하세요. 차량은 주행할 수 없습니다."),
+			SportsCarMeshPath);
+	}
+	SetCameraMode(EWorldDriveCameraMode::Chase);
+}
+
+void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	// 공중에 떴을 때만 회전 감쇠 (템플릿과 동일한 안정화)
+	// (IsMovingOnGround() 는 Chaos 차량에서 항상 false 를 반환해 휠 접촉 상태로 판단한다)
+	GetMesh()->SetAngularDamping(IsAnyWheelInContact() ? 0.0f : 3.0f);
+
+	// 추적 카메라 요(yaw)를 천천히 정면으로
+	FRotator ArmRot = ChaseSpringArm->GetRelativeRotation();
+	ArmRot.Yaw = FMath::FInterpTo(ArmRot.Yaw, 0.0f, DeltaSeconds, 1.0f);
+	ChaseSpringArm->SetRelativeRotation(FRotator(0.0f, ArmRot.Yaw, 0.0f));
+}
+
+void AWorldDriveVehiclePawn::ApplyControlInput(const FVehicleControlInput& Input)
+{
+	LastAppliedInput = Input.Normalized();
+	ChaosMovement->SetSteeringInput(LastAppliedInput.Steering);
+	ChaosMovement->SetThrottleInput(LastAppliedInput.Throttle);
+	ChaosMovement->SetBrakeInput(LastAppliedInput.Brake);
+	ChaosMovement->SetHandbrakeInput(LastAppliedInput.bHandbrake);
+}
+
+float AWorldDriveVehiclePawn::GetForwardSpeedKmh() const
+{
+	return ChaosMovement ? ChaosMovement->GetForwardSpeed() * 0.036f : 0.0f;
+}
+
+int32 AWorldDriveVehiclePawn::GetCurrentGear() const
+{
+	return ChaosMovement ? ChaosMovement->GetCurrentGear() : 0;
+}
+
+float AWorldDriveVehiclePawn::GetEngineRPM() const
+{
+	return ChaosMovement ? ChaosMovement->GetEngineRotationSpeed() : 0.0f;
+}
+
+bool AWorldDriveVehiclePawn::IsAnyWheelInContact() const
+{
+	if (!ChaosMovement)
+	{
+		return false;
+	}
+	for (int32 i = 0; i < ChaosMovement->WheelSetups.Num(); ++i)
+	{
+		if (ChaosMovement->GetWheelState(i).bInContact)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+bool AWorldDriveVehiclePawn::HasValidVehicleMesh() const
+{
+	return GetMesh() && GetMesh()->GetSkeletalMeshAsset() != nullptr
+		&& BodyMesh && BodyMesh->GetStaticMesh() != nullptr;
+}
+
+void AWorldDriveVehiclePawn::ToggleCamera()
+{
+	SetCameraMode(CameraMode == EWorldDriveCameraMode::Chase ? EWorldDriveCameraMode::Driver : EWorldDriveCameraMode::Chase);
+}
+
+void AWorldDriveVehiclePawn::SetCameraMode(EWorldDriveCameraMode NewMode)
+{
+	CameraMode = NewMode;
+	const bool bDriver = NewMode == EWorldDriveCameraMode::Driver;
+	DriverCamera->SetActive(bDriver);
+	ChaseCamera->SetActive(!bDriver);
+}
+
+void AWorldDriveVehiclePawn::ResetVehicle()
+{
+	const FVector Location = GetActorLocation() + FVector(0.0f, 0.0f, 50.0f);
+	const FRotator Rotation(0.0f, GetActorRotation().Yaw, 0.0f);
+	SetActorTransform(FTransform(Rotation, Location), false, nullptr, ETeleportType::TeleportPhysics);
+	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+}

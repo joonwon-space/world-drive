@@ -47,14 +47,13 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 |---|---|---|---|
 | `WorldDriveCore` | ✅ 있음 | 로그 카테고리, 입력 규약, `IVehicleInputSource`, `IVehicleControllable`, 정규화 수학 | Core, Engine |
 | `WorldDriveSteeringWheel` | ✅ 골격 | `ISteeringWheelDevice`, 플랫폼별 백엔드 팩토리. 현재 Null 백엔드만 | Core |
-| `WorldDrive` | ✅ 골격 | 게임 모듈. GameMode 등 시스템 조립 | Core, SteeringWheel |
-| `WorldDriveVehicle` | Phase 1 | VehicleSystem + VehiclePhysics (Chaos Vehicles) | Core, ChaosVehicles |
-| `WorldDriveInput` | Phase 1 | 키보드 Enhanced Input 소스, 활성 소스 선택 | Core, EnhancedInput |
-| `WorldDriveCamera` | Phase 1 | 운전석/추적 카메라 | Core |
+| `WorldDrive` | ✅ 있음 | 게임 모듈. GameMode, PlayerController(입력→차량 연결), `ATestTrackActor` | 아래 모듈 전부 |
+| `WorldDriveVehicle` | ✅ 있음 | VehicleSystem + VehiclePhysics: `AWorldDriveVehiclePawn`(Chaos), 휠 클래스, 카메라 2종 | Core, ChaosVehicles |
+| `WorldDriveInput` | ✅ 있음 | `FKeyboardVehicleInputSource`, Enhanced Input 액션·매핑(C++ 생성) | Core, EnhancedInput |
 | `WorldDriveWorld` | Phase 2 | WorldStreaming (Cesium 래핑), 지오레퍼런스 | Core, CesiumRuntime |
 | `WorldDriveRoad` | Phase 2 | 주행용 도로·충돌 (OSM 등 외부 데이터) | Core |
 | `WorldDriveForceFeedback` | Phase 4 | 차량 상태 → FFB 효과 계산 | Core, SteeringWheel |
-| `WorldDriveUI` | Phase 1~ | UMG HUD, 출처 표시 | Core, UMG |
+| `WorldDriveUI` | ✅ 있음 | `UWorldDriveHUDWidget` (UMG, 위젯 트리 C++ 생성). 출처 표시는 Phase 2 | Core, UMG |
 | `WorldDriveTelemetry` | Phase 4 | 주행 기록·디버그 그래프 | Core |
 | Navigation / Traffic / Audio / Weather / Save | Phase 5~6 | 필요 시 모듈 추가 | — |
 
@@ -73,12 +72,31 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 | RoadSystem | WorldDriveRoad | `IRoadNetworkSource` | 2 |
 | NavigationSystem | 미정 | — | 5 |
 | TrafficSystem | 미정 | — | 5 |
-| CameraSystem | WorldDriveCamera | — | 1 |
+| CameraSystem | WorldDriveVehicle (차량 부착 카메라) | 별도 모듈은 카메라 로직이 커지면 분리 | 1 |
 | AudioSystem | 미정 | — | 4~5 |
 | WeatherSystem | 미정 | — | 5 |
 | SaveSystem | 미정 | — | 6 |
 | UI | WorldDriveUI | — | 1 |
 | TelemetrySystem | WorldDriveTelemetry | — | 4 |
+
+## Phase 1 런타임 구성
+
+```
+AWorldDriveGameMode
+ ├─ DefaultPawn = AWorldDriveVehiclePawn  (스폰 위치: ATestTrackActor::GetStartTransform)
+ └─ PlayerController = AWorldDrivePlayerController
+      ├─ UWorldDriveInputActions (IA_*, IMC_Keyboard — 런타임 생성, .uasset 없음)
+      ├─ FKeyboardVehicleInputSource  ◄─ Enhanced Input Started/Completed
+      ├─ ISteeringWheelDevice (현재 Null)
+      ├─ PlayerTick: Poll → SelectActiveSource → Cast<IVehicleControllable>(Pawn)->ApplyControlInput
+      └─ UWorldDriveHUDWidget ◄─ FWorldDriveHUDData (UI 는 차량·입력 모듈을 모른다)
+```
+
+### 에셋 정책
+- 맵 `/Game/Maps/TestTrack` 은 `Scripts/Editor/create_test_track_map.py` 가 원본(재생성 가능). `.umap` 은 LFS 로 커밋.
+- 트랙 지오메트리는 `ATestTrackActor` 가 엔진 기본 도형으로 절차 생성 — 별도 에셋 없음.
+- 차량 에셋(`Content/Vehicles/`)은 엔진 Vehicle 템플릿 리소스를 `Scripts/import-engine-vehicle.*` 로 복사하며 **커밋하지 않는다**.
+  템플릿의 `SKM_SportsCar` 는 물리 골격이고, 보이는 차체·유리·바퀴는 스태틱 메시를 C++ 에서 본에 붙인다.
 
 ## 플랫폼 격리 규칙
 

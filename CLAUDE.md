@@ -15,11 +15,15 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ## 빌드와 테스트 (macOS)
 ```bash
 ./Scripts/mac-build.sh   # WorldDriveEditor Mac Development
-./Scripts/mac-test.sh    # Automation RunTests WorldDrive (nullrhi)
+./Scripts/mac-test.sh    # TestTrack 맵 -game -nullrhi 로 WorldDrive.* 실행 (실제 주행 테스트 포함)
+./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive (화면 변경 시 눈으로 확인)
 ```
 - 코드를 바꾸면 두 스크립트를 모두 실행하고 결과를 확인한 뒤 커밋한다.
 - 새 기능에는 가능한 한 `WorldDrive.*` 이름의 자동화 테스트를 추가한다.
 - 엔진 경로는 `UE_ROOT` 환경변수로 바꿀 수 있다(기본 `/Users/Shared/Epic Games/UE_5.8`).
+- 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음).
+- 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
+- 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, DEVELOPMENT.md 알려진 문제).
 
 ## 코드 구조 규칙
 - 시스템별 모듈 분리: 상세는 ARCHITECTURE.md.
