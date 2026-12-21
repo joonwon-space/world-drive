@@ -125,6 +125,7 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | 시작 시 `LogClass: Error: EnumProperty FCesiumMetadataPropertyStatisticValue::Semantic is not initialized properly` | Cesium v2.32.0 플러그인 자체 | 테스트 결과와 무관. 플러그인 쪽 문제 |
 | 잘못된 토큰일 때 Cesium 자체 로그(`LogCesium`)에 요청 URL 이 `access_token=` 원문과 함께 남음 | Cesium 플러그인 동작 | 우리 로그·화면 메시지는 `RedactSecrets` 로 가림. `Saved/Logs` 는 커밋 안 됨. 로그 파일을 공유할 때 주의 |
 | 프로젝트 `Plugins/` 에 둔 Cesium 이 Xcode 27.3 에서 컴파일 실패 | 위 "Cesium 설치 방식" | 엔진 Marketplace 폴더에 설치 |
+| `AccelerateAndBrake` 간헐 실패: 액셀 입력 중에도 rpm 900·속도 0, 차체가 Z 19.5→17 cm 로 천천히 가라앉음 (서스펜션 시뮬레이션이 안 도는 것처럼 보임) | 2026-12-21 Cesium 설치 직후 약 16회 중 2회. 이후 12회 연속 통과로 재현 안 됨. Cesium 과의 관련 여부 미확인 | **원인 미확인.** 테스트 샘플 로그에 `스로틀 x(Chaos y)` 를 추가했다. 다시 실패하면 입력 전달 문제인지 Chaos 시뮬레이션 문제인지 구분할 수 있다. 게임에서도 생길 수 있는 문제로 보고 추적한다 |
 | Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
 | 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |
 | Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기면 액터만 움직이고 물리 바디는 제자리 → 영구 불일치 | UE 5.8.4 에서 진단 테스트로 확인 | 항상 `TeleportPhysics` 사용 (`PlaceVehicle`, `ResetVehicle`) |
