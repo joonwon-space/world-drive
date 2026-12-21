@@ -152,14 +152,15 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | 문제 | 상황 | 대응 |
 |---|---|---|
 | `-nullrhi -game` 에서 `t.MaxFPS 60` 을 ExecCmds 로 주면 프레임 0 에서 멈춤 | macOS, UE 5.8.4 | 테스트 스크립트에서 사용하지 않음. 원인 미확인 |
-| 헤드리스 테스트가 수천 FPS 로 돌아감 | 위와 같은 이유로 FPS 제한 없음 | 주행 테스트 기준을 넉넉하게 설정. 물리 결과가 FPS 에 따라 다를 수 있음 |
+| 헤드리스(-nullrhi) 기본 실행은 월드 dt 가 0.0005 s 로 고정되고 실제 프레임은 약 0.18 ms → **월드 시간이 실제의 약 2.7배** | dt 출처(엔진 최소 dt 클램프 여부) 미확인 | 이 dt 에서는 오래 쉰 차량이 액셀에 반응하지 않는 수치 문제가 결정적으로 재현된다(아래). **`mac-test.sh` 는 `-UseFixedTimeStep -FPS=60` 으로 실행**(`WD_PHYSICS_ARGS=""` 로 끄면 옛 증상 재현). 테스트 대기는 월드 시간(`FWaitWorldSeconds`) |
 | 첫 실행 시 `LogAutomationTest: Error: Condition failed` 다수 | 엔진 시작 프레임 0, 우리 테스트 실행 전 | 엔진 자체 검사 로그로 판단, 테스트 결과와 무관 |
 | 시작 시 `LogClass: Error: EnumProperty FCesiumMetadataPropertyStatisticValue::Semantic is not initialized properly` | Cesium v2.32.0 플러그인 자체 | 테스트 결과와 무관. 플러그인 쪽 문제 |
 | 잘못된 토큰일 때 Cesium 자체 로그(`LogCesium`)에 요청 URL 이 `access_token=` 원문과 함께 남음 | Cesium 플러그인 동작 | 우리 로그·화면 메시지는 `RedactSecrets` 로 가림. `Saved/Logs` 는 커밋 안 됨. 로그 파일을 공유할 때 주의 |
 | 프로젝트 `Plugins/` 에 둔 Cesium 이 Xcode 27.3 에서 컴파일 실패 | 위 "Cesium 설치 방식" | 엔진 Marketplace 폴더에 설치 |
 | 실제 지도 모드에서 Ocean Ave 도로 밖으로 나가면 주행면이 없음 | 도로 35개만 충돌 있음 | 원점 60 m 아래 안전 바닥(숨긴 테스트 트랙)이 받음. R 키로 가장 가까운 도로 위 복귀 |
-| `Functional.Road.OceanAveSurfaceAndDrive` 주행 구간이 가끔 매우 느림: 300 m 완주가 평소 약 11초인데 56.7초 (제한 60초) | 2026-12-22 전체 테스트 1회. 이어서 단독 3회는 11.0~11.2초. 그 실행의 상세 로그는 남지 않음 | **원인 미확인.** 아래 `AccelerateAndBrake` 간헐 문제(액셀에 반응이 약함)와 같은 계열로 의심. 같은 변경 전후로 주행 코드는 바뀌지 않았다 |
-| `AccelerateAndBrake` 간헐 실패: 액셀 입력 중에도 rpm 900·속도 0, 차체가 Z 19.5→17 cm 로 천천히 가라앉음 (서스펜션 시뮬레이션이 안 도는 것처럼 보임) | 2026-12-21 Cesium 설치 직후 약 16회 중 2회. 이후 12회 연속 통과로 재현 안 됨. Cesium 과의 관련 여부 미확인 | **원인 미확인.** 테스트 샘플 로그에 `스로틀 x(Chaos y)` 를 추가했다. 다시 실패하면 입력 전달 문제인지 Chaos 시뮬레이션 문제인지 구분할 수 있다. 게임에서도 생길 수 있는 문제로 보고 추적한다 |
+| `Functional.Road.OceanAveSurfaceAndDrive` 주행 구간이 한 번 매우 느림(실제 시간 56.7초, 평소 11초) | 2026-12-22, 0.0005 s dt 시절 | 아래 dt 문제와 같은 계열로 추정. 고정 스텝(1/60) 이후 월드 26.5초로 일정(반복 동일) |
+| ~~`AccelerateAndBrake` 간헐 실패: 액셀에도 rpm 900·속도 0~~ → **원인: 헤드리스의 극소 월드 dt(0.0005 s)** | 2026-12-22 `PhysicsBaseline` 으로 결정적 재현. 고정 1/60·1/120 s 와 렌더링(약 82 fps)에서는 정상. `p.Vehicle.DisableConstraintSuspension=1` 무효. `p.Vehicle.DisableVehicleSleep=1` 은 오히려 오래 쉰 차량에서 같은 정지를 결정적으로 만듦(채택 안 함) | 테스트는 고정 1/60 s. 극소 dt 자체의 Chaos 내부 원인은 미확인 — 실제 게임이 아주 높은 FPS(수백~수천)로 돌 때도 생길 수 있어 프레임 상한 검토 필요(TASKS) |
+| 브레이크(키보드 S·휠 페달)를 계속 밟으면 멈춘 뒤 뒤로 감 (3초 뒤 −15~−20 km/h) | Chaos 자동 후진 `bUseAutoReverse=true` (2026-12-22 확인, 이전엔 dt 문제로 가려짐) | 게임 동작으로 남겨 둠. 휠(G29) 에서 페달로 후진할지 결정 필요(TASKS 🔒). 테스트는 "3초 중 최저 |속도|" 로 정지 판정 |
 | Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
 | 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |
 | Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기면 액터만 움직이고 물리 바디는 제자리 → 영구 불일치 | UE 5.8.4 에서 진단 테스트로 확인 | 항상 `TeleportPhysics` 사용 (`PlaceVehicle`, `ResetVehicle`) |

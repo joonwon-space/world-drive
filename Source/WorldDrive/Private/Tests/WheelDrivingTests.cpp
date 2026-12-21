@@ -42,7 +42,7 @@ bool FWorldDriveWheelDriveFallbackTest::RunTest(const FString& Parameters)
 	Fake->State.ThrottleRaw = Fake->State.BrakeRaw = Fake->State.ClutchRaw = 32767.0f; // G29 기본값 기준 "뗌"
 	Ctx->Controller->ReplaceWheelDevice(MoveTemp(FakeOwned));
 
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
 
 	// 1) 연결 + 액셀 끝까지 → 휠이 활성, 차가 가속
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Fake]()
@@ -51,7 +51,7 @@ bool FWorldDriveWheelDriveFallbackTest::RunTest(const FString& Parameters)
 		Fake->State.ThrottleRaw = -32768.0f;
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(3.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx]()
 	{
 		AWorldDriveVehiclePawn* V = Ctx->Vehicle.Get();
@@ -66,7 +66,7 @@ bool FWorldDriveWheelDriveFallbackTest::RunTest(const FString& Parameters)
 
 	// 2) 주행 중 연결 해제 → 키보드로 폴백, 아무 키도 안 눌렀으니 입력 0
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Fake]() { Fake->bConnected = false; return true; }));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx]()
 	{
 		const FVehicleControlInput In = Ctx->Vehicle->GetLastAppliedInput();
@@ -86,8 +86,16 @@ bool FWorldDriveWheelDriveFallbackTest::RunTest(const FString& Parameters)
 		Fake->bConnected = true;
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx]()
+	// 브레이크를 계속 밟으면 멈춘 뒤 Chaos 자동 후진(bUseAutoReverse)으로 뒤로 간다 (2026-12-22 확인, TASKS.md 결정 필요).
+	// 그래서 3초 동안의 전진 속도 최저값으로 "멈췄는지"를 본다.
+	TSharedRef<float> MinForwardKmh = MakeShared<float>(1e9f);
+	TSharedRef<FDeadline> BrakeDeadline = MakeShared<FDeadline>();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, MinForwardKmh, BrakeDeadline]()
+	{
+		*MinForwardKmh = FMath::Min(*MinForwardKmh, FMath::Abs(Ctx->Vehicle->GetForwardSpeedKmh()));
+		return BrakeDeadline->Expired(3.0);
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, MinForwardKmh]()
 	{
 		AWorldDriveVehiclePawn* V = Ctx->Vehicle.Get();
 		const FVehicleControlInput In = V->GetLastAppliedInput();
@@ -96,7 +104,8 @@ bool FWorldDriveWheelDriveFallbackTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("재연결 → 휠 복귀"), Ctx->Controller->GetActiveSourceName(), FName(TEXT("SteeringWheel")));
 		TestEqual(TEXT("브레이크 1 전달"), In.Brake, 1.0f, 1e-3f);
 		TestEqual(TEXT("조향 0.25 전달"), In.Steering, 0.25f, 1e-3f);
-		TestTrue(TEXT("브레이크로 거의 정지 (< 5 km/h)"), FMath::Abs(V->GetForwardSpeedKmh()) < 5.0f);
+		Log(*this, FString::Printf(TEXT("브레이크 중 최저 속도 %.1f km/h (3초 뒤 %.1f km/h — 음수면 자동 후진)"), *MinForwardKmh, V->GetForwardSpeedKmh()));
+		TestTrue(TEXT("브레이크로 거의 정지 (3초 중 최저 < 5 km/h)"), *MinForwardKmh < 5.0f);
 		return true;
 	}));
 

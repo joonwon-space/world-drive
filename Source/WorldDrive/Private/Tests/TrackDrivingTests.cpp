@@ -22,9 +22,11 @@ namespace
 	void AddTimedLoop(FAutomationTestBase* Test, TSharedPtr<FContext> Ctx, float TimeoutSeconds, const TCHAR* What,
 		TFunction<bool(FContext&)> Step)
 	{
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx]() { Ctx->PhaseStart = FPlatformTime::Seconds(); Ctx->bDone = false; return true; }));
+		// PhaseStart 는 월드 시간. 월드가 멈춘 경우를 위해 실제 시간 제한(TimeoutSeconds × 5 + 10)도 둔다.
+		TSharedRef<double> RealStart = MakeShared<double>(0.0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, RealStart]() { Ctx->PhaseStart = WorldNow(); *RealStart = FPlatformTime::Seconds(); Ctx->bDone = false; return true; }));
 		const FString Label = What;
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Test, Ctx, TimeoutSeconds, Label, Step]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Test, Ctx, TimeoutSeconds, Label, Step, RealStart]()
 		{
 			if (!Ctx->Vehicle.IsValid())
 			{
@@ -36,9 +38,9 @@ namespace
 				Ctx->bDone = true;
 				return true;
 			}
-			if (FPlatformTime::Seconds() - Ctx->PhaseStart > TimeoutSeconds)
+			if (WorldNow() - Ctx->PhaseStart > TimeoutSeconds || FPlatformTime::Seconds() - *RealStart > TimeoutSeconds * 5.0 + 10.0)
 			{
-				Log(*Test, FString::Printf(TEXT("%s: 시간 초과 (%.0f초)"), *Label, TimeoutSeconds));
+				Test->AddError(FString::Printf(TEXT("%s: 시간 초과 (월드 %.0f초)"), *Label, TimeoutSeconds));
 				return true;
 			}
 			return false;
@@ -74,7 +76,7 @@ bool FWorldDriveCurveTest::RunTest(const FString& Parameters)
 	Waypoints.Add(T.TransformPosition(FVector(0, R, 0)));
 
 	PlaceVehicle(Ctx->Vehicle.Get(), T.TransformPosition(FVector(L * 0.3f, -R, 80.0f)), T.Rotator().Yaw);
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
 
 	TSharedPtr<float> MaxAbsSteer = MakeShared<float>(0.0f);
 	TSharedPtr<bool> bEverFlipped = MakeShared<bool>(false);
@@ -99,7 +101,7 @@ bool FWorldDriveCurveTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, Waypoints, MaxAbsSteer, bEverFlipped]()
 	{
 		Ctx->Keys.ReleaseAll();
-		const double Elapsed = FPlatformTime::Seconds() - Ctx->PhaseStart;
+		const double Elapsed = WorldNow() - Ctx->PhaseStart;
 		Log(*this, FString::Printf(TEXT("곡선 주행: 웨이포인트 %d/%d, %.1f초, 최대 |조향| %.2f, 전복 %s, 위치 %s"),
 			Ctx->WaypointIndex, Waypoints.Num(), Elapsed, *MaxAbsSteer, *bEverFlipped ? TEXT("있음") : TEXT("없음"),
 			*Ctx->Vehicle->GetActorLocation().ToCompactString()));
@@ -131,7 +133,7 @@ bool FWorldDriveRampTest::RunTest(const FString& Parameters)
 	const float RampHeight = Track->RampHeight;
 
 	PlaceVehicle(Ctx->Vehicle.Get(), Start, T.Rotator().Yaw);
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx]()
 	{
 		Ctx->MinValue = Ctx->Vehicle->GetActorLocation().Z; // 시작 높이
@@ -184,7 +186,7 @@ bool FWorldDriveResetTest::RunTest(const FString& Parameters)
 	AWorldDriveVehiclePawn* V = Ctx->Vehicle.Get();
 	const FVector Loc = Track->GetStartTransform().GetLocation() + FVector(0, 0, 200.0f);
 	PlaceVehicle(V, Loc, FRotator(0.0f, 0.0f, 180.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(3.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx]()
 	{
 		const FRotator R = Ctx->Vehicle->GetActorRotation();
@@ -193,9 +195,9 @@ bool FWorldDriveResetTest::RunTest(const FString& Parameters)
 		Ctx->Keys.Set(Ctx->Keys.Actions()->ResetVehicle, true); // R 키 누름
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.2f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.2f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx]() { Ctx->Keys.ReleaseAll(); return true; }));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx]()
 	{
 		const FRotator R = Ctx->Vehicle->GetActorRotation();
@@ -226,6 +228,7 @@ bool FWorldDriveHandbrakeTest::RunTest(const FString& Parameters)
 	TSharedPtr<float> HandbrakeDrop = MakeShared<float>(0.0f);
 	TSharedPtr<float> SpeedAtRelease = MakeShared<float>(0.0f);
 	TSharedPtr<bool> bHandbrakeApplied = MakeShared<bool>(false);
+	TSharedPtr<float> ReleaseSpeeds[2] = { MakeShared<float>(0.0f), MakeShared<float>(0.0f) };
 
 	for (int32 Run = 0; Run < 2; ++Run)
 	{
@@ -236,20 +239,22 @@ bool FWorldDriveHandbrakeTest::RunTest(const FString& Parameters)
 			PlaceVehicle(Ctx->Vehicle.Get(), Start.GetLocation(), Start.Rotator().Yaw);
 			return true;
 		}));
-		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
 		AddTimedLoop(this, Ctx, 15.0f, TEXT("50 km/h 가속"), [](FContext& C)
 		{
 			C.Keys.Set(C.Keys.Actions()->Throttle, true);
 			return C.Vehicle->GetForwardSpeedKmh() >= 50.0f;
 		});
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, bHandbrake, SpeedAtRelease]()
+		TSharedPtr<float> ThisRelease = ReleaseSpeeds[Run];
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, bHandbrake, SpeedAtRelease, ThisRelease]()
 		{
 			*SpeedAtRelease = Ctx->Vehicle->GetForwardSpeedKmh();
+			*ThisRelease = *SpeedAtRelease;
 			Ctx->Keys.Set(Ctx->Keys.Actions()->Throttle, false);
 			Ctx->Keys.Set(Ctx->Keys.Actions()->Handbrake, bHandbrake);
 			return true;
 		}));
-		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, bHandbrake, SpeedAtRelease, CoastDrop, HandbrakeDrop, bHandbrakeApplied]()
 		{
 			const float Now = Ctx->Vehicle->GetForwardSpeedKmh();
@@ -266,8 +271,11 @@ bool FWorldDriveHandbrakeTest::RunTest(const FString& Parameters)
 		}));
 	}
 
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, CoastDrop, HandbrakeDrop, bHandbrakeApplied]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, CoastDrop, HandbrakeDrop, bHandbrakeApplied, ReleaseSpeeds]()
 	{
+		// 같은 조건 비교: 두 번 모두 50 km/h 근처에서 페달을 뗐어야 한다
+		TestTrue(TEXT("타력 비교 시작 속도 50~55 km/h"), *ReleaseSpeeds[0] >= 49.0f && *ReleaseSpeeds[0] <= 55.0f);
+		TestTrue(TEXT("핸드브레이크 비교 시작 속도 50~55 km/h"), *ReleaseSpeeds[1] >= 49.0f && *ReleaseSpeeds[1] <= 55.0f);
 		TestTrue(TEXT("차량에 핸드브레이크 입력 전달"), *bHandbrakeApplied);
 		TestTrue(TEXT("핸드브레이크 감속이 타력 주행보다 10 km/h 이상 큼"), *HandbrakeDrop > *CoastDrop + 10.0f);
 		return true;

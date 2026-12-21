@@ -12,6 +12,7 @@
 #include "WorldDriveVehiclePawn.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
 #include "Misc/App.h"
+#include "DriveTestUtils.h"
 
 /**
  * 실제 테스트 트랙 맵에서 차량을 키보드 입력 경로로 주행시키는 테스트.
@@ -80,7 +81,7 @@ bool FWorldDriveAccelerateBrakeTest::RunTest(const FString& Parameters)
 	}
 
 	// 1) 착지·안정화 대기 후 시작 위치 기록
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(2.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
 	{
 		if (AWorldDriveVehiclePawn* V = State->Vehicle.Get())
@@ -96,7 +97,7 @@ bool FWorldDriveAccelerateBrakeTest::RunTest(const FString& Parameters)
 	// 2) 액셀 4초 (0.5초마다 상태 기록)
 	for (int32 Sample = 1; Sample <= 8; ++Sample)
 	{
-		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(0.5f));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State, Sample]()
 		{
 			if (const AWorldDriveVehiclePawn* V = State->Vehicle.Get())
@@ -134,9 +135,16 @@ bool FWorldDriveAccelerateBrakeTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 
-	// 3) 브레이크 3초
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+	// 3) 브레이크 3초. 계속 밟으면 멈춘 뒤 Chaos 자동 후진(bUseAutoReverse)으로 뒤로 가므로(2026-12-22 확인)
+	//    3초 중 속도 절댓값 최저로 "멈췄는지"를 본다.
+	TSharedRef<float> MinAbsKmh = MakeShared<float>(1e9f);
+	TSharedRef<WorldDriveTest::FDeadline> BrakeDeadline = MakeShared<WorldDriveTest::FDeadline>();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([State, MinAbsKmh, BrakeDeadline]()
+	{
+		if (const AWorldDriveVehiclePawn* V = State->Vehicle.Get()) { *MinAbsKmh = FMath::Min(*MinAbsKmh, FMath::Abs(V->GetForwardSpeedKmh())); }
+		return BrakeDeadline->Expired(3.0);
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State, MinAbsKmh]()
 	{
 		AWorldDriveVehiclePawn* V = State->Vehicle.Get();
 		if (!TestNotNull(TEXT("차량 유지"), V))
@@ -144,9 +152,9 @@ bool FWorldDriveAccelerateBrakeTest::RunTest(const FString& Parameters)
 			return true;
 		}
 		const float Speed = V->GetForwardSpeedKmh();
-		LogAndInfoImpl(*this, FString::Printf(TEXT("브레이크 3초 후: %.1f km/h (최고 %.1f)"), Speed, State->PeakSpeedKmh));
+		LogAndInfoImpl(*this, FString::Printf(TEXT("브레이크 3초: 최저 |속도| %.1f km/h, 3초 뒤 %.1f km/h (음수 = 자동 후진), 최고 %.1f"), *MinAbsKmh, Speed, State->PeakSpeedKmh));
 		TestEqual(TEXT("차량에 적용된 Brake = 1"), V->GetLastAppliedInput().Brake, 1.0f);
-		TestTrue(TEXT("브레이크로 감속 (최고 속도의 30% 미만 또는 5 km/h 미만)"), Speed < State->PeakSpeedKmh * 0.3f || Speed < 5.0f);
+		TestTrue(TEXT("브레이크로 정지 (3초 중 최저 |속도| < 5 km/h)"), *MinAbsKmh < 5.0f);
 
 		if (UEnhancedInputLocalPlayerSubsystem* Input = GetInputSubsystem(*State))
 		{

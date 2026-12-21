@@ -32,6 +32,66 @@ namespace WorldDriveTest
 		return nullptr;
 	}
 
+	/** 게임 월드 시간(초). 물리는 이 시간으로 진행한다. */
+	inline double WorldNow()
+	{
+		const UWorld* World = FindGameWorld();
+		return World ? World->GetTimeSeconds() : 0.0;
+	}
+
+	/**
+	 * 월드(게임) 시간으로 Seconds 만큼 기다린다.
+	 * FEngineWaitLatentCommand 는 실제 시간이라 헤드리스(-nullrhi)에서 월드 시간이 실제의 약 2.7배로 흘러
+	 * 측정이 틀렸다 (DEVELOPMENT.md 알려진 문제, PhysicsBaseline 테스트로 확인). 월드가 멈춰도 끝나도록 실제 시간 제한을 둔다.
+	 */
+	class FWaitWorldSeconds : public IAutomationLatentCommand
+	{
+	public:
+		explicit FWaitWorldSeconds(float InSeconds) : Seconds(InSeconds) {}
+		virtual bool Update() override
+		{
+			const UWorld* World = FindGameWorld();
+			if (!World)
+			{
+				return true;
+			}
+			if (StartWorld < 0.0)
+			{
+				StartWorld = World->GetTimeSeconds();
+				StartReal = FPlatformTime::Seconds();
+			}
+			if (World->GetTimeSeconds() - StartWorld >= Seconds)
+			{
+				return true;
+			}
+			if (FPlatformTime::Seconds() - StartReal > Seconds * 5.0 + 10.0)
+			{
+				// 월드가 멈춘 것: 측정이 의미 없으므로 현재 테스트를 실패시킨다
+				if (FAutomationTestBase* Test = FAutomationTestFramework::Get().GetCurrentTest())
+				{
+					Test->AddError(FString::Printf(TEXT("월드 시간 %.1f초 대기가 실제 시간 제한을 넘었습니다 (월드 진행 %.2f초)"), Seconds, World->GetTimeSeconds() - StartWorld));
+				}
+				return true;
+			}
+			return false;
+		}
+	private:
+		float Seconds;
+		double StartWorld = -1.0;
+		double StartReal = 0.0;
+	};
+
+	/** 월드 시간 TimeoutWorld 또는 실제 시간 (TimeoutWorld × 5 + 10) 을 넘으면 true. 루프형 대기의 안전장치. */
+	struct FDeadline
+	{
+		double World = -1.0, Real = 0.0;
+		bool Expired(double TimeoutWorld)
+		{
+			if (World < 0.0) { World = WorldNow(); Real = FPlatformTime::Seconds(); }
+			return WorldNow() - World > TimeoutWorld || FPlatformTime::Seconds() - Real > TimeoutWorld * 5.0 + 10.0;
+		}
+	};
+
 	inline void Log(FAutomationTestBase& Test, const FString& Msg)
 	{
 		UE_LOG(LogWorldDrive, Display, TEXT("[주행테스트] %s"), *Msg);

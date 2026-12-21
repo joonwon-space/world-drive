@@ -5,7 +5,7 @@
 
 ## 1. 한 줄 요약
 
-UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(Phase 1)**, **실제 산타모니카 Ocean Avenue 표시와 주행(Phase 2)**, **G29 입력의 플랫폼 공통 부분(Phase 3 일부)** 까지 완료. 자동화 테스트 32개 통과. Windows 는 아직 한 번도 빌드하지 않았다.
+UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(Phase 1)**, **실제 산타모니카 Ocean Avenue 표시와 주행(Phase 2)**, **G29 입력의 플랫폼 공통 부분(Phase 3 일부)** 까지 완료. 자동화 테스트 33개 통과. Windows 는 아직 한 번도 빌드하지 않았다.
 
 - 저장소: https://github.com/joonwon-space/world-drive (main, 마지막 push `958c445`, 로컬과 동일)
 - 로컬 경로: `/Users/joonwonlee/Documents/sources-joonwon/world-drive`
@@ -16,7 +16,7 @@ UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(
 cd /Users/joonwonlee/Documents/sources-joonwon/world-drive
 git pull
 ./Scripts/mac-build.sh        # 기대: Result: Succeeded
-./Scripts/mac-test.sh         # 기대: 32개 Success, EXIT CODE 0 (약 2~3분, 항상 오프라인 모드)
+./Scripts/mac-test.sh         # 기대: 33개 Success, EXIT CODE 0 (약 2~3분, 항상 오프라인 모드)
 ```
 
 저장소에 없고 이 Mac 에만 있는 것 (새 PC 면 다시 준비):
@@ -53,8 +53,8 @@ git pull
 Mac 에서 바로 할 수 있는 것
 1. ~~차량을 오른쪽 차로에 배치~~ — 완료 (`ARoadSurfaceActor::FindRightLaneResetPoint`, 우회전 전용 차로 건너뜀). 화면 확인은 안 함 (`mac-capture.sh cesium` 은 Google 요청을 쓰므로 필요할 때).
 2. ~~교차 도로 추가~~ — 완료 (23조각). 남은 것: 남쪽 분기(Neilson Way 등 45° 미만 분기, Ocean Ave 남쪽 연장), 교차 도로끼리 겹침, T자 바깥 모서리 틈. 근본 해결은 교차로 면(폴리곤) 패치.
-3. **Phase 4 차량 물리** — 가속 과다(0→100 km/h 약 3.5초), 타력 감속 과다(50→17 km/h / 2초). 원인 미확인. 물리 파라미터 데이터 에셋화, FFB 계산 함수(차량 상태 → 힘)와 단위 테스트, Telemetry.
-4. **`AccelerateAndBrake` 간헐 실패 추적** — Ocean Ave 주행 테스트도 한 번 56.7초(평소 11초)로 느렸음. 약 16회 중 2회, 액셀에 rpm 900 고정·차체가 천천히 가라앉음. 재현되면 샘플 로그의 `스로틀 x(Chaos y)` 로 입력 문제와 시뮬레이션 문제를 구분.
+3. **Phase 4 차량 물리** — 기준선 측정 완료: "가속 과다·타력 과다" 는 실제 시간으로 잰 측정 오류였음(월드 시간 0→100 9.1 s). 남은 것은 TASKS.md "Phase 4 — 차량 물리 기준선": 중립 타력 측정, 변속·엔진 브레이크 목표값, G29 자동 후진 결정, 고FPS 보호, 데이터 에셋화·FFB.
+4. ~~`AccelerateAndBrake` 간헐 실패~~ — 헤드리스 극소 dt(0.0005 s) 수치 문제로 확인, 테스트는 고정 1/60 s 로 해결.
 5. 휠 보정 UI (중앙 잡기, 페달 끝값 측정) — 실기기 확인과 함께 하면 좋음.
 
 사용자 또는 Windows 가 필요한 것
@@ -68,6 +68,8 @@ Mac 에서 바로 할 수 있는 것
 | 증상 | 원인/대응 |
 |---|---|
 | 헤드리스 테스트가 프레임 0 에서 멈춤 | `t.MaxFPS` 를 ExecCmds 에 넣지 말 것 |
+| 헤드리스에서 차가 액셀에 반응 안 함 / 측정값이 이상함 | 기본 월드 dt 0.0005 s(월드 시간 2.7배). `mac-test.sh` 는 `-UseFixedTimeStep -FPS=60`, 테스트 대기는 `FWaitWorldSeconds`(월드 시간). `FEngineWaitLatentCommand`(실제 시간) 쓰지 말 것 |
+| `p.Vehicle.DisableVehicleSleep=1` | 오래 쉰 차가 결정적으로 멈춤. 쓰지 말 것 |
 | 테스트 순간이동 뒤 차가 영구히 어긋남 | Chaos 차량엔 `ETeleportType::TeleportPhysics` 만. `ResetPhysics` 금지 |
 | `IsMovingOnGround()` 항상 false | 휠 접촉 `GetWheelState().bInContact` 사용 |
 | 주석 안 `/*` 로 빌드 실패 | clang `-Werror,-Wcomment`. 주석에 `*.json` 같은 글로브를 쓰지 말 것 |

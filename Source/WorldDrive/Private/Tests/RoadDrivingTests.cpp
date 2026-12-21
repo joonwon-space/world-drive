@@ -405,10 +405,11 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 	TSharedRef<float> MaxLateral = MakeShared<float>(0.0f);
 	TSharedRef<bool> bEverFlipped = MakeShared<bool>(false);
 	TSharedRef<float> MinAboveRoad = MakeShared<float>(1e9f);
-	const double Start = FPlatformTime::Seconds();
+	const double Start = WorldNow(); // 월드 시간
+	const double RealStart = FPlatformTime::Seconds();
 	Ctx->WaypointIndex = 4;
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, Line, HalfWidthCm, MaxLateral, bEverFlipped, MinAboveRoad, Start]()
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, Line, HalfWidthCm, MaxLateral, bEverFlipped, MinAboveRoad, Start, RealStart]()
 	{
 		AWorldDriveVehiclePawn* V = Ctx->Vehicle.Get();
 		if (!V)
@@ -436,12 +437,12 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			++Ctx->WaypointIndex;
 		}
 		const bool bDone = Ctx->WaypointIndex >= 34;
-		const bool bTimeout = FPlatformTime::Seconds() - Start > 60.0;
+		const bool bTimeout = WorldNow() - Start > 60.0 || FPlatformTime::Seconds() - RealStart > 300.0;
 		if (bDone || bTimeout || P.Z < Line[0].Z - 3000.0f)
 		{
 			Ctx->Keys.ReleaseAll();
 			Log(*this, FString::Printf(TEXT("Ocean Ave 주행: 웨이포인트 %d/34, 중심선 최대 이탈 %.1f m (반폭 %.1f m), 노면 위 최저 %.0f cm, 전복 %d, %.1f초"),
-				Ctx->WaypointIndex, *MaxLateral / 100.0f, HalfWidthCm / 100.0f, *MinAboveRoad, *bEverFlipped ? 1 : 0, FPlatformTime::Seconds() - Start));
+				Ctx->WaypointIndex, *MaxLateral / 100.0f, HalfWidthCm / 100.0f, *MinAboveRoad, *bEverFlipped ? 1 : 0, WorldNow() - Start));
 			TestTrue(TEXT("약 300 m 완주"), bDone);
 			TestTrue(TEXT("도로 폭 안에서 주행 (중심선 이탈 < 반폭)"), *MaxLateral < HalfWidthCm);
 			TestTrue(TEXT("노면 아래로 빠지지 않음"), *MinAboveRoad > 0.0f);

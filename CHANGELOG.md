@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 변경 — Phase 4 차량 물리 기준선·테스트 시간축 교정 (2026-12-22, GPT Astra 6.3 과 논의)
+- `WorldDrive.Functional.TestTrack.PhysicsBaseline` 추가: 0→50/100 km/h, 기어 연결 타력, 매 프레임 텔레메트리 CSV (`Saved/Telemetry/`)
+- 발견: 헤드리스 기본 월드 dt 0.0005 s 로 월드 시간이 실제의 2.7배 → 기존 "0→100 3.5초", "50→17 km/h/2초" 는 측정 오류. 월드 시간 0→100 9.1 s, 타력 0.22 g. 고정 30/60/120 fps·렌더링 82 fps 와 1~3% 이내 일치
+- 발견: `AccelerateAndBrake` 간헐 실패(액셀 무반응)는 극소 dt 수치 문제 — 고정 1/60 s 에서 사라짐. `DisableVehicleSleep` 우회는 오래 쉰 차량에서 같은 정지를 만들어 채택 안 함
+- `mac-test.sh`: 기본 `-UseFixedTimeStep -FPS=60` (`WD_PHYSICS_ARGS`, `WD_EXTRA_ARGS` 로 변경 가능)
+- `DriveTestUtils.h`: `FWaitWorldSeconds`(월드 시간 대기, 실제 시간 제한 넘으면 실패), `FDeadline`, `WorldNow`. 기능 테스트 대기·시간 제한을 월드 시간으로. 시간 초과는 오류로 처리
+- 브레이크 판정: 계속 밟으면 Chaos 자동 후진으로 뒤로 가는 것을 확인 → "3초 중 최저 |속도|" 로 정지 판정 (기존 판정은 후진도 통과시키던 허점). 핸드브레이크 비교는 두 번 모두 50 km/h 근처에서 시작했는지 확인
+- 테스트 33개
+
 ### 추가 — 교차 도로 (2026-12-22)
 - `build_roads.py`: Ocean Avenue 노드를 공유하는 교차 도로(primary~living_street)도 받아 교차점에서 150 m 까지 사용. 교량·터널 제외
 - 교차 도로를 Ocean Ave 주행면 가장자리에서 잘라 냄 (겹치면 횡단 경사 0 인 두 면 중 높은 쪽이 턱이 됨). 잘린 끝 높이 = 주 도로 높이, 20 m smoothstep 으로 DEM 높이로 완화, 띠 모서리 틈을 줄이려 최대 1 m 덜 자름

@@ -1,0 +1,253 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "ChaosWheeledVehicleMovementComponent.h"
+#include "DriveTestUtils.h"
+#include "EngineUtils.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/App.h"
+#include "Misc/DateTime.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "TestTrackActor.h"
+#include "Tests/AutomationCommon.h"
+
+using namespace WorldDriveTest;
+
+/**
+ * Phase 4 기준선 측정 (물리값을 고치기 전에 측정값을 믿을 수 있는지 확인).
+ * 테스트 트랙 바깥 평지(트랙 중심에서 Y −400 m, X −550 → +550 m 직선)에서:
+ *   A) 정지 → 풀 액셀: 0→50, 0→100 km/h 시간과 거리
+ *   B) 50 km/h → 페달 뗌(기어 연결 타력): 1·2·5초 뒤 속도
+ * (중립 타력은 SetUseAutomaticGears(false)+SetTargetGear(0) 이 달리는 중에 적용되지 않아 아직 측정하지 못함 — TASKS.md)
+ * 시간은 모두 월드 시간(GetTimeSeconds)과 실제 시간(FPlatformTime)을 같이 기록한다.
+ * 매 프레임 텔레메트리를 Saved/Telemetry/physics_baseline_*.csv 로 남긴다.
+ * 판정은 측정이 가능한지(데이터·도달 여부)만 한다. 물리 목표값은 원인 조사 후 정한다 (TASKS.md Phase 4).
+ */
+namespace
+{
+	struct FBaselineState
+	{
+		TSharedPtr<FContext> Ctx;
+		FString Csv;
+		FString Scenario;
+		double WorldStart = 0.0, RealStart = 0.0;
+		double SumDelta = 0.0;
+		int32 Frames = 0;
+		float LastWorld = -1.0f;
+		FVector StartLoc = FVector::ZeroVector;
+		// A
+		float T50World = -1.0f, T100World = -1.0f, T50Real = -1.0f, T100Real = -1.0f, D100 = -1.0f;
+		// B, C: 1·2·5초 뒤 속도, 시작 속도
+		float CoastStartKmh = 0.0f;
+		float Coast[3] = { -1.0f, -1.0f, -1.0f };
+		float MaxBrakeSeen = 0.0f, MaxHandbrakeSeen = 0.0f;
+		bool bPhaseReady = false;
+	};
+
+	int32 WheelsInContact(const AWorldDriveVehiclePawn* V)
+	{
+		const UChaosWheeledVehicleMovementComponent* M = Cast<UChaosWheeledVehicleMovementComponent>(V->GetVehicleMovementComponent());
+		int32 N = 0;
+		for (int32 i = 0; M && i < M->GetNumWheels(); ++i)
+		{
+			N += M->GetWheelState(i).bInContact ? 1 : 0;
+		}
+		return N;
+	}
+
+	void Record(FBaselineState& S, UWorld* World)
+	{
+		AWorldDriveVehiclePawn* V = S.Ctx->Vehicle.Get();
+		UChaosVehicleMovementComponent* M = V->GetVehicleMovementComponent();
+		const double W = World->GetTimeSeconds() - S.WorldStart;
+		const double R = FPlatformTime::Seconds() - S.RealStart;
+		S.SumDelta += World->GetDeltaSeconds();
+		++S.Frames;
+		S.MaxBrakeSeen = FMath::Max(S.MaxBrakeSeen, M->GetBrakeInput());
+		S.MaxHandbrakeSeen = FMath::Max(S.MaxHandbrakeSeen, M->GetHandbrakeInput() ? 1.0f : 0.0f);
+		const FVehicleControlInput& In = V->GetLastAppliedInput();
+		S.Csv += FString::Printf(TEXT("%s,%.4f,%.4f,%.5f,%.2f,%.3f,%d,%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.1f\n"),
+			*S.Scenario, W, R, World->GetDeltaSeconds(), V->GetForwardSpeedKmh(),
+			FVector::Dist2D(V->GetActorLocation(), S.StartLoc) / 100.0f, V->GetCurrentGear(), V->GetEngineRPM(),
+			In.Throttle, In.Brake, In.bHandbrake ? 1.0f : 0.0f, M->GetThrottleInput(), M->GetBrakeInput(), M->GetHandbrakeInput() ? 1.0f : 0.0f,
+			WheelsInContact(V), V->GetActorLocation().Z);
+	}
+
+	void BeginScenario(FBaselineState& S, UWorld* World, const TCHAR* Name)
+	{
+		S.Scenario = Name;
+		S.WorldStart = World->GetTimeSeconds();
+		S.RealStart = FPlatformTime::Seconds();
+		S.SumDelta = 0.0;
+		S.Frames = 0;
+		S.StartLoc = S.Ctx->Vehicle->GetActorLocation();
+	}
+
+	FTransform MeasureStart(UWorld* World)
+	{
+		const FTransform Local(FRotator::ZeroRotator, FVector(-55000.0f, -40000.0f, 80.0f));
+		TActorIterator<ATestTrackActor> It(World);
+		return It ? Local * It->GetActorTransform() : Local;
+	}
+
+	void SetNeutral(AWorldDriveVehiclePawn* V, bool bNeutral)
+	{
+		UChaosWheeledVehicleMovementComponent* M = Cast<UChaosWheeledVehicleMovementComponent>(V->GetVehicleMovementComponent());
+		M->SetUseAutomaticGears(!bNeutral);
+		if (bNeutral)
+		{
+			M->SetTargetGear(0, true);
+		}
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDrivePhysicsBaselineTest, "WorldDrive.Functional.TestTrack.PhysicsBaseline",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDrivePhysicsBaselineTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FContext> Ctx = Setup(*this);
+	if (!Ctx)
+	{
+		return false;
+	}
+	UWorld* World = Ctx->Vehicle->GetWorld();
+	TSharedRef<FBaselineState> S = MakeShared<FBaselineState>();
+	S->Ctx = Ctx;
+	S->Csv = TEXT("scenario,world_s,real_s,dt_s,speed_kmh,dist_m,gear,rpm,in_throttle,in_brake,in_handbrake,chaos_throttle,chaos_brake,chaos_handbrake,wheels_contact,z_cm\n");
+	const FTransform Start = MeasureStart(World);
+	Log(*this, FString::Printf(TEXT("[기준선] 실행 조건: FixedTimeStep %d (%.4f s), 물리 MaxSubsteps 등은 프로젝트 기본"),
+		FApp::UseFixedTimeStep() ? 1 : 0, FApp::GetFixedDeltaTime()));
+
+	// 정지 상태로 놓고 1.5초(월드) 안정화 뒤 시작하는 공통 준비
+	auto AddPrepare = [this, S, Start, World](bool bNeutralAfter)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([S, Start]()
+		{
+			S->Ctx->Keys.ReleaseAll();
+			SetNeutral(S->Ctx->Vehicle.Get(), false);
+			PlaceVehicle(S->Ctx->Vehicle.Get(), Start.GetLocation(), Start.Rotator());
+			S->bPhaseReady = false;
+			S->LastWorld = -1.0f;
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
+	};
+
+	// A) 풀 액셀
+	AddPrepare(false);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([S, World]()
+	{
+		BeginScenario(*S, World, TEXT("A_full_throttle"));
+		S->Ctx->Keys.Set(S->Ctx->Keys.Actions()->Throttle, true);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, World]()
+	{
+		AWorldDriveVehiclePawn* V = S->Ctx->Vehicle.Get();
+		if (!V) { return true; }
+		Record(*S, World);
+		const float W = World->GetTimeSeconds() - S->WorldStart;
+		const float R = FPlatformTime::Seconds() - S->RealStart;
+		const float Kmh = V->GetForwardSpeedKmh();
+		if (S->T50World < 0.0f && Kmh >= 50.0f) { S->T50World = W; S->T50Real = R; }
+		if (S->T100World < 0.0f && Kmh >= 100.0f)
+		{
+			S->T100World = W; S->T100Real = R;
+			S->D100 = FVector::Dist2D(V->GetActorLocation(), S->StartLoc) / 100.0f;
+		}
+		if (S->T100World >= 0.0f || W > 25.0f || FPlatformTime::Seconds() - S->RealStart > 135.0)
+		{
+			S->Ctx->Keys.ReleaseAll();
+			Log(*this, FString::Printf(TEXT("[기준선] A 풀 액셀: 0→50 %.2f s(월드) / %.2f s(실제), 0→100 %.2f s(월드) / %.2f s(실제), 0→100 거리 %.0f m, 프레임 %d, 평균 dt %.4f s, 월드/실제 %.3f"),
+				S->T50World, S->T50Real, S->T100World, S->T100Real, S->D100, S->Frames, S->SumDelta / FMath::Max(1, S->Frames), W / FMath::Max(R, 1e-3f)));
+			return true;
+		}
+		return false;
+	}));
+
+	// B, C) 50 km/h 까지 가속한 뒤 페달을 떼고(기어 연결 / 중립) 5초
+	for (const bool bNeutral : { false })
+	{
+		AddPrepare(false);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([S]()
+		{
+			S->Ctx->Keys.Set(S->Ctx->Keys.Actions()->Throttle, true);
+			return true;
+		}));
+		TSharedRef<FDeadline> To50 = MakeShared<FDeadline>();
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, World, bNeutral, To50]()
+		{
+			AWorldDriveVehiclePawn* V = S->Ctx->Vehicle.Get();
+			if (!V) { return true; }
+			if (V->GetForwardSpeedKmh() < 50.0f)
+			{
+				if (!To50->Expired(20.0)) { return false; }
+				AddError(TEXT("타력 측정 준비: 20초(월드) 안에 50 km/h 에 도달하지 못함"));
+			}
+			S->Ctx->Keys.ReleaseAll();
+			if (bNeutral) { SetNeutral(V, true); }
+			BeginScenario(*S, World, bNeutral ? TEXT("C_coast_neutral") : TEXT("B_coast_in_gear"));
+			S->CoastStartKmh = V->GetForwardSpeedKmh();
+			S->Coast[0] = S->Coast[1] = S->Coast[2] = -1.0f;
+			S->MaxBrakeSeen = S->MaxHandbrakeSeen = 0.0f;
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, World, bNeutral]()
+		{
+			AWorldDriveVehiclePawn* V = S->Ctx->Vehicle.Get();
+			if (!V) { return true; }
+			Record(*S, World);
+			const float W = World->GetTimeSeconds() - S->WorldStart;
+			const float Kmh = V->GetForwardSpeedKmh();
+			const float Marks[3] = { 1.0f, 2.0f, 5.0f };
+			for (int32 i = 0; i < 3; ++i)
+			{
+				if (S->Coast[i] < 0.0f && W >= Marks[i]) { S->Coast[i] = Kmh; }
+			}
+			if (W < 5.0f && FPlatformTime::Seconds() - S->RealStart < 35.0) { return false; }
+			const float Decel2 = (S->CoastStartKmh - S->Coast[1]) / 3.6f / 2.0f;
+			Log(*this, FString::Printf(TEXT("[기준선] %s: 시작 %.1f km/h → 1 s %.1f, 2 s %.1f, 5 s %.1f km/h (첫 2초 평균 감속 %.2f m/s² = %.2f g), Chaos 브레이크 최대 %.2f, 핸드브레이크 최대 %.2f, 기어 %d"),
+				bNeutral ? TEXT("C 중립 타력") : TEXT("B 기어 연결 타력"), S->CoastStartKmh, S->Coast[0], S->Coast[1], S->Coast[2], Decel2, Decel2 / 9.81f,
+				S->MaxBrakeSeen, S->MaxHandbrakeSeen, V->GetCurrentGear()));
+			TestTrue(TEXT("타력 측정 완료"), S->Coast[2] >= 0.0f);
+			// 타력 데이터가 유효한지: 페달·핸드브레이크가 들어가지 않았고 기어가 빠지지 않았다
+			TestEqual(TEXT("타력 중 Chaos 브레이크 0"), S->MaxBrakeSeen, 0.0f);
+			TestEqual(TEXT("타력 중 핸드브레이크 0"), S->MaxHandbrakeSeen, 0.0f);
+			TestTrue(TEXT("타력 중 기어 연결 (>= 1)"), V->GetCurrentGear() >= 1);
+			if (bNeutral)
+			{
+				TestEqual(TEXT("중립 유지 (기어 0)"), V->GetCurrentGear(), 0);
+				SetNeutral(V, false);
+			}
+			return true;
+		}));
+	}
+
+	// 결과 저장·판정
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
+	{
+		const FString Dir = FPaths::ProjectSavedDir() / TEXT("Telemetry");
+		const FString Path = Dir / FString::Printf(TEXT("physics_baseline_%s.csv"), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
+		IFileManager::Get().MakeDirectory(*Dir, true);
+		TestTrue(TEXT("텔레메트리 CSV 저장"), FFileHelper::SaveStringToFile(S->Csv, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
+		Log(*this, FString::Printf(TEXT("[기준선] 텔레메트리: %s"), *Path));
+		TestTrue(TEXT("0→50 km/h 도달"), S->T50World > 0.0f);
+		TestTrue(TEXT("0→100 km/h 도달 (월드 25초 안)"), S->T100World > 0.0f && S->T100World <= 25.0f);
+		if (AWorldDriveVehiclePawn* V = S->Ctx->Vehicle.Get())
+		{
+			S->Ctx->Keys.ReleaseAll();
+			for (TActorIterator<ATestTrackActor> It(V->GetWorld()); It; ++It)
+			{
+				const FTransform T = It->GetStartTransform();
+				PlaceVehicle(V, T.GetLocation(), T.Rotator());
+			}
+		}
+		return true;
+	}));
+	return true;
+}
+
+#endif
