@@ -6,6 +6,7 @@
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
+class ARoadSurfaceActor;
 
 /**
  * 기본 GameMode: 차량 Pawn + WorldDrive PlayerController.
@@ -24,6 +25,13 @@ public:
 
 	const FWorldSourceDecision& GetWorldSourceDecision() const { return Decision; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
+
+	/** 리셋(R) 위치: 실제 지도 모드면 가장 가까운 도로 위. 도로가 없으면 false (차량 기본 리셋 사용). */
+	bool FindRoadResetTransform(const FVector& From, FTransform& OutTransform) const;
+
+	/** 화면에 표시할 우리 데이터 출처 (실제 지도 모드에서만). */
+	FString GetDataAttribution() const;
 
 	static constexpr const TCHAR* OfflineOption = TEXT("WorldSource=Offline");
 
@@ -41,4 +49,5 @@ private:
 	bool bFallingBack = false;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
+	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
 };

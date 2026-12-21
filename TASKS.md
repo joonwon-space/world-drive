@@ -37,7 +37,11 @@
 - [x] Ocean Avenue 원점 좌표 (TIGER + USGS + NGS, DEVELOPMENT.md)
 - [ ] Google 직접 키 경로 (현재 미구현 → 테스트 트랙으로 대체하고 로그에 명시)
 - [x] Cesium 요청 캐시 정책: Cesium 기본 캐시(Cache-Control 헤더 범위) 허용 — 사용자 결정 2026-12-21
-- [ ] 🔒 도로 데이터 라이선스 결정 (Google §3.2.3(e) vs OSM)
+- [x] 도로 데이터 결정: OSM + USGS 3DEP (GPT Astra 6.3 논의, DEVELOPMENT.md)
+- [x] `WorldDriveRoad`: 도로 데이터 로드·띠 메시 충돌·가장 가까운 도로 찾기, R 리셋 시 도로 위로 — 테스트 4개
+- [x] `Scripts/Data/build_roads.py`: OSM 받기·USGS 고도 샘플링·가공, 데이터 ODbL 고지 (`Data/Roads/README.md`)
+- [ ] 차량을 오른쪽 차로에 배치, 교차 도로 추가
+- [ ] 🔒 외부 플레이테스트·배포 전: Cesium/Google 에 비가시 OSM 충돌 병용 가능 여부 서면 확인
 
 ## Phase 3 — 플랫폼 공통 부분 진행
 
@@ -54,5 +58,5 @@
 - `t.MaxFPS` + `-nullrhi` 멈춤 원인 미확인
 - Logitech SDK 재배포 라이선스, Google §3.2.3(e) 해석 — Phase 2~3 전 확인
 - 주행 테스트 `AccelerateAndBrake` 간헐 실패(차량이 액셀에 반응 안 함) 2회 관측, 원인 미확인 — DEVELOPMENT.md 알려진 문제
-- Cesium 모드 주행면은 임시 평면 (실제 지형 높이와 불일치) — 도로 데이터 결정 후 교체
+- Cesium 모드: Ocean Ave 도로 밖은 주행면이 없음 → 원점 60 m 아래 안전 바닥에 떨어지면 R 로 가장 가까운 도로 위 복귀
 - Cesium 자체 로그에 잘못된 토큰 원문이 남음 (플러그인 동작, `Saved/Logs` 공유 주의)

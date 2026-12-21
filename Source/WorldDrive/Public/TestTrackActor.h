@@ -35,6 +35,9 @@ public:
 	 */
 	void UseAsInvisibleFlatGround();
 
+	/** Cesium 월드용 안전 바닥: 트랙을 숨기고 바닥 충돌만 남겨 Z 높이로 내린다(도로 밖으로 떨어진 차를 받는다). */
+	void UseAsSafetyFloor(float FloorZ);
+
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Ground") float GroundHalfSize = 60000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float StraightHalfLength = 15000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float CurveRadius = 6000.0f;

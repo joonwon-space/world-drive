@@ -1,5 +1,6 @@
 #include "WorldDriveGameMode.h"
 #include "GeoOrigin.h"
+#include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveCore.h"
@@ -85,10 +86,10 @@ void AWorldDriveGameMode::BeginPlay()
 
 bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 {
-	// 도로 데이터가 생기기 전까지 테스트 트랙 바닥을 보이지 않는 평평한 주행면으로 쓴다.
+	// 테스트 트랙은 숨기고, 바닥 충돌만 원점 아래 60 m 에 안전 바닥으로 남긴다 (해변 높이 약 -19 m 보다 아래).
 	for (TActorIterator<ATestTrackActor> It(GetWorld()); It; ++It)
 	{
-		It->UseAsInvisibleFlatGround();
+		It->UseAsSafetyFloor(-6000.0f);
 	}
 
 	CesiumWorld = GetWorld()->SpawnActor<AWorldDriveCesiumWorld>();
@@ -101,8 +102,51 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	{
 		FallBackToOffline(FString::Printf(TEXT("Google 3D Tiles 로드 실패 (HTTP %d). 토큰이 올바른지, 네트워크가 연결됐는지 확인하세요."), HttpStatus), HttpStatus);
 	});
-	return CesiumWorld->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), OutError)
-		&& CesiumWorld->SpawnGoogleTiles(Credentials.CesiumIonToken, OutError);
+	if (!CesiumWorld->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), OutError)
+		|| !CesiumWorld->SpawnGoogleTiles(Credentials.CesiumIonToken, OutError))
+	{
+		return false;
+	}
+
+	// 주행면: OSM 도로 + USGS 3DEP 고도. Google 타일과 독립된 보이지 않는 충돌.
+	FRoadNetwork Roads;
+	if (!FRoadNetwork::LoadFromFile(FRoadNetwork::DefaultDataPath(), Roads, OutError))
+	{
+		return false;
+	}
+	RoadSurface = GetWorld()->SpawnActor<ARoadSurfaceActor>();
+	TWeakObjectPtr<AWorldDriveCesiumWorld> Geo = CesiumWorld;
+	if (!RoadSurface || !RoadSurface->Build(Roads, [Geo](const FVector& Lla, FVector& Out) { return Geo.IsValid() && Geo->GeoToUnreal(Lla, Out); }, OutError))
+	{
+		return false;
+	}
+
+	// 이미 스폰된 차량이 있으면 원점에서 가장 가까운 도로 위로 옮긴다.
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
+		FTransform OnRoad;
+		if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(Pawn); Vehicle && FindRoadResetTransform(FVector::ZeroVector, OnRoad))
+		{
+			Vehicle->ResetVehicleTo(OnRoad);
+		}
+	}
+	return true;
+}
+
+bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, FTransform& OutTransform) const
+{
+	if (!RoadSurface || !RoadSurface->FindNearestRoadPoint(From, OutTransform))
+	{
+		return false;
+	}
+	OutTransform.AddToTranslation(FVector(0.0, 0.0, 80.0));
+	return true;
+}
+
+FString AWorldDriveGameMode::GetDataAttribution() const
+{
+	return RoadSurface ? FRoadNetwork::ShortAttribution() : FString();
 }
 
 void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus)

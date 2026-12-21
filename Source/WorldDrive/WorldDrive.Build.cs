@@ -10,8 +10,8 @@ public class WorldDrive : ModuleRules
 
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "EnhancedInput",
-			"WorldDriveCore", "WorldDriveVehicle", "WorldDriveInput", "WorldDriveUI", "WorldDriveSteeringWheel", "WorldDriveWorld"
+			"WorldDriveCore", "WorldDriveVehicle", "WorldDriveInput", "WorldDriveUI", "WorldDriveSteeringWheel", "WorldDriveWorld", "WorldDriveRoad"
 		});
-		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "ChaosVehicles" });
+		PrivateDependencyModuleNames.AddRange(new string[] { "UMG", "ChaosVehicles", "ProceduralMeshComponent" });
 	}
 }

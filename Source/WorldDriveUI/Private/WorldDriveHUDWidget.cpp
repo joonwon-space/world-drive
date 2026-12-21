@@ -119,6 +119,14 @@ void UWorldDriveHUDWidget::BuildTree()
 	InfoSlot->SetPosition(FVector2D(24.0f, 24.0f));
 	InfoSlot->SetAutoSize(true);
 
+	// 오른쪽 위: 데이터 출처 표시 (Google/Cesium 크레딧은 Cesium 이 왼쪽 아래에 그린다 — 겹치지 않게)
+	AttributionText = MakeText(WidgetTree, 11, FLinearColor(1.0f, 1.0f, 1.0f, 0.85f));
+	UCanvasPanelSlot* AttrSlot = Root->AddChildToCanvas(AttributionText);
+	AttrSlot->SetAnchors(FAnchors(1.0f, 0.0f));
+	AttrSlot->SetAlignment(FVector2D(1.0f, 0.0f));
+	AttrSlot->SetPosition(FVector2D(-24.0f, 24.0f));
+	AttrSlot->SetAutoSize(true);
+
 	// 화면 중앙 위: 오류 경고 (차량 에셋 없음 등)
 	WarningText = MakeText(WidgetTree, 18, FLinearColor(1.0f, 0.35f, 0.3f));
 	UCanvasPanelSlot* WarnSlot = Root->AddChildToCanvas(WarningText);
@@ -147,6 +155,8 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 		TEXT("입력: %s   휠: %s   카메라: %s%s\nW/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋"),
 		*Data.InputSourceName.ToString(), *Data.WheelStatus, *Data.CameraName,
 		In.bHandbrake ? TEXT("   [핸드브레이크]") : TEXT(""))));
+
+	AttributionText->SetText(FText::FromString(Data.DataAttribution));
 
 	WarningText->SetText(Data.bVehicleReady
 		? FText::GetEmpty()

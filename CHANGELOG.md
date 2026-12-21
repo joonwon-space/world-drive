@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+### 추가 — Phase 2 주행용 도로 (2026-12-21)
+- 도로 데이터 결정: OSM(ODbL) 도로 중심선 + USGS 3DEP 고도. GPT Astra 6.3 과 논의, 라이선스 원문 확인
+- `Scripts/Data/build_roads.py`, `Data/Roads/` (OSM 원본·고도 캐시, ODbL 고지), `Content/WorldData/Roads/ocean_ave_roads.json`
+- `WorldDriveRoad` 모듈: `FRoadNetwork`(JSON 로드·검증), `RoadMesh::BuildRibbon`(끝 1 m 겹침), `ARoadSurfaceActor`(보이지 않는 충돌, 가장 가까운 도로 찾기)
+- 실제 지도 모드: 주행면 생성, 차량을 가장 가까운 도로 위에 배치, R 리셋 시 도로 위로, 테스트 트랙은 60 m 아래 안전 바닥
+- HUD 오른쪽 위 데이터 출처 표시 (OSM·USGS), `AWorldDriveVehiclePawn::ResetVehicleTo`
+- 패키지에 도로 JSON 포함 (`DirectoriesToAlwaysStageAsNonUFS`, 패키징 미검증)
+- 테스트 4개 추가 (총 31개): Road.LoadData/InvalidData/RibbonGeometry, Functional.Road.OceanAveSurfaceAndDrive
+
 ### 추가 — Phase 3 플랫폼 공통 (2026-12-21)
 - `FSteeringWheelCalibration`: 휠 원시 값 정규화(조향 락, 페달 뗌/밟음, 데드존, 핸드브레이크 버튼), ini 저장/불러오기, 검증
 - `FSteeringWheelInputSource`: 휠 장치를 `IVehicleInputSource` 로 감쌈. 끊기면 사용 불가 → 키보드 폴백

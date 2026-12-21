@@ -66,6 +66,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "WorldDrive|Vehicle")
 	void ResetVehicle();
 
+	/** 지정 위치·방향으로 차량을 세워 놓는다(속도 0). 도로 위 리셋 등에 쓴다. */
+	void ResetVehicleTo(const FTransform& Target);
+
 	UChaosWheeledVehicleMovementComponent* GetChaosMovement() const { return ChaosMovement; }
 
 protected:

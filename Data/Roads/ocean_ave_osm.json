@@ -1,0 +1,2110 @@
+{
+ "version": 0.6,
+ "generator": "Overpass API 0.7.62.11 87bfad18",
+ "osm3s": {
+  "timestamp_osm_base": "2026-12-21T14:32:06Z",
+  "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+ },
+ "elements": [
+  {
+   "type": "way",
+   "id": 13463299,
+   "bounds": {
+    "minlat": 34.0052987,
+    "minlon": -118.4898114,
+    "maxlat": 34.0055217,
+    "maxlon": -118.4897301
+   },
+   "nodes": [
+    4011057256,
+    4984102840,
+    122906008
+   ],
+   "geometry": [
+    {
+     "lat": 34.0055217,
+     "lon": -118.4898114
+    },
+    {
+     "lat": 34.0053847,
+     "lon": -118.489769
+    },
+    {
+     "lat": 34.0052987,
+     "lon": -118.4897301
+    }
+   ],
+   "tags": {
+    "cycleway": "lane",
+    "highway": "tertiary",
+    "lanes": "2",
+    "maxspeed": "25 mph",
+    "name": "Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_direction_prefix": "N",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes": "through|right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 42901367,
+   "bounds": {
+    "minlat": 34.0173318,
+    "minlon": -118.502816,
+    "maxlat": 34.0181695,
+    "maxlon": -118.5018454
+   },
+   "nodes": [
+    122643203,
+    6338433220,
+    10584244785,
+    10584244781,
+    6338433150
+   ],
+   "geometry": [
+    {
+     "lat": 34.0181695,
+     "lon": -118.502816
+    },
+    {
+     "lat": 34.0180856,
+     "lon": -118.5027199
+    },
+    {
+     "lat": 34.0178207,
+     "lon": -118.5024123
+    },
+    {
+     "lat": 34.0173639,
+     "lon": -118.5018823
+    },
+    {
+     "lat": 34.0173318,
+     "lon": -118.5018454
+    }
+   ],
+   "tags": {
+    "cycleway:left": "lane",
+    "cycleway:right": "separate",
+    "cycleway:right:oneway": "no",
+    "highway": "primary",
+    "lanes": "4",
+    "lanes:backward": "2",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "turn:lanes:backward": "left|"
+   }
+  },
+  {
+   "type": "way",
+   "id": 43973986,
+   "bounds": {
+    "minlat": 34.0053748,
+    "minlon": -118.4899143,
+    "maxlat": 34.0065199,
+    "maxlon": -118.489611
+   },
+   "nodes": [
+    559225576,
+    4984102841,
+    6593904104,
+    4984102827,
+    338399831
+   ],
+   "geometry": [
+    {
+     "lat": 34.0053748,
+     "lon": -118.489611
+    },
+    {
+     "lat": 34.0054841,
+     "lon": -118.4896262
+    },
+    {
+     "lat": 34.0063926,
+     "lon": -118.4898791
+    },
+    {
+     "lat": 34.0064315,
+     "lon": -118.4898912
+    },
+    {
+     "lat": 34.0065199,
+     "lon": -118.4899143
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway": "shared_lane",
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 168953781,
+   "bounds": {
+    "minlat": 34.0154278,
+    "minlon": -118.4999981,
+    "maxlat": 34.0157398,
+    "maxlon": -118.499632
+   },
+   "nodes": [
+    122923739,
+    9301606852,
+    6400841169
+   ],
+   "geometry": [
+    {
+     "lat": 34.0154278,
+     "lon": -118.499632
+    },
+    {
+     "lat": 34.0154861,
+     "lon": -118.4997041
+    },
+    {
+     "lat": 34.0157398,
+     "lon": -118.4999981
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "cycleway:right:lane": "exclusive",
+    "highway": "primary",
+    "lanes": "5",
+    "lanes:backward": "3",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 168953783,
+   "bounds": {
+    "minlat": 34.0113793,
+    "minlon": -118.494923,
+    "maxlat": 34.0114408,
+    "maxlon": -118.494848
+   },
+   "nodes": [
+    122922097,
+    249535474
+   ],
+   "geometry": [
+    {
+     "lat": 34.0114408,
+     "lon": -118.494923
+    },
+    {
+     "lat": 34.0113793,
+     "lon": -118.494848
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "oneway": "no",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 168954641,
+   "bounds": {
+    "minlat": 34.0131499,
+    "minlon": -118.4980621,
+    "maxlat": 34.0140922,
+    "maxlon": -118.496944
+   },
+   "nodes": [
+    4003135364,
+    10837381378,
+    6765676228,
+    7604908211,
+    122923740
+   ],
+   "geometry": [
+    {
+     "lat": 34.0131499,
+     "lon": -118.496944
+    },
+    {
+     "lat": 34.0135076,
+     "lon": -118.4973741
+    },
+    {
+     "lat": 34.0137005,
+     "lon": -118.4976066
+    },
+    {
+     "lat": 34.0140163,
+     "lon": -118.497976
+    },
+    {
+     "lat": 34.0140922,
+     "lon": -118.4980621
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "4",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "sidewalk:both": "separate",
+    "smoothness": "excellent",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 185735909,
+   "bounds": {
+    "minlat": 34.0098918,
+    "minlon": -118.4935634,
+    "maxlat": 34.0102878,
+    "maxlon": -118.49311
+   },
+   "nodes": [
+    4003135361,
+    122554227,
+    9956492667
+   ],
+   "geometry": [
+    {
+     "lat": 34.0102878,
+     "lon": -118.4935634
+    },
+    {
+     "lat": 34.0101495,
+     "lon": -118.4934071
+    },
+    {
+     "lat": 34.0098918,
+     "lon": -118.49311
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "2",
+    "lanes:forward": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 197409446,
+   "bounds": {
+    "minlat": 34.0114408,
+    "minlon": -118.496028,
+    "maxlat": 34.0123754,
+    "maxlon": -118.494923
+   },
+   "nodes": [
+    6204098641,
+    7113646536,
+    3439778828,
+    122922097
+   ],
+   "geometry": [
+    {
+     "lat": 34.0123754,
+     "lon": -118.496028
+    },
+    {
+     "lat": 34.0119114,
+     "lon": -118.4954789
+    },
+    {
+     "lat": 34.0115031,
+     "lon": -118.494995
+    },
+    {
+     "lat": 34.0114408,
+     "lon": -118.494923
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "lane",
+    "cycleway:right": "separate",
+    "cycleway:right:oneway": "no",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "2",
+    "lanes:forward": "3",
+    "lit": "yes",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 301637219,
+   "bounds": {
+    "minlat": 34.0187114,
+    "minlon": -118.5126976,
+    "maxlat": 34.0256421,
+    "maxlon": -118.5034288
+   },
+   "nodes": [
+    820017789,
+    122685856,
+    7081829104,
+    11247043049,
+    11247043048,
+    9890955358,
+    9384450223,
+    122923730,
+    9384450224,
+    9890955357,
+    6769513587,
+    6769513592,
+    9890955344,
+    820017769,
+    122923733,
+    7604974473,
+    9890955343,
+    527733407,
+    527733408,
+    527733411,
+    9890955340,
+    820017866,
+    9890955359,
+    820017755,
+    9890955339,
+    9890955361,
+    7604981928,
+    122773809,
+    7604981926,
+    9890955360,
+    6338433156,
+    820018004,
+    9890955362,
+    7081836683,
+    9890955338,
+    9890955324,
+    820017962,
+    6338433154,
+    6338433128,
+    9890955325,
+    12242473166
+   ],
+   "geometry": [
+    {
+     "lat": 34.0256421,
+     "lon": -118.5126976
+    },
+    {
+     "lat": 34.02557,
+     "lon": -118.5125717
+    },
+    {
+     "lat": 34.0255105,
+     "lon": -118.5124682
+    },
+    {
+     "lat": 34.0252257,
+     "lon": -118.5119789
+    },
+    {
+     "lat": 34.0250682,
+     "lon": -118.5117069
+    },
+    {
+     "lat": 34.0248394,
+     "lon": -118.5113083
+    },
+    {
+     "lat": 34.0248074,
+     "lon": -118.5112528
+    },
+    {
+     "lat": 34.0247422,
+     "lon": -118.511136
+    },
+    {
+     "lat": 34.0246836,
+     "lon": -118.5110349
+    },
+    {
+     "lat": 34.0246534,
+     "lon": -118.5109811
+    },
+    {
+     "lat": 34.0244305,
+     "lon": -118.5105849
+    },
+    {
+     "lat": 34.0243406,
+     "lon": -118.5104286
+    },
+    {
+     "lat": 34.0240384,
+     "lon": -118.5099151
+    },
+    {
+     "lat": 34.023986,
+     "lon": -118.509826
+    },
+    {
+     "lat": 34.0239084,
+     "lon": -118.5096917
+    },
+    {
+     "lat": 34.0238386,
+     "lon": -118.509574
+    },
+    {
+     "lat": 34.0237906,
+     "lon": -118.5094925
+    },
+    {
+     "lat": 34.0236198,
+     "lon": -118.509197
+    },
+    {
+     "lat": 34.0235433,
+     "lon": -118.5090812
+    },
+    {
+     "lat": 34.0234505,
+     "lon": -118.5089573
+    },
+    {
+     "lat": 34.0231854,
+     "lon": -118.5086421
+    },
+    {
+     "lat": 34.0231529,
+     "lon": -118.5086058
+    },
+    {
+     "lat": 34.0230783,
+     "lon": -118.5085187
+    },
+    {
+     "lat": 34.0230019,
+     "lon": -118.5084261
+    },
+    {
+     "lat": 34.0229716,
+     "lon": -118.5083902
+    },
+    {
+     "lat": 34.0223086,
+     "lon": -118.5076146
+    },
+    {
+     "lat": 34.0222854,
+     "lon": -118.5075876
+    },
+    {
+     "lat": 34.0222217,
+     "lon": -118.507509
+    },
+    {
+     "lat": 34.0221507,
+     "lon": -118.5074287
+    },
+    {
+     "lat": 34.0221266,
+     "lon": -118.5074006
+    },
+    {
+     "lat": 34.0209794,
+     "lon": -118.5060649
+    },
+    {
+     "lat": 34.0209497,
+     "lon": -118.5060308
+    },
+    {
+     "lat": 34.0208796,
+     "lon": -118.5059467
+    },
+    {
+     "lat": 34.0208182,
+     "lon": -118.5058769
+    },
+    {
+     "lat": 34.0207785,
+     "lon": -118.5058305
+    },
+    {
+     "lat": 34.019638,
+     "lon": -118.5044964
+    },
+    {
+     "lat": 34.0196097,
+     "lon": -118.504463
+    },
+    {
+     "lat": 34.0195419,
+     "lon": -118.504384
+    },
+    {
+     "lat": 34.0194788,
+     "lon": -118.5043085
+    },
+    {
+     "lat": 34.0194526,
+     "lon": -118.5042774
+    },
+    {
+     "lat": 34.0187114,
+     "lon": -118.5034288
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway": "lane",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384314827,
+   "bounds": {
+    "minlat": 34.0140922,
+    "minlon": -118.4987494,
+    "maxlat": 34.0146663,
+    "maxlon": -118.4980621
+   },
+   "nodes": [
+    122923740,
+    7604908212,
+    9301606858,
+    4003135365
+   ],
+   "geometry": [
+    {
+     "lat": 34.0140922,
+     "lon": -118.4980621
+    },
+    {
+     "lat": 34.0141588,
+     "lon": -118.498137
+    },
+    {
+     "lat": 34.0144158,
+     "lon": -118.498444
+    },
+    {
+     "lat": 34.0146663,
+     "lon": -118.4987494
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "highway": "primary",
+    "lanes": "5",
+    "lanes:backward": "3",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384961288,
+   "bounds": {
+    "minlat": 34.0107501,
+    "minlon": -118.4941983,
+    "maxlat": 34.0108198,
+    "maxlon": -118.4941068
+   },
+   "nodes": [
+    13418555783,
+    13418555784
+   ],
+   "geometry": [
+    {
+     "lat": 34.0107501,
+     "lon": -118.4941068
+    },
+    {
+     "lat": 34.0108198,
+     "lon": -118.4941983
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "6",
+    "lanes:backward": "2",
+    "lanes:forward": "4",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:forward": "left|left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384961289,
+   "bounds": {
+    "minlat": 34.0104997,
+    "minlon": -118.4941068,
+    "maxlat": 34.0107501,
+    "maxlon": -118.4938099
+   },
+   "nodes": [
+    13418555783,
+    14504487249,
+    13418555782,
+    122923742
+   ],
+   "geometry": [
+    {
+     "lat": 34.0107501,
+     "lon": -118.4941068
+    },
+    {
+     "lat": 34.0107064,
+     "lon": -118.4940522
+    },
+    {
+     "lat": 34.0106596,
+     "lon": -118.4939967
+    },
+    {
+     "lat": 34.0104997,
+     "lon": -118.4938099
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "6",
+    "lanes:backward": "4",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left|left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384964552,
+   "bounds": {
+    "minlat": 34.0111799,
+    "minlon": -118.494848,
+    "maxlat": 34.0113793,
+    "maxlon": -118.494621
+   },
+   "nodes": [
+    249535474,
+    5767272760,
+    7621598819
+   ],
+   "geometry": [
+    {
+     "lat": 34.0113793,
+     "lon": -118.494848
+    },
+    {
+     "lat": 34.0113653,
+     "lon": -118.49483
+    },
+    {
+     "lat": 34.0111799,
+     "lon": -118.494621
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "6",
+    "lanes:backward": "4",
+    "lanes:forward": "2",
+    "lit": "yes",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "oneway": "no",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left|||right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384964939,
+   "bounds": {
+    "minlat": 34.0075203,
+    "minlon": -118.4909401,
+    "maxlat": 34.0080589,
+    "maxlon": -118.4903368
+   },
+   "nodes": [
+    122666334,
+    6041774998,
+    13406451559,
+    4984108782,
+    122563590
+   ],
+   "geometry": [
+    {
+     "lat": 34.0080589,
+     "lon": -118.4909401
+    },
+    {
+     "lat": 34.00785,
+     "lon": -118.4907095
+    },
+    {
+     "lat": 34.0076242,
+     "lon": -118.4904458
+    },
+    {
+     "lat": 34.0076061,
+     "lon": -118.4904247
+    },
+    {
+     "lat": 34.0075203,
+     "lon": -118.4903368
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "2",
+    "lanes:forward": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397470295,
+   "bounds": {
+    "minlat": 34.0159449,
+    "minlon": -118.5012214,
+    "maxlat": 34.0168051,
+    "maxlon": -118.5002363
+   },
+   "nodes": [
+    4002638149,
+    8724110799,
+    7604908234,
+    6338433233
+   ],
+   "geometry": [
+    {
+     "lat": 34.0159449,
+     "lon": -118.5002363
+    },
+    {
+     "lat": 34.0163862,
+     "lon": -118.5007412
+    },
+    {
+     "lat": 34.0167031,
+     "lon": -118.501104
+    },
+    {
+     "lat": 34.0168051,
+     "lon": -118.5012214
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "cycleway:right:lane": "exclusive",
+    "highway": "primary",
+    "lanes": "4",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397470298,
+   "bounds": {
+    "minlat": 34.0181695,
+    "minlon": -118.5032574,
+    "maxlat": 34.0185607,
+    "maxlon": -118.502816
+   },
+   "nodes": [
+    6338433125,
+    6338433226,
+    122643203
+   ],
+   "geometry": [
+    {
+     "lat": 34.0185607,
+     "lon": -118.5032574
+    },
+    {
+     "lat": 34.0182755,
+     "lon": -118.5029343
+    },
+    {
+     "lat": 34.0181695,
+     "lon": -118.502816
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway:left": "lane",
+    "cycleway:right": "separate",
+    "highway": "secondary",
+    "lanes": "4",
+    "lanes:backward": "1",
+    "lanes:forward": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "turn:lanes:forward": "left|through|right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524139,
+   "bounds": {
+    "minlat": 34.0146663,
+    "minlon": -118.499632,
+    "maxlat": 34.0154278,
+    "maxlon": -118.4987494
+   },
+   "nodes": [
+    4003135365,
+    9301606855,
+    10734319103,
+    9301606848,
+    122923739
+   ],
+   "geometry": [
+    {
+     "lat": 34.0146663,
+     "lon": -118.4987494
+    },
+    {
+     "lat": 34.0149556,
+     "lon": -118.499084
+    },
+    {
+     "lat": 34.0150079,
+     "lon": -118.4991435
+    },
+    {
+     "lat": 34.0153633,
+     "lon": -118.499552
+    },
+    {
+     "lat": 34.0154278,
+     "lon": -118.499632
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "cycleway:right:lane": "exclusive",
+    "highway": "primary",
+    "lanes": "4",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524140,
+   "bounds": {
+    "minlat": 34.0096972,
+    "minlon": -118.492962,
+    "maxlat": 34.0097623,
+    "maxlon": -118.492888
+   },
+   "nodes": [
+    3260392217,
+    5997087198
+   ],
+   "geometry": [
+    {
+     "lat": 34.0097623,
+     "lon": -118.492962
+    },
+    {
+     "lat": 34.0096972,
+     "lon": -118.492888
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "3",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "reverse||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524142,
+   "bounds": {
+    "minlat": 34.0108198,
+    "minlon": -118.4945099,
+    "maxlat": 34.0110774,
+    "maxlon": -118.4941983
+   },
+   "nodes": [
+    4003135362,
+    14504487245,
+    13418555781,
+    4288969995,
+    14504487250,
+    13418555784
+   ],
+   "geometry": [
+    {
+     "lat": 34.0110774,
+     "lon": -118.4945099
+    },
+    {
+     "lat": 34.0110185,
+     "lon": -118.4944399
+    },
+    {
+     "lat": 34.0109196,
+     "lon": -118.4943226
+    },
+    {
+     "lat": 34.0108968,
+     "lon": -118.494296
+    },
+    {
+     "lat": 34.0108602,
+     "lon": -118.4942504
+    },
+    {
+     "lat": 34.0108198,
+     "lon": -118.4941983
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "4",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "oneway": "no",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524144,
+   "bounds": {
+    "minlat": 34.0102878,
+    "minlon": -118.4938099,
+    "maxlat": 34.0104997,
+    "maxlon": -118.4935634
+   },
+   "nodes": [
+    122923742,
+    14504487246,
+    4003135361
+   ],
+   "geometry": [
+    {
+     "lat": 34.0104997,
+     "lon": -118.4938099
+    },
+    {
+     "lat": 34.0103506,
+     "lon": -118.4936349
+    },
+    {
+     "lat": 34.0102878,
+     "lon": -118.4935634
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "6",
+    "lanes:backward": "4",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "concrete:plates",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left|left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524145,
+   "bounds": {
+    "minlat": 34.0080589,
+    "minlon": -118.4912077,
+    "maxlat": 34.0082082,
+    "maxlon": -118.4909401
+   },
+   "nodes": [
+    4003135357,
+    4003135355,
+    122666334
+   ],
+   "geometry": [
+    {
+     "lat": 34.0082082,
+     "lon": -118.4912077
+    },
+    {
+     "lat": 34.0080677,
+     "lon": -118.4910442
+    },
+    {
+     "lat": 34.0080589,
+     "lon": -118.4909401
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524146,
+   "bounds": {
+    "minlat": 34.0082082,
+    "minlon": -118.4914981,
+    "maxlat": 34.0084564,
+    "maxlon": -118.4912077
+   },
+   "nodes": [
+    9750783092,
+    122395912,
+    4003135357
+   ],
+   "geometry": [
+    {
+     "lat": 34.0084564,
+     "lon": -118.4914981
+    },
+    {
+     "lat": 34.0082744,
+     "lon": -118.4912849
+    },
+    {
+     "lat": 34.0082082,
+     "lon": -118.4912077
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524147,
+   "bounds": {
+    "minlat": 34.008526,
+    "minlon": -118.492888,
+    "maxlat": 34.0096972,
+    "maxlon": -118.4915802
+   },
+   "nodes": [
+    5997087198,
+    11382473842,
+    11382473840,
+    4003135359,
+    9007608752,
+    12596175200,
+    12596192205,
+    4003135358
+   ],
+   "geometry": [
+    {
+     "lat": 34.0096972,
+     "lon": -118.492888
+    },
+    {
+     "lat": 34.0096227,
+     "lon": -118.4928696
+    },
+    {
+     "lat": 34.0094644,
+     "lon": -118.4926794
+    },
+    {
+     "lat": 34.0094027,
+     "lon": -118.4926098
+    },
+    {
+     "lat": 34.0090188,
+     "lon": -118.4921584
+    },
+    {
+     "lat": 34.0089387,
+     "lon": -118.4920645
+    },
+    {
+     "lat": 34.0087823,
+     "lon": -118.4918809
+    },
+    {
+     "lat": 34.008526,
+     "lon": -118.4915802
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397524148,
+   "bounds": {
+    "minlat": 34.0080589,
+    "minlon": -118.4910901,
+    "maxlat": 34.0082406,
+    "maxlon": -118.4909401
+   },
+   "nodes": [
+    122666334,
+    4003135356,
+    6041773682,
+    4808351317
+   ],
+   "geometry": [
+    {
+     "lat": 34.0080589,
+     "lon": -118.4909401
+    },
+    {
+     "lat": 34.0081234,
+     "lon": -118.4909539
+    },
+    {
+     "lat": 34.0081585,
+     "lon": -118.4909934
+    },
+    {
+     "lat": 34.0082406,
+     "lon": -118.4910901
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 398340945,
+   "bounds": {
+    "minlat": 34.0055217,
+    "minlon": -118.4900479,
+    "maxlat": 34.0063748,
+    "maxlon": -118.4898114
+   },
+   "nodes": [
+    338399829,
+    4984102822,
+    4011057256
+   ],
+   "geometry": [
+    {
+     "lat": 34.0063748,
+     "lon": -118.4900479
+    },
+    {
+     "lat": 34.0063016,
+     "lon": -118.490018
+    },
+    {
+     "lat": 34.0055217,
+     "lon": -118.4898114
+    }
+   ],
+   "tags": {
+    "cycleway": "lane",
+    "highway": "tertiary",
+    "maxspeed": "25 mph",
+    "name": "Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_direction_prefix": "N",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 583536153,
+   "bounds": {
+    "minlat": 34.0082406,
+    "minlon": -118.492888,
+    "maxlat": 34.0096972,
+    "maxlon": -118.4910901
+   },
+   "nodes": [
+    4808351317,
+    4808351319,
+    9007608751,
+    4808357424,
+    4003135360,
+    11382473841,
+    5997087198
+   ],
+   "geometry": [
+    {
+     "lat": 34.0082406,
+     "lon": -118.4910901
+    },
+    {
+     "lat": 34.0088048,
+     "lon": -118.4917492
+    },
+    {
+     "lat": 34.0090862,
+     "lon": -118.4920771
+    },
+    {
+     "lat": 34.0092601,
+     "lon": -118.4922809
+    },
+    {
+     "lat": 34.00944,
+     "lon": -118.4924911
+    },
+    {
+     "lat": 34.0096668,
+     "lon": -118.492765
+    },
+    {
+     "lat": 34.0096972,
+     "lon": -118.492888
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 662724291,
+   "bounds": {
+    "minlat": 34.0127544,
+    "minlon": -118.496944,
+    "maxlat": 34.0131499,
+    "maxlon": -118.496479
+   },
+   "nodes": [
+    122738692,
+    8991607397,
+    4003135364
+   ],
+   "geometry": [
+    {
+     "lat": 34.0127544,
+     "lon": -118.496479
+    },
+    {
+     "lat": 34.0128275,
+     "lon": -118.496565
+    },
+    {
+     "lat": 34.0131499,
+     "lon": -118.496944
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "3",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "sidewalk:both": "separate",
+    "smoothness": "excellent",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "turn:lanes:backward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 662724292,
+   "bounds": {
+    "minlat": 34.0123754,
+    "minlon": -118.496479,
+    "maxlat": 34.0127544,
+    "maxlon": -118.496028
+   },
+   "nodes": [
+    122738692,
+    8991607395,
+    6204098641
+   ],
+   "geometry": [
+    {
+     "lat": 34.0127544,
+     "lon": -118.496479
+    },
+    {
+     "lat": 34.0126937,
+     "lon": -118.496406
+    },
+    {
+     "lat": 34.0123754,
+     "lon": -118.496028
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "alt_name": "East Ocean Avenue",
+    "cycleway:left": "lane",
+    "cycleway:right": "track",
+    "cycleway:right:oneway": "no",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "4",
+    "lit": "yes",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 676885971,
+   "bounds": {
+    "minlat": 34.0168051,
+    "minlon": -118.5018454,
+    "maxlat": 34.0173318,
+    "maxlon": -118.5012214
+   },
+   "nodes": [
+    6338433150,
+    7604908236,
+    6338433233
+   ],
+   "geometry": [
+    {
+     "lat": 34.0173318,
+     "lon": -118.5018454
+    },
+    {
+     "lat": 34.0168783,
+     "lon": -118.501308
+    },
+    {
+     "lat": 34.0168051,
+     "lon": -118.5012214
+    }
+   ],
+   "tags": {
+    "cycleway:left": "lane",
+    "cycleway:left:lane": "exclusive",
+    "cycleway:right": "separate",
+    "cycleway:right:oneway": "no",
+    "highway": "primary",
+    "lanes": "5",
+    "lanes:backward": "2",
+    "lanes:forward": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "turn:lanes:backward": "left|",
+    "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 683382937,
+   "bounds": {
+    "minlat": 34.0157398,
+    "minlon": -118.5002363,
+    "maxlat": 34.0159449,
+    "maxlon": -118.4999981
+   },
+   "nodes": [
+    6400841169,
+    8724110811,
+    4002638149
+   ],
+   "geometry": [
+    {
+     "lat": 34.0157398,
+     "lon": -118.4999981
+    },
+    {
+     "lat": 34.0159274,
+     "lon": -118.5002157
+    },
+    {
+     "lat": 34.0159449,
+     "lon": -118.5002363
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway:left": "track",
+    "cycleway:left:oneway": "no",
+    "cycleway:right": "lane",
+    "cycleway:right:lane": "exclusive",
+    "highway": "primary",
+    "lanes": "5",
+    "lanes:backward": "3",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 997222832,
+   "bounds": {
+    "minlat": 34.0110774,
+    "minlon": -118.494621,
+    "maxlat": 34.0111799,
+    "maxlon": -118.4945099
+   },
+   "nodes": [
+    7621598819,
+    4003135362
+   ],
+   "geometry": [
+    {
+     "lat": 34.0111799,
+     "lon": -118.494621
+    },
+    {
+     "lat": 34.0110774,
+     "lon": -118.4945099
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "6",
+    "lanes:backward": "4",
+    "lanes:forward": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "oneway": "no",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left|||right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1017787135,
+   "bounds": {
+    "minlat": 34.0097623,
+    "minlon": -118.4930427,
+    "maxlat": 34.0098331,
+    "maxlon": -118.492962
+   },
+   "nodes": [
+    5997087196,
+    3260392217
+   ],
+   "geometry": [
+    {
+     "lat": 34.0098331,
+     "lon": -118.4930427
+    },
+    {
+     "lat": 34.0097623,
+     "lon": -118.492962
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "2",
+    "lanes:forward": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1061264802,
+   "bounds": {
+    "minlat": 34.0084564,
+    "minlon": -118.4915802,
+    "maxlat": 34.008526,
+    "maxlon": -118.4914981
+   },
+   "nodes": [
+    4003135358,
+    9750783092
+   ],
+   "geometry": [
+    {
+     "lat": 34.008526,
+     "lon": -118.4915802
+    },
+    {
+     "lat": 34.0084564,
+     "lon": -118.4914981
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1221506482,
+   "bounds": {
+    "minlat": 34.0098331,
+    "minlon": -118.49311,
+    "maxlat": 34.0098918,
+    "maxlon": -118.4930427
+   },
+   "nodes": [
+    9956492667,
+    5997087196
+   ],
+   "geometry": [
+    {
+     "lat": 34.0098918,
+     "lon": -118.49311
+    },
+    {
+     "lat": 34.0098331,
+     "lon": -118.4930427
+    }
+   ],
+   "tags": {
+    "abutters": "commercial",
+    "cycleway": "lane",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "5",
+    "lanes:backward": "2",
+    "lanes:forward": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1227466205,
+   "bounds": {
+    "minlat": 34.0185607,
+    "minlon": -118.5034288,
+    "maxlat": 34.0187114,
+    "maxlon": -118.5032574
+   },
+   "nodes": [
+    12242473166,
+    6338433125
+   ],
+   "geometry": [
+    {
+     "lat": 34.0187114,
+     "lon": -118.5034288
+    },
+    {
+     "lat": 34.0185607,
+     "lon": -118.5032574
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway:left": "lane",
+    "cycleway:right": "separate",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave",
+    "tiger:name_type_1": "Ave"
+   }
+  }
+ ],
+ "worlddrive_source": {
+  "endpoint": "https://overpass-api.de/api/interpreter",
+  "query": "[out:json][timeout:60];way[\"highway\"][\"name\"=\"Ocean Avenue\"](34.004000,-118.509000,34.023500,-118.486000);out body geom;",
+  "fetched_utc": "2026-12-21T14:33:57Z"
+ }
+}

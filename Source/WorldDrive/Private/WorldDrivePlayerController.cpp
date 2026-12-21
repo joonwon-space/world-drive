@@ -6,6 +6,7 @@
 #include "WorldDriveHUDWidget.h"
 #include "WorldDriveInputActions.h"
 #include "WorldDriveVehiclePawn.h"
+#include "WorldDriveGameMode.h"
 #include "Blueprint/UserWidget.h"
 #include "Misc/ConfigCacheIni.h"
 
@@ -149,6 +150,10 @@ void AWorldDrivePlayerController::UpdateHUD()
 		? FString::Printf(TEXT("연결됨(%s)"), *WheelDevice->GetBackendName().ToString())
 		: TEXT("연결 안 됨");
 
+	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
+	{
+		Data.DataAttribution = Gm->GetDataAttribution();
+	}
 	if (const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Data.SpeedKmh = Vehicle->GetForwardSpeedKmh();
@@ -175,6 +180,16 @@ void AWorldDrivePlayerController::OnResetVehicle()
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ResetVehicle"));
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
-		Vehicle->ResetVehicle();
+		// 실제 지도 모드: 가장 가까운 도로 위로. 그 외: 제자리에서 바로 세우기.
+		FTransform OnRoad;
+		const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+		if (Gm && Gm->FindRoadResetTransform(Vehicle->GetActorLocation(), OnRoad))
+		{
+			Vehicle->ResetVehicleTo(OnRoad);
+		}
+		else
+		{
+			Vehicle->ResetVehicle();
+		}
 	}
 }

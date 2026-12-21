@@ -1,0 +1,31 @@
+# 주행용 도로 데이터 (Ocean Avenue)
+
+이 폴더와 `Content/WorldData/Roads/` 의 데이터는 **차량이 달리는 보이지 않는 주행면(충돌)** 을 만드는 데만 쓴다.
+화면에 지도로 그리지 않는다. 화면의 도시는 Google Photorealistic 3D Tiles(Cesium ion 경유)이고, 이 데이터는 그것과 독립이다.
+
+| 파일 | 내용 | 출처·라이선스 |
+|---|---|---|
+| `ocean_ave_osm.json` | Overpass API 원본 (Ocean Avenue `highway` way 35개) | © OpenStreetMap contributors, **ODbL 1.0** |
+| `usgs_3dep_elevation_cache.json` | 도로 중심선 10 m 간격 지반고(NAVD88, m) | U.S. Geological Survey 3DEP (EPQS), 미국 퍼블릭 도메인 |
+| `Content/WorldData/Roads/ocean_ave_roads.json` | 가공 결과 (중심선, 차로 수, 폭, 타원체고) | OSM 파생 데이터베이스 → **ODbL 1.0** |
+
+## 라이선스 고지
+
+- 도로 기하·차로 수: © OpenStreetMap contributors. Open Database License(ODbL) 1.0 — https://www.openstreetmap.org/copyright , https://opendatacommons.org/licenses/odbl/1-0/
+- `ocean_ave_osm.json` 과 `ocean_ave_roads.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
+- 고도: U.S. Geological Survey, 3D Elevation Program. USGS 데이터는 미국 퍼블릭 도메인 (https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits).
+- 게임 화면에는 실제 지도 모드에서 "도로: © OpenStreetMap contributors (ODbL) · 고도: USGS 3DEP" 를 오른쪽 위에 표시한다 (Google 로고·크레딧과 겹치지 않게).
+
+## 재생성
+
+```bash
+python3 -I Scripts/Data/build_roads.py fetch   # OSM 원본 다시 받기 (Overpass)
+python3 -I Scripts/Data/build_roads.py build   # 고도 샘플링(캐시 사용) + 가공
+```
+
+## 가공 규칙과 추정값
+- 중심선을 10 m 간격으로 다시 샘플링하고, 각 점의 USGS 지반고를 3점 이동 평균한다.
+- 타원체고 = 정표고 + NOAA NGS GEOID18 지오이드고(-35.756 m, 1550 Ocean Ave 한 점 값을 구간 전체에 적용 — 근사).
+- 폭: OSM `width` 가 없으면 `lanes × 3.5 m` (추정, `width_source` 에 표시). `lanes` 가 없으면 도로 등급별 기본값(추정, `lanes_source`).
+- 교량·입체교차는 따로 처리하지 않는다(이 구간에는 `bridge` 태그 없음).
+- **Google 3D Tiles 에서 어떤 값도 추출하지 않는다** (높이·중심선·충돌 모두).

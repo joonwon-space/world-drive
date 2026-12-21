@@ -135,6 +135,14 @@ FTransform ATestTrackActor::GetStartTransform() const
 	return FTransform(FRotator::ZeroRotator, Local) * GetActorTransform();
 }
 
+void ATestTrackActor::UseAsSafetyFloor(float FloorZ)
+{
+	UseAsInvisibleFlatGround();
+	FVector L = GetActorLocation();
+	L.Z = FloorZ;
+	SetActorLocation(L);
+}
+
 void ATestTrackActor::UseAsInvisibleFlatGround()
 {
 	SetActorHiddenInGame(true);

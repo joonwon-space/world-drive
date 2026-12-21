@@ -51,7 +51,7 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 | `WorldDriveVehicle` | ✅ 있음 | VehicleSystem + VehiclePhysics: `AWorldDriveVehiclePawn`(Chaos), 휠 클래스, 카메라 2종 | Core, ChaosVehicles |
 | `WorldDriveInput` | ✅ 있음 | `FKeyboardVehicleInputSource`, Enhanced Input 액션·매핑(C++ 생성) | Core, EnhancedInput |
 | `WorldDriveWorld` | ✅ 있음 | 자격 증명 로드·마스킹, 월드 소스 선택(`WorldSourceSelection`), 원점 좌표(`FGeoOrigin`), Cesium 제공자(`AWorldDriveCesiumWorld`) | Core, Projects, CesiumRuntime(플러그인 있을 때만, `WITH_CESIUM`) |
-| `WorldDriveRoad` | Phase 2 | 주행용 도로·충돌 (OSM 등 외부 데이터) | Core |
+| `WorldDriveRoad` | ✅ 있음 | RoadSystem: `FRoadNetwork`(OSM+USGS JSON), `ARoadSurfaceActor`(보이지 않는 충돌 띠 메시, 가장 가까운 도로). 좌표 변환은 함수로 받아 Cesium 에 의존하지 않음 | Core, ProceduralMeshComponent, Json |
 | `WorldDriveForceFeedback` | Phase 4 | 차량 상태 → FFB 효과 계산 | Core, SteeringWheel |
 | `WorldDriveUI` | ✅ 있음 | `UWorldDriveHUDWidget` (UMG, 위젯 트리 C++ 생성). 출처 표시는 Phase 2 | Core, UMG |
 | `WorldDriveTelemetry` | Phase 4 | 주행 기록·디버그 그래프 | Core |
@@ -115,7 +115,9 @@ AWorldDriveGameMode
    └─ CesiumIonGoogleTiles:
         ├─ ATestTrackActor::UseAsInvisibleFlatGround (임시 주행면)
         ├─ AWorldDriveCesiumWorld: ACesiumGeoreference + ACesium3DTileset(ion 2275207, 물리 메시 끔)
-        ├─ 차량: 원점, Ocean Ave 방향(315.3°)
+        ├─ ARoadSurfaceActor: OSM + USGS 3DEP 도로 → 보이지 않는 충돌 (GeoToUnreal 로 배치)
+        ├─ 차량: 원점에서 가장 가까운 도로 위, 도로 방향 / R 리셋도 가장 가까운 도로 위
+        ├─ 테스트 트랙: 숨김, 바닥만 60 m 아래 안전 바닥
         └─ OnCesium3DTilesetLoadFailure → OpenLevel(같은 맵, ?WorldSource=Offline&WorldSourceFallbackHttp=코드)
   ```
 - 출처 표시는 Cesium 기본 크레딧 시스템(`ACesiumCreditSystem`)이 화면에 띄운다. 숨기지 않는다. 화면 확인은 유효 토큰 필요(미검증).

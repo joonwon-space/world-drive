@@ -117,6 +117,30 @@ Map Tiles API 정책과 Google Maps Platform 약관 요점:
 ### ⚠️ 미해결 법적 질문
 OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행용으로만 Google 3D Tiles 와 같은 앱에서 쓰는 것이 Google 약관 §3.2.3(e) "non-Google Map" 에 해당하는지는 **미확인**입니다. Map Tiles 정책은 제3자 데이터 오버레이를 허용하는 문구가 있어 해석이 갈립니다. Phase 2 착수 전 약관 원문 재검토가 필요하며, 상업 출시 전에는 법률 검토를 권장합니다.
 
+## 도로 데이터 결정 (2026-12-21)
+
+사용자가 결정을 위임 → Claude 가 라이선스 원문을 확인하고 GPT Astra 6.3(Codex CLI `gpt-6.3-astra`)과 논의. 두 쪽 결론이 같았다.
+
+**채택: OSM 도로 중심선·차로 수(ODbL 1.0) + USGS 3DEP 1 m DEM 고도(퍼블릭 도메인) → 보이지 않는 충돌 전용 주행면.**
+
+| 후보 | 확인한 근거 | 판단 |
+|---|---|---|
+| OSM | ODbL 1.0, 출처 표시 "© OpenStreetMap contributors" / ODbL 명시 (openstreetmap.org/copyright, OSMF FAQ) | 채택. 차로 수 태그가 대부분 있음(35개 중 31개), Phase 5 내비·교통으로 확장 가능 |
+| TIGER/Line | 기술문서 1.2절 "Copyright protection is not available for any work of the United States Government (Title 17 U.S.C., Section 105)", 출처로 Census Bureau 표기 요청 (TGRSHP2026 Ch.1) | 라이선스 부담은 더 작지만 형상 정밀도 낮고 차로 정보 없음. Google 쟁점은 동일하게 남음 → 대안으로 보류 |
+| Santa Monica / LA County | 라이선스 미확인, CAMS 메타데이터에 "routing·network analysis 용도 아님" 문구 | 사용 안 함 |
+| USGS 3DEP | "USGS-authored or produced data … U.S. Public Domain" (usgs.gov copyrights-and-credits) | 고도에 채택. 1 m 는 격자 간격이며 수직 정확도 아님 |
+
+**Google 약관과의 관계 (리스크 중간, 미해결)**
+- Google Maps Platform 약관 §3.2.3(e) 는 "non-Google Map 과 함께 또는 근처에서" 핵심 서비스를 쓰지 못하게 한다. "near" 정의는 없다.
+- Map Tiles API 정책은 제3자(비 Google) 지리 데이터 오버레이의 출처 표시 방법과, Google 에서 추출·트레이싱하지 않은 자체 3D 객체 오버레이를 허용하는 문구가 있다. 하이브리드 장면은 어느 부분이 Google 인지 UI 출처로 밝혀야 한다.
+- 화면에 그리지 않는 충돌용 OSM 기하가 "non-Google Map" 인지에 대한 공식 해석은 **미확인**. TIGER 로 바꿔도 같은 쟁점.
+- 리스크를 줄이는 설계(적용함): 도로를 화면에 그리지 않음 / Google 타일 물리 메시 끔 / Google 표면에 레이캐스트로 높이 맞추지 않음 / Google 화면을 보고 도로를 손으로 보정하지 않음 / 우리 데이터 출처를 별도로 표시하고 Google 크레딧을 가리지 않음.
+- **외부 플레이테스트·배포 전에 Cesium(및 필요 시 Google)에 서면 확인을 받는다.** 상업화 전 법률 검토 권장.
+
+**ODbL 의무**
+- 공개 저장소에 OSM 원본·가공 데이터를 넣었으므로 그 데이터는 ODbL 로 제공한다 (`Data/Roads/README.md` 고지). 게임 코드 라이선스와 별개.
+- 게임 배포 시: 화면/크레딧에 OSM 출처, 요청 시 파생 데이터베이스(`ocean_ave_roads.json` 와 생성 스크립트)를 ODbL 로 제공. 쿠킹된 메시가 Produced Work 인지 Derivative Database 인지 확정 해석은 미확인 → 보수적으로 데이터 공개 유지.
+
 ## 차량 에셋 (Phase 1)
 
 - 사용: 엔진 설치본의 `Templates/TemplateResources/Standard/Vehicles/Content/SportsCar` (Epic Vehicle 템플릿 리소스).
@@ -133,6 +157,7 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | 시작 시 `LogClass: Error: EnumProperty FCesiumMetadataPropertyStatisticValue::Semantic is not initialized properly` | Cesium v2.32.0 플러그인 자체 | 테스트 결과와 무관. 플러그인 쪽 문제 |
 | 잘못된 토큰일 때 Cesium 자체 로그(`LogCesium`)에 요청 URL 이 `access_token=` 원문과 함께 남음 | Cesium 플러그인 동작 | 우리 로그·화면 메시지는 `RedactSecrets` 로 가림. `Saved/Logs` 는 커밋 안 됨. 로그 파일을 공유할 때 주의 |
 | 프로젝트 `Plugins/` 에 둔 Cesium 이 Xcode 27.3 에서 컴파일 실패 | 위 "Cesium 설치 방식" | 엔진 Marketplace 폴더에 설치 |
+| 실제 지도 모드에서 Ocean Ave 도로 밖으로 나가면 주행면이 없음 | 도로 35개만 충돌 있음 | 원점 60 m 아래 안전 바닥(숨긴 테스트 트랙)이 받음. R 키로 가장 가까운 도로 위 복귀 |
 | `AccelerateAndBrake` 간헐 실패: 액셀 입력 중에도 rpm 900·속도 0, 차체가 Z 19.5→17 cm 로 천천히 가라앉음 (서스펜션 시뮬레이션이 안 도는 것처럼 보임) | 2026-12-21 Cesium 설치 직후 약 16회 중 2회. 이후 12회 연속 통과로 재현 안 됨. Cesium 과의 관련 여부 미확인 | **원인 미확인.** 테스트 샘플 로그에 `스로틀 x(Chaos y)` 를 추가했다. 다시 실패하면 입력 전달 문제인지 Chaos 시뮬레이션 문제인지 구분할 수 있다. 게임에서도 생길 수 있는 문제로 보고 추적한다 |
 | Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
 | 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |

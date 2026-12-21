@@ -219,6 +219,15 @@ void AWorldDriveVehiclePawn::SetCameraMode(EWorldDriveCameraMode NewMode)
 	ChaseCamera->SetActive(!bDriver);
 }
 
+void AWorldDriveVehiclePawn::ResetVehicleTo(const FTransform& Target)
+{
+	UE_LOG(LogWorldDrive, Display, TEXT("차량 리셋: %s → %s"), *GetActorLocation().ToCompactString(), *Target.GetLocation().ToCompactString());
+	const FRotator Rotation(0.0f, Target.Rotator().Yaw, 0.0f);
+	SetActorTransform(FTransform(Rotation, Target.GetLocation()), false, nullptr, ETeleportType::TeleportPhysics);
+	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
+	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+}
+
 void AWorldDriveVehiclePawn::ResetVehicle()
 {
 	UE_LOG(LogWorldDrive, Display, TEXT("차량 리셋 요청: 위치 %s 회전 %s"), *GetActorLocation().ToCompactString(), *GetActorRotation().ToCompactString());

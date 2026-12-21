@@ -22,6 +22,8 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) FString WheelStatus;
 	UPROPERTY(BlueprintReadOnly) FString CameraName;
 	UPROPERTY(BlueprintReadOnly) bool bVehicleReady = false;
+	/** 우리가 쓰는 데이터의 출처 표시 (예: OSM ODbL). 비어 있으면 표시 안 함. Google 로고와 겹치지 않게 오른쪽 위에 둔다. */
+	UPROPERTY(BlueprintReadOnly) FString DataAttribution;
 };
 
 /**
@@ -49,6 +51,7 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
 	UPROPERTY() TObjectPtr<UTextBlock> InfoText;
 	UPROPERTY() TObjectPtr<UTextBlock> WarningText;
+	UPROPERTY() TObjectPtr<UTextBlock> AttributionText;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;

@@ -70,9 +70,14 @@
    - [x] 오류 메시지의 토큰 가림 — `WorldDrive.World.RedactSecrets`
    - [x] 정상 토큰으로 타일 표시·출처 표시 — `./Scripts/mac-capture.sh cesium` 스크린샷 (macOS, 2026-12-21). Ocean Ave 위 차량, 하단에 Cesium ion·Google Maps·Data attribution 표시 확인
 4. [x] Ocean Avenue 원점 좌표 — 1550 Ocean Ave, TIGER + USGS 3DEP + NGS GEOID18 (DEVELOPMENT.md "원점 좌표"). 스크린샷에서 차량이 타일 도로면에 눈에 띄는 단차 없이 놓이고 진행 방향이 도로와 일치(눈으로 확인, 수치 측정은 안 함)
-5. [ ] 🔒 도로 데이터: Google 약관 §3.2.3(e) 해석 확인 후 OSM(ODbL)/TIGER 사용 여부 결정
-6. [ ] 주행용 도로·충돌 생성, 3D 타일과 정렬
-   - 임시: Cesium 모드에서는 테스트 트랙 바닥(Z=0 평면)을 숨긴 채 충돌만 남겨 주행면으로 쓴다. 실제 지형과 높이가 맞지 않는다
+5. [x] 도로 데이터 결정 (2026-12-21, 사용자 위임 → Claude 와 GPT Astra 6.3 논의): **OSM 도로 중심선(ODbL) + USGS 3DEP 고도(퍼블릭 도메인)**. 근거·리스크는 DEVELOPMENT.md "도로 데이터 결정"
+6. [x] 주행용 도로·충돌 생성 — `WorldDriveRoad` 모듈, Ocean Ave 35개 구간 약 3.4 km, 화면에 그리지 않는 충돌 전용
+   - [x] 충돌 표면: 중심점 442/442 적중, 높이 오차 ≤ 2.2 cm — `WorldDrive.Functional.Road.OceanAveSurfaceAndDrive`
+   - [x] 실제 주행: 생성된 노면 위 약 300 m 키보드식 주행, 중심선 최대 이탈 0.5 m, 전복 없음 — 같은 테스트
+   - [x] 실제 지도 모드에서 차량이 도로 위에 놓이고, 출처 표시(OSM·USGS 오른쪽 위 / Google·Cesium 왼쪽 아래) 화면 확인 — `mac-capture.sh cesium`
+   - [ ] 타일 노면과의 높이 차이 수치 측정 — Google 타일에서 값을 뽑을 수 없으므로 눈으로만 확인 (허용 오차 정의 미정)
+   - [ ] 차량을 오른쪽 차로에 놓기 (지금은 OSM 중심선 = 왕복 도로 가운데)
+   - [ ] 교차 도로(Ocean Ave 외) 미포함
 
 완료 조건
 - Cesium for Unreal (5.8 지원 버전) 설치, 지오레퍼런스를 Ocean Avenue 부근에 설정
@@ -84,7 +89,7 @@
 테스트 항목
 - 키 없음/잘못된 키/정상 키 세 경우 실행 — 모두 ✅ (macOS). 정상 키는 정지 상태 스크린샷까지만, 주행은 미검증
 - 출처 표시가 항상 보이는지 스크린샷 확인
-- 도로 이탈 없이 Ocean Avenue 지정 구간 주행
+- 도로 이탈 없이 Ocean Avenue 지정 구간 주행 — 자동화 테스트 ✅ (300 m), 사람이 직접 주행 ⏳
 
 ## Phase 3 — Logitech G29 입력 지원 (⏳ 플랫폼 공통 부분 완료, Windows 실기기 필요)
 
