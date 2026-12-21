@@ -8,6 +8,171 @@
 4. **장치 없음이 정상**: G29 가 없어도 게임은 키보드로 정상 동작한다. 없는 장치를 있는 것처럼 꾸미지 않는다.
 5. **표시용 지도와 주행용 도로 분리**: 화면의 도시(Cesium/Google 3D Tiles)와 차량이 달리는 도로·충돌은 별도 데이터로 관리한다.
 
+## 한눈에 보기 (2026-12-22 결산, 커밋 `ce88832`)
+
+아래 다이어그램은 **실제로 존재하는 코드만** 그렸다. 계획만 있고 코드가 없는 것은 뒤쪽 "미착수 시스템" 에 따로 모았다.
+
+### 디렉터리 구조
+
+```
+world-drive/
+├─ WorldDrive.uproject          모듈 8개, 플러그인 6개(Cesium 은 Optional)
+├─ Source/
+│  ├─ WorldDriveCore/           입력 규약, 인터페이스 2개, 정규화 수학 (외부 의존 없음)
+│  ├─ WorldDriveInput/          키보드 입력 소스, Enhanced Input 액션(C++ 생성)
+│  ├─ WorldDriveSteeringWheel/  휠 장치 추상화(현재 "없음" 백엔드뿐), 보정, 휠 입력 소스
+│  ├─ WorldDriveVehicle/        Chaos 차량 Pawn, 휠 클래스, 카메라 2종
+│  ├─ WorldDriveRoad/           도로 JSON 로드, 보이지 않는 충돌 띠 메시, 차로 계산
+│  ├─ WorldDriveWorld/          자격 증명, 월드 소스 선택, 원점 좌표, Cesium 래퍼
+│  ├─ WorldDriveUI/             HUD (UMG, C++ 위젯 트리)
+│  └─ WorldDrive/               게임 모듈: GameMode, PlayerController, 테스트 트랙, 기능 테스트
+├─ Content/
+│  ├─ Maps/TestTrack.umap       유일한 맵 (LFS). 실제 지도 모드도 이 맵 위에서 뜬다
+│  ├─ WorldData/Roads/          주행용 도로 JSON (ODbL)
+│  └─ Vehicles/                 엔진 템플릿 차량 (저장소 미포함, 스크립트로 복사)
+├─ Data/Roads/                  OSM 원본·USGS 고도 캐시 (ODbL 고지)
+├─ Scripts/                     mac-*.sh, win-*.bat(미검증), Data/build_roads.py, Editor/맵 생성
+└─ Config/                      Default*.ini, Secrets.ini(ignore), Secrets.ini.example
+```
+
+### 모듈 의존성
+
+```mermaid
+graph TD
+    Game[WorldDrive<br/>GameMode · PlayerController · TestTrack · 기능 테스트]
+    Core[WorldDriveCore<br/>FVehicleControlInput · IVehicleInputSource · IVehicleControllable]
+    Input[WorldDriveInput<br/>키보드 소스 · 입력 액션]
+    Wheel[WorldDriveSteeringWheel<br/>ISteeringWheelDevice · 보정 · 휠 소스]
+    Vehicle[WorldDriveVehicle<br/>AWorldDriveVehiclePawn]
+    Road[WorldDriveRoad<br/>FRoadNetwork · ARoadSurfaceActor]
+    World[WorldDriveWorld<br/>자격 증명 · 월드 소스 · AWorldDriveCesiumWorld]
+    UI[WorldDriveUI<br/>UWorldDriveHUDWidget]
+    Chaos[(ChaosVehicles)]
+    Cesium[(CesiumRuntime<br/>있을 때만)]
+    EI[(EnhancedInput)]
+    PMC[(ProceduralMeshComponent)]
+
+    Game --> Input & Wheel & Vehicle & Road & World & UI
+    Input --> Core
+    Wheel --> Core
+    Vehicle --> Core
+    UI --> Core
+    Road --> Core
+    World --> Core
+    Input --> EI
+    Vehicle --> Chaos
+    Road --> PMC
+    World -.WITH_CESIUM.-> Cesium
+```
+
+하위 모듈끼리는 서로 모른다(도로는 Cesium 을 모르고 좌표 변환 함수를 받는다). 조립은 게임 모듈만 한다.
+
+### 핵심 클래스
+
+| 클래스 | 파일 | 역할 |
+|---|---|---|
+| `FVehicleControlInput` | `WorldDriveCore/Public/VehicleControlInput.h` | 모든 장치가 차량에 넘기는 값 (조향·페달·핸드브레이크·주행 방향) |
+| `IVehicleInputSource` / `IVehicleControllable` | `WorldDriveCore/Public/VehicleInputSource.h` | 장치 쪽 / 차량 쪽 인터페이스 |
+| `FKeyboardVehicleInputSource` | `WorldDriveInput/` | 키 눌림 → 서서히 오르내리는 페달·조향 값 |
+| `ISteeringWheelDevice` | `WorldDriveSteeringWheel/Public/SteeringWheelDevice.h` | 플랫폼 휠 백엔드 추상화. **입력 전용(출력 없음)** |
+| `FSteeringWheelCalibration`, `FSteeringWheelInputSource` | `WorldDriveSteeringWheel/` | 원시 값 정규화·저장, D/R 선택 보관 |
+| `AWorldDriveVehiclePawn` | `WorldDriveVehicle/` | Chaos 차량, 물리 값(하드코딩), 카메라, 리셋, D/R 기어 전환 |
+| `AWorldDrivePlayerController` | `WorldDrive/` | 매 프레임 장치 Poll → 활성 소스 선택 → 차량 적용 → HUD |
+| `AWorldDriveGameMode` | `WorldDrive/` | 월드 소스 결정, Cesium·도로 스폰, 실패 시 오프라인 재시작 |
+| `ATestTrackActor` | `WorldDrive/` | 테스트 트랙 절차 생성. 실제 지도 모드에서는 안전 바닥으로 재사용 |
+| `FMapServiceCredentials`, `WorldSourceSelection` | `WorldDriveWorld/` | 토큰 로드·가림, 어느 월드로 뜰지 결정(순수 함수) |
+| `AWorldDriveCesiumWorld` | `WorldDriveWorld/` | 지오레퍼런스·Google 타일셋 스폰, 로드 실패 감지, 좌표 변환 |
+| `FRoadNetwork`, `RoadLane`, `RoadMesh` | `WorldDriveRoad/` | 도로 JSON, 차로 오프셋, 띠 메시 생성 |
+| `ARoadSurfaceActor` | `WorldDriveRoad/` | 보이지 않는 충돌면, 가장 가까운 도로·오른쪽 차로 찾기 |
+| `UWorldDriveHUDWidget` | `WorldDriveUI/` | 속도·기어·입력 표시 |
+
+### 입력 → 물리 연산
+
+```mermaid
+sequenceDiagram
+    participant K as 키보드 (Enhanced Input)
+    participant W as ISteeringWheelDevice (현재 없음/가짜)
+    participant PC as AWorldDrivePlayerController
+    participant V as AWorldDriveVehiclePawn
+    participant C as Chaos 차량 (물리 스레드)
+    Note over PC: PlayerTick (매 프레임)
+    K->>PC: Started/Completed → 키보드 소스에 눌림 상태
+    PC->>W: WheelSource.Poll → 원시 값 → 보정 → 0~1 / -1~1
+    PC->>PC: KeyboardSource.Poll (램프·복귀)
+    PC->>PC: SelectActiveSource {휠, 키보드} — 휠이 쓸 수 있으면 휠
+    PC->>V: ApplyControlInput(FVehicleControlInput)
+    V->>V: Normalized(), 주행 방향 처리 (Arcade ↔ D/R, 전환 대기 시 스로틀 차단)
+    V->>C: SetSteering/Throttle/Brake/Handbrake, 필요 시 SetTargetGear
+    C-->>V: 속도·기어·rpm·휠 접촉
+    V-->>PC: 상태 조회
+    PC->>PC: HUD 갱신
+```
+
+### 게임 시작 → 운전
+
+```mermaid
+flowchart TD
+    A[맵 TestTrack 열림] --> B[GameMode::InitGame<br/>토큰 로드 · 월드 소스 결정]
+    B -->|옵션 WorldSource=Offline<br/>또는 토큰·플러그인 없음| T[테스트 트랙 시작점에 차량]
+    B -->|ion 토큰 + Cesium 있음| C[BeginPlay: StartCesiumWorld]
+    C --> C1[테스트 트랙 숨김 → 60 m 아래 안전 바닥]
+    C1 --> C2[지오레퍼런스: 1550 Ocean Ave]
+    C2 --> C3[Google 3D 타일셋 요청<br/>충돌 메시 생성 끔]
+    C3 --> C4[도로 JSON 로드 → 보이지 않는 충돌면]
+    C4 --> C5[차량을 가장 가까운 도로의 오른쪽 차로로]
+    C3 -.로드 실패 HTTP 401 등.-> F[같은 맵을 WorldSource=Offline 으로 다시 열기]
+    F --> T
+    T --> D[PlayerController: 입력 장치 준비 · HUD]
+    C5 --> D
+    D --> E[운전]
+```
+
+### 지도 데이터: 만들 때와 실행할 때
+
+```mermaid
+flowchart LR
+    subgraph prep [데이터 준비 - 사람이 실행]
+        OSM[Overpass API<br/>OSM 도로] --> BR[Scripts/Data/build_roads.py]
+        USGS[USGS 3DEP<br/>고도] --> BR
+        BR --> RAW[Data/Roads/*.json<br/>원본·캐시]
+        BR --> JSON[Content/WorldData/Roads/<br/>ocean_ave_roads.json]
+    end
+    subgraph run [런타임]
+        ION[Cesium ion<br/>자산 2275207] -->|스트리밍| TILES[Google 3D 타일<br/>화면 표시만]
+        JSON --> RS[ARoadSurfaceActor<br/>충돌만, 안 보임]
+        GEO[지오레퍼런스] --> TILES
+        GEO -->|GeoToUnreal| RS
+        RS --> CAR[차량이 달리는 면]
+        TILES --> SCREEN[화면]
+    end
+```
+
+**핵심 구조**: 화면에 보이는 것(Google 타일)과 차가 밟는 것(OSM 도로면)은 지오레퍼런스 좌표로만 연결된다. 서로의 형상을 참조하지 않는다 — 라이선스 때문에 의도한 분리이고, 동시에 "화면과 주행면이 어긋날 수 있다" 는 가장 큰 약점이다.
+
+### 외부 서비스와 내부 시스템
+
+| 외부 | 언제 | 내부 접점 | 없으면 |
+|---|---|---|---|
+| Cesium ion → Google 3D Tiles | 런타임 | `AWorldDriveCesiumWorld::SpawnGoogleTiles` | 테스트 트랙으로 대체 |
+| Overpass(OSM), USGS 3DEP | 데이터 만들 때만 | `build_roads.py` | 저장소의 JSON 을 그대로 씀 |
+| Logitech SDK / GameInput | (미구현) | `SteeringWheel::CreatePlatformDevice` | "없음" 백엔드 → 키보드 |
+
+## 확장성 평가 (2026-12-22)
+
+| 확장 방향 | 지금 구조로 가능한가 | 이유 | 필요한 것 |
+|---|---|---|---|
+| G29 입력 | 🟢 거의 그대로 | 장치 추상화·보정·폴백·주행 방향이 이미 있고 가짜 장치로 검증됨 | Windows 백엔드 구현 |
+| 포스 피드백 | 🟡 인터페이스 확장 필요 | `ISteeringWheelDevice` 에 출력 함수가 없다. 차량 → 휠 방향 경로 없음 | 장치 출력 API, FFB 계산 모듈 |
+| 수동변속·클러치·패들 | 🟡 | 입력 규약에 Clutch 는 있으나 차량이 무시. 기어 단수 입력 필드 없음. Chaos 자동변속 한계 | 입력 규약에 기어 요청 추가, 변속 직접 제어 |
+| 차량 여러 종 | 🔴 | 물리 값이 Pawn 생성자에 하드코딩, 차량 클래스 1개 | 데이터 에셋화 |
+| 대규모 오픈월드 | 🔴 | 맵 1개, 원점 1개 고정, 도로 전부 한 번에 로드, 한 길 전용 파이프라인, 선형 탐색 | 도로 타일 분할·스트리밍, 지역 설정, 교차로 면 |
+| AI 교통 차량 | 🔴 | 차로 수준 그래프가 없다(중심선 + 차로 수뿐). `IVehicleControllable` 은 AI 가 그대로 쓸 수 있어 차량 쪽은 준비됨 | 차로 그래프, 교차로 연결, 신호 |
+| 내비게이션 | 🔴 | 도로가 서로 연결된 그래프가 아니라 독립된 선 58개 | 위와 같음 |
+| 멀티플레이 | 🔴 | 고려한 적 없음. 입력이 PlayerController 틱에서 로컬로 적용, 복제·권한 코드 0. 월드 구성이 GameMode(서버 전용)에 있음 | 처음부터 설계. Chaos 차량 네트워크 예측 조사 |
+| 다른 도시 | 🔴 | 원점·파일명·주 도로 이름이 코드와 스크립트에 고정 | 지역 설정 파일 |
+
+**요약**: 입력 → 차량 쪽은 경계가 분명해 G29·FFB·AI 운전자를 붙이기 좋다. 월드·도로 쪽은 "Ocean Ave 를 띄우는 데 필요한 만큼" 만 만들어져 있어, 범위를 넓힐 때 리팩토링이 아니라 새 설계가 필요하다.
+
 ## 입력 흐름
 
 ```
@@ -60,7 +225,9 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 
 모듈 표의 "Phase N" 은 아직 존재하지 않는다는 뜻이다.
 
-## 15개 시스템과 모듈 매핑
+## 15개 시스템과 모듈 매핑 (초기 계획 — 대부분 미착수)
+
+> 2026-12-22: 아래 표는 프로젝트 시작 때 세운 계획이다. **"있음" 표시가 없는 인터페이스(`IForceFeedbackOutput`, `IWorldStreamingProvider`, `IRoadNetworkSource`)와 모듈(`WorldDriveForceFeedback`, `WorldDriveTelemetry`)은 코드에 존재하지 않는다.** 월드 구성은 지금 `AWorldDriveGameMode` 가 직접 한다.
 
 | 시스템 | 담당 모듈 | 핵심 인터페이스(예정 포함) | 시작 Phase |
 |---|---|---|---|
@@ -114,13 +281,13 @@ AWorldDriveGameMode
   AWorldDriveGameMode::InitGame  ─ WorldSourceSelection::Choose (옵션 ?WorldSource=Offline 이면 강제 오프라인)
    ├─ OfflineTestTrack: ATestTrackActor 시작점에 차량
    └─ CesiumIonGoogleTiles:
-        ├─ ATestTrackActor::UseAsInvisibleFlatGround (임시 주행면)
+        ├─ ATestTrackActor::UseAsSafetyFloor (숨기고 60 m 아래 안전 바닥으로)
         ├─ AWorldDriveCesiumWorld: ACesiumGeoreference + ACesium3DTileset(ion 2275207, 물리 메시 끔)
         ├─ ARoadSurfaceActor: OSM + USGS 3DEP 도로 → 보이지 않는 충돌 (GeoToUnreal 로 배치)
         ├─ 차량: 원점에서 가장 가까운 도로 위, 도로 방향 / R 리셋도 가장 가까운 도로 위
         ├─ 테스트 트랙: 숨김, 바닥만 60 m 아래 안전 바닥
         └─ OnCesium3DTilesetLoadFailure → OpenLevel(같은 맵, ?WorldSource=Offline&WorldSourceFallbackHttp=코드)
   ```
-- 출처 표시는 Cesium 기본 크레딧 시스템(`ACesiumCreditSystem`)이 화면에 띄운다. 숨기지 않는다. 화면 확인은 유효 토큰 필요(미검증).
+- 출처 표시는 Cesium 기본 크레딧 시스템(`ACesiumCreditSystem`)이 화면에 띄운다. 숨기지 않는다. 화면 확인됨 (2026-12-21, 2026-12-22 `mac-capture.sh cesium`: 왼쪽 아래 Cesium ion·Google Maps, 오른쪽 위 OSM·USGS).
 - 차량은 Google 타일 메시와 충돌하지 않는다. 주행 표면은 RoadSystem 이 만든 별도 메시/콜리전이다.
 - API 키가 없을 때는 WorldStreaming 이 "오프라인 테스트 트랙" 제공자로 대체된다(Phase 1 맵).

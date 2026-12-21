@@ -1,0 +1,174 @@
+# SESSION_HANDOFF — 다음 개발 세션 인수인계
+
+이 문서 하나로 이어서 작업할 수 있게 썼다. 읽는 순서: **이 문서 → [CLAUDE.md](CLAUDE.md)(규칙) → [PROJECT_STATUS.md](PROJECT_STATUS.md)(현황) → [TASKS.md](TASKS.md)(할 일)**.
+오래 유지되는 함정 목록과 사용자 선호는 [HANDOFF.md](HANDOFF.md), 증상별 대응은 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+## 1. 마지막 작업
+
+| 항목 | 값 |
+|---|---|
+| 일시 | 2026-12-22 |
+| 한 일 | **중간 결산** — 신규 개발 없이 저장소 전체를 조사하고 문서를 정리 |
+| 브랜치 | `main` (= `origin/main`) |
+| 마지막 커밋 | `ce88832` Phase 4: 중립 타력 측정, 엔진 브레이크 0.2 → 0.03 |
+| 저장소 | https://github.com/joonwon-space/world-drive |
+| 로컬 경로 | `/Users/joonwonlee/Documents/sources-joonwon/world-drive` |
+
+결산 문서는 사용자 확인 뒤 커밋·푸시했다 (소스코드·스크립트·설정·에셋 변경 없음).
+
+## 2. 최근 완료한 작업 (커밋 순)
+
+| 커밋 | 내용 |
+|---|---|
+| `ce88832` | 중립 타력 측정(`PhysicsBaseline` C), 엔진 브레이크 0.2 → 0.03 — 페달 뗌 감속 0.25 g → 0.06 g |
+| `6b37f48` | 휠은 브레이크로 후진하지 않고 주행 방향 D/R 선택 (키보드 F). `FVehicleControlInput::Direction` |
+| `8dcf141` | 물리 기준선 측정, 테스트를 월드 시간 기준으로 교정, `mac-test.sh` 고정 1/60 s |
+| `f1b5a6e` | 교차 도로 23조각 추가 (교차점에서 150 m), 이음매 테스트 |
+| `7fa71ba` / `33b6034` | 시작·리셋 시 오른쪽 차로 배치, 우회전 전용 차로 건너뜀 |
+| 그 이전 (12-21) | 프로젝트 골격, 테스트 트랙·차량·키보드·HUD, Cesium 실제 지도, 휠 보정·폴백, Ocean Ave 도로면 |
+
+## 3. 현재 작업 중인 내용
+**진행 중인 코드 작업은 없다.** 마지막 커밋에서 깨끗하게 끝났다. 결산 문서만 미커밋.
+
+## 4. 마지막으로 정상 동작을 확인한 상태 (2026-12-22, macOS, `ce88832`)
+
+| 확인 | 결과 |
+|---|---|
+| `./Scripts/mac-build.sh` | 성공 |
+| `./Scripts/mac-test.sh` | 36개 Success, 실패 0 |
+| `./Scripts/mac-world-source-check.sh invalid` | 401 → 테스트 트랙 대체 동작 |
+| `./Scripts/mac-capture.sh` / `... cesium` | 테스트 트랙·실제 지도 스크린샷 각 2장 (`Saved/Screenshots/WorldDrive/`) |
+
+기준 수치(`PhysicsBaseline`, 고정 1/60 s): 0→50 km/h 4.28 s, 0→100 km/h 9.15 s(135 m), 50 km/h 에서 페달 뗌 0.06 g, 중립 0.05 g.
+
+**한 번도 확인하지 않은 것**: Windows 전부, 패키징, 사람의 직접 주행, G29 실기기, 성능.
+
+## 5. 미해결 문제 (우선순위 순)
+
+1. Windows 에서 빌드·실행한 적 없음 — TD-01
+2. 사람이 운전해 본 적 없음 — TD-02
+3. 실제 지도에서 차량이 주행 차로가 아닌 자전거 표시 칸에 놓여 보임 (결산일 스크린샷, 원인 미확인) — S-06
+4. 도로 높이에서 Google 사진측량 타일이 뭉개져 보임 — 사용자 수용 여부 결정 필요
+5. G29 백엔드 없음, 휠 인터페이스가 입력 전용 — TD-05
+6. RX 590 성능 측정 0, 그래픽 설정 없음 — TD-06
+7. `win-test.bat` 에 고정 시간 간격 인자 없음 — TD-03
+8. 아주 높은 FPS 에서 액셀 무반응 가능 — TD-04
+9. 50 km/h 정속에서도 1단 3800 rpm — TD-10
+10. 주행 가능 범위가 Ocean Ave + 150 m, 교차로 면 없음 — TD-11~13
+
+전체 목록: [TECH_DEBT.md](TECH_DEBT.md) 25개, [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+## 6. 시도했지만 실패한 접근 (다시 하지 말 것)
+
+| 시도 | 결과 |
+|---|---|
+| `p.Vehicle.DisableVehicleSleep=1` 로 액셀 무반응 해결 | 오래 쉰 차량이 항상 멈추게 됨 → 되돌림 |
+| `p.Vehicle.DisableConstraintSuspension=1` | 효과 없음 |
+| 순간이동 뒤 `ResetVehicle()` 호출로 무반응 해결 | 효과 없음 |
+| 테스트에서 `FEngineWaitLatentCommand`(실제 시간) 로 기다리기 | 헤드리스에서 월드 시간이 2.7배 → 측정값이 전부 틀림 |
+| 헤드리스 실행에 `t.MaxFPS` | 프레임 0 에서 멈춤 |
+| 교차 도로를 주 도로 안쪽으로 더 깎아 넣기 | Ocean Ave 차로 쪽 턱이 오히려 커짐 |
+| 교차 도로 모서리를 제한 없이 줄이기 | 다른 조각과 겹침 |
+| 달리는 중 중립 넣기 (`SetTargetGear(0)`) 를 키를 뗀 직후 호출 | 스로틀이 남은 프레임이라 Chaos 가 1단으로 되돌림 → 스로틀 0 뒤에 호출 |
+| D/R 전환 조건에 "스로틀 해제" 포함 | 키보드로 후진한 뒤 휠을 연결해 액셀을 밟으면 영영 전환 안 됨 → 제거 |
+| Cesium 을 프로젝트 `Plugins/` 에 설치 | Xcode 27.3 에서 컴파일 실패 → 엔진 폴더에 설치 |
+| Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기기 | 물리 바디가 안 따라와 영구 불일치 |
+| "1단에 머물러서 감속이 크다" 가설 | 틀림. 엔진 브레이크는 기어와 무관한 바퀴 제동 토크 |
+
+## 7. 중요한 기술적 결정과 이유
+
+| 결정 | 이유 |
+|---|---|
+| 엔진: Unreal 5.8 C++ (최초 기획은 Unity 6) | **이유가 저장소에 기록돼 있지 않다.** 첫 커밋부터 UE. 유지 여부는 PROJECT_STATUS.md 9장 4번 |
+| 표시용 지도와 주행용 도로를 분리 | Google 약관: 3D Tiles 에서 추출·충돌 생성 금지 |
+| 주행용 도로 = OSM(ODbL) + USGS 3DEP(퍼블릭 도메인), 화면에 그리지 않음 | 라이선스 확인 가능한 조합. Google §3.2.3(e) 리스크를 줄이려 비가시 |
+| Google 타일은 Cesium ion(Community 무료) 경유, 직접 키 미구현 | 결제 계정 불필요. 개인·비상업 한정 |
+| Cesium 기본 캐시 허용, 별도 저장·사전 다운로드 금지 | 사용자 결정 2026-12-21 |
+| `mac-test.sh` 는 항상 `?WorldSource=Offline` (실제 지도 접속은 `mac-capture.sh cesium` 등 명시할 때만) | Google 무료 한도(월 1,000 루트 요청) 보호 |
+| 테스트는 고정 1/60 s + 월드 시간 대기 | 헤드리스 기본 dt 0.0005 s 가 차량을 멈추게 하고 측정을 틀리게 함 |
+| 휠은 브레이크로 후진하지 않음 (D/R 선택), 키보드는 S 유지 후진 | 사용자 위임 → 실제 차 조작에 맞춤. 키보드는 키가 적어 아케이드식 유지 |
+| 엔진 브레이크 0.03 | 0.2 는 페달만 떼도 0.25 g. 목표 0.03~0.06 g 는 설계 목표(실측 아님). **사람 확인 전** |
+| 차량 에셋·Cesium·Logitech SDK 는 저장소에 넣지 않음 | 재배포 조건 미확인 / 용량 |
+| 장치·토큰·플러그인이 없으면 "없음" 을 보고하고 테스트 트랙으로 | 가짜 동작 금지 (CLAUDE.md 정직성 규칙) |
+
+## 8. 다음 작업 시작 지점
+
+**순서**: 사용자 주행(S-01) → 그 결과로 S-06(차로 배치)·값 조정 → Windows PC 가 있으면 S-02.
+
+Mac 만 있을 때 다음 세션에서 바로 할 수 있는 것:
+1. S-01 결과가 있으면 그 "고칠 것" 부터.
+2. **S-06** 차로 배치 조사 — 시작 파일 `Scripts/Data/build_roads.py`(폭·차로 추정, `LANE_WIDTH_M`, `DEFAULT_LANES`), `Source/WorldDriveRoad/Private/RoadSurfaceActor.cpp` `FindRightLaneResetPoint`, `RoadNetwork.cpp` `ResetLaneOffsetCm`. OSM 태그 근거로만 보정한다(Google 화면을 보고 손으로 맞추지 않는다).
+3. **M-01** 휠 인터페이스 확장 — `Source/WorldDriveSteeringWheel/Public/SteeringWheelDevice.h`, `FakeSteeringWheelDevice.h`, `SteeringWheelCalibration.h/.cpp`, `Source/WorldDrive/Private/WorldDrivePlayerController.cpp`.
+
+Windows PC 가 있을 때: [BUILD_WINDOWS.md](BUILD_WINDOWS.md) "Windows 첫 실행 체크리스트" 1번부터.
+
+## 9. 다음에 읽어야 할 핵심 파일
+
+| 목적 | 파일 |
+|---|---|
+| 규칙 | `CLAUDE.md` |
+| 현황·수치 | `PROJECT_STATUS.md` |
+| 구조 | `ARCHITECTURE.md` ("한눈에 보기") |
+| 입력 → 차량 | `Source/WorldDriveCore/Public/VehicleControlInput.h`, `VehicleInputSource.h`, `Source/WorldDrive/Private/WorldDrivePlayerController.cpp`, `Source/WorldDriveVehicle/Private/WorldDriveVehiclePawn.cpp` |
+| 월드 구성 | `Source/WorldDrive/Private/WorldDriveGameMode.cpp`, `Source/WorldDriveWorld/Private/WorldDriveCesiumWorld.cpp` |
+| 도로 | `Scripts/Data/build_roads.py`, `Source/WorldDriveRoad/Private/RoadNetwork.cpp`, `RoadSurfaceActor.cpp` |
+| 테스트 도우미 | `Source/WorldDrive/Private/Tests/DriveTestUtils.h` (월드 시간 대기, 가상 키보드, 차량 배치) |
+| 물리 측정 | `Source/WorldDrive/Private/Tests/PhysicsBaselineTests.cpp` |
+
+## 10. 실행·테스트 명령
+
+```bash
+cd /Users/joonwonlee/Documents/sources-joonwon/world-drive
+./Scripts/mac-build.sh                 # 기대: Result: Succeeded
+./Scripts/mac-test.sh                  # 기대: 36개 Success, 종료 코드 0 (2~3분, 오프라인)
+./Scripts/mac-test.sh WorldDrive.Functional.TestTrack.PhysicsBaseline   # 테스트 하나만
+./Scripts/mac-capture.sh               # 테스트 트랙 스크린샷 (Saved/Screenshots/WorldDrive 를 비우고 다시 만든다)
+./Scripts/mac-capture.sh cesium        # 실제 지도 스크린샷 — Google 루트 요청 1회 사용, 필요할 때만
+./Scripts/mac-world-source-check.sh invalid   # 잘못된 토큰 → 테스트 트랙 대체 확인 (Google 요청 없음)
+python3 Scripts/Data/build_roads.py    # 도로 데이터 다시 만들기 (Overpass·USGS 호출)
+```
+
+새 PC: `./Scripts/import-engine-vehicle.sh`(차량 에셋), `./Scripts/install-cesium.sh`(선택), `Config/Secrets.ini`(형식은 `Secrets.ini.example`).
+
+직접 주행: 에디터에서 `WorldDrive.uproject` 열고 Play. W/S 액셀·브레이크(정지 뒤 S 유지 = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 리셋, F 휠 주행 방향.
+
+리뷰: `codex exec -m gpt-6.3-astra -s read-only "<요청>" < /dev/null`
+
+## 11. 사용자가 결정해야 하는 사항
+
+| # | 결정 | 왜 필요한가 |
+|---|---|---|
+| 2 | 직접 주행 후 조작감·감속·카메라 평가 (S-01) | 이후 튜닝의 유일한 사람 기준 |
+| 3 | 도로 높이에서 본 Google 타일 화면을 받아들일지 | 받아들이지 않으면 표시 방식부터 재검토, M-07 보류 |
+| 4 | Windows PC·G29 를 언제 쓸 수 있는지, 그래픽카드 정확한 모델 | S-02 이후 일정 전체 |
+| 5 | 운전석 실내가 있는 차량 에셋 구매·예산 | M-06 |
+| 6 | MVP 범위 확정 (제안: PROJECT_STATUS.md 2장) | 무엇을 미룰지 |
+| 7 | 외부 공개·배포 의사 | 있으면 Cesium/Google 서면 문의, Cesium 유료 플랜 |
+| 8 | 엔진 브레이크 0.03 유지 여부 | 사람 확인 없이 넣은 값 |
+| 9 | "커밋·푸시는 묻지 않고 진행" 을 계속 적용할지 | 결산 세션은 예외적으로 금지였다 |
+
+## 12. 다음 세션에 바로 쓸 프롬프트
+
+Mac 에서 이어서 (사용자 주행 결과가 있을 때):
+
+```text
+SESSION_HANDOFF.md, CLAUDE.md, PROJECT_STATUS.md, TASKS.md 를 읽고 이어서 진행해줘.
+내가 직접 주행해 본 결과는 다음과 같아: <테스트 트랙 / Ocean Ave 에서 느낀 점을 항목별로>
+이 결과에서 "고칠 것" 을 먼저 반영하고, 이어서 ROADMAP 의 S-06(차로 배치 조사)과 M-01(휠 인터페이스 확장)을 진행해줘.
+작업 단위마다 GPT Astra 6.3 리뷰를 받고, 빌드와 전체 테스트가 통과하면 커밋·푸시는 묻지 않고 진행해도 돼.
+```
+
+Windows PC 에서 처음 시작할 때:
+
+```text
+SESSION_HANDOFF.md, CLAUDE.md, BUILD_WINDOWS.md 를 읽어줘. 여기는 Windows PC 이고 이 프로젝트를 Windows 에서 처음 빌드하는 거야.
+BUILD_WINDOWS.md 의 "Windows 첫 실행 체크리스트" 를 1번부터 순서대로 진행하고, 단계마다 결과와 오류를 문서에 기록해줘.
+컴파일 오류가 나면 macOS 빌드를 깨지 않는 방식으로 고쳐줘. 그래픽카드 모델과 툴체인 버전도 기록해줘.
+```
+
+주행 결과 없이 Mac 에서 이어서:
+
+```text
+SESSION_HANDOFF.md, CLAUDE.md, PROJECT_STATUS.md, TASKS.md 를 읽고, Mac 만으로 가능한 작업인 ROADMAP M-01(휠 장치 인터페이스 확장)을 진행해줘.
+새 물리 튜닝이나 도로 범위 확장은 내가 직접 주행해 보기 전까지 하지 마.
+```

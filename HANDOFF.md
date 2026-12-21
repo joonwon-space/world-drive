@@ -1,13 +1,16 @@
-# HANDOFF — 다음 세션 인계 (2026-12-21 기준)
+# HANDOFF — 함정 목록과 작업 방식 (2026-12-21 작성, 12-22 갱신)
 
-다음 Claude Code 세션은 이 문서 → `CLAUDE.md` → `TASKS.md` 순서로 읽고 시작한다.
+> **2026-12-22**: 세션 인계는 [SESSION_HANDOFF.md](SESSION_HANDOFF.md) 로 옮겼다. 새 세션은 그 문서부터 읽는다.
+> 이 문서는 오래 유지되는 내용(결정된 사항, 함정, 사용자 선호)을 위해 남긴다. 아래 1·5·8장의 상태·할 일·커밋 요약은 12-22 결산 이전 기준이므로 최신은 SESSION_HANDOFF.md 와 PROJECT_STATUS.md 를 따른다.
+
+다음 Claude Code 세션은 `SESSION_HANDOFF.md` → `CLAUDE.md` → `TASKS.md` 순서로 읽고 시작한다.
 세부 근거는 `ROADMAP.md`(단계별 체크와 검증 방법), `DEVELOPMENT.md`(환경·라이선스·알려진 문제), `ARCHITECTURE.md`(모듈 구조).
 
 ## 1. 한 줄 요약
 
 UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(Phase 1)**, **실제 산타모니카 Ocean Avenue 표시와 주행(Phase 2)**, **G29 입력의 플랫폼 공통 부분(Phase 3 일부)** 까지 완료. 자동화 테스트 36개 통과. Windows 는 아직 한 번도 빌드하지 않았다.
 
-- 저장소: https://github.com/joonwon-space/world-drive (main, 마지막 push `958c445`, 로컬과 동일)
+- 저장소: https://github.com/joonwon-space/world-drive (main, 2026-12-22 기준 마지막 push `ce88832`)
 - 로컬 경로: `/Users/joonwonlee/Documents/sources-joonwon/world-drive`
 
 ## 2. 세션 시작 체크 (macOS)
@@ -91,7 +94,7 @@ Mac 에서 바로 할 수 있는 것
 - **커밋·push 는 묻지 않고 바로 한다** (사용자 결정 2026-12-22).
 - **작업 단위마다 GPT Astra 6.3 리뷰**: `codex exec -m gpt-6.3-astra -s read-only "<요청>" < /dev/null`. 지적은 반영하거나 한계로 문서화한다.
 - 유료·비용 발생 작업, 계정 생성, 다운로드는 먼저 설명하고 승인받는다. 비밀번호·인증 코드는 사용자가 직접 입력한다.
-- 커밋 메시지 끝: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- 커밋 메시지 끝의 `Co-Authored-By` 줄은 그 세션의 Claude Code 가 안내하는 모델 이름을 따른다 (이력에는 Opus 5.5 와 Fable 5.2 가 섞여 있다).
 
 ## 8. 커밋 이력 요약
 

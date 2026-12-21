@@ -7,16 +7,22 @@
 - 최초 지역: 미국 캘리포니아 LA 산타모니카, Ocean Avenue
 - 개발: macOS / 실행·최종 빌드: Windows 11 x64
 
-## 현재 상태 (Phase 1 진행 중, 2026-12-21)
+## 현재 상태 (2026-12-22 중간 결산, 커밋 `ce88832`)
+
+**Mac 에서 자동 테스트로 검증된 기술 시연 단계.** 자세한 수치·진행률은 [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 | 항목 | 상태 |
 |---|---|
 | macOS 컴파일 (UE 5.8.4, Xcode 27.3) | ✅ |
-| 자동화 테스트 31개 (단위 + 실제 맵 주행: 직선·곡선·경사로·리셋·핸드브레이크 + 월드 소스·Cesium 지오레퍼런스·잘못된 토큰) | ✅ macOS 통과 |
-| 테스트 트랙 맵 + Chaos 차량 + 키보드 주행 + HUD + 카메라 2종 | ✅ macOS 자동 테스트·스크린샷 확인 / ⏳ 사람이 키보드로 직접 주행 확인 필요 |
-| Windows 빌드·패키지 | ⏳ 미검증 — Windows PC 필요 |
-| Cesium / 실제 지도 | ✅ Ocean Ave Google 3D Tiles 표시 + OSM·USGS 기반 보이지 않는 주행면 (자동 주행 테스트·스크린샷 확인) / ⏳ 사람이 직접 주행 확인 필요 |
-| G29 입력 | ⏳ 보정·입력 소스·키보드 폴백까지 (가짜 장치로 테스트). Windows 백엔드·실기기 미검증 |
+| 자동화 테스트 36개 (단위 + 실제 맵 주행) | ✅ macOS 통과 |
+| 테스트 트랙 + Chaos 차량 + 키보드 주행 + HUD + 카메라 2종 | ✅ 자동 테스트·스크린샷 / ⏳ 사람이 직접 주행해 본 적 없음 |
+| 실제 지도: 산타모니카 Ocean Ave Google 3D Tiles + 보이지 않는 주행면 (3.4 km + 교차 도로 23조각) | ✅ 자동 테스트·정지 스크린샷 / ⏳ 사람 주행 미확인. 도로 밖은 충돌 없음 |
+| G29 | ⏳ 보정·키보드 폴백·주행 방향(D/R) 로직만 (가짜 장치로 테스트). **실제 휠은 아직 인식하지 않음** |
+| 포스 피드백, 사운드, 설정 화면, 운전석 실내 | ❌ 없음 |
+| Windows 빌드·패키지·실행 | ❌ 한 번도 시도하지 않음 — Windows PC 필요 |
+| 목표 사양(RX 590, 1080p 60 FPS) 성능 | ❌ 측정한 적 없음 |
+
+최초 기획은 Unity 6 + Cesium for Unity 였으나 저장소는 첫 커밋부터 Unreal Engine 5.8 C++ 이다. Unreal 은 Mac 에서 Windows 빌드를 만들 수 없어 Windows PC 가 따로 필요하다.
 
 ## 빠른 시작 (macOS)
 
@@ -28,30 +34,36 @@
 ./Scripts/mac-capture.sh             # 렌더링 스크린샷 (Saved/Screenshots/WorldDrive)
 ```
 
-에디터에서 `WorldDrive.uproject` 를 열고 Play 하면 테스트 트랙에서 바로 주행합니다.
+에디터에서 `WorldDrive.uproject` 를 열고 Play 하면 주행합니다. `Config/Secrets.ini` 에 Cesium ion 토큰이 있으면 산타모니카 Ocean Avenue, 없으면 테스트 트랙에서 시작합니다.
 조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋. 휠 사용 시에는 브레이크로 후진하지 않고 F 로 주행 방향 D↔R 전환(멈춘 뒤 반영).
 
 Windows 는 [BUILD_WINDOWS.md](BUILD_WINDOWS.md) 참고.
 
-API 키 없이 Phase 0~1 전체를 진행할 수 있습니다. 실제 지도(Phase 2)부터 Cesium ion 또는 Google 키가 필요하며,
+API 키 없이도 테스트 트랙 주행과 자동화 테스트 전체가 동작합니다. 실제 지도에는 Cesium ion 토큰이 필요하며(무료 Community 플랜, 개인·비상업),
 비용 구조는 [DEVELOPMENT.md](DEVELOPMENT.md#외부-서비스와-비용) 에 정리했습니다.
 
 ## 문서
 
-- [HANDOFF.md](HANDOFF.md) — 다음 작업 세션 인계 (현재 상태, 다음 할 일, 함정)
-- [ROADMAP.md](ROADMAP.md) — Phase 별 목표, 완료 조건, 테스트 항목
-- [ARCHITECTURE.md](ARCHITECTURE.md) — 시스템·모듈 구조, 입력 규약
-- [DEVELOPMENT.md](DEVELOPMENT.md) — 개발 환경, 버전 호환성, 라이선스·비용
-- [BUILD_WINDOWS.md](BUILD_WINDOWS.md) — Windows 빌드와 Mac↔Windows 동기화
-- [TASKS.md](TASKS.md) — 현재 작업 목록
-- [CHANGELOG.md](CHANGELOG.md) — 변경 이력
-- [CLAUDE.md](CLAUDE.md) — Claude Code 작업 규칙
+| 문서 | 내용 |
+|---|---|
+| [SESSION_HANDOFF.md](SESSION_HANDOFF.md) | **새 세션은 여기부터.** 마지막 상태, 다음 시작 지점, 결정할 것, 바로 쓸 프롬프트 |
+| [PROJECT_STATUS.md](PROJECT_STATUS.md) | 중간 결산: 진행률, 기능별 구현 상태, 성능, 주요 문제, 방향 의견 (수치의 단일 원본) |
+| [ROADMAP.md](ROADMAP.md) | 재수립한 단기·중기·장기 계획(작업 ID), Phase 별 완료 조건 |
+| [TASKS.md](TASKS.md) | 지금 할 일 체크리스트와 완료 이력 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | 구조·다이어그램·확장성 평가, 입력 규약 |
+| [TECH_DEBT.md](TECH_DEBT.md) | 기술 부채 25개 (P0~P3) |
+| [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | 증상별 원인과 대응 |
+| [DEVELOPMENT.md](DEVELOPMENT.md) | 개발 환경, 버전 호환성, 라이선스·비용, 결정 근거 |
+| [BUILD_WINDOWS.md](BUILD_WINDOWS.md) | Windows 빌드 절차(미검증)와 첫 실행 체크리스트 |
+| [HANDOFF.md](HANDOFF.md) | 오래 유지되는 함정 목록, 작업 방식 |
+| [CHANGELOG.md](CHANGELOG.md) | 변경 이력 |
+| [CLAUDE.md](CLAUDE.md) | Claude Code 작업 규칙 |
 
 ## 데이터 출처 원칙
 
 Google 지도 데이터를 추출·저장·트레이싱하지 않습니다. 주행용 도로와 충돌은 별도 데이터로 관리합니다.
 자세한 내용은 [DEVELOPMENT.md](DEVELOPMENT.md#지도와-도로-데이터-라이선스).
 
-## 스크린샷 (Phase 1, macOS)
+## 스크린샷 (macOS)
 
-`./Scripts/mac-capture.sh` 로 생성 (저장소에는 포함하지 않음). 추적 카메라에서 차량·트랙·HUD 렌더링을 확인했습니다.
+`./Scripts/mac-capture.sh` (테스트 트랙), `./Scripts/mac-capture.sh cesium` (실제 지도, Google 루트 요청 1회 사용) 로 생성합니다. 저장소에는 포함하지 않습니다 (`Saved/Screenshots/WorldDrive/`).

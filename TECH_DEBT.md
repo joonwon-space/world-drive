@@ -1,0 +1,170 @@
+# TECH_DEBT — 기술 부채와 개선 사항
+
+작성: 2026-12-22 (커밋 `ce88832` 기준 코드 리뷰). 분석만 했고 코드는 고치지 않았다.
+해결하면 이 문서에서 지우지 말고 **해결 커밋과 함께 "해결됨"으로 표시**한다. 실행 중 겪는 증상·우회는 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+
+우선순위
+- **P0** 개발 또는 실행을 막는 문제
+- **P1** 다음 기능 개발 전에 해결할 문제
+- **P2** 중장기 개선
+- **P3** 선택 사항
+
+작업량 단위: **세션** = Claude Code 로 반나절 정도 집중 작업 1회(빌드·테스트·리뷰 포함). 추정이며 Windows·실기기 작업은 처음이라 오차가 크다.
+
+## 요약
+
+| ID | 우선 | 문제 | 작업량 |
+|---|---|---|---|
+| TD-01 | P0 | Windows 에서 한 번도 빌드·실행하지 않음 | 1~3 세션 + Windows PC |
+| TD-02 | P0 | 사람이 한 번도 운전해 보지 않음 (자동 테스트만) | 사용자 30분 |
+| TD-03 | P1 | `win-test.bat` 에 고정 시간 간격 인자가 없음 | 0.1 세션 |
+| TD-04 | P1 | 아주 높은 FPS(극소 dt)에서 차가 액셀에 반응하지 않을 수 있음 | 0.5~1 세션 |
+| TD-05 | P1 | 휠 장치 인터페이스에 출력(FFB)·버튼 이벤트·회전각 설정이 없음 | 1 세션 |
+| TD-06 | P1 | 그래픽 설정이 전혀 없음 (엔진 기본값 = Lumen·가상 섀도 맵) | 1 세션 + 측정 |
+| TD-07 | P1 | 문서 수치가 서로 어긋남 (README·BUILD_WINDOWS 가 옛 상태) | 이번 세션에 정리 |
+| TD-08 | P1 | 패키지 빌드에서 토큰을 넣는 정해진 방법이 없음, 패키징 자체 미검증 | 0.5 세션 |
+| TD-09 | P2 | 차량 물리 값이 생성자에 하드코딩 | 1 세션 |
+| TD-10 | P2 | Chaos 자동변속의 한계 (업시프트 RPM 하나) | 1~2 세션 |
+| TD-11 | P2 | 도로 파이프라인이 "Ocean Avenue" 한 길 전용 | 2~3 세션 |
+| TD-12 | P2 | 도로 주행면이 띠 메시뿐 — 교차로 면 없음, 횡단 경사 0 | 3~5 세션 |
+| TD-13 | P2 | 도로 데이터 전체를 한 번에 로드, 최근접 탐색이 선형 | 2~3 세션 |
+| TD-14 | P2 | `AWorldDriveGameMode` 가 월드 구성을 직접 함 (제공자 인터페이스 없음) | 1 세션 |
+| TD-15 | P2 | 자동화 테스트가 한 월드·한 차량을 공유 | 1 세션 |
+| TD-16 | P2 | 실제 지도 모드 주행은 자동 테스트가 없음 | 1 세션 |
+| TD-17 | P2 | Google §3.2.3(e) 해석 미해결, Cesium ion Community 는 비상업 전용 | 사용자 + 서면 문의 |
+| TD-18 | P2 | 차량 에셋: 실내 없음, 재배포 가능 여부 미확인 | 에셋 확보 |
+| TD-19 | P2 | Cesium 요청 캐시 파일이 만료 뒤에도 디스크에 남음 | 0.2 세션 |
+| TD-20 | P2 | `ARoadSurfaceActor` 가 같은 정보를 배열 여러 개로 중복 보관 | 0.3 세션 |
+| TD-21 | P2 | 사운드·설정·일시정지 메뉴가 전혀 없음 | 2~3 세션 |
+| TD-22 | P3 | HUD 문자열 한국어 하드코딩 | 0.5 세션 |
+| TD-23 | P3 | `DefaultEngine.ini` 의 쓰지 않는 Android 설정 블록 | 0.1 세션 |
+| TD-24 | P3 | 텔레메트리 CSV·스크린샷이 `Saved/` 에 계속 쌓임 | 0.1 세션 |
+| TD-25 | P3 | CI 없음 (push 마다 사람이 스크립트 실행) | 1 세션 + Windows 러너 |
+
+## P0
+
+### TD-01 Windows 에서 한 번도 빌드·실행하지 않음
+- **원인**: 개발 Mac 만 사용. UE 는 Mac 에서 Win64 를 교차 컴파일할 수 없다 (Unity 와 다른 점).
+- **영향**: 목표 실행 환경(Windows + RX 590 + G29) 전체가 미검증. `Scripts/win-*.bat`, `install-cesium.bat`, `import-engine-vehicle.bat` 는 실행된 적이 없다. MSVC 는 clang 과 경고·오류 기준이 달라 첫 빌드에서 컴파일 오류가 나올 수 있다.
+- **해결**: Windows PC 에서 [BUILD_WINDOWS.md](BUILD_WINDOWS.md) 첫 실행 체크리스트를 따라가고, 나온 오류를 고쳐 커밋.
+- **근거**: 저장소에 `Build/`, Win64 바이너리, Windows 로그 없음. 모든 문서에 "Windows 미검증".
+
+### TD-02 사람이 한 번도 운전해 보지 않음
+- **원인**: 모든 확인이 자동화 테스트(액션 주입)와 정지 스크린샷.
+- **영향**: 조작감·카메라·엔진 브레이크 0.03·D/R 전환·오른쪽 차로 배치·교차 도로 이음매가 모두 숫자로만 통과. 사람 기준으로 어색한지 모른다. 이 상태에서 물리 값을 더 조정하면 근거 없는 튜닝이 된다.
+- **해결**: 사용자가 Mac 에디터에서 테스트 트랙과 Ocean Ave 를 각각 10분 주행하고 느낀 점을 적는다.
+
+## P1
+
+### TD-03 `win-test.bat` 에 고정 시간 간격 인자가 없음
+- **원인**: `mac-test.sh` 만 `-UseFixedTimeStep -FPS=60` 을 넣도록 고쳤다 (`8dcf141`).
+- **영향**: Windows 헤더리스 실행에서 월드 dt 가 0.0005 s 가 되면 주행 테스트가 Mac 에서 겪은 것과 같이 실패할 수 있다(추정 — Windows 에서 dt 가 같은지 미확인).
+- **해결**: `win-test.bat` 에 같은 인자 추가. Windows 첫 실행 때 함께.
+
+### TD-04 극소 dt 보호 없음
+- **원인**: Chaos 차량이 dt 0.0005 s 에서 오래 쉰 뒤 액셀에 반응하지 않는다(재현됨, 내부 원인 미확인).
+- **영향**: 실제 게임이 수백~수천 FPS 로 돌면(가벼운 장면 + 수직 동기 꺼짐) 같은 증상이 날 수 있다. 실제 렌더링 실행(약 82 fps)에서는 정상.
+- **해결 후보**: (a) 프레임 상한(`t.MaxFPS` — 단, `-nullrhi` 와 같이 쓰면 멈추는 문제 있음), (b) 물리 고정 스텝(Async Physics Tick), (c) 최소 dt 클램프. 렌더링 실행에서 먼저 재현해 본 뒤 선택.
+
+### TD-05 휠 장치 인터페이스가 입력 전용
+- **원인**: `ISteeringWheelDevice` 는 `Poll(FSteeringWheelRawState&)` 뿐이다. 출력(포스 피드백), 회전각 설정, 버튼 눌림/뗌 이벤트가 없다.
+- **영향**: G29 백엔드를 붙인 뒤에 인터페이스를 바꾸면 백엔드·가짜 장치·테스트를 다시 고쳐야 한다. 지금 D/R 전환은 키보드 F 뿐이고 패들·버튼에 연결할 자리가 없다(`ButtonMask` 는 있지만 "방금 눌림" 판정이 없음).
+- **해결**: 백엔드 구현 **전에** 인터페이스 확장 — `SetForce(...)`/`StopForce()`, `GetCapabilities()`(FFB 지원·회전각), 버튼 에지 검출은 `FSteeringWheelInputSource` 에서. 가짜 장치로 단위 테스트.
+- **위치**: `Source/WorldDriveSteeringWheel/Public/SteeringWheelDevice.h`, `SteeringWheelCalibration.h`
+
+### TD-06 그래픽 설정 없음
+- **원인**: `Config/DefaultEngine.ini` 에 렌더링 설정이 하나도 없다 → UE 5.8 기본값(Lumen, 가상 섀도 맵, DX12).
+- **영향**: RX 590 은 하드웨어 레이 트레이싱이 없고 2018년 중급 GPU 다. 기본값으로 1080p 60 FPS 가 나올지 **측정한 적이 없다.** 품질 프리셋·해상도·수직 동기 UI 도 없다.
+- **해결**: Windows 에서 기본값 벤치마크 → 낮은 프리셋(Lumen 끔, 그림자 단순화, 3D Tiles 최대 화면 오차 조정) 정의 → `GameUserSettings` 로 저장.
+
+### TD-07 문서 수치 어긋남
+- **원인**: 작업마다 TASKS·CHANGELOG·HANDOFF 만 갱신하고 README·BUILD_WINDOWS 는 놓침.
+- **영향**: README 가 "Phase 1 진행 중, 테스트 31개", BUILD_WINDOWS 가 "31개 Success, 4초 후 110 km/h" 라고 적혀 있었다(실제 36개, 측정 오류로 판명된 수치).
+- **해결**: 2026-12-22 결산 때 정리. 앞으로 숫자는 PROJECT_STATUS.md 한 곳에만 쓰고 다른 문서는 링크한다.
+
+### TD-08 패키지 빌드의 토큰 전달·패키징 미검증
+- **원인**: `FMapServiceCredentials::Load` 는 환경변수 → `Config/Secrets.ini` 순서. `Secrets.ini` 는 패키지에 들어가지 않는다(들어가면 안 된다).
+- **영향**: 패키지 실행 파일은 환경변수를 주거나 사용자가 패키지 `Config` 폴더에 `Secrets.ini` 를 직접 넣지 않으면 테스트 트랙으로 뜬다(코드상 추정, 패키지로 확인한 적 없음). 일반 사용자에게 안내할 방법이 없다. 도로 JSON 의 패키지 포함(`DirectoriesToAlwaysStageAsNonUFS`)도 실행으로 확인한 적 없다. 게임(비-에디터) 타깃은 어느 플랫폼에서도 빌드한 적이 없다.
+- **해결**: 패키지 옆 사용자 설정 파일(예: `Saved/Config` 아래)에서 토큰 읽기 추가, `win-package.bat` 실행 확인.
+
+## P2
+
+### TD-09 차량 물리 값 하드코딩
+- **위치**: `Source/WorldDriveVehicle/Private/WorldDriveVehiclePawn.cpp` 생성자(질량 1500, 토크 250 Nm, 기어비, 엔진 브레이크 0.03 …), `WorldDriveWheels.cpp`(반지름 39/40 cm, 마찰 배수 2.0, 브레이크 토크).
+- **영향**: 값을 바꿀 때마다 재컴파일. 차량 2대 이상 불가. 서스펜션은 엔진 기본값 그대로이고 조정·측정한 적 없다. `FrictionForceMultiplier = 2.0` 은 템플릿 값으로 근거 없음.
+- **해결**: `UWorldDriveVehicleData`(데이터 에셋) 로 옮기고 Pawn 은 읽기만. 테스트에서 값 주입 가능하게.
+
+### TD-10 Chaos 자동변속 한계
+- **원인**: `FSimpleTransmissionSim` 은 업시프트 RPM 이 하나(스로틀 무관). 엔진 브레이크는 기어와 무관한 "RPM × 계수" 바퀴 제동 토크(중립에서도 걸림).
+- **영향**: 50 km/h 정속에서도 1단 3800 rpm. 풀 액셀 성능과 정속 RPM 을 동시에 맞출 수 없다. 수동변속·클러치도 이 구조로는 제대로 안 된다.
+- **해결 후보**: 게임 스레드에서 스로틀 연동 변속을 직접 제어(`SetTargetGear`), 장기적으로 Chaos Modular Vehicles 검토(미조사).
+
+### TD-11 도로 파이프라인이 한 길 전용
+- **위치**: `Scripts/Data/build_roads.py` — `MAIN_NAME = "Ocean Avenue"`, `BBOX`, 지오이드고 한 점 값(-35.756 m)을 전 구역에 적용, 출력 파일명 고정. `FRoadNetwork::DefaultDataPath()` 도 `ocean_ave_roads.json` 고정. `WorldDriveGeo::OceanAvenueOrigin()` 하나.
+- **영향**: 지역을 넓히려면 스크립트·코드 모두 수정. "주 도로 1개 + 교차 도로를 가장자리에서 자름" 구조라 격자 도로망에는 맞지 않는다.
+- **해결**: 지역 설정 파일(bbox·원점) 입력, 모든 도로를 동등하게 처리, 지오이드 격자 보간.
+
+### TD-12 띠 메시 한계
+- **원인**: `RoadMesh::BuildRibbon` 은 중심선 양쪽으로 수평 띠를 만든다. 횡단 경사 0, 교차로 면 없음.
+- **영향**: 교차로에서 두 띠가 겹치면 높은 쪽이 턱이 된다 → 지금은 교차 도로를 주 도로 가장자리에서 잘라 해결했지만 교차 도로끼리 만나는 곳, 45° 미만 분기, T자 모서리는 미처리(8개 도로 제외). 보도·연석·중앙분리대 없음.
+- **해결**: 교차로 노드마다 면(폴리곤) 패치 생성. 표준 도로망 메시 생성 방식으로 교체.
+
+### TD-13 스트리밍 없음
+- **원인**: 도로 58개(점 1,114개)를 시작 때 한 `UProceduralMeshComponent` 에 전부 만든다(`bUseComplexAsSimpleCollision`). `FindNearestRoadPoint`/`FindRightLaneResetPoint` 는 모든 선분을 순회.
+- **영향**: 지금 규모에서는 문제 없다. LA 서부만 해도 도로가 수만 개 → 로딩 시간·메모리·충돌 쿠킹·탐색 모두 다시 설계해야 한다.
+- **해결**: 타일 단위 분할(예: 500 m 격자), 차량 주변만 로드, 공간 인덱스.
+
+### TD-14 GameMode 가 월드 구성을 직접 수행
+- **위치**: `AWorldDriveGameMode::StartCesiumWorld` — 테스트 트랙 숨기기, Cesium 스폰, 도로 로드, 차량 재배치가 한 함수.
+- **영향**: ARCHITECTURE 에 적힌 `IWorldStreamingProvider`/`IRoadNetworkSource` 는 존재하지 않는다. 실제 지도 모드도 `TestTrack` 맵 위에 띄우고 테스트 트랙을 60 m 아래 안전 바닥으로 재사용한다(임시 구현).
+- **해결**: 월드 소스별 제공자 클래스로 분리, 실제 지도 전용 빈 맵.
+
+### TD-15 테스트가 월드를 공유
+- **원인**: `mac-test.sh` 가 한 게임 프로세스에서 36개를 차례로 실행. 차량·기어·입력 장치 상태가 다음 테스트로 넘어간다.
+- **영향**: 2026-12-22 에 실제로 겪음 — 앞 테스트가 후진 기어로 끝나 다음 테스트가 실패. 각 테스트가 직접 `PlaceVehicle` 로 정리하지만 기어·방향 선택 같은 상태는 빠질 수 있다.
+- **해결**: 공용 "차량 초기화" 도우미(기어·입력·장치·방향 포함), 또는 주행 테스트 그룹별로 프로세스 분리.
+
+### TD-16 실제 지도 모드의 자동 주행 테스트 없음
+- **원인**: 무료 한도 보호를 위해 `mac-test.sh` 는 항상 `?WorldSource=Offline`. 실제 지도에 접속하는 자동 실행은 `mac-capture.sh cesium`(정지 스크린샷)과 `mac-world-source-check.sh` 뿐이다. Ocean Ave 주행 테스트는 평면 좌표 변환으로 도로면만 만들어 달린다.
+- **영향**: "Cesium 지오레퍼런스 위에서 도로면이 타일과 맞는지", "타일 로딩 중 주행" 은 자동으로 확인되지 않는다(정지 스크린샷만).
+- **해결**: 토큰 없이도 `ACesiumGeoreference` 만 띄워 도로면을 배치하는 테스트(타일셋 없이) — Google 요청을 쓰지 않는다.
+
+### TD-17 라이선스 미해결
+- Google Maps Platform 약관 §3.2.3(e): 화면에 그리지 않는 OSM 충돌 데이터가 "non-Google Map" 병용인지 공식 해석 없음.
+- Cesium ion Community 는 개인·비상업 전용. 공개 배포·수익화 시 플랜 변경 필요.
+- 엔진 템플릿 차량의 공개 저장소 재배포 가능 여부, Logitech SDK 재배포 조건, GitHub LFS 무료 한도 — 모두 미확인.
+- **해결**: 외부 공개 전 Cesium(필요 시 Google)에 서면 문의. 개인 사용 단계에서는 진행 가능.
+
+### TD-18 차량 에셋
+- 실내 모델이 없어 운전석 시점이 "지붕선 아래에서 보닛을 보는" 수준. 스켈레탈 메시는 물리 골격이라 보이는 차체를 C++ 에서 본에 붙인다.
+- **해결**: 실내·계기판·스티어링 휠이 있는, 라이선스가 명확한 차량 모델 확보(구매 또는 자체 제작).
+
+### TD-19 Cesium 요청 캐시가 디스크에 남음
+- **관찰**: 프로젝트 루트 `cesium-request-cache.sqlite` 54.8 MB (2026-12-21 23:41 기록). 응답 헤더 만료(약 3시간)가 지나도 파일에서 지워지지는 않는다(만료 항목이 재사용되지 않을 뿐인지는 미확인).
+- **영향**: "헤더 범위 안에서만 캐시" 라는 결정과 실제 디스크 상태가 다를 수 있다. 커밋되지는 않는다(`.gitignore`).
+- **해결**: 만료 항목 처리 방식을 Cesium 소스로 확인, 필요하면 실행 전 정리 스크립트.
+
+### TD-20 `ARoadSurfaceActor` 중복 보관
+- `Centerlines`, `WidthsCm`, `OsmIds`, `LaneCounts`, `Oneways` 와 `RoadData`(같은 값을 가진 `FRoadPolyline`)를 함께 보관. 한쪽만 고치면 어긋난다.
+- **해결**: `RoadData` + 월드 좌표 중심선만 남긴다.
+
+### TD-21 사운드·설정·메뉴 없음
+- 엔진음·타이어음 코드 없음(`Source` 에 Audio/Sound 참조 0건). 일시정지, 설정 화면, 키 재지정, 그래픽 옵션 없음. 종료는 창 닫기.
+
+## P3
+
+- **TD-22** HUD 문자열이 한국어 하드코딩(`WorldDriveHUDWidget.cpp`). `LOCTEXT` 와 `TEXT` 가 섞여 있다.
+- **TD-23** `DefaultEngine.ini` 의 `AndroidFileServerRuntimeSettings` 블록(템플릿이 만든 `SecurityToken` 포함)은 쓰지 않는다. 실제 비밀 값은 아니지만 지워도 된다.
+- **TD-24** `Saved/Telemetry/physics_baseline_*.csv` 가 실행마다 하나씩 쌓인다(현재 20여 개). 최신 N개만 남기는 정리 필요.
+- **TD-25** CI 없음. GitHub 호스티드 러너에는 UE 가 없어 Windows PC 에 self-hosted 러너를 두는 방법뿐.
+
+## 점검했지만 문제를 찾지 못한 것
+
+| 항목 | 확인 방법 | 결과 |
+|---|---|---|
+| API 키·토큰 커밋 | 추적 파일과 전체 이력에서 JWT·Google 키 모양 문자열 검색 | 0건. `Config/Secrets.ini` 는 ignore, 권한 600 |
+| 우리 로그의 토큰 노출 | `RedactSecrets`, `Mask` + 테스트 `WorldDrive.World.RedactSecrets` | 가려짐. 단 Cesium 자체 로그(`LogCesium`)는 원문이 남음 (KNOWN_ISSUES) |
+| Google 타일 충돌 생성 | `SetCreatePhysicsMeshes(false)` (`WorldDriveCesiumWorld.cpp`) | 꺼져 있음 |
+| 메모리 누수 | UObject 는 `UPROPERTY`/`TObjectPtr`, 휠 장치는 `TUniquePtr`, 델리게이트는 `EndPlay` 에서 해제 | 눈에 띄는 누수 경로 없음. **프로파일러로 측정한 것은 아님** |
+| ODbL 고지 | `Data/Roads/README.md`, JSON `attribution`, 로드 시 OSM 문구 없으면 거부 | 유지됨 |
+| 플랫폼 격리 | Logitech 헤더 include 0건, `PLATFORM_WINDOWS` 블록은 `WorldDriveSteeringWheel.cpp` 한 곳 | 규칙 지켜짐 (Windows 코드가 아직 없어서이기도 함) |

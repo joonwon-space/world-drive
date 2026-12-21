@@ -2,10 +2,17 @@
 
 Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모든 문서와 설명은 **한국어**로 씁니다.
 
-새 세션은 먼저 `HANDOFF.md` 를 읽는다 (현재 상태·다음 할 일·이미 겪은 함정).
+새 세션은 먼저 `SESSION_HANDOFF.md` 를 읽는다 (마지막 상태·다음 시작 지점·결정할 것). 이어서 `PROJECT_STATUS.md`(현황·수치), `TASKS.md`(할 일). 이미 겪은 함정은 `HANDOFF.md` 와 `KNOWN_ISSUES.md`.
 
 ## 프로젝트 한 줄 요약
 UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이빙 시뮬레이터. 키보드와 Logitech G29 를 같은 차량 제어 인터페이스로 지원.
+
+## 필수 컨텍스트 (2026-12-22 결산)
+- 개발은 macOS, 목표 실행 환경은 Windows + RX 590 추정 + G29. **Windows 에서는 아직 한 번도 빌드·실행하지 않았다.** UE 는 Mac 에서 Win64 를 만들 수 없다.
+- **사람이 직접 운전해 본 적이 없다.** 모든 확인은 자동화 테스트와 정지 스크린샷이다. 사람 확인 없이 조작감·물리 값을 더 조정하지 않는다.
+- 화면(Google 3D Tiles)과 주행면(OSM + USGS 로 만든 보이지 않는 충돌)은 별개 데이터다. 주행면은 Ocean Ave 3.4 km + 교차 도로 23조각뿐이고 밖은 충돌이 없다.
+- G29 는 공통 로직(보정·폴백·주행 방향)만 있고 실제 장치 백엔드가 없다. 포스 피드백·사운드·설정 화면·운전석 실내도 없다.
+- 우선순위: 현실 확인(사람 주행, Windows 첫 실행, 성능 측정)이 새 기능보다 먼저다. 순서는 `ROADMAP.md` 3장.
 
 ## 정직성 규칙 (가장 중요)
 - 실행하거나 테스트하지 않은 기능을 완료 처리하지 않는다. TASKS.md / ROADMAP.md 의 체크는 **검증 방법과 함께** 표시한다.
@@ -27,7 +34,9 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), Cesium 이 필요하면 `./Scripts/install-cesium.sh` (엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
-- 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, DEVELOPMENT.md 알려진 문제).
+- 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
+- 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
+- `mac-capture.sh` 는 `Saved/Screenshots/WorldDrive` 를 비우고 다시 만든다. 남길 스크린샷은 먼저 옮긴다.
 - 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게).
 
 ## 코드 구조 규칙
@@ -58,4 +67,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 유료 API 활성화나 비용이 드는 작업은 사용자에게 비용 구조를 먼저 설명하고 승인받는다.
 
 ## 문서 유지
-작업할 때마다 TASKS.md, CHANGELOG.md 를 갱신하고, 구조가 바뀌면 ARCHITECTURE.md, 버전이 바뀌면 DEVELOPMENT.md 를 갱신한다.
+- 작업할 때마다 TASKS.md, CHANGELOG.md 를 갱신하고, 세션을 마칠 때 SESSION_HANDOFF.md 를 갱신한다.
+- 테스트 개수·측정값·진행률 같은 **숫자는 PROJECT_STATUS.md 한 곳에만** 쓰고 다른 문서는 링크한다 (README·BUILD_WINDOWS 가 낡은 숫자를 갖고 있던 적이 있다).
+- 구조가 바뀌면 ARCHITECTURE.md, 버전이 바뀌면 DEVELOPMENT.md, 문제를 찾거나 해결하면 KNOWN_ISSUES.md / TECH_DEBT.md.
+- 존재하지 않는 코드(예정 인터페이스·모듈)를 있는 것처럼 문서에 적지 않는다. 계획은 "미착수" 로 구분한다.
