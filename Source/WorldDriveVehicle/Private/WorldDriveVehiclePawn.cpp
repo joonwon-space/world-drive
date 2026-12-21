@@ -111,7 +111,10 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	ChaosMovement->EngineSetup.MaxTorque = 250.0f;
 	ChaosMovement->EngineSetup.MaxRPM = 7000.0f;
 	ChaosMovement->EngineSetup.EngineIdleRPM = 900.0f;
-	ChaosMovement->EngineSetup.EngineBrakeEffect = 0.2f;
+	// 엔진 브레이크: Chaos 는 스로틀 0 일 때 "엔진 RPM × 이 값" 을 구동 바퀴 제동 토크로 건다(기어·중립 무관, UE 5.8 소스).
+	// 0.2 는 50 km/h 에서 페달만 떼도 0.22~0.25 g(브레이크를 밟은 듯)였다. 0.03 → 0.06 g. 0 이면 0.02 g. (PhysicsBaseline 측정, 2026-12-22)
+	// 사람이 운전해 본 값은 아니다 — 주행 확인 뒤 조정.
+	ChaosMovement->EngineSetup.EngineBrakeEffect = 0.03f;
 	ChaosMovement->EngineSetup.EngineRevUpMOI = 5.0f;
 	ChaosMovement->EngineSetup.EngineRevDownRate = 600.0f;
 	FRichCurve* Torque = ChaosMovement->EngineSetup.TorqueCurve.GetRichCurve();

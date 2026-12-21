@@ -20,7 +20,10 @@ using namespace WorldDriveTest;
  * 테스트 트랙 바깥 평지(트랙 중심에서 Y −400 m, X −550 → +550 m 직선)에서:
  *   A) 정지 → 풀 액셀: 0→50, 0→100 km/h 시간과 거리
  *   B) 50 km/h → 페달 뗌(기어 연결 타력): 1·2·5초 뒤 속도
- * (중립 타력은 SetUseAutomaticGears(false)+SetTargetGear(0) 이 달리는 중에 적용되지 않아 아직 측정하지 못함 — TASKS.md)
+ * C) 같은 조건에서 중립(수동변속 + 목표 기어 0)으로 타력 5초.
+ *    결과(2026-12-22, EngineBrakeEffect 0.2): 중립도 기어 연결과 거의 같은 0.22 g. Chaos 의 "엔진 브레이크" 는 기어와 무관하게
+ *    스로틀 0 일 때 구동 바퀴에 거는 제동 토크(엔진 RPM × EngineBrakeEffect)라서 중립에서도 걸린다 (UE 5.8 소스 확인).
+ *    대조: EngineBrakeEffect 0 이면 B·C 모두 0.02 g(공기 저항 등), 0.04 → B 0.07 g, 0.03(현재 값) → B 0.06 g / C 0.05 g.
  * 시간은 모두 월드 시간(GetTimeSeconds)과 실제 시간(FPlatformTime)을 같이 기록한다.
  * 매 프레임 텔레메트리를 Saved/Telemetry/physics_baseline_*.csv 로 남긴다.
  * 판정은 측정이 가능한지(데이터·도달 여부)만 한다. 물리 목표값은 원인 조사 후 정한다 (TASKS.md Phase 4).
@@ -43,6 +46,8 @@ namespace
 		float CoastStartKmh = 0.0f;
 		float Coast[3] = { -1.0f, -1.0f, -1.0f };
 		float MaxBrakeSeen = 0.0f, MaxHandbrakeSeen = 0.0f;
+		int32 MaxAbsGearSeen = 0;
+		int32 MinGearSeen = 99;
 		bool bPhaseReady = false;
 	};
 
@@ -67,6 +72,12 @@ namespace
 		++S.Frames;
 		S.MaxBrakeSeen = FMath::Max(S.MaxBrakeSeen, M->GetBrakeInput());
 		S.MaxHandbrakeSeen = FMath::Max(S.MaxHandbrakeSeen, M->GetHandbrakeInput() ? 1.0f : 0.0f);
+		// 기어 값은 물리 스레드 출력이라 한두 프레임 늦게 보인다 → 시작 0.2초 뒤부터 본다
+		if (W >= 0.2)
+		{
+			S.MaxAbsGearSeen = FMath::Max(S.MaxAbsGearSeen, FMath::Abs(V->GetCurrentGear()));
+			S.MinGearSeen = FMath::Min(S.MinGearSeen, V->GetCurrentGear());
+		}
 		const FVehicleControlInput& In = V->GetLastAppliedInput();
 		S.Csv += FString::Printf(TEXT("%s,%.4f,%.4f,%.5f,%.2f,%.3f,%d,%.0f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%d,%.1f\n"),
 			*S.Scenario, W, R, World->GetDeltaSeconds(), V->GetForwardSpeedKmh(),
@@ -169,7 +180,7 @@ bool FWorldDrivePhysicsBaselineTest::RunTest(const FString& Parameters)
 	}));
 
 	// B, C) 50 km/h 까지 가속한 뒤 페달을 떼고(기어 연결 / 중립) 5초
-	for (const bool bNeutral : { false })
+	for (const bool bNeutral : { false, true })
 	{
 		AddPrepare(false);
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([S]()
@@ -178,21 +189,36 @@ bool FWorldDrivePhysicsBaselineTest::RunTest(const FString& Parameters)
 			return true;
 		}));
 		TSharedRef<FDeadline> To50 = MakeShared<FDeadline>();
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, World, bNeutral, To50]()
+		TSharedRef<bool> bReleased = MakeShared<bool>(false);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, World, bNeutral, To50, bReleased]()
 		{
 			AWorldDriveVehiclePawn* V = S->Ctx->Vehicle.Get();
 			if (!V) { return true; }
-			if (V->GetForwardSpeedKmh() < 50.0f)
+			if (!*bReleased)
 			{
-				if (!To50->Expired(20.0)) { return false; }
-				AddError(TEXT("타력 측정 준비: 20초(월드) 안에 50 km/h 에 도달하지 못함"));
+				if (V->GetForwardSpeedKmh() < 50.0f)
+				{
+					if (!To50->Expired(20.0)) { return false; }
+					AddError(TEXT("타력 측정 준비: 20초(월드) 안에 50 km/h 에 도달하지 못함"));
+				}
+				S->Ctx->Keys.ReleaseAll();
+				*bReleased = true;
 			}
-			S->Ctx->Keys.ReleaseAll();
+			// 키보드 스로틀은 몇 프레임에 걸쳐 내려간다. B·C 모두 스로틀이 0 이 된 시점부터 잰다(같은 시작 조건).
+			// 스로틀이 남아 있는 동안 중립을 넣으면 Chaos(bReverseAsBrake)가 "스로틀 > 0 && 목표 기어 <= 0 → 1단"
+			// 으로 바로 되돌린다 (이전에 중립이 안 먹던 원인).
+			if (V->GetLastAppliedInput().Throttle > 0.0f)
+			{
+				if (!To50->Expired(25.0)) { return false; }
+				AddError(TEXT("타력 측정 준비: 키를 뗐는데 스로틀이 0 으로 내려가지 않음"));
+			}
 			if (bNeutral) { SetNeutral(V, true); }
 			BeginScenario(*S, World, bNeutral ? TEXT("C_coast_neutral") : TEXT("B_coast_in_gear"));
 			S->CoastStartKmh = V->GetForwardSpeedKmh();
 			S->Coast[0] = S->Coast[1] = S->Coast[2] = -1.0f;
 			S->MaxBrakeSeen = S->MaxHandbrakeSeen = 0.0f;
+			S->MaxAbsGearSeen = 0;
+			S->MinGearSeen = 99;
 			return true;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, World, bNeutral]()
@@ -216,11 +242,20 @@ bool FWorldDrivePhysicsBaselineTest::RunTest(const FString& Parameters)
 			// 타력 데이터가 유효한지: 페달·핸드브레이크가 들어가지 않았고 기어가 빠지지 않았다
 			TestEqual(TEXT("타력 중 Chaos 브레이크 0"), S->MaxBrakeSeen, 0.0f);
 			TestEqual(TEXT("타력 중 핸드브레이크 0"), S->MaxHandbrakeSeen, 0.0f);
-			TestTrue(TEXT("타력 중 기어 연결 (>= 1)"), V->GetCurrentGear() >= 1);
 			if (bNeutral)
 			{
 				TestEqual(TEXT("중립 유지 (기어 0)"), V->GetCurrentGear(), 0);
+				TestEqual(TEXT("중립 타력 0.2초 뒤부터 내내 기어 0 (최대 |기어|)"), S->MaxAbsGearSeen, 0);
 				SetNeutral(V, false);
+			}
+			else
+			{
+				TestTrue(TEXT("타력 중 기어 연결 (>= 1)"), V->GetCurrentGear() >= 1);
+				TestTrue(TEXT("타력 내내 후진 기어 없음"), S->MinGearSeen >= 0);
+				// 목표: 50 km/h 에서 페달을 뗐을 때 0.03~0.06 g (GPT Astra 6.3 과 정한 게임 설계 목표, 특정 차량 실측 아님).
+				// 1단 3800 rpm 인 가장 센 경우라 여유를 둬 0.02~0.08 g 를 벗어나면 실패.
+				const float G = Decel2 / 9.81f;
+				TestTrue(FString::Printf(TEXT("기어 연결 타력 감속 0.02~0.08 g (실제 %.3f g)"), G), G >= 0.02f && G <= 0.08f);
 			}
 			return true;
 		}));
