@@ -52,6 +52,26 @@ namespace
 		return true;
 	}
 
+	/** 통합 시험이 인증 거부 때 예상하는 로그 등록 (각 1회). 음성 대조 시험도 같은 등록을 쓴다. */
+	void RegisterInvalidTokenExpectedLogs(FAutomationTestBase& Test)
+	{
+		// 숫자만 담은 패턴이나 횟수 무제한 억제는 쓰지 않는다 — 판정 실패 메시지까지 삼킬 수 있다 (CR-17). 패턴은 정규식이므로 괄호를 넣지 않는다.
+		Test.AddExpectedMessage(TEXT("Errors when loading tileset"), EAutomationExpectedMessageFlags::Contains, 1);
+		Test.AddExpectedMessage(TEXT("HTTP 401, AuthRejected"), EAutomationExpectedMessageFlags::Contains, 1);
+	}
+
+	/** 판정 결과를 시험에 보고한다. 통과가 아니면 AddError. 통합 시험과 음성 대조 시험이 같은 함수를 쓴다. */
+	bool ReportInvalidTokenVerdict(FAutomationTestBase& Test, bool bFailureReceived, int32 HttpStatus, double SecondsWhenReceived)
+	{
+		FString Why;
+		if (IsExpectedInvalidTokenRejection(bFailureReceived, HttpStatus, SecondsWhenReceived, InvalidTokenTimeoutSeconds, Why))
+		{
+			return true;
+		}
+		Test.AddError(Why);
+		return false;
+	}
+
 	/** 통합 시험을 실행해도 되는지 (요청 전 판단). 전용 인자가 있는 승인된 통합 실행에서만 참. */
 	bool CanRunMapServiceIntegration(EMapServiceAccessMode Mode, FString& OutWhy)
 	{
@@ -105,6 +125,7 @@ bool FCesiumGeoreferenceTest::RunTest(const FString&)
 	const FGeoOrigin& O = WorldDriveGeo::OceanAvenueOrigin();
 	if (!TestTrue(FString::Printf(TEXT("지오레퍼런스 생성 (%s)"), *Error), Cw && Cw->SpawnGeoreference(O, Error)))
 	{
+		if (Cw) { Cw->Destroy(); } // 부분 생성 정리
 		return false;
 	}
 
@@ -267,6 +288,19 @@ bool FCesiumInvalidTokenVerdictTest::RunTest(const FString&)
 	return true;
 }
 
+// 양성 대조: 통합 시험과 같은 예상 로그가 켜진 상태에서 합성 401 은 통과한다.
+// (같은 구성에 403 을 넣는 음성 대조 WDNegative.MapService.Verdict403MustFail 은 실패해야 한다.)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumVerdictWithExpectedLogsTest, "WorldDrive.World.Cesium.VerdictWithExpectedLogs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumVerdictWithExpectedLogsTest::RunTest(const FString&)
+{
+	RegisterInvalidTokenExpectedLogs(*this);
+	UE_LOG(LogTemp, Error, TEXT("[synthetic] Errors when loading tileset:"));
+	UE_LOG(LogTemp, Warning, TEXT("[synthetic] HTTP 401, AuthRejected"));
+	TestTrue(TEXT("합성 401 은 통과"), ReportInvalidTokenVerdict(*this, true, 401, 1.0));
+	return true;
+}
+
 /**
  * 타일 요청 게이트의 합성 검사 (네트워크 없음): 격리 자동화·승인 구간 밖에서는 유효한 토큰으로도 타일셋을 만들지 않는다.
  * 테스트 대역(FScopedModeForTest)이라 프로세스 위반 표식은 남기지 않는다. WD-001 재제출: CR-18, CR-19, CR-21.
@@ -383,10 +417,7 @@ bool FCesiumInvalidTokenIntegrationTest::RunTest(const FString&)
 	{
 		if (Obs->Broadcasts++ == 0) { Obs->SecondsWhenReceived = FPlatformTime::Seconds() - Obs->Start; }
 	});
-	// 인증 거부 때 나오는 로그만, 각 한 번씩 예상으로 등록한다. 숫자만 담은 패턴이나 횟수 무제한 억제는 쓰지 않는다
-	// — 그러면 판정 실패 메시지까지 삼킬 수 있다 (CR-17). 패턴은 정규식이므로 괄호를 넣지 않는다.
-	AddExpectedMessage(TEXT("Errors when loading tileset"), EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessage(TEXT("HTTP 401, AuthRejected"), EAutomationExpectedMessageFlags::Contains, 1);
+	RegisterInvalidTokenExpectedLogs(*this);
 
 	FString Error;
 	bool bStarted = false;
@@ -415,15 +446,8 @@ bool FCesiumInvalidTokenIntegrationTest::RunTest(const FString&)
 		{
 			return false; // 계속 기다린다
 		}
-		FString Why;
-		const bool bOk = IsExpectedInvalidTokenRejection(Cw->HasLoadFailed(), Cw->GetLastFailureHttpStatus(),
-			Obs->SecondsWhenReceived, InvalidTokenTimeoutSeconds, Why);
 		AddInfo(FString::Printf(TEXT("경과 %.1f초, 실패 이벤트 %d회, 상태 코드 %d"), Elapsed, Obs->Broadcasts, Cw->GetLastFailureHttpStatus()));
-		if (!bOk)
-		{
-			AddError(Why);
-		}
-		else
+		if (ReportInvalidTokenVerdict(*this, Cw->HasLoadFailed(), Cw->GetLastFailureHttpStatus(), Obs->SecondsWhenReceived))
 		{
 			if (Obs->Broadcasts != 1) { AddError(FString::Printf(TEXT("실패 방송이 한 번이 아닙니다: %d회"), Obs->Broadcasts)); }
 			if (Cw->GetLastFailureMessage().Contains(TEXT("invalid-test-token"))) { AddError(TEXT("실패 메시지에 토큰 원문이 남았습니다")); }
@@ -432,6 +456,54 @@ bool FCesiumInvalidTokenIntegrationTest::RunTest(const FString&)
 		return true;
 	}));
 	return true;
+}
+
+/**
+ * **음성 대조 — 일부러 실패해야 하는 시험.** 기본 자동화에 들어가지 않게 이름에 "WorldDrive" 를 넣지 않는다.
+ * 검증 절차에서만 고른다: ./Scripts/mac-test.sh WDNegative  → 종료 코드가 0 이 아니어야 한다.
+ * (네트워크를 쓰지 않는다. 실패하지 않으면 검증 장치가 고장난 것이다.)
+ */
+// 통합 시험과 같은 예상 로그를 등록한 상태에서 합성 403 을 넣으면 판정 실패가 삼켜지지 않고 시험이 실패해야 한다 (CR-17).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNegativeVerdict403Test, "WDNegative.MapService.Verdict403MustFail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FNegativeVerdict403Test::RunTest(const FString&)
+{
+	RegisterInvalidTokenExpectedLogs(*this);
+	// 인증 거부 때와 같은 모양의 로그를 낸다 (예상 로그가 "켜진" 상태를 만든다). 상태 코드만 403.
+	UE_LOG(LogTemp, Error, TEXT("[synthetic] Errors when loading tileset:"));
+	UE_LOG(LogTemp, Warning, TEXT("[synthetic] HTTP 401, AuthRejected"));
+	// 예상 로그 두 건은 모두 충족됐다. 남는 실패 원인은 아래 판정뿐이어야 한다.
+	ReportInvalidTokenVerdict(*this, true, 403, 1.0);
+	return true;
+}
+
+// 격리 자동화에서 (테스트 대역 없이) 유효해 보이는 토큰으로 타일 생성을 시도하면: 타일셋 0, 위반 표식, 실행 실패 (CR-19 "늦은 시도").
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNegativeLateTileRequestTest, "WDNegative.MapService.LateTileRequestMustBeBlocked",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FNegativeLateTileRequestTest::RunTest(const FString&)
+{
+	if (MapServiceAccess::GetMode() != EMapServiceAccessMode::IsolatedAutomation)
+	{
+		AddError(TEXT("이 음성 대조는 격리 자동화 실행에서만 의미가 있습니다. 요청을 시도하지 않고 중단합니다."));
+		return false;
+	}
+	UWorld* World = FindGameWorldForCesiumTest();
+	AWorldDriveCesiumWorld* Cw = World ? World->SpawnActor<AWorldDriveCesiumWorld>() : nullptr;
+	FString Error;
+	if (!Cw || !Cw->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error))
+	{
+		AddError(FString::Printf(TEXT("준비 실패: %s"), *Error));
+		if (Cw) { Cw->Destroy(); }
+		return false;
+	}
+	const bool bSpawned = Cw->SpawnGoogleTiles(TEXT("SYNTH-token-that-would-be-sent-if-not-blocked"), Error);
+	AddInfo(FString::Printf(TEXT("타일 생성 반환 %d, 타일셋 %s, 위반 누적 %d"), bSpawned ? 1 : 0, Cw->GetTilesetActor() ? TEXT("있음") : TEXT("없음"), MapServiceAccess::GetViolationCount()));
+	if (bSpawned || Cw->GetTilesetActor())
+	{
+		AddError(TEXT("게이트가 타일 생성을 막지 못했습니다"));
+	}
+	Cw->Destroy();
+	return true; // 실패는 게이트가 남긴 위반 표식(Error 로그)으로 생겨야 한다
 }
 
 #endif

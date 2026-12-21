@@ -124,7 +124,17 @@ bool FWorldDriveMapServiceAccessTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("널 → Normal"), ParseMode(nullptr) == EMapServiceAccessMode::Normal);
 	TestTrue(TEXT("-WDIsolatedAutomation → 격리"), ParseMode(TEXT("x -game -WDIsolatedAutomation -nullrhi")) == EMapServiceAccessMode::IsolatedAutomation);
 	TestTrue(TEXT("-WDAllowMapServiceTests → 승인된 통합"), ParseMode(TEXT("x -WDAllowMapServiceTests")) == EMapServiceAccessMode::ApprovedIntegration);
-	TestTrue(TEXT("둘 다 → 통합이 우선"), ParseMode(TEXT("x -WDIsolatedAutomation -WDAllowMapServiceTests")) == EMapServiceAccessMode::ApprovedIntegration);
+	TestTrue(TEXT("둘 다 → 격리가 우선 (추가 인자로 격리를 풀 수 없다)"), ParseMode(TEXT("x -WDIsolatedAutomation -WDAllowMapServiceTests")) == EMapServiceAccessMode::IsolatedAutomation);
+	TestTrue(TEXT("순서를 바꿔도 격리 우선"), ParseMode(TEXT("x -WDAllowMapServiceTests -WDIsolatedAutomation")) == EMapServiceAccessMode::IsolatedAutomation);
+
+	// 정책 표 (순수 함수)
+	TestTrue(TEXT("정책: 일반은 자격 읽기 허용"), PolicyAllowsCredentialLoad(EMapServiceAccessMode::Normal));
+	TestFalse(TEXT("정책: 격리는 자격 읽기 거부"), PolicyAllowsCredentialLoad(EMapServiceAccessMode::IsolatedAutomation));
+	TestFalse(TEXT("정책: 통합도 자격 읽기 거부"), PolicyAllowsCredentialLoad(EMapServiceAccessMode::ApprovedIntegration));
+	TestTrue(TEXT("정책: 일반은 타일 요청 허용"), PolicyAllowsTileRequest(EMapServiceAccessMode::Normal, false));
+	TestFalse(TEXT("정책: 격리는 승인 구간 안이어도 거부"), PolicyAllowsTileRequest(EMapServiceAccessMode::IsolatedAutomation, true));
+	TestFalse(TEXT("정책: 통합은 구간 밖 거부"), PolicyAllowsTileRequest(EMapServiceAccessMode::ApprovedIntegration, false));
+	TestTrue(TEXT("정책: 통합은 구간 안 허용"), PolicyAllowsTileRequest(EMapServiceAccessMode::ApprovedIntegration, true));
 	TestTrue(TEXT("맵 옵션 WorldSource=Offline 은 모드와 무관"), ParseMode(TEXT("x /Game/Maps/TestTrack?WorldSource=Offline -game")) == EMapServiceAccessMode::Normal);
 	TestTrue(TEXT("접두만 같은 다른 인자는 무시"), ParseMode(TEXT("x -WDIsolatedAutomationX")) == EMapServiceAccessMode::Normal);
 
@@ -142,10 +152,15 @@ bool FWorldDriveMapServiceAccessTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("격리 + 자동 선택 → 자격이 막혀 테스트 트랙"), S.Decision.Source == EWorldSource::OfflineTestTrack);
 	}
 	{
+		// 대역은 조이기만 한다: 프로세스가 막는 접근을 Normal 대역으로 열 수 없다.
 		FScopedModeForTest Normal(EMapServiceAccessMode::Normal);
-		TestTrue(TEXT("일반: 자격 읽기 허용"), AllowCredentialLoad(TEXT("test")));
-		TestTrue(TEXT("일반: 타일 요청 허용"), AllowTileRequest(TEXT("test")));
-		TestEqual(TEXT("거부 0회"), Normal.GetDeniedCount(), 0);
+		const bool bProcessAllows = PolicyAllowsCredentialLoad(GetMode());
+		TestEqual(TEXT("Normal 대역에서의 자격 읽기 = 프로세스 정책 그대로"), AllowCredentialLoad(TEXT("test")), bProcessAllows);
+		TestEqual(TEXT("Normal 대역에서의 타일 요청 = 프로세스 정책 그대로"), AllowTileRequest(TEXT("test")), PolicyAllowsTileRequest(GetMode(), false));
+		if (!bProcessAllows)
+		{
+			TestEqual(TEXT("격리 프로세스: Normal 대역이어도 실제 읽기 횟수가 늘지 않는다"), FMapServiceCredentials::GetLoadCallCount(), ReadsBefore);
+		}
 	}
 	TestEqual(TEXT("테스트 대역의 거부는 프로세스 위반 횟수에 넣지 않음"), GetViolationCount(), ViolationsBefore);
 	return true;

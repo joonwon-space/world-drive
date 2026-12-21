@@ -23,11 +23,15 @@ namespace MapServiceAccess
 	inline const TCHAR* IsolatedAutomationArg = TEXT("WDIsolatedAutomation");
 	inline const TCHAR* ApprovedIntegrationArg = TEXT("WDAllowMapServiceTests");
 
-	/** 명령행 문자열에서 모드를 정한다 (순수 함수). 통합 허용 인자가 있으면 그것이 우선한다. */
+	/** 명령행 문자열에서 모드를 정한다 (순수 함수). 두 인자가 함께 있으면 **격리가 우선**한다 (더 엄격한 쪽). */
 	WORLDDRIVEWORLD_API EMapServiceAccessMode ParseMode(const TCHAR* CommandLine);
 	/** 이 프로세스의 모드. 처음 불릴 때 명령행에서 한 번 정한다. */
 	WORLDDRIVEWORLD_API EMapServiceAccessMode GetMode();
 	WORLDDRIVEWORLD_API const TCHAR* ToString(EMapServiceAccessMode Mode);
+
+	/** 정책 표 (순수 함수): 그 모드에서 자격 읽기 / 타일 요청이 허용되는지. */
+	WORLDDRIVEWORLD_API bool PolicyAllowsCredentialLoad(EMapServiceAccessMode Mode);
+	WORLDDRIVEWORLD_API bool PolicyAllowsTileRequest(EMapServiceAccessMode Mode, bool bInsideApprovedScope);
 
 	/** 자격(환경변수·Secrets.ini) 읽기를 해도 되는지. 안 되면 위반을 기록하고 false. 실제 읽기 **전에** 부른다. */
 	WORLDDRIVEWORLD_API bool AllowCredentialLoad(const TCHAR* Context);
@@ -36,25 +40,30 @@ namespace MapServiceAccess
 	/** 이 프로세스에서 기록된 위반 횟수 (조용한 시험 구간의 것은 제외). */
 	WORLDDRIVEWORLD_API int32 GetViolationCount();
 
+#if WITH_DEV_AUTOMATION_TESTS
 	/**
-	 * 승인된 통합 시험이 타일 요청을 여는 구간. ApprovedIntegration 모드에서만 효과가 있다.
+	 * 승인된 통합 시험이 타일 요청을 여는 구간 (개발 자동화 전용). ApprovedIntegration 모드에서만 효과가 있다.
 	 * 이 구간 밖의 타일 요청은 ApprovedIntegration 모드에서도 위반이다.
 	 */
 	struct WORLDDRIVEWORLD_API FScopedApprovedTileRequests
 	{
 		FScopedApprovedTileRequests();
 		~FScopedApprovedTileRequests();
+		FScopedApprovedTileRequests(const FScopedApprovedTileRequests&) = delete;
+		FScopedApprovedTileRequests& operator=(const FScopedApprovedTileRequests&) = delete;
 	};
 
-#if WITH_DEV_AUTOMATION_TESTS
 	/**
-	 * 테스트 전용: 모드를 잠시 바꾸고, 그동안의 거부를 프로세스 위반(표식·횟수)으로 올리지 않고 따로 센다.
-	 * 게이트가 실제 I/O 전에 막는지를 네트워크·실자격 없이 확인하는 대역이다.
+	 * 테스트 전용 대역: 모드를 잠시 **더 엄격하게만** 바꿔 게이트가 실제 I/O 전에 막는지 확인한다.
+	 * 그동안의 거부는 프로세스 위반(표식·횟수)으로 올리지 않고 따로 센다.
+	 * 프로세스가 막고 있는 접근을 이 대역으로 열 수는 없다 — 허용은 "대역 모드와 프로세스 모드가 모두 허용" 일 때만이다.
 	 */
 	struct WORLDDRIVEWORLD_API FScopedModeForTest
 	{
 		explicit FScopedModeForTest(EMapServiceAccessMode Mode);
 		~FScopedModeForTest();
+		FScopedModeForTest(const FScopedModeForTest&) = delete;
+		FScopedModeForTest& operator=(const FScopedModeForTest&) = delete;
 		int32 GetDeniedCount() const;
 	};
 #endif

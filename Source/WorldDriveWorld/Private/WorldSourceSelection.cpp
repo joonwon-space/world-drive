@@ -77,11 +77,6 @@ namespace
 	EMapServiceAccessMode GTestOverrideMode = EMapServiceAccessMode::Normal;
 	int32 GTestDenied = 0;
 
-	EMapServiceAccessMode EffectiveMode()
-	{
-		return GTestOverrideActive ? GTestOverrideMode : MapServiceAccess::GetMode();
-	}
-
 	bool Deny(const TCHAR* What, const TCHAR* Context)
 	{
 		if (GTestOverrideActive)
@@ -98,19 +93,21 @@ namespace
 
 EMapServiceAccessMode MapServiceAccess::ParseMode(const TCHAR* CommandLine)
 {
-	if (CommandLine && FParse::Param(CommandLine, ApprovedIntegrationArg))
-	{
-		return EMapServiceAccessMode::ApprovedIntegration;
-	}
+	// 두 인자가 함께 있으면 격리가 우선한다: 추가 인자로 승인 표시를 끼워 넣어 격리를 풀 수 없게.
 	if (CommandLine && FParse::Param(CommandLine, IsolatedAutomationArg))
 	{
 		return EMapServiceAccessMode::IsolatedAutomation;
+	}
+	if (CommandLine && FParse::Param(CommandLine, ApprovedIntegrationArg))
+	{
+		return EMapServiceAccessMode::ApprovedIntegration;
 	}
 	return EMapServiceAccessMode::Normal;
 }
 
 EMapServiceAccessMode MapServiceAccess::GetMode()
 {
+	// 엔진이 명령행을 준비한 뒤에만 부른다 (정적 생성자에서 부르지 말 것 — FCommandLine::Get 이 Fatal 을 낸다).
 	static const EMapServiceAccessMode Mode = ParseMode(FCommandLine::Get());
 	return Mode;
 }
@@ -125,23 +122,36 @@ const TCHAR* MapServiceAccess::ToString(EMapServiceAccessMode Mode)
 	}
 }
 
-bool MapServiceAccess::AllowCredentialLoad(const TCHAR* Context)
+bool MapServiceAccess::PolicyAllowsCredentialLoad(EMapServiceAccessMode Mode)
 {
 	// 통합 시험도 가짜 토큰만 쓰므로 실제 자격은 읽지 않는다.
-	return EffectiveMode() == EMapServiceAccessMode::Normal ? true : Deny(TEXT("자격 읽기"), Context);
+	return Mode == EMapServiceAccessMode::Normal;
+}
+
+bool MapServiceAccess::PolicyAllowsTileRequest(EMapServiceAccessMode Mode, bool bInsideApprovedScope)
+{
+	switch (Mode)
+	{
+	case EMapServiceAccessMode::Normal: return true;
+	case EMapServiceAccessMode::ApprovedIntegration: return bInsideApprovedScope;
+	default: return false;
+	}
+}
+
+bool MapServiceAccess::AllowCredentialLoad(const TCHAR* Context)
+{
+	// 프로세스 모드가 허용해야 하고, 테스트 대역이 있으면 그것도 허용해야 한다 (대역은 조이기만 한다).
+	const bool bAllowed = PolicyAllowsCredentialLoad(GetMode())
+		&& (!GTestOverrideActive || PolicyAllowsCredentialLoad(GTestOverrideMode));
+	return bAllowed ? true : Deny(TEXT("자격 읽기"), Context);
 }
 
 bool MapServiceAccess::AllowTileRequest(const TCHAR* Context)
 {
-	switch (EffectiveMode())
-	{
-	case EMapServiceAccessMode::Normal:
-		return true;
-	case EMapServiceAccessMode::ApprovedIntegration:
-		return GApprovedTileScopes.load() > 0 ? true : Deny(TEXT("승인 구간 밖의 타일 요청"), Context);
-	default:
-		return Deny(TEXT("타일 요청"), Context);
-	}
+	const bool bInScope = GApprovedTileScopes.load() > 0;
+	const bool bAllowed = PolicyAllowsTileRequest(GetMode(), bInScope)
+		&& (!GTestOverrideActive || PolicyAllowsTileRequest(GTestOverrideMode, bInScope));
+	return bAllowed ? true : Deny(TEXT("타일 요청"), Context);
 }
 
 int32 MapServiceAccess::GetViolationCount()
@@ -149,10 +159,9 @@ int32 MapServiceAccess::GetViolationCount()
 	return GAccessViolations.load();
 }
 
+#if WITH_DEV_AUTOMATION_TESTS
 MapServiceAccess::FScopedApprovedTileRequests::FScopedApprovedTileRequests() { ++GApprovedTileScopes; }
 MapServiceAccess::FScopedApprovedTileRequests::~FScopedApprovedTileRequests() { --GApprovedTileScopes; }
-
-#if WITH_DEV_AUTOMATION_TESTS
 MapServiceAccess::FScopedModeForTest::FScopedModeForTest(EMapServiceAccessMode Mode)
 {
 	check(!GTestOverrideActive);
