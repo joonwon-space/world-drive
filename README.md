@@ -38,6 +38,7 @@ API 키 없이 Phase 0~1 전체를 진행할 수 있습니다. 실제 지도(Pha
 
 ## 문서
 
+- [HANDOFF.md](HANDOFF.md) — 다음 작업 세션 인계 (현재 상태, 다음 할 일, 함정)
 - [ROADMAP.md](ROADMAP.md) — Phase 별 목표, 완료 조건, 테스트 항목
 - [ARCHITECTURE.md](ARCHITECTURE.md) — 시스템·모듈 구조, 입력 규약
 - [DEVELOPMENT.md](DEVELOPMENT.md) — 개발 환경, 버전 호환성, 라이선스·비용
