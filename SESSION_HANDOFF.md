@@ -3,6 +3,15 @@
 이 문서 하나로 이어서 작업할 수 있게 썼다. 읽는 순서: **이 문서 → [CLAUDE.md](CLAUDE.md)(규칙) → [PROJECT_STATUS.md](PROJECT_STATUS.md)(현황) → [TASKS.md](TASKS.md)(할 일)**.
 오래 유지되는 함정 목록과 사용자 선호는 [HANDOFF.md](HANDOFF.md), 증상별 대응은 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
+## 0. 지금 상태 (2026-12-22 갱신 — 아래 1~12장보다 우선)
+
+- **개발 체계가 바뀌었다.** Codex GPT 가 CTO(지시서·독립 리뷰·판정), Claude Code 는 Senior Game Developer(구현·증거 제출). 규칙은 [AGENTS.md](AGENTS.md), 문서는 `docs/management/`. `CLAUDE.md` "협업 체계" 참고.
+- `main` = `origin/main` = `7cce722` (CTO 관리 문서 추가). **체크아웃은 로컬 브랜치 `review/WD-001`** 이다: 구현 커밋 `bf6676d`(게임 코드 8개) + 문서 커밋. 푸시·main 병합 안 함. 상태 **REVIEW_REQUIRED** — Codex 리뷰를 기다린다.
+- WD-001 결과와 증거: [docs/management/DEVELOPMENT_RESULTS.md](docs/management/DEVELOPMENT_RESULTS.md), 로그는 `Saved/Evidence/WD-001/` (로컬, Git 에 없음).
+- 다음 세션은 먼저 `docs/management/CODE_REVIEW.md` 에 WD-001 판정이 추가됐는지 확인한다. CHANGES REQUESTED 면 같은 ID 로 수정·재제출, APPROVED 면 PO 지시에 따라 커밋하고 다음 지시서를 본다. 판정이 없으면 새 작업을 시작하지 말고 보고한다.
+- 커밋·푸시: 지시서마다 `review/<작업 ID>` 로컬 브랜치에 구현과 문서를 나눠 커밋한다. 독립 리뷰와 PO 승인 전에는 main 병합·원격 푸시를 하지 않는다 (이전의 "묻지 않고 진행" 은 이 체계에서 적용하지 않음).
+- CR-01 해결 전까지 캡처·맵 생성 스크립트는 공유 체크아웃에서 실행하지 않는다. `mac-test.sh` 도 공유 로그를 덮어쓰므로 검증은 격리 사본에서 한다.
+
 ## 1. 마지막 작업
 
 | 항목 | 값 |
@@ -35,7 +44,7 @@
 | 확인 | 결과 |
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 |
-| `./Scripts/mac-test.sh` | 36개 Success, 실패 0 |
+| `./Scripts/mac-test.sh` | 전부 Success (개수는 PROJECT_STATUS.md 0장) |
 | `./Scripts/mac-world-source-check.sh invalid` | 401 → 테스트 트랙 대체 동작 |
 | `./Scripts/mac-capture.sh` / `... cesium` | 테스트 트랙·실제 지도 스크린샷 각 2장 (`Saved/Screenshots/WorldDrive/`) |
 
@@ -120,7 +129,7 @@ Windows PC 가 있을 때: [BUILD_WINDOWS.md](BUILD_WINDOWS.md) "Windows 첫 실
 ```bash
 cd /Users/joonwonlee/Documents/sources-joonwon/world-drive
 ./Scripts/mac-build.sh                 # 기대: Result: Succeeded
-./Scripts/mac-test.sh                  # 기대: 36개 Success, 종료 코드 0 (2~3분, 오프라인)
+./Scripts/mac-test.sh                  # 기대: 전부 Success, 종료 코드 0 (2~3분. 개수는 PROJECT_STATUS.md). 공유 Saved/Logs/automation.log 를 덮어쓴다
 ./Scripts/mac-test.sh WorldDrive.Functional.TestTrack.PhysicsBaseline   # 테스트 하나만
 ./Scripts/mac-capture.sh               # 테스트 트랙 스크린샷 (Saved/Screenshots/WorldDrive 를 비우고 다시 만든다)
 ./Scripts/mac-capture.sh cesium        # 실제 지도 스크린샷 — Google 루트 요청 1회 사용, 필요할 때만

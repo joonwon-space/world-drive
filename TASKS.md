@@ -8,6 +8,10 @@
 
 신규 기능보다 **현실 확인**이 먼저다. 위에서부터 한다.
 
+### CTO 지시서 (docs/management/DEVELOPMENT_ORDERS.md 가 원본)
+- [ ] **WD-001** 기본 자동화에서 지도 요청·자격 접근 분리 — 구현·격리 검증 완료, **REVIEW_REQUIRED** (Codex 리뷰 대기, 로컬 브랜치 `review/WD-001` 커밋 `bf6676d`, main 미반영·푸시 안 함). 결과: `docs/management/DEVELOPMENT_RESULTS.md`
+- CR-01(캡처·맵 생성 도구) 해결 전까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다
+
 ### 사용자가 직접 해야 하는 것 🔒
 - [ ] **S-01** Mac 에디터에서 직접 주행: 테스트 트랙 10분 + Ocean Ave(토큰 켠 상태) 10분. 조작감·카메라·감속·차로 위치·타일 화면을 각각 "괜찮음/고칠 것" 으로 기록
 - [ ] **결정**: 도로 높이에서 본 Google 사진측량 타일 화면을 받아들일 수 있는가 (PROJECT_STATUS.md 9장 5번) — M-07 착수 조건

@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 변경 — WD-001 기본 자동화에서 지도 요청·자격 접근 분리 (2026-12-22, 리뷰 대기 — 브랜치 `review/WD-001`, main 미반영)
+- 개발 체계 변경: Codex GPT 가 CTO(지시·독립 리뷰), Claude Code 가 구현 담당 (`AGENTS.md`, `docs/management/`)
+- 강제 오프라인(`?WorldSource=Offline`)이면 자격을 읽기 전에 분기 (`WorldSourceSelection::DecideAtStartup`), 로그에 자격 조각 없음
+- 로드 실패 처리 일원화 `AWorldDriveCesiumWorld::ReportLoadFailure` (첫 실패만 방송), 인증 거부·연결 실패·기타 구분
+- 무효 자격 시험을 통합 시험 `WDIntegration.MapService.InvalidTokenIsRejected` 로 분리 (기본 필터에서 제외, 401 을 명시적으로 단정)
+- 합성 테스트 3개 추가. 격리 사본 + 외부 통신 차단에서 기본 전체 38개 통과, 지도 요청·자격 읽기 0건
+- 발견: 연결 실패 때 Cesium 이 로드 실패 이벤트를 주지 않아 대체 흐름이 시작되지 않음 (KI-15)
+
 ### 문서 — 중간 결산과 로드맵 재수립 (2026-12-22, 코드 변경 없음)
 - 저장소 전체(소스·이력·설정·데이터·문서)를 조사하고 빌드·테스트 36개·토큰 대체 흐름·스크린샷을 다시 실행해 현황 정리
 - 새 문서: `PROJECT_STATUS.md`(진행률·기능별 상태·성능·TOP 10 문제·방향 의견), `TECH_DEBT.md`(25개, P0~P3), `KNOWN_ISSUES.md`, `SESSION_HANDOFF.md`

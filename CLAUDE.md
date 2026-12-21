@@ -4,6 +4,19 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 
 새 세션은 먼저 `SESSION_HANDOFF.md` 를 읽는다 (마지막 상태·다음 시작 지점·결정할 것). 이어서 `PROJECT_STATUS.md`(현황·수치), `TASKS.md`(할 일). 이미 겪은 함정은 `HANDOFF.md` 와 `KNOWN_ISSUES.md`.
 
+## 협업 체계 (PO 결정 2026-12-22 — 매 세션 유지)
+
+- **역할**: 사용자 = PO(제품 방향·비용·외부 사용·최종 승인). **Codex GPT = 개발 총괄(CTO)** — 지시서, 독립 코드 리뷰, 판정. **Claude Code = Senior Game Developer** — 합의된 범위의 구현, 테스트, 빌드·실행, 증거 제출, 리뷰 수정. 구현자는 자기 작업을 승인하지 않는다.
+- **세션 시작 시 읽는 순서**: `SESSION_HANDOFF.md` → 이 파일 → `PROJECT_STATUS.md` → `TASKS.md` → `AGENTS.md` → `docs/management/` 의 `DEVELOPMENT_ORDERS.md`, `CODE_REVIEW.md`, `QUALITY_GATE.md`, `DECISION_LOG.md` (필요하면 `DEVELOPMENT_RESULTS.md`, `RISK_REGISTER.md`, `CTO_REPORT.md`).
+- **무엇을 할지**: `DEVELOPMENT_ORDERS.md` 의 지시서(작업 ID)와 `CODE_REVIEW.md` 의 지적(CR-번호)이 기준이다. 지시서의 수정 대상·변경 금지 범위·완료 기준·필수 테스트를 그대로 따른다. 지시서에 없는 작업을 끼워 넣지 않는다. PO 가 직접 지시한 것은 지시서보다 우선한다.
+- **상태 흐름**: READY → IN_PROGRESS → REVIEW_REQUIRED → (Codex) APPROVED/CHANGES_REQUESTED → DONE. 구현자가 바꿀 수 있는 것은 `DEVELOPMENT_ORDERS.md` 의 **작업 상태 칸**(IN_PROGRESS, REVIEW_REQUIRED, BLOCKED)뿐이다.
+- **작업을 마치면** `docs/management/DEVELOPMENT_RESULTS.md` 에 추가한다(기존 기록은 지우지 않는다): 작업 ID, 구현 내용, 변경 파일, 빌드 결과, 테스트 결과(명령·필터·환경·증거 경로), 미검증 항목, 잔여 문제, 리뷰 요청 사항. 그리고 상태를 REVIEW_REQUIRED 로 바꾼다.
+- **건드리지 않는 것**: `AGENTS.md`, `CODE_REVIEW.md`, `QUALITY_GATE.md`, `DECISION_LOG.md`, `CTO_REPORT.md`, `CTO_HANDOFF.md`, `RISK_REGISTER.md` 와 그 안의 판정·승인 기록. 고칠 점이 보이면 `DEVELOPMENT_RESULTS.md` 에 제안으로 적는다.
+- **충돌 처리**: 기존 방식·이 파일의 규칙과 CTO 지시가 충돌하거나 지시가 기술적으로 맞지 않다고 판단하면, 조용히 한쪽을 고르지 않는다. `DEVELOPMENT_RESULTS.md` 의 해당 작업 아래에 충돌 내용·기술적 근거·이번에 어떻게 처리했는지를 표로 남기고 PO 에게 보고한다. 안전·데이터 손실·비용·비밀 값에 관한 것은 더 엄격한 쪽을 따른다.
+- **커밋·푸시** (CTO 절차 결정 2026-12-22): 지시서별 `review/<작업 ID>` 로컬 브랜치에 구현과 문서를 분리 커밋하고 증거는 `Saved/Evidence` 에 보존하며, 독립 리뷰와 PO 승인 전 main 병합·원격 푸시를 금지한다. 브랜치를 만들기 전에 같은 체크아웃을 쓰는 다른 세션의 작업이 멈췄는지 확인한다. 결과 문서에 기준·구현 커밋 해시를 적는다. 이전 세션의 "묻지 않고 커밋·푸시" 허가는 이 체계에서 적용하지 않는다 (`AGENTS.md`).
+- **리뷰 호출**: 구현자가 승인을 받으려고 Codex 를 직접 호출하지 않는다. 리뷰는 PO 가 CTO 세션에서 시작한다. 구현 중 사실 확인용 질문은 PO 가 허용할 때만.
+- **검증 환경**: 공유 체크아웃의 로그·캡처·맵을 덮어쓰지 않는다. `mac-test.sh` 는 `Saved/Logs/automation.log` 를 덮어쓰므로 지시서 검증은 **격리 사본**(작업 트리 복사, 실제 `Secrets.ini` 제외)에서 실행하고 증거는 `Saved/Evidence/<작업 ID>/` 에 새로 둔다. CR-01 이 해결될 때까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다 — 아래 "빌드와 테스트" 의 캡처 규칙보다 이 보류가 우선한다.
+
 ## 프로젝트 한 줄 요약
 UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이빙 시뮬레이터. 키보드와 Logitech G29 를 같은 차량 제어 인터페이스로 지원.
 
@@ -37,7 +50,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
 - `mac-capture.sh` 는 `Saved/Screenshots/WorldDrive` 를 비우고 다시 만든다. 남길 스크린샷은 먼저 옮긴다.
-- 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게).
+- 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게). 맵 옵션만으로는 부족하다 — **테스트 본문이 직접 요청을 만들 수 있으므로 테스트 내부까지 확인한다.** 네트워크를 쓰는 시험은 이름에 `WorldDrive` 를 넣지 않는다(UE 필터는 부분 문자열 일치, 예: `WDIntegration.*`) — 기본 실행에 섞이지 않게. 실행은 PO 승인 뒤 `./Scripts/mac-test.sh WDIntegration`.
 
 ## 코드 구조 규칙
 - 시스템별 모듈 분리: 상세는 ARCHITECTURE.md.

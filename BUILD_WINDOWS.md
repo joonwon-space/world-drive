@@ -55,7 +55,7 @@ Scripts\win-package.bat            REM 패키징 → Build\Win64
 
 기대 결과 (macOS 2026-12-22 결과 기준, 커밋 `ce88832`):
 - 컴파일 성공
-- 자동화 테스트 **36개** Success (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과, Cesium 미설치면 `WorldDrive.World.Cesium.*` 는 경고 후 건너뜀)
+- 자동화 테스트 전부 Success (개수는 [PROJECT_STATUS.md](PROJECT_STATUS.md) 0장과 같아야 함) (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과, Cesium 미설치면 `WorldDrive.World.Cesium.*` 는 경고 후 건너뜀)
 - `WorldDrive.Functional.TestTrack.PhysicsBaseline`: 0→100 km/h 약 9.15 s(월드 시간), 페달 뗌 감속 약 0.06 g (Windows 수치는 다를 수 있음 — 다르면 기록)
 - 패키지 실행 시 테스트 트랙에서 키보드로 주행 가능
 
@@ -71,7 +71,7 @@ Scripts\win-package.bat            REM 패키징 → Build\Win64
 | 2 | clone + `git lfs pull` | `Content/Maps/TestTrack.umap` 이 포인터 파일이 아닌 실제 파일(약 90 KB) | LFS 미설치 시 맵이 안 열림 |
 | 3 | `Scripts\import-engine-vehicle.bat` | `Content\Vehicles\SportsCar` 생성 | 엔진 경로가 다르면 `UE_ROOT` |
 | 4 | `Scripts\win-build.bat` (Cesium 없이 먼저) | `WITH_CESIUM=0` 으로 컴파일 성공 | **MSVC 는 clang 과 오류 기준이 다르다** — 첫 빌드에서 컴파일 오류가 나올 수 있음. 오류 전문을 기록하고 고친다 |
-| 5 | `Scripts\win-test.bat` | 36개 Success (Cesium 테스트는 건너뜀) | **이 스크립트에는 `-UseFixedTimeStep -FPS=60` 이 없다.** 주행 테스트가 실패하면 먼저 이 인자를 추가한다 (Mac 에서 겪은 극소 dt 문제) |
+| 5 | `Scripts\win-test.bat` | PROJECT_STATUS.md 와 같은 개수 Success (Cesium 없이는 일부 본문 건너뜀) | **이 스크립트에는 `-UseFixedTimeStep -FPS=60` 이 없다.** 주행 테스트가 실패하면 먼저 이 인자를 추가한다 (Mac 에서 겪은 극소 dt 문제) |
 | 6 | 에디터에서 `WorldDrive.uproject` 열고 Play | 테스트 트랙에서 키보드 주행, 로그에 `휠 백엔드: None` | 첫 셰이더 컴파일에 시간이 걸림 |
 | 7 | `Scripts\install-cesium.bat` (또는 Fab) 후 재빌드 | `WITH_CESIUM=1`, Cesium 테스트 포함 통과 | 엔진 폴더 쓰기에 관리자 권한 |
 | 8 | `Config\Secrets.ini` 에 ion 토큰 → Play | Ocean Ave 타일 표시, 양쪽 출처 표시 | Google 루트 요청 1회 사용 |

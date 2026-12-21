@@ -10,7 +10,7 @@ BACKLOG → READY → IN_PROGRESS → REVIEW_REQUIRED → APPROVED → DONE. 구
 |---|---|
 | 작업명 | 기본 자동화에서 지도 서비스 요청 및 실제 자격 접근 분리 |
 | 우선순위 | P1 · CR-02. CR-01 도구 사용 보류 상태에서 먼저 진행 |
-| 작업 상태 | READY · 미착수 |
+| 작업 상태 | REVIEW_REQUIRED · 2026-12-22 Claude Code 가 [결과](DEVELOPMENT_RESULTS.md#wd-001--1차-제출--2026-12-22-kst) 제출, Codex 독립 리뷰 대기 (READY → IN_PROGRESS → REVIEW_REQUIRED). 리뷰 대상: 로컬 브랜치 `review/WD-001`, 구현 커밋 `bf6676d` |
 | 기준 Git 커밋 | `4cc6899ffa827ae274f2a5ae849a4774c5756f07`. 착수 시 현재 HEAD와 차이를 확인하고 관련 변경은 재검토 |
 | 작업 목적 | 외부 계정이나 네트워크에 의존하지 않는 주행 회귀 검사 확보 |
 | 현재 문제점 | 트랙을 강제해도 GameMode가 자격을 읽고 무효 자격 테스트가 별도 타일 요청을 시작한다. 인증 거부와 네트워크 오류도 구분되지 않는다 |
