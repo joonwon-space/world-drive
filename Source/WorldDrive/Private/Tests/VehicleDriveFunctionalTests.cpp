@@ -101,8 +101,8 @@ bool FWorldDriveAccelerateBrakeTest::RunTest(const FString& Parameters)
 		{
 			if (const AWorldDriveVehiclePawn* V = State->Vehicle.Get())
 			{
-				LogAndInfoImpl(*this, FString::Printf(TEXT("t=%.1fs 속도 %.1f km/h 기어 %d rpm %.0f 위치 %s 회전 %s 지면 %d FPS %.0f"),
-					Sample * 0.5f, V->GetForwardSpeedKmh(), V->GetCurrentGear(), V->GetEngineRPM(),
+				LogAndInfoImpl(*this, FString::Printf(TEXT("t=%.1fs 스로틀 %.2f(Chaos %.2f) 속도 %.1f km/h 기어 %d rpm %.0f 위치 %s 회전 %s 지면 %d FPS %.0f"),
+					Sample * 0.5f, V->GetLastAppliedInput().Throttle, V->GetVehicleMovementComponent()->GetThrottleInput(), V->GetForwardSpeedKmh(), V->GetCurrentGear(), V->GetEngineRPM(),
 					*V->GetActorLocation().ToCompactString(), *V->GetActorRotation().ToCompactString(),
 					V->IsAnyWheelInContact() ? 1 : 0, 1.0f / FMath::Max(FApp::GetDeltaTime(), 1e-6)));
 			}

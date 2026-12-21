@@ -29,6 +29,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "TestTrack")
 	FTransform GetStartTransform() const;
 
+	/**
+	 * Cesium 월드용 임시 주행면: 트랙을 숨기고 바닥(Z=0 평면) 충돌만 남긴다. 방호벽·경사로·차선은 충돌도 끈다.
+	 * 도로 데이터(Phase 2 6단계)가 생기기 전까지의 임시 방편이며, 실제 지형과 높이가 맞지 않는다.
+	 */
+	void UseAsInvisibleFlatGround();
+
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Ground") float GroundHalfSize = 60000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float StraightHalfLength = 15000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float CurveRadius = 6000.0f;

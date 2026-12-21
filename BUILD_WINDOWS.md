@@ -47,6 +47,7 @@ Mac (코드)  ──push──►  GitHub joonwon-space/world-drive (main + LFS)
 
 ```bat
 Scripts\import-engine-vehicle.bat  REM 최초 1회: 엔진 템플릿 차량 에셋을 Content\Vehicles 로 복사
+Scripts\install-cesium.bat         REM 최초 1회(선택): Cesium for Unreal v2.32.0 → 엔진 Marketplace 폴더 (관리자 권한 필요할 수 있음, Fab 설치로 대체 가능)
 Scripts\win-build.bat              REM WorldDriveEditor Win64 Development 컴파일
 Scripts\win-test.bat               REM 자동화 테스트 (TestTrack 맵, 게임 모드)
 Scripts\win-package.bat            REM 패키징 → Build\Win64
@@ -54,7 +55,7 @@ Scripts\win-package.bat            REM 패키징 → Build\Win64
 
 기대 결과 (Phase 1, macOS 결과 기준):
 - 컴파일 성공
-- 자동화 테스트 18개 Success (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과)
+- 자동화 테스트 22개 Success (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과, Cesium 미설치면 `WorldDrive.World.Cesium.*` 는 경고 후 건너뜀)
 - `WorldDrive.Functional.TestTrack.AccelerateAndBrake`: 4초 후 약 110 km/h, 브레이크 후 정지 (Windows 수치는 다를 수 있음)
 - 패키지 실행 시 테스트 트랙에서 키보드로 주행 가능
 

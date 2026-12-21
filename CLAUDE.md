@@ -21,7 +21,8 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 코드를 바꾸면 두 스크립트를 모두 실행하고 결과를 확인한 뒤 커밋한다.
 - 새 기능에는 가능한 한 `WorldDrive.*` 이름의 자동화 테스트를 추가한다.
 - 엔진 경로는 `UE_ROOT` 환경변수로 바꿀 수 있다(기본 `/Users/Shared/Epic Games/UE_5.8`).
-- 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음).
+- 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), Cesium 이 필요하면 `./Scripts/install-cesium.sh` (엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
+- 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, DEVELOPMENT.md 알려진 문제).
 
@@ -45,6 +46,8 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ## 데이터·라이선스 규칙
 - Google 3D Tiles 는 화면 표시용으로만 쓴다. 캐싱·추출·도로 트레이싱·충돌 메시 생성 금지.
 - 출처 표시(Google, Cesium, OSM 등)를 가리지 않는다.
+- Cesium 타일셋은 `SetCreatePhysicsMeshes(false)` 를 유지한다 (Google 타일로 충돌을 만들지 않는다).
+- 토큰·키가 섞일 수 있는 메시지는 `AWorldDriveCesiumWorld::RedactSecrets` 를 거쳐 기록한다.
 - 유료 API 활성화나 비용이 드는 작업은 사용자에게 비용 구조를 먼저 설명하고 승인받는다.
 
 ## 문서 유지

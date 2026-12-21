@@ -2,11 +2,17 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "WorldSourceSelection.h"
 #include "WorldDriveGameMode.generated.h"
+
+class AWorldDriveCesiumWorld;
 
 /**
  * 기본 GameMode: 차량 Pawn + WorldDrive PlayerController.
- * 맵에 ATestTrackActor 가 있으면 그 시작 위치에 차량을 스폰한다.
+ *  - 월드 소스를 InitGame 에서 결정한다 (URL 옵션 ?WorldSource=Offline 이면 강제 오프라인).
+ *  - 오프라인: 맵의 ATestTrackActor 시작 위치에 차량을 스폰한다.
+ *  - Cesium: 지오레퍼런스 + Google 3D Tiles 를 띄우고 원점에 차량을 놓는다.
+ *    타일 로드에 실패하면(잘못된 토큰 등) 같은 맵을 ?WorldSource=Offline 으로 다시 연다.
  */
 UCLASS()
 class WORLDDRIVE_API AWorldDriveGameMode : public AGameModeBase
@@ -16,7 +22,23 @@ class WORLDDRIVE_API AWorldDriveGameMode : public AGameModeBase
 public:
 	AWorldDriveGameMode();
 
+	const FWorldSourceDecision& GetWorldSourceDecision() const { return Decision; }
+	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+
+	static constexpr const TCHAR* OfflineOption = TEXT("WorldSource=Offline");
+
 protected:
+	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
 	virtual void BeginPlay() override;
+
+private:
+	bool StartCesiumWorld(FString& OutError);
+	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0);
+
+	FWorldSourceDecision Decision;
+	FMapServiceCredentials Credentials;
+	bool bFallingBack = false;
+
+	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 };

@@ -27,10 +27,14 @@
 
 - [x] `WorldDriveWorld`: 자격 증명 로드·마스킹, 월드 소스 선택 — 테스트 2개
 - [x] `Config/Secrets.ini.example`
-- [ ] 🔒 Cesium for Unreal v2.32.0 설치 (약 1.2 GB 다운로드)
+- [x] Cesium for Unreal v2.32.0 설치 (승인 후) — SHA-256 확인, macOS 빌드·테스트 통과. `install-cesium.sh/.bat`
 - [ ] 🔒 Cesium ion 무료 계정·토큰 (사용자 본인 가입)
-- [ ] Cesium 제공자, 지오레퍼런스, 출처 표시
-- [ ] Ocean Avenue 원점 좌표 (출처 기록)
+- [x] Cesium 제공자 `AWorldDriveCesiumWorld` (지오레퍼런스, Google 타일셋 생성, 실패 감지) — 테스트 3개
+- [x] 잘못된 토큰 → 테스트 트랙 자동 대체 — 실제 게임 실행으로 확인 (`mac-world-source-check.sh invalid`)
+- [ ] 정상 토큰으로 Google 3D Tiles·출처 표시 화면 확인 (토큰 필요)
+- [x] Ocean Avenue 원점 좌표 (TIGER + USGS + NGS, DEVELOPMENT.md)
+- [ ] Google 직접 키 경로 (현재 미구현 → 테스트 트랙으로 대체하고 로그에 명시)
+- [ ] 🔒 Cesium 요청 캐시 정책 결정 (DEVELOPMENT.md "Cesium 요청 캐시") — 정상 토큰 첫 사용 전
 - [ ] 🔒 도로 데이터 라이선스 결정 (Google §3.2.3(e) vs OSM)
 
 ## 확인하지 못한 것 / 알려진 한계
@@ -39,4 +43,6 @@
 - 차량 실내 모델 없음 → 운전석 시점 제한. 라이선스 명확한 차량 에셋 필요
 - 엔진 템플릿 차량 에셋의 공개 재배포 가능 여부 미확인 → 저장소 미포함, 스크립트 복사
 - `t.MaxFPS` + `-nullrhi` 멈춤 원인 미확인
-- Cesium macOS arm64 바이너리, Logitech SDK 재배포 라이선스, Google §3.2.3(e) 해석 — Phase 2~3 전 확인
+- Logitech SDK 재배포 라이선스, Google §3.2.3(e) 해석 — Phase 2~3 전 확인
+- Cesium 모드 주행면은 임시 평면 (실제 지형 높이와 불일치) — 도로 데이터 결정 후 교체
+- Cesium 자체 로그에 잘못된 토큰 원문이 남음 (플러그인 동작, `Saved/Logs` 공유 주의)

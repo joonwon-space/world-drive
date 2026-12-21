@@ -9,7 +9,7 @@
 | 기종 | Apple M3 Pro (CPU 11코어, GPU 14코어, Metal 4) |
 | 메모리 | 18 GB |
 | macOS | 27.2.1 |
-| 디스크 | 460 GB 중 **여유 약 21 GB** ⚠️ |
+| 디스크 | 460 GB 중 여유 약 21 GB (2026-12-21 초) → 정리 후 약 82 GB, Cesium 설치(5.6 GB) 후 약 76 GB |
 | Xcode | 27.3 (Apple clang 21.0.0) |
 | Git / Git LFS | 2.54.0 / 3.7.1 |
 | Unreal Engine | 5.8.4 (`/Users/Shared/Epic Games/UE_5.8`, 약 43 GB) |
@@ -25,7 +25,7 @@
 | 구성요소 | 버전/상태 | UE 5.8 호환 | 비고 / 출처 |
 |---|---|---|---|
 | Unreal Engine | 5.8.4 설치됨 | — | `Engine/Build/Build.version` |
-| Cesium for Unreal | 최신 v2.32.0 (2026-12-01) | ✅ 5.6/5.7/5.8 지원, 5.8 지원은 v2.28.0 부터 | https://github.com/CesiumGS/cesium-unreal/releases/tag/v2.32.0 · macOS arm64 바이너리 포함 여부 **미확인** (설치 시 확인). **아직 설치 안 함** |
+| Cesium for Unreal | **v2.32.0 설치됨** (2026-12-01 릴리스) | ✅ 5.6/5.7/5.8 지원 | https://github.com/CesiumGS/cesium-unreal/releases/tag/v2.32.0 · `CesiumForUnreal-58-v2.32.0.zip` 1,265,747,835 B, SHA-256 `9d87774452fa…7d58885` (GitHub 공지값과 일치). macOS 바이너리는 x86_64+arm64 유니버설, BuildId 55116800 = 엔진과 동일. Apache-2.0. macOS 로드·빌드·테스트 확인 |
 | Google Photorealistic 3D Tiles | Map Tiles API | Cesium for Unreal 1.12+ 에서 출처 표시 지원 | https://developers.google.com/maps/documentation/tile/3d-tiles |
 | Chaos Vehicles | 엔진 내장 `Plugins/Experimental/ChaosVehiclesPlugin` | ✅ (Experimental) | 5.8 공식 문서에 Chaos Vehicles 와 Chaos Modular Vehicles 두 시스템 소개. 단순 4륜엔 ChaosVehicles 채택(판단). https://dev.epicgames.com/documentation/en-us/unreal-engine/vehicles-in-unreal-engine?application_version=5.8 |
 | Enhanced Input | 엔진 내장 | ✅ (정식) | https://dev.epicgames.com/documentation/unreal-engine/API/PluginIndex/EnhancedInput?application_version=5.8 |
@@ -41,6 +41,35 @@
 - Windows SDK 최소 10.0.22621.0, 권장 10.0.26100 이상
 - VS 2026 사용 시 .NET 10.0
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine?application_version=5.8
+
+## Cesium for Unreal 설치 방식
+
+- 설치: `./Scripts/install-cesium.sh` (Windows: `Scripts\install-cesium.bat`, **Windows 미검증**) — 공식 릴리스 다운로드 → SHA-256 확인 → 압축 해제.
+- 저장소에는 넣지 않는다(5.6 GB). `.uproject` 에는 `"Optional": true` 로 등록해 플러그인이 없어도 프로젝트가 열린다.
+- `WorldDriveWorld.Build.cs` 가 플러그인을 찾으면 `CesiumRuntime` 의존 + `WITH_CESIUM=1`, 못 찾으면 `WITH_CESIUM=0` 으로 빌드한다. 찾는 위치: `<프로젝트>/Plugins/`, `<엔진>/Engine/Plugins/Marketplace/`.
+- **macOS 에서는 엔진 쪽(`Engine/Plugins/Marketplace/CesiumForUnreal`)에 설치해야 한다.** 프로젝트 `Plugins/` 에 두면 UBT 가 플러그인 소스를 다시 컴파일하는데, Xcode 27.3 의 clang 이 `CesiumEditor/Private/IonQuickAddPanel.cpp:194` 를 `-Wuninitialized` 오류로 처리해 빌드가 실패한다(2026-12-21 확인). 엔진 쪽에 두면 미리 빌드된 바이너리를 그대로 쓴다. Fab/런처 설치도 같은 위치다. 스크립트 기본값은 엔진 쪽이다.
+
+## 원점 좌표 (Ocean Avenue)
+
+| 항목 | 값 | 출처 (2026-12-21 조회) |
+|---|---|---|
+| 지점 | 1550 Ocean Ave, Santa Monica, CA 90401 (Ocean Ave 도로선 위 주소 보간점, Colorado Ave 부근) | — |
+| 위도·경도 | 34.012023653627, -118.495715430707 | 미국 인구조사국 Geocoder (TIGER, Public_AR_Current) — 퍼블릭 도메인 |
+| 지반고 | 19.34 m (NAVD88) | USGS 3DEP Elevation Point Query Service (1 m 해상도) |
+| 지오이드고 | -35.756 m | NOAA NGS GEOID18 API |
+| 타원체고 | **-16.4 m** (= 19.34 - 35.76) | 계산. NAD83 기준이라 WGS84 와 1~2 m 차이 가능 |
+| 차량 방향 | 방위각 315.3° (북서) | TIGER 결과 1700 → 1500 Ocean Ave 방향 |
+
+- Google 데이터에서 얻은 값은 없다. OSM(Nominatim/Overpass)도 시도했으나 해당 교차점 형상을 얻지 못해 쓰지 않았다.
+- Cesium Unreal 좌표 규약: 원점 기준 +X 동, +Y 남, +Z 위 (`WorldDrive.World.Cesium.GeoreferenceOrigin` 테스트로 확인).
+- 높이가 3D 타일 지면과 얼마나 맞는지는 **유효 토큰으로 렌더링해 봐야 확인 가능(미검증)**.
+
+## Cesium 요청 캐시 (🔒 토큰 사용 전 결정 필요)
+
+- Cesium for Unreal 은 모든 HTTP 요청을 `<프로젝트>/cesium-request-cache.sqlite` 에 캐시한다(`CesiumRuntime.cpp` `getCacheDatabaseName`, 위치 = `FPaths::ProjectUserDir()`). 끄는 설정은 없고, 프로젝트 설정 `[/Script/CesiumRuntime.CesiumRuntimeSettings]` 의 `MaxCacheItems`(기본 4096), `RequestsPerCachePrune`(기본 10000)만 있다.
+- 캐시 여부는 서버 응답의 `Cache-Control` 헤더를 따른다(cesium-native `CachingAssetAccessor`). Google 정책은 헤더가 허용하는 범위의 캐시만 허용하는 것으로 읽히지만, 우리 규칙(CLAUDE.md)은 더 엄격하게 "캐싱 금지"로 적혀 있다.
+- 지금까지 생긴 캐시 파일은 비어 있다(잘못된 토큰의 401 응답만 있었음, 2026-12-21 확인). 파일은 `.gitignore` 처리했다.
+- 정상 토큰으로 처음 실행하기 전에 정할 것: (1) Cesium 기본 동작(헤더 준수 캐시) 허용, 또는 (2) `MaxCacheItems` 를 아주 작게 줄이고 실행 후 캐시를 지우는 방식. (2)의 실제 효과는 토큰으로 확인해야 한다(미검증).
 
 ## 외부 서비스와 비용
 
@@ -93,6 +122,9 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | `-nullrhi -game` 에서 `t.MaxFPS 60` 을 ExecCmds 로 주면 프레임 0 에서 멈춤 | macOS, UE 5.8.4 | 테스트 스크립트에서 사용하지 않음. 원인 미확인 |
 | 헤드리스 테스트가 수천 FPS 로 돌아감 | 위와 같은 이유로 FPS 제한 없음 | 주행 테스트 기준을 넉넉하게 설정. 물리 결과가 FPS 에 따라 다를 수 있음 |
 | 첫 실행 시 `LogAutomationTest: Error: Condition failed` 다수 | 엔진 시작 프레임 0, 우리 테스트 실행 전 | 엔진 자체 검사 로그로 판단, 테스트 결과와 무관 |
+| 시작 시 `LogClass: Error: EnumProperty FCesiumMetadataPropertyStatisticValue::Semantic is not initialized properly` | Cesium v2.32.0 플러그인 자체 | 테스트 결과와 무관. 플러그인 쪽 문제 |
+| 잘못된 토큰일 때 Cesium 자체 로그(`LogCesium`)에 요청 URL 이 `access_token=` 원문과 함께 남음 | Cesium 플러그인 동작 | 우리 로그·화면 메시지는 `RedactSecrets` 로 가림. `Saved/Logs` 는 커밋 안 됨. 로그 파일을 공유할 때 주의 |
+| 프로젝트 `Plugins/` 에 둔 Cesium 이 Xcode 27.3 에서 컴파일 실패 | 위 "Cesium 설치 방식" | 엔진 Marketplace 폴더에 설치 |
 | Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
 | 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |
 | Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기면 액터만 움직이고 물리 바디는 제자리 → 영구 불일치 | UE 5.8.4 에서 진단 테스트로 확인 | 항상 `TeleportPhysics` 사용 (`PlaceVehicle`, `ResetVehicle`) |
@@ -101,4 +133,6 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 ## 비밀 값 관리
 - API 키는 커밋하지 않습니다. 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN`, `WORLDDRIVE_GOOGLE_MAPS_KEY` 가 우선이고, 없으면 `Config/Secrets.ini`(ignore 됨, 형식은 `Config/Secrets.ini.example`)를 읽습니다. — 구현·테스트됨 (`FMapServiceCredentials`)
 - 로그에는 앞 4자·뒤 4자·길이만 표시합니다(`Mask`).
-- 키나 Cesium 플러그인이 없으면 테스트 트랙으로 실행하고 이유를 로그로 남깁니다. 예: `월드 소스=OfflineTestTrack (Cesium for Unreal 플러그인이 없어 …) / ion 토큰 (없음) / Google 키 (없음)`
+- 키나 Cesium 플러그인이 없으면 테스트 트랙으로 실행하고 이유를 로그로 남깁니다. 예: `월드 소스=OfflineTestTrack (Cesium ion 토큰과 Google API 키가 모두 없어 …) / ion 토큰 (없음) / Google 키 (없음)`
+- 토큰이 틀리면 ion 이 401 을 주고, 게임은 같은 맵을 `?WorldSource=Offline` 으로 다시 열어 테스트 트랙으로 대체합니다. `./Scripts/mac-world-source-check.sh invalid` 로 확인 (2026-12-21 macOS 확인).
+- Cesium 오류 메시지 URL 의 `access_token=`, `key=` 값은 `AWorldDriveCesiumWorld::RedactSecrets` 로 가린 뒤에만 로그에 남깁니다.

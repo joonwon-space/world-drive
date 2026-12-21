@@ -26,3 +26,9 @@ Config/Secrets*.ini
 
 # 엔진 템플릿에서 복사하는 Epic 콘텐츠 (Scripts/import-engine-vehicle.*)
 Content/Vehicles/
+
+# Cesium for Unreal (약 5.6 GB, Apache-2.0) - 저장소에 넣지 않음. 기본 설치 위치는 엔진 (Scripts/install-cesium.*)
+Plugins/CesiumForUnreal/
+
+# Cesium HTTP 요청 캐시 (프로젝트 폴더에 생성됨, Cache-Control 헤더 기준) - 커밋 금지
+cesium-request-cache.sqlite*

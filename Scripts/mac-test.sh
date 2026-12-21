@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # macOS 자동화 테스트. TestTrack 맵을 게임 모드(-game, 렌더링 없음)로 열고 WorldDrive.* 전체를 실행한다.
-# 물리 결과가 프레임률에 덜 좌우되도록 t.MaxFPS 60 으로 고정한다.
+# t.MaxFPS 는 넣지 않는다 (-nullrhi 에서 0 프레임 정지, DEVELOPMENT.md 알려진 문제).
 # 단위 테스트 + 실제 차량 주행 테스트(WorldDrive.Functional.*) 포함. 실패 시 0 이 아닌 코드로 종료.
 set -euo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"

@@ -4,6 +4,19 @@
 
 ## [Unreleased]
 
+### 추가 — Phase 2 Cesium 연동 (2026-12-21)
+- Cesium for Unreal v2.32.0 설치 스크립트 `install-cesium.sh/.bat` (SHA-256 검증, 엔진 Marketplace 폴더에 설치)
+- `.uproject` 에 CesiumForUnreal 을 Optional 플러그인으로 등록. `WorldDriveWorld` 는 플러그인이 있을 때만 `WITH_CESIUM=1`
+- `AWorldDriveCesiumWorld`: 지오레퍼런스, Google Photorealistic 3D Tiles(ion 자산 2275207, 물리 메시 끔), 로드 실패 감지, 토큰 가림
+- `FGeoOrigin` / `WorldDriveGeo::OceanAvenueOrigin()` — 1550 Ocean Ave (TIGER·USGS·NGS 출처)
+- GameMode: InitGame 에서 월드 소스 결정, Cesium 모드 시작, 실패 시 `?WorldSource=Offline` 로 재시작하고 사유 기록
+- `ATestTrackActor::UseAsInvisibleFlatGround` — Cesium 모드 임시 주행면
+- `Scripts/mac-world-source-check.sh` — 실제 게임 실행으로 월드 소스·대체 흐름 확인
+- 테스트 4개 추가 (총 22개): GeoOrigin, Cesium.GeoreferenceOrigin, Cesium.InvalidTokenReportsFailure, RedactSecrets
+
+### 수정
+- `mac-test.sh` 주석이 실제와 달리 `t.MaxFPS 60` 사용이라고 적혀 있던 것
+
 ### 추가 — Phase 1 (2026-12-21)
 - `WorldDriveVehicle` 모듈: Chaos 기반 `AWorldDriveVehiclePawn` (SportsCar 메시, 자동변속, 추적/운전석 카메라, 리셋)
 - `WorldDriveInput` 모듈: `FKeyboardVehicleInputSource` (조향 램프·복귀), Enhanced Input 액션/매핑 C++ 생성

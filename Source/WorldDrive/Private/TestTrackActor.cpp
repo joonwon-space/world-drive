@@ -134,3 +134,15 @@ FTransform ATestTrackActor::GetStartTransform() const
 	const FVector Local(-StraightHalfLength * 0.6f, -CurveRadius, 80.0f);
 	return FTransform(FRotator::ZeroRotator, Local) * GetActorTransform();
 }
+
+void ATestTrackActor::UseAsInvisibleFlatGround()
+{
+	SetActorHiddenInGame(true);
+	for (UPrimitiveComponent* Comp : TArray<UPrimitiveComponent*>{ InnerBarriers, OuterBarriers, RampPieces, CenterLine })
+	{
+		if (Comp)
+		{
+			Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		}
+	}
+}

@@ -12,16 +12,17 @@
 | 항목 | 상태 |
 |---|---|
 | macOS 컴파일 (UE 5.8.4, Xcode 27.3) | ✅ |
-| 자동화 테스트 18개 (단위 + 실제 맵 주행: 직선·곡선·경사로·리셋·핸드브레이크 + 월드 소스 선택) | ✅ macOS 통과 |
+| 자동화 테스트 22개 (단위 + 실제 맵 주행: 직선·곡선·경사로·리셋·핸드브레이크 + 월드 소스·Cesium 지오레퍼런스·잘못된 토큰) | ✅ macOS 통과 |
 | 테스트 트랙 맵 + Chaos 차량 + 키보드 주행 + HUD + 카메라 2종 | ✅ macOS 자동 테스트·스크린샷 확인 / ⏳ 사람이 키보드로 직접 주행 확인 필요 |
 | Windows 빌드·패키지 | ⏳ 미검증 — Windows PC 필요 |
-| Cesium / 실제 지도 | ⏳ 키 없이 할 수 있는 준비만 (월드 소스 선택·비밀 값 로드). 플러그인 미설치 |
+| Cesium / 실제 지도 | ⏳ Cesium v2.32.0 설치, 지오레퍼런스(Ocean Ave)·타일셋 생성·잘못된 토큰 대체까지 확인. **실제 타일 표시는 Cesium ion 토큰이 있어야 확인 가능** |
 | G29 입력 | ❌ 인터페이스만 있음 (Phase 3) |
 
 ## 빠른 시작 (macOS)
 
 ```bash
 ./Scripts/import-engine-vehicle.sh   # 최초 1회: 엔진 템플릿 차량 에셋 복사 (저장소에 없음)
+./Scripts/install-cesium.sh          # 최초 1회(선택): Cesium for Unreal v2.32.0 (약 1.2 GB 다운로드, 엔진 폴더에 설치)
 ./Scripts/mac-build.sh               # 에디터 타깃 컴파일
 ./Scripts/mac-test.sh                # 자동화 테스트 (헤드리스, 실제 맵 주행 포함)
 ./Scripts/mac-capture.sh             # 렌더링 스크린샷 (Saved/Screenshots/WorldDrive)

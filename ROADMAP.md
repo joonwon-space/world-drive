@@ -55,19 +55,24 @@
 - 차량 실내 모델이 없어 운전석 시점은 지붕선 아래에서 보닛을 보는 수준
 - 키보드 → 키 매핑 단계 자체는 자동 테스트하지 않음 (액션 주입으로 그 이후 경로만 검증)
 
-## Phase 2 — LA 산타모니카 실제 지도 연동 (⏳ 키 없이 가능한 준비만 완료)
+## Phase 2 — LA 산타모니카 실제 지도 연동 (⏳ 토큰 없이 가능한 부분 완료, 실제 타일 표시는 토큰 필요)
 
 준비 완료 (macOS 테스트 통과)
 - [x] `WorldDriveWorld` 모듈: 자격 증명 로드(환경변수 → `Config/Secrets.ini`), 마스킹, 월드 소스 선택 — `WorldDrive.World.*`
 - [x] 키·플러그인이 없으면 오프라인 테스트 트랙으로 실행하고 이유를 로그로 남김 — 실행 로그 확인
 
 착수 순서 (각 단계 사용자 승인 필요한 항목 🔒)
-1. 🔒 Cesium for Unreal v2.32.0 (UE 5.8용, 약 1.2 GB) 다운로드·`Plugins/` 설치 — macOS arm64 동작 확인
-2. 🔒 Cesium ion 무료 계정·토큰 발급 (사용자 본인이 가입) → `Config/Secrets.ini`
-3. Cesium 제공자 구현: 지오레퍼런스, Google 3D Tiles 타일셋, 화면 출처 표시
-4. Ocean Avenue 원점 좌표 결정 — 공개 측지 자료 출처를 문서에 기록
-5. 🔒 도로 데이터: Google 약관 §3.2.3(e) 해석 확인 후 OSM(ODbL) 사용 여부 결정
-6. 주행용 도로·충돌 생성, 3D 타일과 정렬
+1. [x] Cesium for Unreal v2.32.0 설치 (사용자 승인 2026-12-21) — SHA-256 확인, macOS arm64 로드·빌드·전체 테스트 통과. 엔진 Marketplace 폴더에 설치 (DEVELOPMENT.md)
+2. [ ] 🔒 Cesium ion 무료 계정·토큰 발급 (사용자 본인이 가입) → `Config/Secrets.ini`
+3. [~] Cesium 제공자 `AWorldDriveCesiumWorld`: 지오레퍼런스, Google 3D Tiles(ion 자산 2275207, 물리 메시 끔), 로드 실패 감지·오프라인 대체
+   - [x] 지오레퍼런스 원점·축 방향·축척 — `WorldDrive.World.Cesium.GeoreferenceOrigin`
+   - [x] 잘못된 토큰 → 401 감지 → 테스트 트랙으로 다시 열기 — `WorldDrive.World.Cesium.InvalidTokenReportsFailure` + `mac-world-source-check.sh invalid`
+   - [x] 오류 메시지의 토큰 가림 — `WorldDrive.World.RedactSecrets`
+   - [ ] 정상 토큰으로 타일 표시·출처 표시(Cesium 기본 크레딧) 화면 확인 — **토큰 필요, 미검증**
+4. [x] Ocean Avenue 원점 좌표 — 1550 Ocean Ave, TIGER + USGS 3DEP + NGS GEOID18 (DEVELOPMENT.md "원점 좌표"). 타일 지면과의 높이 차이는 미검증
+5. [ ] 🔒 도로 데이터: Google 약관 §3.2.3(e) 해석 확인 후 OSM(ODbL)/TIGER 사용 여부 결정
+6. [ ] 주행용 도로·충돌 생성, 3D 타일과 정렬
+   - 임시: Cesium 모드에서는 테스트 트랙 바닥(Z=0 평면)을 숨긴 채 충돌만 남겨 주행면으로 쓴다. 실제 지형과 높이가 맞지 않는다
 
 완료 조건
 - Cesium for Unreal (5.8 지원 버전) 설치, 지오레퍼런스를 Ocean Avenue 부근에 설정
@@ -77,7 +82,7 @@
 - 도로가 3D 타일 표면과 시각적으로 크게 어긋나지 않음(허용 오차는 Phase 2 시작 시 정의)
 
 테스트 항목
-- 키 없음/잘못된 키/정상 키 세 경우 실행
+- 키 없음/잘못된 키/정상 키 세 경우 실행 — 키 없음 ✅, 잘못된 키 ✅ (macOS), 정상 키 ⏳
 - 출처 표시가 항상 보이는지 스크린샷 확인
 - 도로 이탈 없이 Ocean Avenue 지정 구간 주행
 

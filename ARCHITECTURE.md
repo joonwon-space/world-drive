@@ -50,7 +50,7 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 | `WorldDrive` | ✅ 있음 | 게임 모듈. GameMode, PlayerController(입력→차량 연결), `ATestTrackActor` | 아래 모듈 전부 |
 | `WorldDriveVehicle` | ✅ 있음 | VehicleSystem + VehiclePhysics: `AWorldDriveVehiclePawn`(Chaos), 휠 클래스, 카메라 2종 | Core, ChaosVehicles |
 | `WorldDriveInput` | ✅ 있음 | `FKeyboardVehicleInputSource`, Enhanced Input 액션·매핑(C++ 생성) | Core, EnhancedInput |
-| `WorldDriveWorld` | ✅ 일부 | 자격 증명 로드·마스킹, 월드 소스 선택(`WorldSourceSelection`). Cesium 제공자·지오레퍼런스는 플러그인 설치 후 | Core, Projects (→ CesiumRuntime 예정) |
+| `WorldDriveWorld` | ✅ 있음 | 자격 증명 로드·마스킹, 월드 소스 선택(`WorldSourceSelection`), 원점 좌표(`FGeoOrigin`), Cesium 제공자(`AWorldDriveCesiumWorld`) | Core, Projects, CesiumRuntime(플러그인 있을 때만, `WITH_CESIUM`) |
 | `WorldDriveRoad` | Phase 2 | 주행용 도로·충돌 (OSM 등 외부 데이터) | Core |
 | `WorldDriveForceFeedback` | Phase 4 | 차량 상태 → FFB 효과 계산 | Core, SteeringWheel |
 | `WorldDriveUI` | ✅ 있음 | `UWorldDriveHUDWidget` (UMG, 위젯 트리 C++ 생성). 출처 표시는 Phase 2 | Core, UMG |
@@ -107,6 +107,17 @@ AWorldDriveGameMode
 
 ## 월드와 좌표 (Phase 2 설계 메모)
 
-- Cesium `ACesiumGeoreference` 원점을 Ocean Avenue 부근으로 두고 UE 좌표(cm)를 사용한다. 정확한 원점 좌표는 Phase 2 에서 공개 측지 자료로 정하고 문서에 출처와 함께 적는다.
+- Cesium `ACesiumGeoreference` 원점 = 1550 Ocean Ave (경도 -118.495715, 위도 34.012024, 타원체고 -16.4 m). 출처는 DEVELOPMENT.md "원점 좌표". Unreal 축: +X 동, +Y 남, +Z 위.
+- 런타임 흐름:
+  ```
+  AWorldDriveGameMode::InitGame  ─ WorldSourceSelection::Choose (옵션 ?WorldSource=Offline 이면 강제 오프라인)
+   ├─ OfflineTestTrack: ATestTrackActor 시작점에 차량
+   └─ CesiumIonGoogleTiles:
+        ├─ ATestTrackActor::UseAsInvisibleFlatGround (임시 주행면)
+        ├─ AWorldDriveCesiumWorld: ACesiumGeoreference + ACesium3DTileset(ion 2275207, 물리 메시 끔)
+        ├─ 차량: 원점, Ocean Ave 방향(315.3°)
+        └─ OnCesium3DTilesetLoadFailure → OpenLevel(같은 맵, ?WorldSource=Offline&WorldSourceFallbackHttp=코드)
+  ```
+- 출처 표시는 Cesium 기본 크레딧 시스템(`ACesiumCreditSystem`)이 화면에 띄운다. 숨기지 않는다. 화면 확인은 유효 토큰 필요(미검증).
 - 차량은 Google 타일 메시와 충돌하지 않는다. 주행 표면은 RoadSystem 이 만든 별도 메시/콜리전이다.
 - API 키가 없을 때는 WorldStreaming 이 "오프라인 테스트 트랙" 제공자로 대체된다(Phase 1 맵).
