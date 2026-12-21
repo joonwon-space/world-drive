@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### 변경 — 휠은 브레이크로 후진하지 않고 주행 방향 D/R 선택 (2026-12-22, GPT Astra 6.3 과 논의·리뷰)
+- 결정(사용자 위임): 휠(G29) 은 브레이크 페달을 계속 밟아도 후진하지 않는다. 후진은 D/R 선택으로만. 키보드 S 유지 후진(아케이드)은 그대로
+- `FVehicleControlInput::Direction` (`EVehicleDriveDirection` Arcade/Forward/Reverse). 키보드 = Arcade, 휠 = 선택한 Forward/Reverse
+- `FSteeringWheelInputSource` 가 선택 상태 소유 (`ToggleDirection`, 끊김·Poll 실패·장치 교체 시 D 로 초기화)
+- 차량: Arcade 는 Chaos `bReverseAsBrake` 그대로, D/R 은 끄고 기어를 직접 지정. 1 km/h 이상으로 달리는 중이면 전환을 미루고 그동안 스로틀을 막음(`IsDirectionChangePending`)
+- 전환 입력: 키보드 **F** (`IA_ToggleReverse`, 휠이 활성일 때만). G29 버튼 매핑은 없음 — Windows·실기기 미검증
+- HUD: 휠 사용 시 "선택 D/R", 전환 대기 안내
+- 테스트: `Functional.TestTrack.WheelDirectionSelect`(가짜 휠, 실제 트랙), `SteeringWheel.DirectionSelect`, `UI.HUD.FormatDirection`. 전체 36개 통과
+- 테스트로 잡은 문제: 키보드로 후진한 뒤 휠을 연결해 액셀을 밟으면 전환이 안 되던 함정(스로틀 해제 조건 제거), 중립에서 R 선택이 무시되던 판정(리뷰 지적)
+
 ### 변경 — Phase 4 차량 물리 기준선·테스트 시간축 교정 (2026-12-22, GPT Astra 6.3 과 논의)
 - `WorldDrive.Functional.TestTrack.PhysicsBaseline` 추가: 0→50/100 km/h, 기어 연결 타력, 매 프레임 텔레메트리 CSV (`Saved/Telemetry/`)
 - 발견: 헤드리스 기본 월드 dt 0.0005 s 로 월드 시간이 실제의 2.7배 → 기존 "0→100 3.5초", "50→17 km/h/2초" 는 측정 오류. 월드 시간 0→100 9.1 s, 타력 0.22 g. 고정 30/60/120 fps·렌더링 82 fps 와 1~3% 이내 일치

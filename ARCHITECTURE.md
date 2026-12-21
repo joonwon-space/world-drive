@@ -38,6 +38,7 @@
 | Brake | 0.0 ~ 1.0 | 브레이크 |
 | Clutch | 0.0 ~ 1.0 | 클러치 |
 | bHandbrake | bool | 핸드브레이크 |
+| Direction | Arcade / Forward / Reverse | 주행 방향. 키보드 = Arcade(정지 후 브레이크 유지 = 후진), 휠 = 선택한 D/R(브레이크는 항상 브레이크). 실제 기어 전환은 차량이 거의 멈췄을 때 |
 
 NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규칙은 자동화 테스트로 검증한다.
 

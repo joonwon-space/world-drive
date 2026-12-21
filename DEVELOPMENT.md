@@ -160,7 +160,7 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | 실제 지도 모드에서 Ocean Ave 도로 밖으로 나가면 주행면이 없음 | 도로 35개만 충돌 있음 | 원점 60 m 아래 안전 바닥(숨긴 테스트 트랙)이 받음. R 키로 가장 가까운 도로 위 복귀 |
 | `Functional.Road.OceanAveSurfaceAndDrive` 주행 구간이 한 번 매우 느림(실제 시간 56.7초, 평소 11초) | 2026-12-22, 0.0005 s dt 시절 | 아래 dt 문제와 같은 계열로 추정. 고정 스텝(1/60) 이후 월드 26.5초로 일정(반복 동일) |
 | ~~`AccelerateAndBrake` 간헐 실패: 액셀에도 rpm 900·속도 0~~ → **원인: 헤드리스의 극소 월드 dt(0.0005 s)** | 2026-12-22 `PhysicsBaseline` 으로 결정적 재현. 고정 1/60·1/120 s 와 렌더링(약 82 fps)에서는 정상. `p.Vehicle.DisableConstraintSuspension=1` 무효. `p.Vehicle.DisableVehicleSleep=1` 은 오히려 오래 쉰 차량에서 같은 정지를 결정적으로 만듦(채택 안 함) | 테스트는 고정 1/60 s. 극소 dt 자체의 Chaos 내부 원인은 미확인 — 실제 게임이 아주 높은 FPS(수백~수천)로 돌 때도 생길 수 있어 프레임 상한 검토 필요(TASKS) |
-| 브레이크(키보드 S·휠 페달)를 계속 밟으면 멈춘 뒤 뒤로 감 (3초 뒤 −15~−20 km/h) | Chaos 자동 후진 `bUseAutoReverse=true` (2026-12-22 확인, 이전엔 dt 문제로 가려짐) | 게임 동작으로 남겨 둠. 휠(G29) 에서 페달로 후진할지 결정 필요(TASKS 🔒). 테스트는 "3초 중 최저 |속도|" 로 정지 판정 |
+| 키보드 S 를 계속 누르면 멈춘 뒤 뒤로 감 (3초 뒤 −15~−20 km/h) | Chaos 자동 후진 (`bReverseAsBrake`, 엔진이 매 틱 읽음) | 키보드는 의도된 동작으로 유지(`Direction=Arcade`). 휠은 `bReverseAsBrake` 를 끄고 D/R 선택으로만 후진 (2026-12-22). 테스트는 "3초 중 최저 \|속도\|" 로 정지 판정 |
 | Chaos 차량 `IsMovingOnGround()` 가 항상 false | UE 5.8 Chaos 차량 | 휠 접촉 상태(`GetWheelState().bInContact`)로 판단 |
 | 템플릿 `SKM_SportsCar` 만 붙이면 차량이 안 보임 | 스켈레탈 메시가 물리 골격 | 차체·유리·바퀴 스태틱 메시를 C++ 에서 부착 |
 | Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기면 액터만 움직이고 물리 바디는 제자리 → 영구 불일치 | UE 5.8.4 에서 진단 테스트로 확인 | 항상 `TeleportPhysics` 사용 (`PlaceVehicle`, `ResetVehicle`) |

@@ -23,6 +23,7 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	A->Handbrake = MakeBoolAction(A, TEXT("IA_Handbrake"));
 	A->ToggleCamera = MakeBoolAction(A, TEXT("IA_ToggleCamera"));
 	A->ResetVehicle = MakeBoolAction(A, TEXT("IA_ResetVehicle"));
+	A->ToggleReverse = MakeBoolAction(A, TEXT("IA_ToggleReverse"));
 
 	UInputMappingContext* Ctx = NewObject<UInputMappingContext>(A, TEXT("IMC_Keyboard"));
 	Ctx->MapKey(A->Throttle, EKeys::W);
@@ -36,6 +37,7 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->Handbrake, EKeys::SpaceBar);
 	Ctx->MapKey(A->ToggleCamera, EKeys::C);
 	Ctx->MapKey(A->ResetVehicle, EKeys::R);
+	Ctx->MapKey(A->ToggleReverse, EKeys::F);
 	A->KeyboardContext = Ctx;
 	return A;
 }

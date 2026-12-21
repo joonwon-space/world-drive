@@ -48,6 +48,20 @@ namespace
 	}
 }
 
+FString UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection Direction, bool bPending)
+{
+	if (Direction == EVehicleDriveDirection::Arcade)
+	{
+		return FString();
+	}
+	FString Out = Direction == EVehicleDriveDirection::Reverse ? TEXT("선택 R") : TEXT("선택 D");
+	if (bPending)
+	{
+		Out += TEXT(" (멈추면 전환)");
+	}
+	return Out;
+}
+
 FString UWorldDriveHUDWidget::FormatGear(int32 Gear)
 {
 	if (Gear < 0)
@@ -143,7 +157,9 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 		return;
 	}
 	SpeedText->SetText(FText::FromString(FString::Printf(TEXT("%d km/h"), FMath::RoundToInt(FMath::Abs(Data.SpeedKmh)))));
-	GearText->SetText(FText::FromString(FString::Printf(TEXT("기어 %s   %d rpm"), *FormatGear(Data.Gear), FMath::RoundToInt(Data.EngineRPM))));
+	const FString DirectionLabel = FormatDirection(Data.Input.Direction, Data.bDirectionChangePending);
+	GearText->SetText(FText::FromString(FString::Printf(TEXT("기어 %s   %d rpm%s%s"), *FormatGear(Data.Gear), FMath::RoundToInt(Data.EngineRPM),
+		DirectionLabel.IsEmpty() ? TEXT("") : TEXT("   "), *DirectionLabel)));
 
 	const FVehicleControlInput In = Data.Input.Normalized();
 	ThrottleBar->SetPercent(In.Throttle);

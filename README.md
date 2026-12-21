@@ -29,7 +29,7 @@
 ```
 
 에디터에서 `WorldDrive.uproject` 를 열고 Play 하면 테스트 트랙에서 바로 주행합니다.
-조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋.
+조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋. 휠 사용 시에는 브레이크로 후진하지 않고 F 로 주행 방향 D↔R 전환(멈춘 뒤 반영).
 
 Windows 는 [BUILD_WINDOWS.md](BUILD_WINDOWS.md) 참고.
 

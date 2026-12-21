@@ -183,8 +183,28 @@ void FSteeringWheelInputSource::Poll(float /*DeltaSeconds*/)
 	{
 		bLastPollOk = false;
 		Current = FVehicleControlInput();
+		SelectedDirection = EVehicleDriveDirection::Forward;
 		return;
 	}
 	bLastPollOk = Device->Poll(LastRaw);
-	Current = bLastPollOk ? Calibration.Apply(LastRaw) : FVehicleControlInput();
+	if (!bLastPollOk)
+	{
+		Current = FVehicleControlInput();
+		SelectedDirection = EVehicleDriveDirection::Forward;
+		return;
+	}
+	Current = Calibration.Apply(LastRaw);
+	Current.Direction = SelectedDirection;
+}
+
+bool FSteeringWheelInputSource::ToggleDirection()
+{
+	if (!IsAvailable())
+	{
+		return false;
+	}
+	SelectedDirection = SelectedDirection == EVehicleDriveDirection::Reverse
+		? EVehicleDriveDirection::Forward : EVehicleDriveDirection::Reverse;
+	Current.Direction = SelectedDirection;
+	return true;
 }

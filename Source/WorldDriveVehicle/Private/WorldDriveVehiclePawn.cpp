@@ -18,6 +18,8 @@ namespace
 	const TCHAR* SportsCarBodyPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar");
 	const TCHAR* SportsCarGlassPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Glass.SM_SportsCar_Glass");
 	const TCHAR* SportsCarWheelPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel");
+	/** 주행 방향(D/R) 전환을 허용하는 최대 속도: 1 km/h */
+	const float DirectionChangeMaxSpeedCmS = 100000.0f / 3600.0f;
 	const FName WheelBoneNames[4] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 }
 
@@ -163,8 +165,40 @@ void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
 void AWorldDriveVehiclePawn::ApplyControlInput(const FVehicleControlInput& Input)
 {
 	LastAppliedInput = Input.Normalized();
+	float Throttle = LastAppliedInput.Throttle;
+
+	// 주행 방향: Arcade 는 Chaos 의 "브레이크 유지 = 후진"(bReverseAsBrake) 을 그대로 쓰고,
+	// Forward/Reverse 는 그것을 끄고 기어를 직접 고른다. 엔진은 bReverseAsBrake 를 매 틱 읽는다(UE 5.8 확인).
+	const bool bArcade = LastAppliedInput.Direction == EVehicleDriveDirection::Arcade;
+	ChaosMovement->bReverseAsBrake = bArcade;
+	bDirectionChangePending = false;
+	if (!bArcade)
+	{
+		const int32 WantedGear = LastAppliedInput.Direction == EVehicleDriveDirection::Reverse ? -1 : 1;
+		const int32 TargetGear = ChaosMovement->GetTargetGear();
+		// 중립(0)은 어느 쪽과도 다르다고 본다: D 는 전진 기어, R 은 후진 기어여야 한다.
+		if (WantedGear > 0 ? TargetGear <= 0 : TargetGear >= 0)
+		{
+			// 거의 멈췄을 때만 방향을 바꾼다. 그 전에는 스로틀을 막아
+			// "R 을 골랐는데 전진 기어로 가속" 하는 일이 없게 한다. 브레이크는 그대로 듣는다.
+			// 스로틀 해제까지 요구하지 않는다: 키보드로 후진한 뒤 휠을 연결해 액셀을 밟으면
+			// 영영 전환되지 않는 함정이 있었다 (WheelDriveAndFallback 테스트로 확인).
+			const bool bStopped = FMath::Abs(ChaosMovement->GetForwardSpeed()) < DirectionChangeMaxSpeedCmS;
+			if (bStopped)
+			{
+				ChaosMovement->SetTargetGear(WantedGear, true);
+				UE_LOG(LogWorldDrive, Display, TEXT("주행 방향 전환: 기어 %d → %d"), TargetGear, WantedGear);
+			}
+			else
+			{
+				bDirectionChangePending = true;
+				Throttle = 0.0f;
+			}
+		}
+	}
+
 	ChaosMovement->SetSteeringInput(LastAppliedInput.Steering);
-	ChaosMovement->SetThrottleInput(LastAppliedInput.Throttle);
+	ChaosMovement->SetThrottleInput(Throttle);
 	ChaosMovement->SetBrakeInput(LastAppliedInput.Brake);
 	ChaosMovement->SetHandbrakeInput(LastAppliedInput.bHandbrake);
 }

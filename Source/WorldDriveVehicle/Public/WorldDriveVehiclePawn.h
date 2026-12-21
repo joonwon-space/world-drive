@@ -37,6 +37,13 @@ public:
 	/** 마지막으로 적용된(정규화된) 입력. HUD·텔레메트리 표시용. */
 	const FVehicleControlInput& GetLastAppliedInput() const { return LastAppliedInput; }
 
+	/**
+	 * 휠(D/R 선택)에서 고른 방향이 아직 기어에 반영되지 않았는지.
+	 * 달리는 중이면(1 km/h 이상) 전환을 미루고, 그동안 스로틀은 엔진에 전달하지 않는다. 브레이크는 듣는다.
+	 */
+	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
+	bool IsDirectionChangePending() const { return bDirectionChangePending; }
+
 	/** 차량 진행 방향 속도 (km/h, 후진은 음수). */
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	float GetForwardSpeedKmh() const;
@@ -104,4 +111,5 @@ private:
 	EWorldDriveCameraMode CameraMode = EWorldDriveCameraMode::Chase;
 
 	FVehicleControlInput LastAppliedInput;
+	bool bDirectionChangePending = false;
 };

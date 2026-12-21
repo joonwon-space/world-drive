@@ -112,6 +112,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 
 	Eic->BindAction(InputActions->ToggleCamera, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleCamera);
 	Eic->BindAction(InputActions->ResetVehicle, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnResetVehicle);
+	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
 }
 
 void AWorldDrivePlayerController::PlayerTick(float DeltaTime)
@@ -162,8 +163,28 @@ void AWorldDrivePlayerController::UpdateHUD()
 		Data.Input = Vehicle->GetLastAppliedInput();
 		Data.CameraName = Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver ? TEXT("운전석") : TEXT("추적");
 		Data.bVehicleReady = Vehicle->HasValidVehicleMesh();
+		Data.bDirectionChangePending = Vehicle->IsDirectionChangePending();
 	}
 	HUDWidget->SetHUDData(Data);
+}
+
+bool AWorldDrivePlayerController::ToggleWheelDirection()
+{
+	// 활성 장치가 휠일 때만. 키보드로 폴백한 동안 눌린 전환이 나중에 휠에 남아 있으면 안 된다.
+	if (ActiveSourceName != WheelSource.GetSourceName() || !WheelSource.ToggleDirection())
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("주행 방향 전환 무시: 휠이 활성 입력 장치가 아닙니다 (키보드는 정지 후 S 유지로 후진)"));
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("휠 주행 방향 선택: %s"),
+		WheelSource.GetSelectedDirection() == EVehicleDriveDirection::Reverse ? TEXT("R") : TEXT("D"));
+	return true;
+}
+
+void AWorldDrivePlayerController::OnToggleReverse()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleReverse"));
+	ToggleWheelDirection();
 }
 
 void AWorldDrivePlayerController::OnToggleCamera()

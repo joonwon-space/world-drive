@@ -33,6 +33,12 @@ public:
 	void ReplaceWheelDevice(TUniquePtr<ISteeringWheelDevice> NewDevice);
 	const FSteeringWheelInputSource& GetWheelSource() const { return WheelSource; }
 
+	/**
+	 * 휠 주행 방향 D↔R 전환. 휠이 활성 입력 장치일 때만 동작한다(키보드는 S 유지로 후진).
+	 * 바뀌었으면 true. 실제 기어는 차량이 거의 멈췄을 때 바뀐다.
+	 */
+	bool ToggleWheelDirection();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -43,6 +49,7 @@ private:
 	void UpdateHUD();
 	void OnToggleCamera();
 	void OnResetVehicle();
+	void OnToggleReverse();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldDriveInputActions> InputActions;

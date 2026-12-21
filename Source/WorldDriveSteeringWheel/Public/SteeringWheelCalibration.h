@@ -72,13 +72,28 @@ class WORLDDRIVESTEERINGWHEEL_API FSteeringWheelInputSource : public IVehicleInp
 public:
 	FSteeringWheelInputSource() = default;
 
-	void SetDevice(ISteeringWheelDevice* InDevice) { Device = InDevice; bLastPollOk = false; Current = FVehicleControlInput(); }
+	void SetDevice(ISteeringWheelDevice* InDevice)
+	{
+		Device = InDevice;
+		bLastPollOk = false;
+		Current = FVehicleControlInput();
+		SelectedDirection = EVehicleDriveDirection::Forward;
+	}
 	ISteeringWheelDevice* GetDevice() const { return Device; }
 
 	void SetCalibration(const FSteeringWheelCalibration& InCalibration) { Calibration = InCalibration; }
 	const FSteeringWheelCalibration& GetCalibration() const { return Calibration; }
 
 	const FSteeringWheelRawState& GetLastRawState() const { return LastRaw; }
+
+	/**
+	 * 휠 운전자가 고른 주행 방향(D/R). 휠은 브레이크 페달로 후진하지 않고 이 선택으로만 후진한다.
+	 * 장치가 끊기거나 바뀌면 Forward 로 돌아간다. 실제 기어 전환 시점은 차량이 판단한다.
+	 */
+	EVehicleDriveDirection GetSelectedDirection() const { return SelectedDirection; }
+
+	/** D↔R 을 바꾼다. 휠을 쓸 수 없는 상태(IsAvailable()==false)면 아무것도 하지 않고 false. */
+	bool ToggleDirection();
 
 	virtual FName GetSourceName() const override { return TEXT("SteeringWheel"); }
 	virtual bool IsAvailable() const override;
@@ -90,5 +105,6 @@ private:
 	FSteeringWheelCalibration Calibration = FSteeringWheelCalibration::LogitechG29Default();
 	FSteeringWheelRawState LastRaw;
 	FVehicleControlInput Current;
+	EVehicleDriveDirection SelectedDirection = EVehicleDriveDirection::Forward;
 	bool bLastPollOk = false;
 };

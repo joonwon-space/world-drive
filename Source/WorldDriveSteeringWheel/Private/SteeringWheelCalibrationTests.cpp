@@ -182,4 +182,52 @@ bool FWheelInputSourceFallbackTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWheelDirectionSelectTest, "WorldDrive.SteeringWheel.DirectionSelect", WheelTestFlags)
+
+bool FWheelDirectionSelectTest::RunTest(const FString& Parameters)
+{
+	FFakeSteeringWheelDevice Fake;
+	Fake.State.ThrottleRaw = Fake.State.BrakeRaw = Fake.State.ClutchRaw = 32767.0f;
+	FSteeringWheelInputSource Source;
+	Source.SetDevice(&Fake);
+
+	// Poll 전에는 쓸 수 없는 상태 → 전환 무시
+	TestFalse(TEXT("Poll 전 전환 무시"), Source.ToggleDirection());
+	TestEqual(TEXT("기본 선택 D"), Source.GetSelectedDirection(), EVehicleDriveDirection::Forward);
+
+	Source.Poll(0.016f);
+	TestEqual(TEXT("휠 입력은 D (Arcade 아님 → 브레이크로 후진하지 않음)"), Source.GetControlInput().Direction, EVehicleDriveDirection::Forward);
+
+	TestTrue(TEXT("연결 중 전환"), Source.ToggleDirection());
+	TestEqual(TEXT("전환 즉시 입력에 반영"), Source.GetControlInput().Direction, EVehicleDriveDirection::Reverse);
+	Source.Poll(0.016f);
+	TestEqual(TEXT("다음 Poll 에도 R 유지"), Source.GetControlInput().Direction, EVehicleDriveDirection::Reverse);
+	TestTrue(TEXT("다시 전환"), Source.ToggleDirection());
+	TestEqual(TEXT("D 로 복귀"), Source.GetSelectedDirection(), EVehicleDriveDirection::Forward);
+
+	// R 인 채로 끊김 → D 로 초기화, 끊긴 동안 전환 무시
+	Source.ToggleDirection();
+	Fake.bConnected = false;
+	Source.Poll(0.016f);
+	TestEqual(TEXT("끊기면 D 로 초기화"), Source.GetSelectedDirection(), EVehicleDriveDirection::Forward);
+	TestFalse(TEXT("끊긴 동안 전환 무시"), Source.ToggleDirection());
+	Fake.bConnected = true;
+	Source.Poll(0.016f);
+	TestEqual(TEXT("재연결 후 D"), Source.GetControlInput().Direction, EVehicleDriveDirection::Forward);
+
+	// R 인 채로 Poll 실패 → D 로 초기화
+	Source.ToggleDirection();
+	Fake.bPollFails = true;
+	Source.Poll(0.016f);
+	TestEqual(TEXT("Poll 실패 시 D 로 초기화"), Source.GetSelectedDirection(), EVehicleDriveDirection::Forward);
+	Fake.bPollFails = false;
+
+	// 장치 교체 → D
+	Source.Poll(0.016f);
+	Source.ToggleDirection();
+	Source.SetDevice(&Fake);
+	TestEqual(TEXT("장치 교체 시 D"), Source.GetSelectedDirection(), EVehicleDriveDirection::Forward);
+	return true;
+}
+
 #endif

@@ -4,6 +4,21 @@
 #include "VehicleControlInput.generated.h"
 
 /**
+ * 주행 방향 선택.
+ *  - Arcade  : 키보드식. 정지한 뒤 브레이크를 계속 누르면 후진한다(브레이크 = 후진 가속).
+ *  - Forward : D. 브레이크는 항상 브레이크일 뿐이다.
+ *  - Reverse : R. 스로틀로 후진한다. 브레이크는 항상 브레이크.
+ * Forward↔Reverse 전환은 차량이 거의 멈췄을 때만 실제 기어에 반영된다(차량 쪽 판단). 그 전에는 스로틀이 막힌다.
+ */
+UENUM(BlueprintType)
+enum class EVehicleDriveDirection : uint8
+{
+	Arcade,
+	Forward,
+	Reverse
+};
+
+/**
  * 모든 입력 장치(키보드, 게임패드, G29)가 차량에 전달하는 공통 제어 값.
  *
  * 범위 규약
@@ -31,6 +46,10 @@ struct WORLDDRIVECORE_API FVehicleControlInput
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle Input")
 	bool bHandbrake = false;
+
+	/** 주행 방향 선택. 키보드는 Arcade, 휠은 Forward/Reverse 를 내보낸다. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Vehicle Input")
+	EVehicleDriveDirection Direction = EVehicleDriveDirection::Arcade;
 
 	/** 범위를 벗어나거나 NaN/Inf 인 값을 규약 범위로 보정한 복사본. */
 	FVehicleControlInput Normalized() const;

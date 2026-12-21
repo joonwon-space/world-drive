@@ -22,6 +22,8 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) FString WheelStatus;
 	UPROPERTY(BlueprintReadOnly) FString CameraName;
 	UPROPERTY(BlueprintReadOnly) bool bVehicleReady = false;
+	/** 휠에서 고른 주행 방향(D/R)이 아직 기어에 반영되지 않음 (정지 대기). */
+	UPROPERTY(BlueprintReadOnly) bool bDirectionChangePending = false;
 	/** 우리가 쓰는 데이터의 출처 표시 (예: OSM ODbL). 비어 있으면 표시 안 함. Google 로고와 겹치지 않게 오른쪽 위에 둔다. */
 	UPROPERTY(BlueprintReadOnly) FString DataAttribution;
 };
@@ -40,6 +42,9 @@ public:
 
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
 	static FString FormatGear(int32 Gear);
+
+	/** 주행 방향 선택 표시. Arcade(키보드)는 빈 문자열, 휠은 "선택 D" / "선택 R", 전환 대기 중이면 뒤에 안내를 붙인다. */
+	static FString FormatDirection(EVehicleDriveDirection Direction, bool bPending);
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
