@@ -28,10 +28,12 @@
 - [x] `WorldDriveWorld`: 자격 증명 로드·마스킹, 월드 소스 선택 — 테스트 2개
 - [x] `Config/Secrets.ini.example`
 - [x] Cesium for Unreal v2.32.0 설치 (승인 후) — SHA-256 확인, macOS 빌드·테스트 통과. `install-cesium.sh/.bat`
-- [ ] 🔒 Cesium ion 무료 계정·토큰 (사용자 본인 가입)
+- [x] Cesium ion 무료 계정·전용 토큰 → `Config/Secrets.ini` (커밋 안 됨)
 - [x] Cesium 제공자 `AWorldDriveCesiumWorld` (지오레퍼런스, Google 타일셋 생성, 실패 감지) — 테스트 3개
 - [x] 잘못된 토큰 → 테스트 트랙 자동 대체 — 실제 게임 실행으로 확인 (`mac-world-source-check.sh invalid`)
-- [ ] 정상 토큰으로 Google 3D Tiles·출처 표시 화면 확인 (토큰 필요)
+- [x] 정상 토큰으로 Google 3D Tiles·출처 표시 화면 확인 — `mac-capture.sh cesium` 스크린샷
+- [ ] 🔒 사람이 Cesium 모드에서 Ocean Ave 를 직접 주행해 보기 (주행면은 임시 평면)
+- [x] 자동화 테스트는 토큰이 있어도 항상 오프라인 (`?WorldSource=Offline`) — 무료 한도 보호
 - [x] Ocean Avenue 원점 좌표 (TIGER + USGS + NGS, DEVELOPMENT.md)
 - [ ] Google 직접 키 경로 (현재 미구현 → 테스트 트랙으로 대체하고 로그에 명시)
 - [ ] 🔒 Cesium 요청 캐시 정책 결정 (DEVELOPMENT.md "Cesium 요청 캐시") — 정상 토큰 첫 사용 전

@@ -63,13 +63,13 @@
 
 착수 순서 (각 단계 사용자 승인 필요한 항목 🔒)
 1. [x] Cesium for Unreal v2.32.0 설치 (사용자 승인 2026-12-21) — SHA-256 확인, macOS arm64 로드·빌드·전체 테스트 통과. 엔진 Marketplace 폴더에 설치 (DEVELOPMENT.md)
-2. [ ] 🔒 Cesium ion 무료 계정·토큰 발급 (사용자 본인이 가입) → `Config/Secrets.ini`
+2. [x] Cesium ion 무료 계정(`joonwon-space`, Community)·전용 토큰 발급 (2026-12-21, 사용자 요청으로 Claude 가 진행, Google 로그인·이메일 인증은 사용자) → `Config/Secrets.ini`. 토큰 범위: `assets:read`, 자산 2275207 만
 3. [~] Cesium 제공자 `AWorldDriveCesiumWorld`: 지오레퍼런스, Google 3D Tiles(ion 자산 2275207, 물리 메시 끔), 로드 실패 감지·오프라인 대체
    - [x] 지오레퍼런스 원점·축 방향·축척 — `WorldDrive.World.Cesium.GeoreferenceOrigin`
    - [x] 잘못된 토큰 → 401 감지 → 테스트 트랙으로 다시 열기 — `WorldDrive.World.Cesium.InvalidTokenReportsFailure` + `mac-world-source-check.sh invalid`
    - [x] 오류 메시지의 토큰 가림 — `WorldDrive.World.RedactSecrets`
-   - [ ] 정상 토큰으로 타일 표시·출처 표시(Cesium 기본 크레딧) 화면 확인 — **토큰 필요, 미검증**
-4. [x] Ocean Avenue 원점 좌표 — 1550 Ocean Ave, TIGER + USGS 3DEP + NGS GEOID18 (DEVELOPMENT.md "원점 좌표"). 타일 지면과의 높이 차이는 미검증
+   - [x] 정상 토큰으로 타일 표시·출처 표시 — `./Scripts/mac-capture.sh cesium` 스크린샷 (macOS, 2026-12-21). Ocean Ave 위 차량, 하단에 Cesium ion·Google Maps·Data attribution 표시 확인
+4. [x] Ocean Avenue 원점 좌표 — 1550 Ocean Ave, TIGER + USGS 3DEP + NGS GEOID18 (DEVELOPMENT.md "원점 좌표"). 스크린샷에서 차량이 타일 도로면에 눈에 띄는 단차 없이 놓이고 진행 방향이 도로와 일치(눈으로 확인, 수치 측정은 안 함)
 5. [ ] 🔒 도로 데이터: Google 약관 §3.2.3(e) 해석 확인 후 OSM(ODbL)/TIGER 사용 여부 결정
 6. [ ] 주행용 도로·충돌 생성, 3D 타일과 정렬
    - 임시: Cesium 모드에서는 테스트 트랙 바닥(Z=0 평면)을 숨긴 채 충돌만 남겨 주행면으로 쓴다. 실제 지형과 높이가 맞지 않는다
@@ -82,7 +82,7 @@
 - 도로가 3D 타일 표면과 시각적으로 크게 어긋나지 않음(허용 오차는 Phase 2 시작 시 정의)
 
 테스트 항목
-- 키 없음/잘못된 키/정상 키 세 경우 실행 — 키 없음 ✅, 잘못된 키 ✅ (macOS), 정상 키 ⏳
+- 키 없음/잘못된 키/정상 키 세 경우 실행 — 모두 ✅ (macOS). 정상 키는 정지 상태 스크린샷까지만, 주행은 미검증
 - 출처 표시가 항상 보이는지 스크린샷 확인
 - 도로 이탈 없이 Ocean Avenue 지정 구간 주행
 

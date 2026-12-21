@@ -135,6 +135,17 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 #endif
 }
 
+float AWorldDriveCesiumWorld::GetTilesetLoadProgress() const
+{
+#if WITH_CESIUM
+	if (const ACesium3DTileset* Tiles = Cast<ACesium3DTileset>(Tileset))
+	{
+		return Tiles->GetLoadProgress();
+	}
+#endif
+	return -1.0f;
+}
+
 bool AWorldDriveCesiumWorld::GeoToUnreal(const FVector& LongitudeLatitudeHeight, FVector& OutUnreal) const
 {
 #if WITH_CESIUM

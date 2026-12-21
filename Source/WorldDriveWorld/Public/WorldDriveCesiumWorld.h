@@ -43,6 +43,8 @@ public:
 
 	AActor* GetGeoreferenceActor() const { return Georeference; }
 	AActor* GetTilesetActor() const { return Tileset; }
+	/** 타일셋 로드 진행률 0~100. 타일셋이 없으면 -1. */
+	float GetTilesetLoadProgress() const;
 	bool HasLoadFailed() const { return bLoadFailed; }
 	int32 GetLastFailureHttpStatus() const { return LastFailureHttpStatus; }
 	const FString& GetLastFailureMessage() const { return LastFailureMessage; }

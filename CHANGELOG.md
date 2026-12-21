@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 추가 — Phase 2 실제 지도 표시 확인 (2026-12-21)
+- Cesium ion 계정·전용 토큰 발급, 정상 토큰으로 Ocean Ave 의 Google 3D Tiles 와 출처 표시 렌더링 확인
+- `mac-capture.sh cesium` 모드, 캡처 테스트가 타일 로드 완료(100% 3초 유지, 최소 10초)를 기다림
+- `AWorldDriveCesiumWorld::GetTilesetLoadProgress`
+- 자동화 테스트(`mac-test.sh`, `win-test.bat`)는 `?WorldSource=Offline` 으로 고정
+
 ### 추가 — Phase 2 Cesium 연동 (2026-12-21)
 - Cesium for Unreal v2.32.0 설치 스크립트 `install-cesium.sh/.bat` (SHA-256 검증, 엔진 Marketplace 폴더에 설치)
 - `.uproject` 에 CesiumForUnreal 을 Optional 플러그인으로 등록. `WorldDriveWorld` 는 플러그인이 있을 때만 `WITH_CESIUM=1`

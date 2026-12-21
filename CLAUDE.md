@@ -17,6 +17,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ./Scripts/mac-build.sh   # WorldDriveEditor Mac Development
 ./Scripts/mac-test.sh    # TestTrack 맵 -game -nullrhi 로 WorldDrive.* 실행 (실제 주행 테스트 포함)
 ./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive (화면 변경 시 눈으로 확인)
+./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D Tiles) 스크린샷. Google 루트 요청 1회 소모 — 필요할 때만
 ```
 - 코드를 바꾸면 두 스크립트를 모두 실행하고 결과를 확인한 뒤 커밋한다.
 - 새 기능에는 가능한 한 `WorldDrive.*` 이름의 자동화 테스트를 추가한다.
@@ -25,6 +26,8 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, DEVELOPMENT.md 알려진 문제).
+- 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게).
+- 실제 지도로 실행한 뒤 생긴 `cesium-request-cache.sqlite*` 는 캐시 정책이 정해질 때까지 지운다.
 
 ## 코드 구조 규칙
 - 시스템별 모듈 분리: 상세는 ARCHITECTURE.md.

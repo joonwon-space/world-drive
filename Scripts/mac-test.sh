@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FILTER="${1:-WorldDrive}"
 mkdir -p "$ROOT/Saved/Logs"
 LOG="$ROOT/Saved/Logs/automation.log"
-"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$ROOT/WorldDrive.uproject" /Game/Maps/TestTrack \
+"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$ROOT/WorldDrive.uproject" "/Game/Maps/TestTrack?WorldSource=Offline" \
   -game -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nullrhi -nosplash -nosound -NoP4 -stdout > "$LOG" 2>&1 || true
 grep -E "Test Completed|TEST COMPLETE|LogAutomationController: (Error|Display: .*(km/h|이동))" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 grep -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"

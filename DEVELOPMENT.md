@@ -68,8 +68,15 @@
 
 - Cesium for Unreal 은 모든 HTTP 요청을 `<프로젝트>/cesium-request-cache.sqlite` 에 캐시한다(`CesiumRuntime.cpp` `getCacheDatabaseName`, 위치 = `FPaths::ProjectUserDir()`). 끄는 설정은 없고, 프로젝트 설정 `[/Script/CesiumRuntime.CesiumRuntimeSettings]` 의 `MaxCacheItems`(기본 4096), `RequestsPerCachePrune`(기본 10000)만 있다.
 - 캐시 여부는 서버 응답의 `Cache-Control` 헤더를 따른다(cesium-native `CachingAssetAccessor`). Google 정책은 헤더가 허용하는 범위의 캐시만 허용하는 것으로 읽히지만, 우리 규칙(CLAUDE.md)은 더 엄격하게 "캐싱 금지"로 적혀 있다.
-- 지금까지 생긴 캐시 파일은 비어 있다(잘못된 토큰의 401 응답만 있었음, 2026-12-21 확인). 파일은 `.gitignore` 처리했다.
+- 정상 토큰 첫 실행(2026-12-21)에서 Google 타일 1,007개, 약 63 MB 가 캐시됐다. 응답 헤더는 `Cache-Control: private`, 만료는 저장 후 약 3시간. 우리 규칙(캐싱 금지)에 맞추기 위해 **확인 직후 캐시 파일을 삭제했다.** 파일은 `.gitignore` 처리돼 있다.
 - 정상 토큰으로 처음 실행하기 전에 정할 것: (1) Cesium 기본 동작(헤더 준수 캐시) 허용, 또는 (2) `MaxCacheItems` 를 아주 작게 줄이고 실행 후 캐시를 지우는 방식. (2)의 실제 효과는 토큰으로 확인해야 한다(미검증).
+
+## Cesium ion 계정 (2026-12-21)
+
+- 계정: `joonwon-space` (Google 로그인, Community 무료 플랜 — 개인·비상업 용도). 데이터센터 미국 동부.
+- 앱용 토큰 `WorldDrive dev - Google 3D Tiles`: 범위 `assets:read` 만, 자산 2275207(Google Photorealistic 3D Tiles) 만, 만료 없음. `Config/Secrets.ini` 에만 저장(권한 600, ignore). 계정 기본 토큰(Default Token)은 쓰지 않는다.
+- 토큰이 새면 https://ion.cesium.com/tokens 에서 Regenerate 후 `Secrets.ini` 를 갱신한다.
+- 사용량: 실제 지도로 실행할 때마다 Google 루트 요청이 발생(무료 월 1,000). 자동화 테스트는 `?WorldSource=Offline` 으로 실행해 소모하지 않는다. 실제 지도 확인은 `./Scripts/mac-capture.sh cesium` 처럼 명시할 때만.
 
 ## 외부 서비스와 비용
 

@@ -14,6 +14,8 @@
 #include "WorldDriveCore.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "WorldDriveCesiumWorld.h"
+#include "WorldDriveGameMode.h"
 
 /**
  * 렌더링 확인용 스크린샷 (추적/운전석 카메라). 결과: Saved/Screenshots/WorldDrive 폴더의 PNG
@@ -49,11 +51,54 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive");
 	TWeakObjectPtr<AWorldDriveVehiclePawn> WeakVehicle = Vehicle;
 
-	auto Shot = [Dir](const TCHAR* Name)
+	// Cesium 모드면 파일 이름에 표시하고, 타일 로드가 끝날 때까지(최대 120초) 기다린다.
+	const AWorldDriveGameMode* Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
+	TWeakObjectPtr<AWorldDriveCesiumWorld> Cesium = Gm ? Gm->GetCesiumWorld() : nullptr;
+	const FString Prefix = Cesium.IsValid() ? TEXT("cesium_") : TEXT("");
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), Gm ? WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source) : TEXT("?"));
+
+	auto Shot = [Dir, Prefix](const TCHAR* Name)
 	{
-		FScreenshotRequest::RequestScreenshot(Dir / FString(Name) + TEXT(".png"), true, false);
+		FScreenshotRequest::RequestScreenshot(Dir / (Prefix + Name) + TEXT(".png"), true, false);
 		return true;
 	};
+
+	if (Cesium.IsValid())
+	{
+		const double Start = FPlatformTime::Seconds();
+		TSharedRef<double> LastLog = MakeShared<double>(0.0);
+		TSharedRef<double> StableSince = MakeShared<double>(-1.0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cesium, Start, LastLog, StableSince]()
+		{
+			const double Elapsed = FPlatformTime::Seconds() - Start;
+			const float Progress = Cesium.IsValid() ? Cesium->GetTilesetLoadProgress() : -1.0f;
+			if (Elapsed - *LastLog >= 5.0)
+			{
+				*LastLog = Elapsed;
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 타일 로드 %.0f%% (%.0f초)"), Progress, Elapsed);
+			}
+			// 시작 직후에는 아직 요청 전이라 100% 로 보일 수 있다. 최소 10초 뒤, 100% 가 3초 유지되면 완료로 본다.
+			if (Progress < 100.0f)
+			{
+				*StableSince = -1.0;
+			}
+			else if (*StableSince < 0.0)
+			{
+				*StableSince = Elapsed;
+			}
+			if (Elapsed >= 10.0 && *StableSince >= 0.0 && Elapsed - *StableSince >= 3.0)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 타일 로드 완료 (%.0f초)"), Elapsed);
+				return true;
+			}
+			if (Elapsed > 120.0 || !Cesium.IsValid() || Cesium->HasLoadFailed())
+			{
+				AddWarning(FString::Printf(TEXT("타일 로드가 끝나지 않은 상태로 캡처합니다 (%.0f%%)"), Progress));
+				return true;
+			}
+			return false;
+		}));
+	}
 
 	// 첫 실행에서는 스킨드 메시 셰이더가 아직 컴파일 중이면 차량이 그려지지 않는다.
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
