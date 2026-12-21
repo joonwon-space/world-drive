@@ -365,7 +365,10 @@ bool FCesiumTileRequestGateTest::RunTest(const FString&)
 		TestEqual(TEXT("거부 2회"), Integration.GetDeniedCount(), 2);
 		{
 			MapServiceAccess::FScopedApprovedTileRequests Open;
-			TestTrue(TEXT("승인 구간 안: 게이트 통과 (실제 생성은 하지 않고 게이트만 확인)"), MapServiceAccess::AllowTileRequest(TEXT("test")));
+			// 대역은 조이기만 하므로 결과는 프로세스 정책을 따른다: 격리 프로세스에서는 승인 구간 안이어도 거부.
+			TestEqual(TEXT("승인 구간 안: 프로세스 정책이 허용할 때만 통과"), MapServiceAccess::AllowTileRequest(TEXT("test")),
+				MapServiceAccess::PolicyAllowsTileRequest(MapServiceAccess::GetMode(), true));
+			TestTrue(TEXT("정책 표: 통합 모드 + 구간 안은 허용"), MapServiceAccess::PolicyAllowsTileRequest(EMapServiceAccessMode::ApprovedIntegration, true));
 		}
 		TestFalse(TEXT("구간이 닫히면 다시 거부"), MapServiceAccess::AllowTileRequest(TEXT("test")));
 		Cw->Destroy();
