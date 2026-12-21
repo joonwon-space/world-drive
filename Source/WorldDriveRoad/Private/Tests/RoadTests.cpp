@@ -19,6 +19,19 @@ bool FRoadLoadDataTest::RunTest(const FString&)
 	}
 	TestTrue(TEXT("도로 30개 이상"), Net.Roads.Num() >= 30);
 	TestTrue(TEXT("OSM 출처 문구"), Net.Attribution.ContainsByPredicate([](const FString& S) { return S.Contains(TEXT("OpenStreetMap")) && S.Contains(TEXT("ODbL")); }));
+	const FRoadPolyline* Turning = Net.Roads.FindByPredicate([](const FRoadPolyline& R) { return R.OsmWayId == 13463299; });
+	if (TestNotNull(TEXT("way 13463299 (일방 through|right)"), Turning))
+	{
+		TestEqual(TEXT("정방향 차로 2"), Turning->LanesForward, 2);
+		TestEqual(TEXT("역방향 차로 0"), Turning->LanesBackward, 0);
+		TestEqual(TEXT("turn:lanes 2칸"), Turning->TurnLanesForward.Num(), 2);
+		TestEqual(TEXT("오른쪽 차로는 right"), Turning->TurnLanesForward.Num() == 2 ? Turning->TurnLanesForward[1] : FString(), FString(TEXT("right")));
+	}
+	const FRoadPolyline* Unknown = Net.Roads.FindByPredicate([](const FRoadPolyline& R) { return R.OsmWayId == 168953783; });
+	if (TestNotNull(TEXT("way 168953783 (방향별 차로 수 없음)"), Unknown))
+	{
+		TestEqual(TEXT("모름 = -1"), Unknown->LanesForward, -1);
+	}
 	TestTrue(TEXT("USGS 출처 문구"), Net.Attribution.ContainsByPredicate([](const FString& S) { return S.Contains(TEXT("USGS")) || S.Contains(TEXT("Geological")); }));
 	double MinH = 1e9, MaxH = -1e9;
 	for (const FRoadPolyline& R : Net.Roads)
@@ -100,6 +113,27 @@ bool FRoadRightLaneOffsetTest::RunTest(const FString&)
 	// Unreal 은 X 앞, Y 오른쪽: +X 로 가면 오른쪽은 +Y, +Y 로 가면 오른쪽은 -X
 	TestTrue(TEXT("+X 진행의 오른쪽 = +Y"), RoadLane::RightOf(FVector(1, 0, 0)).Equals(FVector(0, 1, 0)));
 	TestTrue(TEXT("+Y 진행의 오른쪽 = -X"), RoadLane::RightOf(FVector(0, 1, 0)).Equals(FVector(-1, 0, 0)));
+	// 회전 차로: 직진 가능한 가장 오른쪽 차로
+	TestTrue(TEXT("빈 값은 직진 가능"), RoadLane::LaneAllowsThrough(TEXT("")));
+	TestTrue(TEXT("through;right 는 직진 가능"), RoadLane::LaneAllowsThrough(TEXT("through;right")));
+	TestFalse(TEXT("right 만은 직진 불가"), RoadLane::LaneAllowsThrough(TEXT("right")));
+	TestFalse(TEXT("left 만은 직진 불가"), RoadLane::LaneAllowsThrough(TEXT("left")));
+	TestFalse(TEXT("reverse 는 직진 불가"), RoadLane::LaneAllowsThrough(TEXT("reverse")));
+	TestEqual(TEXT("회전 정보 없음 = 가장 오른쪽"), RoadLane::ResetLaneOffsetCm(1400.0f, 4, 2, {}), 525.0f, 0.01f);
+	TestEqual(TEXT("일방 2차로 through|right → 왼쪽 차로"), RoadLane::ResetLaneOffsetCm(700.0f, 2, 2, { TEXT("through"), TEXT("right") }), -175.0f, 0.01f);
+	TestEqual(TEXT("정방향 3차로 left|through|right (전체 4) → 오른쪽에서 두 번째"), RoadLane::ResetLaneOffsetCm(1400.0f, 4, 3, { TEXT("left"), TEXT("through"), TEXT("right") }), 175.0f, 0.01f);
+	TestEqual(TEXT("left|| → 가장 오른쪽"), RoadLane::ResetLaneOffsetCm(1750.0f, 5, 3, { TEXT("left"), TEXT(""), TEXT("") }), 700.0f, 0.01f);
+	TestEqual(TEXT("모두 회전 전용이면 가장 오른쪽"), RoadLane::ResetLaneOffsetCm(700.0f, 2, 2, { TEXT("left"), TEXT("right") }), 175.0f, 0.01f);
+	TestEqual(TEXT("turn:lanes 개수가 차로 수와 다르면 무시"), RoadLane::ResetLaneOffsetCm(700.0f, 2, 2, { TEXT("right") }), 175.0f, 0.01f);
+	TestEqual(TEXT("1차로는 중심선"), RoadLane::ResetLaneOffsetCm(350.0f, 1, 1, { TEXT("right") }), 0.0f);
+	TestEqual(TEXT("방향 차로 수 > 전체 차로 수면 회전 정보 무시 (반대편으로 가지 않음)"), RoadLane::ResetLaneOffsetCm(700.0f, 2, 3, { TEXT("through"), TEXT("through"), TEXT("right") }), 175.0f, 0.01f);
+	TestEqual(TEXT("직진 가능 차로 여럿: 그중 가장 오른쪽 (through|through|right, 전체 6)"), RoadLane::ResetLaneOffsetCm(2100.0f, 6, 3, { TEXT("through"), TEXT("through"), TEXT("right") }), 525.0f, 0.01f); // 10.5 − 3.5 × 1.5
+	TestEqual(TEXT("가운데 공용 차로 포함 전체 5, 정방향 2 (|right)"), RoadLane::ResetLaneOffsetCm(1750.0f, 5, 2, { TEXT(""), TEXT("right") }), 350.0f, 0.01f); // 8.75 − 3.5 × 1.5
+	TestTrue(TEXT("none 은 직진 가능"), RoadLane::LaneAllowsThrough(TEXT("none")));
+	TestFalse(TEXT("slight_right 만은 직진 불가"), RoadLane::LaneAllowsThrough(TEXT("slight_right")));
+	TestFalse(TEXT("merge_to_left 만은 직진 불가"), RoadLane::LaneAllowsThrough(TEXT("merge_to_left")));
+	TestTrue(TEXT("through;slight_right 는 직진 가능"), RoadLane::LaneAllowsThrough(TEXT("through;slight_right")));
+
 	TestTrue(TEXT("FRotator 오른쪽 벡터와 일치"), RoadLane::RightOf(FRotator(0, 37, 0).Vector()).Equals(FRotationMatrix(FRotator(0, 37, 0)).GetUnitAxis(EAxis::Y), 1e-4f));
 	return true;
 }

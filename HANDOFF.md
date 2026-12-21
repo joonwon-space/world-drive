@@ -51,10 +51,10 @@ git pull
 ## 5. 다음 할 일 (우선순위 순)
 
 Mac 에서 바로 할 수 있는 것
-1. ~~차량을 오른쪽 차로에 배치~~ — 완료 (`ARoadSurfaceActor::FindRightLaneResetPoint`). 남은 것: 가장 오른쪽 차로가 우회전 전용인 구간(way 13463299, 397470298)은 직진 차로로 — `build_roads.py` 가 `turn:lanes` 를 JSON 에 넣어야 함.
+1. ~~차량을 오른쪽 차로에 배치~~ — 완료 (`ARoadSurfaceActor::FindRightLaneResetPoint`, 우회전 전용 차로 건너뜀). 화면 확인은 안 함 (`mac-capture.sh cesium` 은 Google 요청을 쓰므로 필요할 때).
 2. **교차 도로 추가** — 지금은 `name=Ocean Avenue` 만. `Scripts/Data/build_roads.py` 의 쿼리 범위를 넓히고 교차로 이음매를 확인한다.
 3. **Phase 4 차량 물리** — 가속 과다(0→100 km/h 약 3.5초), 타력 감속 과다(50→17 km/h / 2초). 원인 미확인. 물리 파라미터 데이터 에셋화, FFB 계산 함수(차량 상태 → 힘)와 단위 테스트, Telemetry.
-4. **`AccelerateAndBrake` 간헐 실패 추적** — 약 16회 중 2회, 액셀에 rpm 900 고정·차체가 천천히 가라앉음. 재현되면 샘플 로그의 `스로틀 x(Chaos y)` 로 입력 문제와 시뮬레이션 문제를 구분.
+4. **`AccelerateAndBrake` 간헐 실패 추적** — Ocean Ave 주행 테스트도 한 번 56.7초(평소 11초)로 느렸음. 약 16회 중 2회, 액셀에 rpm 900 고정·차체가 천천히 가라앉음. 재현되면 샘플 로그의 `스로틀 x(Chaos y)` 로 입력 문제와 시뮬레이션 문제를 구분.
 5. 휠 보정 UI (중앙 잡기, 페달 끝값 측정) — 실기기 확인과 함께 하면 좋음.
 
 사용자 또는 Windows 가 필요한 것

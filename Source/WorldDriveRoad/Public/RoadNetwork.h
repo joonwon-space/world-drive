@@ -13,6 +13,12 @@ struct WORLDDRIVEROAD_API FRoadPolyline
 	float WidthM = 0.0f;
 	/** "osm:width" / "estimate:lanes*3.5" 등. 추정값인지 구분한다. */
 	FString WidthSource;
+	/** 방향별 차로 수. -1 = OSM 에 없음. 일방통행은 Forward = Lanes, Backward = 0. Forward 는 OSM way 방향. */
+	int32 LanesForward = -1;
+	int32 LanesBackward = -1;
+	/** OSM turn:lanes. 그 방향으로 갈 때 왼쪽→오른쪽 순서. 빈 문자열 = 표시 없음(직진 가능으로 본다). 없으면 빈 배열. */
+	TArray<FString> TurnLanesForward;
+	TArray<FString> TurnLanesBackward;
 	TArray<FVector> LonLatHeight;
 };
 
@@ -40,6 +46,17 @@ namespace RoadLane
 	 * OSM 중심선은 도로 전체 폭의 가운데라고 가정한다 (일방통행·양방향 모두).
 	 */
 	WORLDDRIVEROAD_API float RightmostLaneOffsetCm(float RoadWidthCm, int32 Lanes);
+
+	/** OSM turn:lanes 한 칸이 직진을 허용하는지. 빈 값·none·through 포함이면 true (left/right/reverse 만이면 false). */
+	WORLDDRIVEROAD_API bool LaneAllowsThrough(const FString& TurnValue);
+
+	/**
+	 * 리셋할 차로 중심의 오프셋(cm, 진행 방향 오른쪽이 +). 그 방향의 차로 중 직진 가능한 가장 오른쪽 차로.
+	 * LanesInDirection: 그 방향 차로 수 (모르면 0 이하 → 가장 오른쪽 차로).
+	 * TurnLanes: 그 방향 turn:lanes (왼쪽→오른쪽). 개수가 LanesInDirection 과 다르면 무시 (가장 오른쪽 차로).
+	 * 직진 차로가 하나도 없으면 가장 오른쪽 차로. 차로 폭 = 도로 폭 / 전체 차로 수, 오른쪽 가장자리부터 센다.
+	 */
+	WORLDDRIVEROAD_API float ResetLaneOffsetCm(float RoadWidthCm, int32 TotalLanes, int32 LanesInDirection, const TArray<FString>& TurnLanes);
 
 	/** XY 평면에서 진행 방향의 오른쪽 수평 단위 벡터 (Unreal: X 앞, Y 오른쪽, Z 위). */
 	inline FVector RightOf(const FVector& Forward2D) { return FVector(-Forward2D.Y, Forward2D.X, 0.0f).GetSafeNormal(); }

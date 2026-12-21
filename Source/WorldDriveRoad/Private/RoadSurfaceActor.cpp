@@ -22,6 +22,7 @@ bool ARoadSurfaceActor::Build(const FRoadNetwork& Network, const FGeoToUnreal& G
 	OsmIds.Reset();
 	LaneCounts.Reset();
 	Oneways.Reset();
+	RoadData.Reset();
 
 	const FTransform ToLocal = GetActorTransform().Inverse();
 	int32 Section = 0;
@@ -56,6 +57,7 @@ bool ARoadSurfaceActor::Build(const FRoadNetwork& Network, const FGeoToUnreal& G
 		OsmIds.Add(Road.OsmWayId);
 		LaneCounts.Add(Road.Lanes);
 		Oneways.Add(Road.bOneway);
+		RoadData.Add(Road);
 	}
 	if (Centerlines.IsEmpty())
 	{
@@ -132,11 +134,17 @@ bool ARoadSurfaceActor::FindRightLaneResetPoint(const FVector& WorldLocation, co
 		return false;
 	}
 	FVector Dir = BestDir;
+	bool bBackward = false;
 	if (!Oneways[BestRoad] && !Preferred.IsNearlyZero() && FVector::DotProduct(Dir, Preferred) < 0.0f)
 	{
 		Dir = -Dir; // 양방향 도로: 반대 방향 차로로
+		bBackward = true;
 	}
-	const float OffsetCm = RoadLane::RightmostLaneOffsetCm(WidthsCm[BestRoad], LaneCounts[BestRoad]);
+	const FRoadPolyline& Data = RoadData[BestRoad];
+	// 방향별 차로 합이 전체 차로 수보다 크면 어긋난 데이터 → 방향 정보를 쓰지 않는다 (가장 오른쪽 차로).
+	const bool bConsistent = Data.LanesForward < 0 || Data.LanesBackward < 0 || Data.LanesForward + Data.LanesBackward <= LaneCounts[BestRoad];
+	const float OffsetCm = RoadLane::ResetLaneOffsetCm(WidthsCm[BestRoad], LaneCounts[BestRoad],
+		bConsistent ? (bBackward ? Data.LanesBackward : Data.LanesForward) : -1, bBackward ? Data.TurnLanesBackward : Data.TurnLanesForward);
 	OutTransform = FTransform(Dir.Rotation(), BestPoint + RoadLane::RightOf(Dir) * OffsetCm);
 	if (OutRoadIndex)
 	{

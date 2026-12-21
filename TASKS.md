@@ -41,7 +41,7 @@
 - [x] `WorldDriveRoad`: 도로 데이터 로드·띠 메시 충돌·가장 가까운 도로 찾기, R 리셋 시 도로 위로 — 테스트 4개
 - [x] `Scripts/Data/build_roads.py`: OSM 받기·USGS 고도 샘플링·가공, 데이터 ODbL 고지 (`Data/Roads/README.md`)
 - [x] 차량을 오른쪽 차로에 배치 (시작·R 리셋) — `Road.RightLaneOffset` + Ocean Ave 기능 테스트(지리 방향·분기점). 사람 눈으로 화면 확인은 안 함
-- [ ] 오른쪽 차로가 우회전 전용이면 직진 차로로 (`turn:lanes` 를 도로 JSON 에 포함)
+- [x] 오른쪽 차로가 우회전 전용이면 직진 가능한 차로로 — `build_roads.py` 가 방향별 차로 수·`turn:lanes` 를 JSON 에 포함, `Road.RightLaneOffset` + Ocean Ave 기능 테스트(실제 구간 4곳 숫자 고정)
 - [ ] 교차 도로 추가
 - [ ] 🔒 외부 플레이테스트·배포 전: Cesium/Google 에 비가시 OSM 충돌 병용 가능 여부 서면 확인
 
@@ -60,5 +60,6 @@
 - `t.MaxFPS` + `-nullrhi` 멈춤 원인 미확인
 - Logitech SDK 재배포 라이선스, Google §3.2.3(e) 해석 — Phase 2~3 전 확인
 - 주행 테스트 `AccelerateAndBrake` 간헐 실패(차량이 액셀에 반응 안 함) 2회 관측, 원인 미확인 — DEVELOPMENT.md 알려진 문제
+- Ocean Ave 주행 테스트가 한 번 56.7초(평소 11초, 제한 60초) 걸림 — 같은 계열 의심, DEVELOPMENT.md
 - Cesium 모드: Ocean Ave 도로 밖은 주행면이 없음 → 원점 60 m 아래 안전 바닥에 떨어지면 R 로 가장 가까운 도로 위 복귀
 - Cesium 자체 로그에 잘못된 토큰 원문이 남음 (플러그인 동작, `Saved/Logs` 공유 주의)

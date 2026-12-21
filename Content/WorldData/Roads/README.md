@@ -27,5 +27,6 @@ python3 -I Scripts/Data/build_roads.py build   # 고도 샘플링(캐시 사용)
 - 중심선을 10 m 간격으로 다시 샘플링하고, 각 점의 USGS 지반고를 3점 이동 평균한다.
 - 타원체고 = 정표고 + NOAA NGS GEOID18 지오이드고(-35.756 m, 1550 Ocean Ave 한 점 값을 구간 전체에 적용 — 근사).
 - 폭: OSM `width` 가 없으면 `lanes × 3.5 m` (추정, `width_source` 에 표시). `lanes` 가 없으면 도로 등급별 기본값(추정, `lanes_source`).
+- 방향별 차로: `lanes_forward`/`lanes_backward` (OSM `lanes:forward/backward`, 없으면 null), `turn_lanes_forward/backward` (OSM `turn:lanes*`, 그 방향 진행 기준 왼쪽→오른쪽). `oneway=-1` 은 점 순서를 뒤집어 진행 방향에 맞춘다.
 - 교량·입체교차는 따로 처리하지 않는다(이 구간에는 `bridge` 태그 없음).
 - **Google 3D Tiles 에서 어떤 값도 추출하지 않는다** (높이·중심선·충돌 모두).

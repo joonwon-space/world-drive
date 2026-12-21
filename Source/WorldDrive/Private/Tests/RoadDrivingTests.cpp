@@ -119,14 +119,13 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			return WayDir;
 		};
 
-		int32 Checked = 0, OnewayChecked = 0, Rerouted = 0;
+		int32 Checked = 0, OnewayChecked = 0, Rerouted = 0, KnownLanes = 0;
 		for (int32 r = 0; r < Road->GetRoadCount(); ++r)
 		{
 			const TArray<FVector>& L = Road->GetCenterline(r);
 			const int32 i = L.Num() / 2 - 1;
 			const FVector Dir = (L[i + 1] - L[i]).GetSafeNormal2D();
 			const FVector Mid = (L[i] + L[i + 1]) * 0.5;
-			const float Expected = RoadLane::RightmostLaneOffsetCm(Road->GetRoadWidthCm(r), Road->GetLaneCount(r));
 			for (const FVector& Pref : { Dir, -Dir })
 			{
 				FTransform T;
@@ -148,13 +147,23 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 				}
 				const FVector Fwd = T.GetRotation().GetForwardVector().GetSafeNormal2D();
 				const FVector Delta = T.GetLocation() - Mid;
+				const bool bBackward = !Road->IsOneway(r) && Pref.Equals(-Dir);
+				const FRoadPolyline& Data = Road->GetRoadData(r);
+				const float Expected = RoadLane::ResetLaneOffsetCm(Road->GetRoadWidthCm(r), Road->GetLaneCount(r),
+					bBackward ? Data.LanesBackward : Data.LanesForward, bBackward ? Data.TurnLanesBackward : Data.TurnLanesForward);
+				// 데이터로 직접 아는 구간은 숫자로 고정 (구현 함수와 독립적인 기대값)
+				const int64 Way = Road->GetOsmWayId(r);
+				if (Way == 13463299 && Pref.Equals(Dir)) { TestEqual(TEXT("13463299 (through|right): 왼쪽 직진 차로 −1.75 m"), Expected, -175.0f, 0.5f); ++KnownLanes; }
+				if (Way == 397470298 && Pref.Equals(Dir)) { TestEqual(TEXT("397470298 정방향 (left|through|right): 가운데 직진 차로 +1.75 m"), Expected, 175.0f, 0.5f); ++KnownLanes; }
+				if (Way == 384964552 && bBackward) { TestEqual(TEXT("384964552 역방향 (left|||right): 오른쪽에서 두 번째 +5.25 m"), Expected, 525.0f, 0.5f); ++KnownLanes; }
+				if (Way == 42901367 && bBackward) { TestEqual(TEXT("42901367 역방향 (left|): 가장 오른쪽 +5.25 m"), Expected, 525.0f, 0.5f); ++KnownLanes; }
 				const bool bShouldFlip = !Road->IsOneway(r) && Pref.Equals(-Dir);
 				TestTrue(*FString::Printf(TEXT("way %lld 방향 (반대 요청, 일방 %d)"), Road->GetOsmWayId(r), Road->IsOneway(r)),
 					FVector::DotProduct(Fwd, bShouldFlip ? -Dir : Dir) > 0.99f);
-				TestEqual(*FString::Printf(TEXT("way %lld 오프셋 거리"), Road->GetOsmWayId(r)), static_cast<float>(Delta.Size2D()), Expected, 2.0f);
+				TestEqual(*FString::Printf(TEXT("way %lld 오프셋 거리"), Road->GetOsmWayId(r)), static_cast<float>(Delta.Size2D()), FMath::Abs(Expected), 2.0f);
+				TestEqual(*FString::Printf(TEXT("way %lld 진행 방향 오른쪽(+)/왼쪽(−) 오프셋"), Road->GetOsmWayId(r)), static_cast<float>(FVector::DotProduct(Delta, RoadLane::RightOf(Fwd))), Expected, 2.0f);
 				if (Expected > 1.0f)
 				{
-					TestTrue(*FString::Printf(TEXT("way %lld 진행 방향 오른쪽"), Road->GetOsmWayId(r)), FVector::DotProduct(Delta.GetSafeNormal2D(), RoadLane::RightOf(Fwd)) > 0.99f);
 					// 지리 확인: 북쪽으로 가는 차는 중심선 동쪽, 남쪽으로 가는 차는 서쪽에 있어야 한다.
 					const float NorthComponent = FVector::DotProduct(Fwd, North);
 					if (FMath::Abs(NorthComponent) > 0.7f)
@@ -201,6 +210,7 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 		Log(*this, FString::Printf(TEXT("오른쪽 차로 리셋: 남북 방향 지리 확인 %d건, 일방통행 확인 %d건, 역방향 요청 시 다른 도로 %d건"), Checked, OnewayChecked, Rerouted));
 		TestTrue(TEXT("남북 방향 지리 확인 10건 이상"), Checked >= 10);
 		TestTrue(TEXT("일방통행 확인 있음"), OnewayChecked > 0);
+		TestEqual(TEXT("숫자로 고정한 회전 차로 구간 4건 모두 검사"), KnownLanes, 4);
 	}
 
 	// 2) 주행: 가장 긴 도로(Ocean Ave 북쪽 구간)를 키보드식 입력으로 약 300 m 달린다.

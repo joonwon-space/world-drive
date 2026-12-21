@@ -38,6 +38,8 @@ public:
 	int64 GetOsmWayId(int32 Index) const { return OsmIds[Index]; }
 	int32 GetLaneCount(int32 Index) const { return LaneCounts[Index]; }
 	bool IsOneway(int32 Index) const { return Oneways[Index]; }
+	/** 도로 i 의 원본 데이터 (차로 수·회전 차로) */
+	const FRoadPolyline& GetRoadData(int32 Index) const { return RoadData[Index]; }
 
 	/** 가장 가까운 도로 중심선 위 지점과 그 진행 방향. 도로가 없으면 false. */
 	bool FindNearestRoadPoint(const FVector& WorldLocation, FTransform& OutTransform, float* OutDistanceCm = nullptr, int32* OutRoadIndex = nullptr) const;
@@ -47,7 +49,7 @@ public:
 	 * 일방통행은 OSM 방향만. 양방향은 PreferredForward 와 가까운 쪽 방향을 고르고 그 방향의 오른쪽 차로에 놓는다.
 	 * 일방통행을 거꾸로 타게 되는 도로는 WrongWayPenaltyM 만큼 먼 것으로 친다 (분기점에서 갈 수 있는 도로 우선).
 	 * PreferredForward 가 0 이면 OSM way 방향. 도로가 없으면 false.
-	 * 한계: 가장 오른쪽 차로가 우회전 전용일 수 있다 (turn:lanes 미반영).
+	 * 그 방향 turn:lanes 가 있으면 우회전 전용 차로는 건너뛰고 직진 가능한 가장 오른쪽 차로 (RoadLane::ResetLaneOffsetCm).
 	 */
 	bool FindRightLaneResetPoint(const FVector& WorldLocation, const FVector& PreferredForward, FTransform& OutTransform, int32* OutRoadIndex = nullptr) const;
 
@@ -61,4 +63,5 @@ private:
 	TArray<int64> OsmIds;
 	TArray<int32> LaneCounts;
 	TArray<bool> Oneways;
+	TArray<FRoadPolyline> RoadData;
 };

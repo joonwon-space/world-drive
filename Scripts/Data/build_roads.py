@@ -124,7 +124,11 @@ def build():
         # 3점 이동 평균 (DEM 격자 잡음 완화). 양 끝점은 그대로.
         smooth = [ortho[0]] + [(ortho[i - 1] + ortho[i] + ortho[i + 1]) / 3.0 for i in range(1, len(ortho) - 1)] + ([ortho[-1]] if len(ortho) > 1 else [])
         hw = t.get("highway", "")
-        oneway = t.get("oneway") in ("yes", "1", "true")
+        oneway = t.get("oneway") in ("yes", "1", "true", "-1")
+        if t.get("oneway") == "-1":
+            # 역방향 일방통행: 점 순서를 뒤집어 진행 방향 = 점 순서로 맞춘다 (turn:lanes 는 진행 방향 기준이라 그대로).
+            pts = list(reversed(pts))
+            smooth = list(reversed(smooth))
         if t.get("lanes", "").isdigit():
             lanes, lanes_src = int(t["lanes"]), "osm:lanes"
         else:
@@ -135,6 +139,16 @@ def build():
             width, width_src = float(t["width"].split()[0]), "osm:width"
         except Exception:
             width, width_src = lanes * LANE_WIDTH_M, f"estimate:lanes*{LANE_WIDTH_M}"
+        # 방향별 차로 수와 회전 차로. OSM 규칙: turn:lanes 는 그 방향으로 진행할 때 왼쪽→오른쪽 순서, "|" 구분.
+        def lane_count(key):
+            return int(t[key]) if t.get(key, "").isdigit() else None
+        if oneway:
+            lanes_fwd, lanes_bwd = lanes, 0
+            turn_fwd, turn_bwd = t.get("turn:lanes"), None
+        else:
+            lanes_fwd, lanes_bwd = lane_count("lanes:forward"), lane_count("lanes:backward")
+            turn_fwd, turn_bwd = t.get("turn:lanes:forward"), t.get("turn:lanes:backward")
+        split = lambda v: v.split("|") if v is not None else []
         out_roads.append({
             "osm_way_id": e["id"],
             "name": t.get("name", ""),
@@ -142,6 +156,9 @@ def build():
             "oneway": oneway,
             "lanes": lanes, "lanes_source": lanes_src,
             "width_m": round(width, 2), "width_source": width_src,
+            # null = OSM 에 없음 (모름). 일방통행은 forward = lanes, backward = 0.
+            "lanes_forward": lanes_fwd, "lanes_backward": lanes_bwd,
+            "turn_lanes_forward": split(turn_fwd), "turn_lanes_backward": split(turn_bwd),
             "bridge": t.get("bridge") == "yes",
             "layer": int(t.get("layer", "0")) if t.get("layer", "0").lstrip("-").isdigit() else 0,
             # [경도, 위도, NAVD88 정표고 m, 타원체고 m]
@@ -150,7 +167,7 @@ def build():
     doc = {
         "format": "worlddrive-roads-v1",
         "attribution": [
-            "Road geometry and lane counts © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
+            "Road geometry, lane counts and turn lanes © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
             "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain",
         ],
         "osm_base_timestamp": d.get("osm3s", {}).get("timestamp_osm_base"),

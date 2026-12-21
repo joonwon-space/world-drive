@@ -9,7 +9,9 @@
 - 분기점에서 일방통행을 거꾸로 타게 되는 도로는 10 m 먼 것으로 쳐서 갈 수 있는 도로 우선 (GPT Astra 6.3 리뷰 지적 반영)
 - `RoadLane::RightmostLaneOffsetCm`, `RoadLane::RightOf`. 게임 시작 배치·R 리셋 모두 적용
 - 테스트 1개 추가 (총 32개): Road.RightLaneOffset. Functional.Road.OceanAveSurfaceAndDrive 에 지리 방향(북행=동쪽) 검사 61건, 일방통행 17건, 분기점 4건 추가
-- 한계: 가장 오른쪽 차로가 우회전 전용일 수 있음(turn:lanes 미반영), 폭은 차로 수 × 3.5 m 추정, 주차 차로 미반영
+- 우회전 전용 차로는 건너뛰고 직진 가능한 가장 오른쪽 차로 (`RoadLane::ResetLaneOffsetCm`, `LaneAllowsThrough`). 방향별 차로 수가 어긋나면 회전 정보를 쓰지 않음
+- `build_roads.py`: `lanes_forward/backward`, `turn_lanes_forward/backward` 출력, `oneway=-1` 처리 (점 순서 뒤집기). 도로 JSON 재생성(오프라인, 좌표 동일)
+- 한계: 폭은 차로 수 × 3.5 m 추정, 주차 차로 미반영, 화면 확인 안 함
 
 ### 추가 — Phase 2 주행용 도로 (2026-12-21)
 - 도로 데이터 결정: OSM(ODbL) 도로 중심선 + USGS 3DEP 고도. GPT Astra 6.3 과 논의, 라이선스 원문 확인

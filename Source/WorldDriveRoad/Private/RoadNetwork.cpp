@@ -57,6 +57,12 @@ bool FRoadNetwork::LoadFromString(const FString& Json, FRoadNetwork& Out, FStrin
 		Road.Lanes = static_cast<int32>(R->GetNumberField(TEXT("lanes")));
 		Road.WidthM = static_cast<float>(R->GetNumberField(TEXT("width_m")));
 		Road.WidthSource = R->GetStringField(TEXT("width_source"));
+		// 선택 필드 (없거나 null 이면 모름)
+		double LaneValue = 0.0;
+		Road.LanesForward = R->TryGetNumberField(TEXT("lanes_forward"), LaneValue) ? static_cast<int32>(LaneValue) : -1;
+		Road.LanesBackward = R->TryGetNumberField(TEXT("lanes_backward"), LaneValue) ? static_cast<int32>(LaneValue) : -1;
+		R->TryGetStringArrayField(TEXT("turn_lanes_forward"), Road.TurnLanesForward);
+		R->TryGetStringArrayField(TEXT("turn_lanes_backward"), Road.TurnLanesBackward);
 		for (const TSharedPtr<FJsonValue>& P : R->GetArrayField(TEXT("points")))
 		{
 			const TArray<TSharedPtr<FJsonValue>>& A = P->AsArray();
@@ -95,6 +101,42 @@ float RoadLane::RightmostLaneOffsetCm(float RoadWidthCm, int32 Lanes)
 	}
 	const float LaneWidthCm = RoadWidthCm / Lanes;
 	return RoadWidthCm * 0.5f - LaneWidthCm * 0.5f;
+}
+
+bool RoadLane::LaneAllowsThrough(const FString& TurnValue)
+{
+	const FString V = TurnValue.TrimStartAndEnd();
+	if (V.IsEmpty() || V == TEXT("none"))
+	{
+		return true;
+	}
+	TArray<FString> Parts;
+	V.ParseIntoArray(Parts, TEXT(";"));
+	return Parts.ContainsByPredicate([](const FString& P) { const FString T = P.TrimStartAndEnd(); return T == TEXT("through") || T == TEXT("none"); });
+}
+
+float RoadLane::ResetLaneOffsetCm(float RoadWidthCm, int32 TotalLanes, int32 LanesInDirection, const TArray<FString>& TurnLanes)
+{
+	if (TotalLanes <= 1 || RoadWidthCm <= 0.0f)
+	{
+		return 0.0f;
+	}
+	const float LaneWidthCm = RoadWidthCm / TotalLanes;
+	int32 FromRight = 0; // 오른쪽 가장자리에서 몇 차로 안쪽인지
+	// 방향 차로 수가 전체보다 많으면 데이터가 어긋난 것 → 회전 정보를 믿지 않고 가장 오른쪽 차로.
+	const int32 N = LanesInDirection;
+	if (N > 0 && N <= TotalLanes && TurnLanes.Num() == N)
+	{
+		for (int32 k = N - 1; k >= 0; --k)
+		{
+			if (LaneAllowsThrough(TurnLanes[k]))
+			{
+				FromRight = N - 1 - k;
+				break;
+			}
+		}
+	}
+	return RoadWidthCm * 0.5f - LaneWidthCm * (FromRight + 0.5f);
 }
 
 bool RoadMesh::BuildRibbon(const TArray<FVector>& Centerline, float WidthCm,

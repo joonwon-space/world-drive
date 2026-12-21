@@ -1,7 +1,7 @@
 {
  "format": "worlddrive-roads-v1",
  "attribution": [
-  "Road geometry and lane counts © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
+  "Road geometry, lane counts and turn lanes © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
   "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain"
  ],
  "osm_base_timestamp": "2026-12-21T14:32:06Z",
@@ -23,6 +23,13 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "through",
+    "right"
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -67,6 +74,13 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -183,6 +197,10 @@
    "lanes_source": "estimate:highway",
    "width_m": 3.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -299,6 +317,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -349,6 +375,10 @@
    "lanes_source": "estimate:highway",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -375,6 +405,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -497,6 +531,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -559,6 +601,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -675,6 +725,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1529,6 +1583,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1615,6 +1677,15 @@
    "lanes_source": "osm:lanes",
    "width_m": 21.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 4,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1647,6 +1718,15 @@
    "lanes_source": "osm:lanes",
    "width_m": 21.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "left",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1697,6 +1777,15 @@
    "lanes_source": "osm:lanes",
    "width_m": 21.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "",
+    "right"
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1741,6 +1830,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1827,6 +1924,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1931,6 +2032,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "through",
+    "right"
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -1993,6 +2102,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2097,6 +2210,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "reverse",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2123,6 +2244,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2179,6 +2304,15 @@
    "lanes_source": "osm:lanes",
    "width_m": 21.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "left",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2223,6 +2357,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2267,6 +2405,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 10.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2317,6 +2463,10 @@
    "lanes_source": "estimate:highway",
    "width_m": 3.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2457,6 +2607,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2501,6 +2655,10 @@
    "lanes_source": "estimate:highway",
    "width_m": 3.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2581,6 +2739,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2757,6 +2919,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2825,6 +2995,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 14.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2881,6 +3055,17 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -2961,6 +3146,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -3005,6 +3198,15 @@
    "lanes_source": "osm:lanes",
    "width_m": 21.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "",
+    "right"
+   ],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -3037,6 +3239,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -3069,6 +3279,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -3101,6 +3315,14 @@
    "lanes_source": "osm:lanes",
    "width_m": 17.5,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
@@ -3127,6 +3349,10 @@
    "lanes_source": "osm:lanes",
    "width_m": 7.0,
    "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
    "bridge": false,
    "layer": 0,
    "points": [
