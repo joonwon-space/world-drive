@@ -42,7 +42,8 @@
 - [x] `Scripts/Data/build_roads.py`: OSM 받기·USGS 고도 샘플링·가공, 데이터 ODbL 고지 (`Data/Roads/README.md`)
 - [x] 차량을 오른쪽 차로에 배치 (시작·R 리셋) — `Road.RightLaneOffset` + Ocean Ave 기능 테스트(지리 방향·분기점). 사람 눈으로 화면 확인은 안 함
 - [x] 오른쪽 차로가 우회전 전용이면 직진 가능한 차로로 — `build_roads.py` 가 방향별 차로 수·`turn:lanes` 를 JSON 에 포함, `Road.RightLaneOffset` + Ocean Ave 기능 테스트(실제 구간 4곳 숫자 고정)
-- [ ] 교차 도로 추가
+- [x] 교차 도로 추가 (교차점에서 150 m) — `build_roads.py` 교차 도로 30개 받아 23조각 사용, Ocean Ave 주행면과 겹치는 부분 잘라 내고 가장자리 높이를 맞춘 뒤 20 m 완화. 기능 테스트: 이음매 22곳(중심·좌우 바퀴 선, 25 cm 간격 끊김, 1 m 간격 턱), Ocean Ave 오른쪽 차로 턱 3.8 cm 이하. 사람 주행 확인 안 함
+- [ ] 교차 도로 보완: 남쪽 분기(Neilson Way 등 비스듬한 분기)·교차 도로끼리 만나는 곳·T자 바깥 모서리 (교차로 면 패치가 필요)
 - [ ] 🔒 외부 플레이테스트·배포 전: Cesium/Google 에 비가시 OSM 충돌 병용 가능 여부 서면 확인
 
 ## Phase 3 — 플랫폼 공통 부분 진행
@@ -61,5 +62,6 @@
 - Logitech SDK 재배포 라이선스, Google §3.2.3(e) 해석 — Phase 2~3 전 확인
 - 주행 테스트 `AccelerateAndBrake` 간헐 실패(차량이 액셀에 반응 안 함) 2회 관측, 원인 미확인 — DEVELOPMENT.md 알려진 문제
 - Ocean Ave 주행 테스트가 한 번 56.7초(평소 11초, 제한 60초) 걸림 — 같은 계열 의심, DEVELOPMENT.md
-- Cesium 모드: Ocean Ave 도로 밖은 주행면이 없음 → 원점 60 m 아래 안전 바닥에 떨어지면 R 로 가장 가까운 도로 위 복귀
+- 교차 도로 한계: 45° 미만으로 비스듬히 갈라지는 길(Neilson Way·East Ocean Ave·Ocean Way·North Ocean Ave 등 남쪽 분기) 제외, 경사 15% 초과(DEM, Seaside Terrace) 제외, Colorado Ave(부두 쪽 11 m) 제외. 교차 도로끼리 만나는 곳의 겹침은 처리하지 않음. 주 도로가 교차점에서 끝나는 T자에서는 바깥 모서리에 작은 틈이 남을 수 있음(1 m 덜 자르기로 줄임, 테스트는 중심·±80 cm 선만 확인)
+- Cesium 모드: Ocean Ave·교차 도로 밖은 주행면이 없음 → 원점 60 m 아래 안전 바닥에 떨어지면 R 로 가장 가까운 도로 위 복귀
 - Cesium 자체 로그에 잘못된 토큰 원문이 남음 (플러그인 동작, `Saved/Logs` 공유 주의)

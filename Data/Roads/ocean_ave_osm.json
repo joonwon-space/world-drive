@@ -2,10 +2,529 @@
  "version": 0.6,
  "generator": "Overpass API 0.7.62.11 87bfad18",
  "osm3s": {
-  "timestamp_osm_base": "2026-12-21T14:32:06Z",
+  "timestamp_osm_base": "2026-12-21T15:18:08Z",
   "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
  },
  "elements": [
+  {
+   "type": "way",
+   "id": 13295287,
+   "bounds": {
+    "minlat": 34.0073122,
+    "minlon": -118.4919196,
+    "maxlat": 34.0080589,
+    "maxlon": -118.4909401
+   },
+   "nodes": [
+    122666334,
+    4984108797,
+    13470880272,
+    13103036914,
+    122666332
+   ],
+   "geometry": [
+    {
+     "lat": 34.0080589,
+     "lon": -118.4909401
+    },
+    {
+     "lat": 34.0079828,
+     "lon": -118.4910843
+    },
+    {
+     "lat": 34.0075391,
+     "lon": -118.491622
+    },
+    {
+     "lat": 34.0073394,
+     "lon": -118.4918838
+    },
+    {
+     "lat": 34.0073122,
+     "lon": -118.4919196
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Vicente Terrace",
+    "oneway": "yes",
+    "sidewalk:both": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Vicente",
+    "tiger:name_type": "Ter"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13298169,
+   "bounds": {
+    "minlat": 34.02557,
+    "minlon": -118.5125717,
+    "maxlat": 34.0308425,
+    "maxlon": -118.5065362
+   },
+   "nodes": [
+    122685856,
+    7604974481,
+    5970341915,
+    539516387,
+    122685858,
+    527732247,
+    122685859
+   ],
+   "geometry": [
+    {
+     "lat": 34.02557,
+     "lon": -118.5125717
+    },
+    {
+     "lat": 34.0256543,
+     "lon": -118.512484
+    },
+    {
+     "lat": 34.02568,
+     "lon": -118.5124579
+    },
+    {
+     "lat": 34.0261149,
+     "lon": -118.511966
+    },
+    {
+     "lat": 34.0282169,
+     "lon": -118.5095748
+    },
+    {
+     "lat": 34.028305,
+     "lon": -118.5094693
+    },
+    {
+     "lat": 34.0308425,
+     "lon": -118.5065362
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Georgina Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Georgina",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13306384,
+   "bounds": {
+    "minlat": 34.0127544,
+    "minlon": -118.496479,
+    "maxlat": 34.0135571,
+    "maxlon": -118.495488
+   },
+   "nodes": [
+    122738694,
+    9280922861,
+    559037744,
+    8991607394,
+    122738692
+   ],
+   "geometry": [
+    {
+     "lat": 34.0135571,
+     "lon": -118.495488
+    },
+    {
+     "lat": 34.0134871,
+     "lon": -118.495574
+    },
+    {
+     "lat": 34.0131688,
+     "lon": -118.4959676
+    },
+    {
+     "lat": 34.0128322,
+     "lon": -118.496384
+    },
+    {
+     "lat": 34.0127544,
+     "lon": -118.496479
+    }
+   ],
+   "tags": {
+    "abutters": "retail",
+    "cycleway:both": "no",
+    "hgv": "local",
+    "highway": "tertiary",
+    "lanes": "4",
+    "maxspeed": "25 mph",
+    "name": "Broadway",
+    "name_1": "Broadway Street",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Broadway",
+    "tiger:name_type_1": "St"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13311328,
+   "bounds": {
+    "minlat": 34.0208796,
+    "minlon": -118.5059467,
+    "maxlat": 34.0216346,
+    "maxlon": -118.505004
+   },
+   "nodes": [
+    9890955362,
+    7081836681,
+    122767022,
+    660937605,
+    13593901475,
+    12982145967,
+    10076396238
+   ],
+   "geometry": [
+    {
+     "lat": 34.0208796,
+     "lon": -118.5059467
+    },
+    {
+     "lat": 34.0209446,
+     "lon": -118.5058623
+    },
+    {
+     "lat": 34.0209728,
+     "lon": -118.5058269
+    },
+    {
+     "lat": 34.0212673,
+     "lon": -118.5054571
+    },
+    {
+     "lat": 34.0215772,
+     "lon": -118.5050749
+    },
+    {
+     "lat": 34.0215896,
+     "lon": -118.5050595
+    },
+    {
+     "lat": 34.0216346,
+     "lon": -118.505004
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "highway": "residential",
+    "lane_markings": "no",
+    "maxspeed": "25 mph",
+    "name": "Idaho Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Idaho",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13358463,
+   "bounds": {
+    "minlat": 34.0239084,
+    "minlon": -118.5096917,
+    "maxlat": 34.0262782,
+    "maxlon": -118.5067858
+   },
+   "nodes": [
+    122923733,
+    7604974474,
+    5970341914,
+    539516391,
+    122898673
+   ],
+   "geometry": [
+    {
+     "lat": 34.0239084,
+     "lon": -118.5096917
+    },
+    {
+     "lat": 34.0239917,
+     "lon": -118.509608
+    },
+    {
+     "lat": 34.0240113,
+     "lon": -118.509589
+    },
+    {
+     "lat": 34.0244459,
+     "lon": -118.509043
+    },
+    {
+     "lat": 34.0262782,
+     "lon": -118.5067858
+    }
+   ],
+   "tags": {
+    "cycleway": "no",
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Alta Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Alta",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13384988,
+   "bounds": {
+    "minlat": 34.0063748,
+    "minlon": -118.4903368,
+    "maxlat": 34.0075203,
+    "maxlon": -118.4900479
+   },
+   "nodes": [
+    122563590,
+    4984108778,
+    11382508630,
+    4984108759,
+    703008133,
+    4984102824,
+    338399829
+   ],
+   "geometry": [
+    {
+     "lat": 34.0075203,
+     "lon": -118.4903368
+    },
+    {
+     "lat": 34.0073855,
+     "lon": -118.4903232
+    },
+    {
+     "lat": 34.0072557,
+     "lon": -118.4902841
+    },
+    {
+     "lat": 34.0072133,
+     "lon": -118.4902736
+    },
+    {
+     "lat": 34.006891,
+     "lon": -118.4901825
+    },
+    {
+     "lat": 34.0064415,
+     "lon": -118.4900658
+    },
+    {
+     "lat": 34.0063748,
+     "lon": -118.4900479
+    }
+   ],
+   "tags": {
+    "cycleway:left": "no",
+    "cycleway:right": "lane",
+    "highway": "tertiary",
+    "lanes": "1",
+    "maxspeed": "25 mph",
+    "name": "East Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Ocean",
+    "tiger:name_direction_prefix": "E",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13385375,
+   "bounds": {
+    "minlat": 34.0230783,
+    "minlon": -118.5085187,
+    "maxlat": 34.0253502,
+    "maxlon": -118.5057025
+   },
+   "nodes": [
+    9890955359,
+    7604981940,
+    122923735,
+    2505083921,
+    9890955342,
+    14323195931,
+    122898676
+   ],
+   "geometry": [
+    {
+     "lat": 34.0230783,
+     "lon": -118.5085187
+    },
+    {
+     "lat": 34.0231359,
+     "lon": -118.508444
+    },
+    {
+     "lat": 34.0231676,
+     "lon": -118.5084051
+    },
+    {
+     "lat": 34.0235467,
+     "lon": -118.507932
+    },
+    {
+     "lat": 34.0252869,
+     "lon": -118.5057794
+    },
+    {
+     "lat": 34.0253013,
+     "lon": -118.5057616
+    },
+    {
+     "lat": 34.0253502,
+     "lon": -118.5057025
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "highway": "residential",
+    "lane_markings": "no",
+    "maxspeed": "25 mph",
+    "name": "Palisades Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Palisades",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13390590,
+   "bounds": {
+    "minlat": 34.0247422,
+    "minlon": -118.511136,
+    "maxlat": 34.0272461,
+    "maxlon": -118.5081816
+   },
+   "nodes": [
+    122923730,
+    7604981886,
+    9890955348,
+    2505083927,
+    122898671
+   ],
+   "geometry": [
+    {
+     "lat": 34.0247422,
+     "lon": -118.511136
+    },
+    {
+     "lat": 34.0248134,
+     "lon": -118.511056
+    },
+    {
+     "lat": 34.0248442,
+     "lon": -118.5110197
+    },
+    {
+     "lat": 34.025274,
+     "lon": -118.5105116
+    },
+    {
+     "lat": 34.0272461,
+     "lon": -118.5081816
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Marguerita Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Marguerita",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 13450467,
+   "bounds": {
+    "minlat": 34.0154278,
+    "minlon": -118.499632,
+    "maxlat": 34.0162265,
+    "maxlon": -118.4986227
+   },
+   "nodes": [
+    122923739,
+    9301606850,
+    7604908231,
+    559037764,
+    9280924534,
+    5995133559,
+    123244025
+   ],
+   "geometry": [
+    {
+     "lat": 34.0154278,
+     "lon": -118.499632
+    },
+    {
+     "lat": 34.0155151,
+     "lon": -118.4995223
+    },
+    {
+     "lat": 34.015542,
+     "lon": -118.4994885
+    },
+    {
+     "lat": 34.0158508,
+     "lon": -118.4990864
+    },
+    {
+     "lat": 34.0161572,
+     "lon": -118.498703
+    },
+    {
+     "lat": 34.0161641,
+     "lon": -118.4986954
+    },
+    {
+     "lat": 34.0162265,
+     "lon": -118.4986227
+    }
+   ],
+   "tags": {
+    "abutters": "retail",
+    "cycleway": "lane",
+    "cycleway:both:lane": "exclusive",
+    "highway": "tertiary",
+    "lanes": "2",
+    "maxspeed": "25 mph",
+    "name": "Arizona Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Arizona",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
   {
    "type": "way",
    "id": 13463299,
@@ -52,6 +571,146 @@
     "tiger:name_type": "Ave",
     "tiger:reviewed": "no",
     "turn:lanes": "through|right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 30603708,
+   "bounds": {
+    "minlat": 34.0052419,
+    "minlon": -118.4897301,
+    "maxlat": 34.0052987,
+    "maxlon": -118.4896108
+   },
+   "nodes": [
+    122906008,
+    1963997420
+   ],
+   "geometry": [
+    {
+     "lat": 34.0052987,
+     "lon": -118.4897301
+    },
+    {
+     "lat": 34.0052419,
+     "lon": -118.4896108
+    }
+   ],
+   "tags": {
+    "alt_name": "Ocean Avenue",
+    "cycleway": "shared_lane",
+    "highway": "tertiary",
+    "maxspeed": "25 mph",
+    "name": "Ocean Way",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_type": "Way",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 42896755,
+   "bounds": {
+    "minlat": 34.0222217,
+    "minlon": -118.507509,
+    "maxlat": 34.0245317,
+    "maxlon": -118.5046448
+   },
+   "nodes": [
+    122773801,
+    10291725588,
+    13593901478,
+    448454806,
+    122773803,
+    13956982949,
+    123634509,
+    122773806,
+    13956982946,
+    539516393,
+    538698747,
+    5970341910,
+    7604981927,
+    122773809
+   ],
+   "geometry": [
+    {
+     "lat": 34.0245317,
+     "lon": -118.5046448
+    },
+    {
+     "lat": 34.0244585,
+     "lon": -118.5047364
+    },
+    {
+     "lat": 34.0244295,
+     "lon": -118.5047722
+    },
+    {
+     "lat": 34.0241388,
+     "lon": -118.5051316
+    },
+    {
+     "lat": 34.0237633,
+     "lon": -118.5055966
+    },
+    {
+     "lat": 34.0236957,
+     "lon": -118.5056804
+    },
+    {
+     "lat": 34.0233826,
+     "lon": -118.5060682
+    },
+    {
+     "lat": 34.0229895,
+     "lon": -118.5065551
+    },
+    {
+     "lat": 34.0229244,
+     "lon": -118.5066358
+    },
+    {
+     "lat": 34.0226852,
+     "lon": -118.5069321
+    },
+    {
+     "lat": 34.0226076,
+     "lon": -118.5070282
+    },
+    {
+     "lat": 34.0223116,
+     "lon": -118.5073997
+    },
+    {
+     "lat": 34.0222817,
+     "lon": -118.5074344
+    },
+    {
+     "lat": 34.0222217,
+     "lon": -118.507509
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway": "lane",
+    "highway": "tertiary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Montana Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Montana",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no"
    }
   },
   {
@@ -160,6 +819,61 @@
     "oneway": "yes",
     "sidewalk:left": "no",
     "sidewalk:right": "separate"
+   }
+  },
+  {
+   "type": "way",
+   "id": 43992033,
+   "bounds": {
+    "minlat": 34.0075203,
+    "minlon": -118.4903368,
+    "maxlat": 34.0079777,
+    "maxlon": -118.4897024
+   },
+   "nodes": [
+    122563590,
+    4984108785,
+    13406451560,
+    4984084572,
+    122563594
+   ],
+   "geometry": [
+    {
+     "lat": 34.0075203,
+     "lon": -118.4903368
+    },
+    {
+     "lat": 34.0076096,
+     "lon": -118.4902124
+    },
+    {
+     "lat": 34.0076239,
+     "lon": -118.4901922
+    },
+    {
+     "lat": 34.0078945,
+     "lon": -118.4898097
+    },
+    {
+     "lat": 34.0079777,
+     "lon": -118.4897024
+    }
+   ],
+   "tags": {
+    "cycleway:left": "no",
+    "cycleway:right": "track",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "4",
+    "maxspeed": "30 mph",
+    "name": "Pico Boulevard",
+    "name:etymology:wikidata": "Q949282",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "paved",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Pico",
+    "tiger:name_type": "Blvd"
    }
   },
   {
@@ -323,6 +1037,53 @@
   },
   {
    "type": "way",
+   "id": 185735860,
+   "bounds": {
+    "minlat": 34.0053748,
+    "minlon": -118.489611,
+    "maxlat": 34.0055888,
+    "maxlon": -118.489302
+   },
+   "nodes": [
+    559225576,
+    2697735183,
+    13406451565,
+    4011057257
+   ],
+   "geometry": [
+    {
+     "lat": 34.0053748,
+     "lon": -118.489611
+    },
+    {
+     "lat": 34.0054276,
+     "lon": -118.4895394
+    },
+    {
+     "lat": 34.0054712,
+     "lon": -118.4894753
+    },
+    {
+     "lat": 34.0055888,
+     "lon": -118.489302
+    }
+   ],
+   "tags": {
+    "cycleway": "shared_lane",
+    "highway": "tertiary",
+    "lanes": "2",
+    "name": "Bicknell Avenue",
+    "sidewalk:both": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Bicknell",
+    "tiger:name_type": "Ave",
+    "tiger:reviewed": "no",
+    "turn:lanes:backward": "left|right"
+   }
+  },
+  {
+   "type": "way",
    "id": 185735909,
    "bounds": {
     "minlat": 34.0098918,
@@ -373,6 +1134,52 @@
     "tiger:name_type_1": "Ave",
     "tiger:reviewed": "no",
     "turn:lanes:forward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 185735910,
+   "bounds": {
+    "minlat": 34.0052419,
+    "minlon": -118.489611,
+    "maxlat": 34.0053748,
+    "maxlon": -118.489607
+   },
+   "nodes": [
+    1963997420,
+    13406451563,
+    559225576
+   ],
+   "geometry": [
+    {
+     "lat": 34.0052419,
+     "lon": -118.4896108
+    },
+    {
+     "lat": 34.0052871,
+     "lon": -118.489607
+    },
+    {
+     "lat": 34.0053748,
+     "lon": -118.489611
+    }
+   ],
+   "tags": {
+    "alt_name": "Ocean Avenue",
+    "cycleway": "shared_lane",
+    "highway": "tertiary",
+    "lanes": "2",
+    "maxspeed": "25 mph",
+    "name": "Ocean Way",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Ocean",
+    "tiger:name_base_1": "Ocean",
+    "tiger:name_type": "Way",
+    "tiger:name_type_1": "Ave",
+    "tiger:reviewed": "no"
    }
   },
   {
@@ -674,6 +1481,51 @@
   },
   {
    "type": "way",
+   "id": 382736102,
+   "bounds": {
+    "minlat": 34.0068887,
+    "minlon": -118.4903368,
+    "maxlat": 34.0075203,
+    "maxlon": -118.4897699
+   },
+   "nodes": [
+    122563590,
+    5690488018,
+    9658330418
+   ],
+   "geometry": [
+    {
+     "lat": 34.0075203,
+     "lon": -118.4903368
+    },
+    {
+     "lat": 34.0074135,
+     "lon": -118.490282
+    },
+    {
+     "lat": 34.0068887,
+     "lon": -118.4897699
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "2",
+    "maxspeed": "30 mph",
+    "name": "Neilson Way",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Neilson",
+    "tiger:name_type": "Way"
+   }
+  },
+  {
+   "type": "way",
    "id": 384314827,
    "bounds": {
     "minlat": 34.0140922,
@@ -727,6 +1579,41 @@
     "tiger:name_type_1": "Ave",
     "tiger:reviewed": "no",
     "turn:lanes:backward": "left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384961127,
+   "bounds": {
+    "minlat": 34.0097623,
+    "minlon": -118.492962,
+    "maxlat": 34.0101762,
+    "maxlon": -118.4924638
+   },
+   "nodes": [
+    3260392218,
+    5997087214,
+    3260392217
+   ],
+   "geometry": [
+    {
+     "lat": 34.0101762,
+     "lon": -118.4924638
+    },
+    {
+     "lat": 34.0098733,
+     "lon": -118.4928259
+    },
+    {
+     "lat": 34.0097623,
+     "lon": -118.492962
+    }
+   ],
+   "tags": {
+    "highway": "unclassified",
+    "maxspeed": "25 mph",
+    "name": "Olympic Drive",
+    "sidewalk:both": "separate"
    }
   },
   {
@@ -836,6 +1723,324 @@
     "tiger:name_type_1": "Ave",
     "tiger:reviewed": "no",
     "turn:lanes:backward": "left|left||"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384961290,
+   "bounds": {
+    "minlat": 34.0096137,
+    "minlon": -118.4949381,
+    "maxlat": 34.0104997,
+    "maxlon": -118.4938099
+   },
+   "nodes": [
+    6080398200,
+    9896921212,
+    6950085802,
+    9896921211,
+    9896921210,
+    9301700418,
+    9896921209,
+    9301700417,
+    9470211070,
+    122988194,
+    9470211067,
+    9301644268,
+    6950064578,
+    9890961551,
+    122923742
+   ],
+   "geometry": [
+    {
+     "lat": 34.0096149,
+     "lon": -118.4949381
+    },
+    {
+     "lat": 34.0096137,
+     "lon": -118.4949299
+    },
+    {
+     "lat": 34.009614,
+     "lon": -118.4949176
+    },
+    {
+     "lat": 34.0096175,
+     "lon": -118.4949025
+    },
+    {
+     "lat": 34.0096219,
+     "lon": -118.4948892
+    },
+    {
+     "lat": 34.0096298,
+     "lon": -118.4948718
+    },
+    {
+     "lat": 34.0096364,
+     "lon": -118.4948603
+    },
+    {
+     "lat": 34.0097962,
+     "lon": -118.4946639
+    },
+    {
+     "lat": 34.0098217,
+     "lon": -118.4946353
+    },
+    {
+     "lat": 34.0098592,
+     "lon": -118.4945945
+    },
+    {
+     "lat": 34.0099588,
+     "lon": -118.4944891
+    },
+    {
+     "lat": 34.0099827,
+     "lon": -118.4944635
+    },
+    {
+     "lat": 34.0100684,
+     "lon": -118.4943549
+    },
+    {
+     "lat": 34.0104062,
+     "lon": -118.4939265
+    },
+    {
+     "lat": 34.0104997,
+     "lon": -118.4938099
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Seaside Terrace",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Seaside",
+    "tiger:name_type": "Ter",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384961619,
+   "bounds": {
+    "minlat": 34.0105915,
+    "minlon": -118.494904,
+    "maxlat": 34.0107501,
+    "maxlon": -118.4941068
+   },
+   "nodes": [
+    338391586,
+    6807076939,
+    338391585,
+    6807076940,
+    338391584,
+    6807076941,
+    338391582,
+    14504487247,
+    6807076942,
+    5997087218,
+    6807076944,
+    338391581,
+    13418555783
+   ],
+   "geometry": [
+    {
+     "lat": 34.0106358,
+     "lon": -118.494904
+    },
+    {
+     "lat": 34.0106165,
+     "lon": -118.4948251
+    },
+    {
+     "lat": 34.0106018,
+     "lon": -118.4947417
+    },
+    {
+     "lat": 34.0105938,
+     "lon": -118.4946523
+    },
+    {
+     "lat": 34.0105915,
+     "lon": -118.4945666
+    },
+    {
+     "lat": 34.010593,
+     "lon": -118.4944844
+    },
+    {
+     "lat": 34.0105955,
+     "lon": -118.4944347
+    },
+    {
+     "lat": 34.010601,
+     "lon": -118.4943854
+    },
+    {
+     "lat": 34.0106091,
+     "lon": -118.4943355
+    },
+    {
+     "lat": 34.0106192,
+     "lon": -118.4942984
+    },
+    {
+     "lat": 34.0106335,
+     "lon": -118.494262
+    },
+    {
+     "lat": 34.0106549,
+     "lon": -118.4942248
+    },
+    {
+     "lat": 34.0107501,
+     "lon": -118.4941068
+    }
+   ],
+   "tags": {
+    "destination": "Downtown Santa Monica",
+    "destination:street": "Ocean Avenue",
+    "expressway": "yes",
+    "frontage_road": "yes",
+    "highway": "tertiary",
+    "lanes": "3",
+    "maxspeed": "45 mph",
+    "name": "Moomat Ahiko Way",
+    "note": "https://cahighways.org/caltrans-resources/bridge-logs/logd07.pdf https://commons.wikimedia.org/wiki/File:California_Route_187_ROW_map_(Santa_Monica).pdf",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A63",
+    "tiger:county": "Los Angeles, CA",
+    "turn:lanes": "left|right|right",
+    "unsigned_ref": "CA 187"
+   }
+  },
+  {
+   "type": "way",
+   "id": 384961620,
+   "bounds": {
+    "minlat": 34.0106822,
+    "minlon": -118.495106,
+    "maxlat": 34.0108198,
+    "maxlon": -118.4941983
+   },
+   "nodes": [
+    13418555784,
+    865900245,
+    14504487244,
+    6807076926,
+    5997087217,
+    338393764,
+    14504487248,
+    14504485461,
+    338393765,
+    14504476874,
+    6807076928,
+    338393766,
+    14504476890,
+    338393768,
+    6807076930,
+    338393769
+   ],
+   "geometry": [
+    {
+     "lat": 34.0108198,
+     "lon": -118.4941983
+    },
+    {
+     "lat": 34.0107335,
+     "lon": -118.4943167
+    },
+    {
+     "lat": 34.0107191,
+     "lon": -118.4943466
+    },
+    {
+     "lat": 34.0107072,
+     "lon": -118.4943812
+    },
+    {
+     "lat": 34.0106975,
+     "lon": -118.4944237
+    },
+    {
+     "lat": 34.0106908,
+     "lon": -118.4944673
+    },
+    {
+     "lat": 34.0106849,
+     "lon": -118.4945301
+    },
+    {
+     "lat": 34.0106822,
+     "lon": -118.4945933
+    },
+    {
+     "lat": 34.010683,
+     "lon": -118.4946597
+    },
+    {
+     "lat": 34.010687,
+     "lon": -118.4947236
+    },
+    {
+     "lat": 34.0106947,
+     "lon": -118.4947893
+    },
+    {
+     "lat": 34.0107074,
+     "lon": -118.4948561
+    },
+    {
+     "lat": 34.010723,
+     "lon": -118.4949196
+    },
+    {
+     "lat": 34.010741,
+     "lon": -118.4949778
+    },
+    {
+     "lat": 34.0107642,
+     "lon": -118.4950426
+    },
+    {
+     "lat": 34.010789,
+     "lon": -118.495106
+    }
+   ],
+   "tags": {
+    "destination:ref:to": "CA 1 North",
+    "destination:street:to": "Pacific Coast Highway",
+    "expressway": "yes",
+    "foot": "yes",
+    "frontage_road": "yes",
+    "highway": "tertiary",
+    "lanes": "2",
+    "maxspeed": "45 mph",
+    "name": "Moomat Ahiko Way",
+    "note": "https://cahighways.org/caltrans-resources/bridge-logs/logd07.pdf https://commons.wikimedia.org/wiki/File:California_Route_187_ROW_map_(Santa_Monica).pdf",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "surface": "concrete:plates",
+    "tiger:cfcc": "A22",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Palasades Beach",
+    "tiger:name_base_1": "Pacific Coast",
+    "tiger:name_base_2": "State Highway 1",
+    "tiger:name_type": "Rd",
+    "tiger:name_type_1": "Hwy",
+    "unsigned_ref": "CA 187"
    }
   },
   {
@@ -1010,6 +2215,44 @@
     "tiger:name_type": "Ave",
     "tiger:name_type_1": "Ave",
     "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 397470296,
+   "bounds": {
+    "minlat": 34.0256421,
+    "minlon": -118.5129116,
+    "maxlat": 34.025763,
+    "maxlon": -118.5126976
+   },
+   "nodes": [
+    536314532,
+    820017789
+   ],
+   "geometry": [
+    {
+     "lat": 34.025763,
+     "lon": -118.5129116
+    },
+    {
+     "lat": 34.0256421,
+     "lon": -118.5126976
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway": "lane",
+    "highway": "secondary",
+    "lanes": "3",
+    "maxspeed": "30 mph",
+    "name": "Ocean Avenue",
+    "name_1": "East Ocean Avenue",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Ocean",
+    "tiger:name_direction_prefix_1": "E",
+    "tiger:name_type": "Ave"
    }
   },
   {
@@ -1581,6 +2824,230 @@
   },
   {
    "type": "way",
+   "id": 404024406,
+   "bounds": {
+    "minlat": 34.0168051,
+    "minlon": -118.5012214,
+    "maxlat": 34.0170966,
+    "maxlon": -118.5008511
+   },
+   "nodes": [
+    6338433233,
+    7604908235,
+    4063040873
+   ],
+   "geometry": [
+    {
+     "lat": 34.0168051,
+     "lon": -118.5012214
+    },
+    {
+     "lat": 34.0168787,
+     "lon": -118.501127
+    },
+    {
+     "lat": 34.0170966,
+     "lon": -118.5008511
+    }
+   ],
+   "tags": {
+    "abutters": "retail",
+    "addr:postcode": "90025",
+    "cycleway:both": "no",
+    "highway": "primary",
+    "lanes": "4",
+    "lanes:backward": "3",
+    "lanes:forward": "1",
+    "maxspeed": "30 mph",
+    "name": "Wilshire Boulevard",
+    "name:etymology:wikidata": "Q5528869",
+    "sidewalk:both": "separate",
+    "source": "Yahoo,TIGER",
+    "surface": "asphalt",
+    "turn:lanes:backward": "left|left|right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 508404958,
+   "bounds": {
+    "minlat": 34.0181695,
+    "minlon": -118.502816,
+    "maxlat": 34.0208768,
+    "maxlon": -118.499472
+   },
+   "nodes": [
+    122643203,
+    6338433223,
+    8458354668,
+    8458354661,
+    6338433210,
+    9890955371,
+    13959754643,
+    9890955370,
+    13959754644,
+    6338433232,
+    338399240,
+    13957000925,
+    122818468,
+    13957000928,
+    448454803,
+    12982145709,
+    122898679,
+    10291725591,
+    122919063
+   ],
+   "geometry": [
+    {
+     "lat": 34.0181695,
+     "lon": -118.502816
+    },
+    {
+     "lat": 34.0182527,
+     "lon": -118.5027146
+    },
+    {
+     "lat": 34.0183001,
+     "lon": -118.5026567
+    },
+    {
+     "lat": 34.0185122,
+     "lon": -118.5023933
+    },
+    {
+     "lat": 34.0185774,
+     "lon": -118.502311
+    },
+    {
+     "lat": 34.0188934,
+     "lon": -118.5019163
+    },
+    {
+     "lat": 34.0188984,
+     "lon": -118.5019101
+    },
+    {
+     "lat": 34.0189604,
+     "lon": -118.5018327
+    },
+    {
+     "lat": 34.0190375,
+     "lon": -118.5017425
+    },
+    {
+     "lat": 34.0190419,
+     "lon": -118.5017374
+    },
+    {
+     "lat": 34.0193593,
+     "lon": -118.5013461
+    },
+    {
+     "lat": 34.0196706,
+     "lon": -118.50096
+    },
+    {
+     "lat": 34.0197359,
+     "lon": -118.500879
+    },
+    {
+     "lat": 34.019804,
+     "lon": -118.500795
+    },
+    {
+     "lat": 34.0201199,
+     "lon": -118.5004058
+    },
+    {
+     "lat": 34.0204309,
+     "lon": -118.5000218
+    },
+    {
+     "lat": 34.0204988,
+     "lon": -118.4999383
+    },
+    {
+     "lat": 34.0205696,
+     "lon": -118.4998507
+    },
+    {
+     "lat": 34.0208768,
+     "lon": -118.499472
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway": "lane",
+    "highway": "residential",
+    "lanes": "2",
+    "maxspeed": "25 mph",
+    "name": "California Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "California",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
+   "id": 508797290,
+   "bounds": {
+    "minlat": 34.0195419,
+    "minlon": -118.504384,
+    "maxlat": 34.0203122,
+    "maxlon": -118.5034322
+   },
+   "nodes": [
+    6338433154,
+    7081837785,
+    9890955323,
+    6338433219,
+    13956982966,
+    6338433216
+   ],
+   "geometry": [
+    {
+     "lat": 34.0195419,
+     "lon": -118.504384
+    },
+    {
+     "lat": 34.0196124,
+     "lon": -118.5043003
+    },
+    {
+     "lat": 34.0196419,
+     "lon": -118.504262
+    },
+    {
+     "lat": 34.0199317,
+     "lon": -118.5038853
+    },
+    {
+     "lat": 34.0202548,
+     "lon": -118.5035005
+    },
+    {
+     "lat": 34.0203122,
+     "lon": -118.5034322
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "cycleway": "shared_lane",
+    "highway": "residential",
+    "lane_markings": "no",
+    "maxspeed": "25 mph",
+    "name": "Washington Avenue",
+    "sidewalk:both": "separate",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Washington",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
    "id": 583536153,
    "bounds": {
     "minlat": 34.0082406,
@@ -1650,6 +3117,69 @@
     "tiger:name_type": "Ave",
     "tiger:name_type_1": "Ave",
     "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 603531511,
+   "bounds": {
+    "minlat": 34.0140922,
+    "minlon": -118.4980621,
+    "maxlat": 34.0148983,
+    "maxlon": -118.4970705
+   },
+   "nodes": [
+    122923740,
+    7604908275,
+    559037692,
+    7013748726,
+    9280922903,
+    123244029
+   ],
+   "geometry": [
+    {
+     "lat": 34.0140922,
+     "lon": -118.4980621
+    },
+    {
+     "lat": 34.0141729,
+     "lon": -118.4979628
+    },
+    {
+     "lat": 34.0145208,
+     "lon": -118.4975349
+    },
+    {
+     "lat": 34.0146978,
+     "lon": -118.4973172
+    },
+    {
+     "lat": 34.0148346,
+     "lon": -118.4971489
+    },
+    {
+     "lat": 34.0148983,
+     "lon": -118.4970705
+    }
+   ],
+   "tags": {
+    "abutters": "retail",
+    "bicycle": "permissive",
+    "hgv": "local",
+    "highway": "primary",
+    "lanes": "4",
+    "maxspeed": "25 mph",
+    "name": "Santa Monica Boulevard",
+    "name:etymology:wikidata": "Q234689",
+    "oneway": "no",
+    "sidewalk:both": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A31",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Santa Monica",
+    "tiger:name_base_1": "State Highway 2",
+    "tiger:name_type": "Blvd"
    }
   },
   {
@@ -1762,6 +3292,46 @@
   },
   {
    "type": "way",
+   "id": 667762819,
+   "bounds": {
+    "minlat": 34.0065199,
+    "minlon": -118.4900447,
+    "maxlat": 34.0069589,
+    "maxlon": -118.4899143
+   },
+   "nodes": [
+    338399831,
+    11382508620,
+    559225592
+   ],
+   "geometry": [
+    {
+     "lat": 34.0065199,
+     "lon": -118.4899143
+    },
+    {
+     "lat": 34.0069338,
+     "lon": -118.4900231
+    },
+    {
+     "lat": 34.0069589,
+     "lon": -118.4900447
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "North Ocean Avenue",
+    "old_ref": "SR 187",
+    "old_ref:legislative": "163",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate"
+   }
+  },
+  {
+   "type": "way",
    "id": 676885971,
    "bounds": {
     "minlat": 34.0168051,
@@ -1867,6 +3437,44 @@
   },
   {
    "type": "way",
+   "id": 709254971,
+   "bounds": {
+    "minlat": 34.0114408,
+    "minlon": -118.494923,
+    "maxlat": 34.011532,
+    "maxlon": -118.4948686
+   },
+   "nodes": [
+    5767398106,
+    122922097
+   ],
+   "geometry": [
+    {
+     "lat": 34.011532,
+     "lon": -118.4948686
+    },
+    {
+     "lat": 34.0114408,
+     "lon": -118.494923
+    }
+   ],
+   "tags": {
+    "abutters": "retail",
+    "hgv": "local",
+    "highway": "secondary",
+    "maxspeed": "30 mph",
+    "name": "Colorado Avenue",
+    "oneway": "yes",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Colorado",
+    "tiger:name_type": "Ave"
+   }
+  },
+  {
+   "type": "way",
    "id": 997222832,
    "bounds": {
     "minlat": 34.0110774,
@@ -1965,6 +3573,128 @@
   },
   {
    "type": "way",
+   "id": 1047867488,
+   "bounds": {
+    "minlat": 34.0071695,
+    "minlon": -118.4903368,
+    "maxlat": 34.0075203,
+    "maxlon": -118.4899394
+   },
+   "nodes": [
+    9007608754,
+    9635602721,
+    9007608757,
+    13406451557,
+    5621007977,
+    122563590
+   ],
+   "geometry": [
+    {
+     "lat": 34.0071695,
+     "lon": -118.4899394
+    },
+    {
+     "lat": 34.0072805,
+     "lon": -118.4900513
+    },
+    {
+     "lat": 34.0073704,
+     "lon": -118.4901451
+    },
+    {
+     "lat": 34.0074207,
+     "lon": -118.4901952
+    },
+    {
+     "lat": 34.0074515,
+     "lon": -118.4902259
+    },
+    {
+     "lat": 34.0075203,
+     "lon": -118.4903368
+    }
+   ],
+   "tags": {
+    "abutters": "residential",
+    "hgv": "local",
+    "highway": "secondary",
+    "lanes": "3",
+    "maxspeed": "30 mph",
+    "name": "Neilson Way",
+    "oneway": "yes",
+    "sidewalk:left": "no",
+    "sidewalk:right": "separate",
+    "source:hgv": "https://ecode360.com/42725996?highlight=route,routes,truck,truck%20route,truck%20routes,trucks&searchId=25477821455778481#42725996",
+    "surface": "asphalt",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Neilson",
+    "tiger:name_type": "Way",
+    "turn:lanes": "left|none|through;right"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1047867489,
+   "bounds": {
+    "minlat": 34.0065199,
+    "minlon": -118.4899143,
+    "maxlat": 34.0067139,
+    "maxlon": -118.489593
+   },
+   "nodes": [
+    338399831,
+    4984108742,
+    6593904105,
+    7433490386,
+    6593904107,
+    4984092204,
+    13406451561
+   ],
+   "geometry": [
+    {
+     "lat": 34.0065199,
+     "lon": -118.4899143
+    },
+    {
+     "lat": 34.0065492,
+     "lon": -118.489847
+    },
+    {
+     "lat": 34.0065809,
+     "lon": -118.4897894
+    },
+    {
+     "lat": 34.0066271,
+     "lon": -118.4897195
+    },
+    {
+     "lat": 34.0066547,
+     "lon": -118.4896782
+    },
+    {
+     "lat": 34.0066745,
+     "lon": -118.4896474
+    },
+    {
+     "lat": 34.0067139,
+     "lon": -118.489593
+    }
+   ],
+   "tags": {
+    "cycleway": "shared_lane",
+    "highway": "residential",
+    "maxspeed": "25 mph",
+    "name": "Bay Street",
+    "sidewalk:both": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Bay",
+    "tiger:name_type": "St",
+    "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
    "id": 1061264802,
    "bounds": {
     "minlat": 34.0084564,
@@ -2009,6 +3739,108 @@
     "tiger:name_type": "Ave",
     "tiger:name_type_1": "Ave",
     "tiger:reviewed": "no"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1086630683,
+   "bounds": {
+    "minlat": 34.0092427,
+    "minlon": -118.4939473,
+    "maxlat": 34.0098918,
+    "maxlon": -118.49311
+   },
+   "nodes": [
+    6080382431,
+    13961706388,
+    9956492664,
+    9956492665,
+    9956492666,
+    13229719945,
+    9956492667
+   ],
+   "geometry": [
+    {
+     "lat": 34.0092427,
+     "lon": -118.4939473
+    },
+    {
+     "lat": 34.0092664,
+     "lon": -118.4939056
+    },
+    {
+     "lat": 34.0092979,
+     "lon": -118.4938503
+    },
+    {
+     "lat": 34.009451,
+     "lon": -118.4936348
+    },
+    {
+     "lat": 34.0097403,
+     "lon": -118.4932954
+    },
+    {
+     "lat": 34.0098072,
+     "lon": -118.4932145
+    },
+    {
+     "lat": 34.0098918,
+     "lon": -118.49311
+    }
+   ],
+   "tags": {
+    "highway": "residential",
+    "name": "Pacific Terrace"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1177454791,
+   "bounds": {
+    "minlat": 34.0061279,
+    "minlon": -118.4904462,
+    "maxlat": 34.0063748,
+    "maxlon": -118.4900479
+   },
+   "nodes": [
+    10938939165,
+    10938939182,
+    6593904103,
+    4984102821,
+    338399829
+   ],
+   "geometry": [
+    {
+     "lat": 34.0061279,
+     "lon": -118.4904462
+    },
+    {
+     "lat": 34.0061575,
+     "lon": -118.4904013
+    },
+    {
+     "lat": 34.0063064,
+     "lon": -118.4901752
+    },
+    {
+     "lat": 34.0063372,
+     "lon": -118.4901333
+    },
+    {
+     "lat": 34.0063748,
+     "lon": -118.4900479
+    }
+   ],
+   "tags": {
+    "highway": "unclassified",
+    "maxspeed": "25 mph",
+    "name": "Bay Street",
+    "sidewalk:left": "separate",
+    "sidewalk:right": "no",
+    "tiger:cfcc": "A41",
+    "tiger:name_base": "Bay",
+    "tiger:name_type": "St"
    }
   },
   {
@@ -2100,11 +3932,130 @@
     "tiger:name_type": "Ave",
     "tiger:name_type_1": "Ave"
    }
+  },
+  {
+   "type": "way",
+   "id": 1272526717,
+   "bounds": {
+    "minlat": 34.0072717,
+    "minlon": -118.4907126,
+    "maxlat": 34.0075203,
+    "maxlon": -118.4903368
+   },
+   "nodes": [
+    6896048554,
+    6041773674,
+    13406451558,
+    4984108776,
+    122563590
+   ],
+   "geometry": [
+    {
+     "lat": 34.0072717,
+     "lon": -118.4907126
+    },
+    {
+     "lat": 34.0072884,
+     "lon": -118.490688
+    },
+    {
+     "lat": 34.0074032,
+     "lon": -118.4905147
+    },
+    {
+     "lat": 34.0074216,
+     "lon": -118.4904869
+    },
+    {
+     "lat": 34.0075203,
+     "lon": -118.4903368
+    }
+   ],
+   "tags": {
+    "highway": "tertiary",
+    "maxspeed": "30 mph",
+    "name": "Pico Boulevard",
+    "name:etymology:wikidata": "Q949282",
+    "sidewalk:both": "separate",
+    "tiger:cfcc": "A41",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "Pico",
+    "tiger:name_type": "Blvd"
+   }
+  },
+  {
+   "type": "way",
+   "id": 1290364468,
+   "bounds": {
+    "minlat": 34.0180344,
+    "minlon": -118.5031201,
+    "maxlat": 34.0181695,
+    "maxlon": -118.502816
+   },
+   "nodes": [
+    6804554283,
+    534762835,
+    6804554284,
+    9711693611,
+    248063465,
+    660937603,
+    8991607381,
+    122643203
+   ],
+   "geometry": [
+    {
+     "lat": 34.0180344,
+     "lon": -118.5031201
+    },
+    {
+     "lat": 34.0180382,
+     "lon": -118.5030791
+    },
+    {
+     "lat": 34.0180469,
+     "lon": -118.503038
+    },
+    {
+     "lat": 34.0180597,
+     "lon": -118.5029999
+    },
+    {
+     "lat": 34.0180776,
+     "lon": -118.502962
+    },
+    {
+     "lat": 34.0180992,
+     "lon": -118.5029224
+    },
+    {
+     "lat": 34.0181285,
+     "lon": -118.5028767
+    },
+    {
+     "lat": 34.0181695,
+     "lon": -118.502816
+    }
+   ],
+   "tags": {
+    "highway": "primary",
+    "highway_1": "secondary",
+    "lanes": "3",
+    "lanes:backward": "2",
+    "lanes:forward": "1",
+    "maxspeed": "25 mph",
+    "name": "California Incline",
+    "note": "http://www.smgov.net/bebp/project.aspx?id=26686",
+    "source": "usgs_imagery",
+    "surface": "asphalt",
+    "tiger:cfcc": "A31",
+    "tiger:county": "Los Angeles, CA",
+    "tiger:name_base": "California Incline"
+   }
   }
  ],
  "worlddrive_source": {
   "endpoint": "https://overpass-api.de/api/interpreter",
-  "query": "[out:json][timeout:60];way[\"highway\"][\"name\"=\"Ocean Avenue\"](34.004000,-118.509000,34.023500,-118.486000);out body geom;",
-  "fetched_utc": "2026-12-21T14:33:57Z"
+  "query": "[out:json][timeout:90];way[\"highway\"][\"name\"=\"Ocean Avenue\"](34.004000,-118.509000,34.023500,-118.486000)->.main;node(w.main)->.n;way(bn.n)[\"highway\"~\"^(primary|secondary|tertiary|residential|unclassified|living_street)$\"]->.cross;(.main;.cross;);out body geom;",
+  "fetched_utc": "2026-12-21T15:19:36Z"
  }
 }

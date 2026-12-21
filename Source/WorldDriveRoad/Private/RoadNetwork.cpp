@@ -53,6 +53,12 @@ bool FRoadNetwork::LoadFromString(const FString& Json, FRoadNetwork& Out, FStrin
 		Road.OsmWayId = static_cast<int64>(R->GetNumberField(TEXT("osm_way_id")));
 		Road.Name = R->GetStringField(TEXT("name"));
 		Road.Highway = R->GetStringField(TEXT("highway"));
+		if (!R->TryGetStringField(TEXT("role"), Road.Role))
+		{
+			Road.Role = TEXT("main");
+		}
+		R->TryGetBoolField(TEXT("edge_start"), Road.bEdgeStart);
+		R->TryGetBoolField(TEXT("edge_end"), Road.bEdgeEnd);
 		Road.bOneway = R->GetBoolField(TEXT("oneway"));
 		Road.Lanes = static_cast<int32>(R->GetNumberField(TEXT("lanes")));
 		Road.WidthM = static_cast<float>(R->GetNumberField(TEXT("width_m")));

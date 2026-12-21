@@ -56,7 +56,8 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 
 	// 1) 충돌 표면: 모든 중심점 바로 위에서 아래로 쏘면 그 높이에서 맞아야 하고, 도로 밖에서는 맞지 않아야 한다.
 	int32 Hits = 0, Points = 0, OffRoadHits = 0;
-	float MaxErr = 0.0f;
+	float MaxErr = 0.0f, MaxCrossErr = 0.0f;
+	int64 MaxErrWay = 0, MaxCrossErrWay = 0;
 	UProceduralMeshComponent* Surface = Road->GetSurface();
 	for (int32 r = 0; r < Road->GetRoadCount(); ++r)
 	{
@@ -68,7 +69,10 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			if (Surface->LineTraceComponent(Hit, Line[i] + FVector(0, 0, 300), Line[i] - FVector(0, 0, 300), FCollisionQueryParams(NAME_None, true)))
 			{
 				++Hits;
-				MaxErr = FMath::Max(MaxErr, static_cast<float>(FMath::Abs(Hit.ImpactPoint.Z - Line[i].Z)));
+				const float Err = static_cast<float>(FMath::Abs(Hit.ImpactPoint.Z - Line[i].Z));
+				// 교차 도로끼리 만나는 곳은 겹침을 처리하지 않아(알려진 한계) 따로 센다
+				if (Road->GetRoadData(r).Role == TEXT("cross")) { if (Err > MaxCrossErr) { MaxCrossErr = Err; MaxCrossErrWay = Road->GetOsmWayId(r); } }
+				else if (Err > MaxErr) { MaxErr = Err; MaxErrWay = Road->GetOsmWayId(r); }
 			}
 		}
 		// 첫 구간 가운데에서 도로 폭/2 + 갓길 + 3 m 옆
@@ -81,9 +85,10 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			++OffRoadHits;
 		}
 	}
-	Log(*this, FString::Printf(TEXT("주행면 트레이스: 중심점 %d/%d 적중, 최대 높이 오차 %.1f cm, 도로 밖 적중 %d"), Hits, Points, MaxErr, OffRoadHits));
+	Log(*this, FString::Printf(TEXT("주행면 트레이스: 중심점 %d/%d 적중, 최대 높이 오차 Ocean Ave %.1f cm (way %lld), 교차 도로 %.1f cm (way %lld), 도로 밖 적중 %d"), Hits, Points, MaxErr, MaxErrWay, MaxCrossErr, MaxCrossErrWay, OffRoadHits));
 	TestEqual(TEXT("모든 중심점 적중"), Hits, Points);
-	TestTrue(TEXT("높이 오차 < 5 cm"), MaxErr < 5.0f);
+	TestTrue(TEXT("Ocean Ave 높이 오차 < 5 cm"), MaxErr < 5.0f);
+	TestTrue(TEXT("교차 도로 높이 오차 < 15 cm (교차 도로끼리 겹침, 알려진 한계)"), MaxCrossErr < 15.0f);
 	// 교차로·나란한 차로에서는 옆 도로에 맞을 수 있어 일부만 허용
 	TestTrue(TEXT("도로 밖은 대부분 비어 있음"), OffRoadHits < Road->GetRoadCount() / 2);
 
@@ -211,6 +216,174 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("남북 방향 지리 확인 10건 이상"), Checked >= 10);
 		TestTrue(TEXT("일방통행 확인 있음"), OnewayChecked > 0);
 		TestEqual(TEXT("숫자로 고정한 회전 차로 구간 4건 모두 검사"), KnownLanes, 4);
+	}
+
+	// 1-3) 교차점 이음매: 교차 도로와 Ocean Ave 가 겹치는 곳에서 바퀴가 지나는 선을 따라 1 m 간격으로 위에서 쏴
+	// 맞은 노면 높이가 갑자기 바뀌지 않는지(턱이 없는지) 본다. 교차 도로는 교차점 쪽 30 m, Ocean Ave 는 교차점 앞뒤 20 m (오른쪽 차로 선).
+	{
+		auto TraceZ = [Surface](const FVector& P, float& OutZ)
+		{
+			FHitResult Hit;
+			if (Surface->LineTraceComponent(Hit, P + FVector(0, 0, 500), P - FVector(0, 0, 500), FCollisionQueryParams(NAME_None, true)))
+			{
+				OutZ = Hit.ImpactPoint.Z;
+				return true;
+			}
+			return false;
+		};
+		// 선(점 목록)을 따라 Step cm 간격으로 쏴서 "턱" 크기를 잰다: 이웃 높이 차가 바로 앞 높이 차와 얼마나 다른지(경사 변화)의 최대값.
+		// 일정한 오르막(경사)은 0, 계단처럼 갑자기 바뀌면 커진다. 놓친 점 수와 최대 경사(이웃 높이 차)도 낸다.
+		auto MaxStepAlong = [&TraceZ](const TArray<FVector>& Path, float StepCm, int32& OutMisses, float* OutMaxGrade = nullptr, float* OutWhereCm = nullptr)
+		{
+			float MaxStep = 0.0f, PrevZ = 0.0f, PrevDz = 0.0f, MaxGrade = 0.0f, Walked = 0.0f, Where = 0.0f;
+			bool bHasPrev = false, bHasPrevDz = false;
+			OutMisses = 0;
+			// 경로 전체에서 Step 간격을 유지한다 (꼭짓점마다 0 부터 다시 세면 간격이 불규칙해져 급경사에서 가짜 턱이 생긴다).
+			float Next = 0.0f;
+			for (int32 k = 0; k + 1 < Path.Num(); ++k)
+			{
+				const float SegLen = FVector::Dist2D(Path[k], Path[k + 1]);
+				for (; Next <= Walked + SegLen; Next += StepCm)
+				{
+					const float Alpha = SegLen > 0.0f ? (Next - Walked) / SegLen : 0.0f;
+					float Z;
+					if (!TraceZ(FMath::Lerp(Path[k], Path[k + 1], Alpha), Z)) { ++OutMisses; bHasPrev = bHasPrevDz = false; continue; }
+					if (bHasPrev)
+					{
+						const float Dz = Z - PrevZ;
+						MaxGrade = FMath::Max(MaxGrade, FMath::Abs(Dz));
+						if (bHasPrevDz && FMath::Abs(Dz - PrevDz) > MaxStep) { MaxStep = FMath::Abs(Dz - PrevDz); Where = Next; }
+						PrevDz = Dz;
+						bHasPrevDz = true;
+					}
+					PrevZ = Z;
+					bHasPrev = true;
+				}
+				Walked += SegLen;
+			}
+			if (OutMaxGrade) { *OutMaxGrade = MaxGrade; }
+			if (OutWhereCm) { *OutWhereCm = Where; }
+			return MaxStep;
+		};
+
+		int32 CrossRoads = 0, SeamChecks = 0, ExpectedSeams = 0;
+		float WorstCross = 0.0f, WorstMain = 0.0f, MaxCrossGrade = 0.0f, WorstCrossAtM = 0.0f;
+		int64 WorstCrossWay = 0, WorstMainWay = 0;
+		for (int32 c = 0; c < Road->GetRoadCount(); ++c)
+		{
+			if (Road->GetRoadData(c).Role != TEXT("cross")) { continue; }
+			++CrossRoads;
+			const TArray<FVector>& L = Road->GetCenterline(c);
+			// 이음매 끝: build_roads.py 가 Ocean Ave 주행면 가장자리에서 자른 끝 (edge_start / edge_end). 모두 검사한다.
+			const FRoadPolyline& CData = Road->GetRoadData(c);
+			ExpectedSeams += (CData.bEdgeStart ? 1 : 0) + (CData.bEdgeEnd ? 1 : 0);
+			for (const int32 End : { 0, L.Num() - 1 })
+			{
+				const bool bFlagged = End == 0 ? CData.bEdgeStart : CData.bEdgeEnd;
+				int32 MainIdx = INDEX_NONE, SegIdx = INDEX_NONE;
+				float Best = TNumericLimits<float>::Max();
+				for (int32 m = 0; m < Road->GetRoadCount(); ++m)
+				{
+					if (Road->GetRoadData(m).Role != TEXT("main")) { continue; }
+					const TArray<FVector>& M = Road->GetCenterline(m);
+					for (int32 k = 0; k + 1 < M.Num(); ++k)
+					{
+						// 가장자리까지 거리(중심선 거리 − 반폭)가 가장 작은 주 도로. 교차로에서 폭이 다른 Ocean Ave 구간이 만나므로
+						// 중심선 거리만으로 고르면 좁은 쪽을 골라 가장자리 판정이 틀린다.
+						const float D = FVector::Dist2D(FMath::ClosestPointOnSegment(L[End], M[k], M[k + 1]), L[End]) - Road->GetRoadWidthCm(m) * 0.5f;
+						if (D < Best) { Best = D; MainIdx = m; SegIdx = k; }
+					}
+				}
+				// 표시 안 된 끝이 Ocean Ave 가장자리 가까이 있으면 생성기가 이음매 표시를 빠뜨린 것 (표시와 독립적인 확인)
+				if (!bFlagged)
+				{
+					TestFalse(*FString::Printf(TEXT("교차 도로 %lld: Ocean Ave 가장자리에 붙은 끝은 이음매로 표시"), Road->GetOsmWayId(c)),
+						MainIdx != INDEX_NONE && Best <= 100.0f + 150.0f);
+					continue;
+				}
+				// 이음매 끝은 Ocean Ave 가장자리(반폭 + 갓길 1 m) + 1.5 m 안에 있어야 한다 (굽은 구간·사선 교차 여유)
+				if (!TestTrue(*FString::Printf(TEXT("교차 도로 %lld 이음매 끝이 Ocean Ave 가장자리에 붙어 있음"), Road->GetOsmWayId(c)),
+					MainIdx != INDEX_NONE && Best <= 100.0f + 150.0f))
+				{
+					continue;
+				}
+				++SeamChecks;
+				// 교차 도로: Ocean Ave 중심선 위(투영점)에서 시작해 교차 도로 끝을 거쳐 바깥쪽으로 30 m. 주 도로 → 교차 도로 넘어가는 곳 포함.
+				TArray<FVector> CrossPath;
+				{
+					const TArray<FVector>& M0 = Road->GetCenterline(MainIdx);
+					CrossPath.Add(FMath::ClosestPointOnSegment(L[End], M0[SegIdx], M0[SegIdx + 1]));
+				}
+				float Acc = 0.0f;
+				const int32 Dir = End == 0 ? 1 : -1;
+				for (int32 k = End; k >= 0 && k < L.Num(); k += Dir)
+				{
+					if (CrossPath.Num() > 1) { Acc += FVector::Dist2D(CrossPath.Last(), L[k]); }
+					CrossPath.Add(L[k]);
+					if (Acc > 3000.0f) { break; }
+				}
+				// 중심선과 좌우 바퀴 자리(±80 cm)
+				for (const float Side : { 0.0f, -80.0f, 80.0f })
+				{
+					TArray<FVector> P;
+					for (int32 k = 0; k < CrossPath.Num(); ++k)
+					{
+						const FVector D = (CrossPath[FMath::Min(k + 1, CrossPath.Num() - 1)] - CrossPath[FMath::Max(k - 1, 0)]).GetSafeNormal2D();
+						P.Add(CrossPath[k] + RoadLane::RightOf(D) * Side);
+					}
+					int32 Misses = 0;
+					float Grade = 0.0f, WhereCm = 0.0f;
+					const float CrossStep = MaxStepAlong(P, 100.0f, Misses, &Grade, &WhereCm);
+					MaxCrossGrade = FMath::Max(MaxCrossGrade, Grade);
+					// 끊김은 25 cm 간격으로 다시 본다 (1 m 간격 사이의 좁은 틈)
+					MaxStepAlong(P, 25.0f, Misses);
+					TestEqual(*FString::Printf(TEXT("교차 도로 %lld 노면 끊김 없음 (옆 %.0f cm, 25 cm 간격)"), Road->GetOsmWayId(c), Side), Misses, 0);
+					if (CrossStep > WorstCross) { WorstCross = CrossStep; WorstCrossWay = Road->GetOsmWayId(c); WorstCrossAtM = WhereCm / 100.0f; }
+				}
+				// Ocean Ave: 교차점 앞뒤 20 m, 진행 방향 오른쪽 차로 선 (양쪽 방향)
+				const TArray<FVector>& M = Road->GetCenterline(MainIdx);
+				// 주 도로 중심선을 따라 교차점 앞뒤 20 m (주 도로 끝을 넘지 않음), 각 점을 그 방향 오른쪽 차로로 옮긴 선
+				const FVector P0 = FMath::ClosestPointOnSegment(L[End], M[SegIdx], M[SegIdx + 1]);
+				const float Lane = RoadLane::RightmostLaneOffsetCm(Road->GetRoadWidthCm(MainIdx), Road->GetLaneCount(MainIdx));
+				TArray<FVector> Center;
+				{
+					TArray<FVector> Back, Fwd;
+					float A = FVector::Dist2D(P0, M[SegIdx]);
+					for (int32 k = SegIdx; k >= 0 && A <= 2000.0f; --k) { Back.Add(M[k]); if (k > 0) { A += FVector::Dist2D(M[k], M[k - 1]); } }
+					A = FVector::Dist2D(P0, M[SegIdx + 1]);
+					for (int32 k = SegIdx + 1; k < M.Num() && A <= 2000.0f; ++k) { Fwd.Add(M[k]); if (k + 1 < M.Num()) { A += FVector::Dist2D(M[k], M[k + 1]); } }
+					for (int32 k = Back.Num() - 1; k >= 0; --k) { Center.Add(Back[k]); }
+					Center.Add(P0);
+					Center.Append(Fwd);
+				}
+				for (const float Sign : { 1.0f, -1.0f })
+				{
+					for (const float Wheel : { 0.0f, -80.0f, 80.0f }) // 차로 중심과 좌우 바퀴 자리
+					{
+						TArray<FVector> LanePath;
+						for (int32 k = 0; k < Center.Num(); ++k)
+						{
+							const FVector D = (Center[FMath::Min(k + 1, Center.Num() - 1)] - Center[FMath::Max(k - 1, 0)]).GetSafeNormal2D();
+							LanePath.Add(Center[k] + RoadLane::RightOf(D * Sign) * (Lane + Wheel));
+						}
+						int32 Misses = 0;
+						const float MainStep = MaxStepAlong(LanePath, 100.0f, Misses);
+						MaxStepAlong(LanePath, 25.0f, Misses);
+						TestEqual(*FString::Printf(TEXT("Ocean Ave 오른쪽 차로 노면 끊김 없음 (교차 way %lld)"), Road->GetOsmWayId(c)), Misses, 0);
+						if (MainStep > WorstMain) { WorstMain = MainStep; WorstMainWay = Road->GetOsmWayId(c); }
+					}
+				}
+			}
+		}
+		Log(*this, FString::Printf(TEXT("교차점 이음매: 교차 도로 %d개, 이음매 %d곳, 1 m 간격 최대 경사 변화(턱, 중심·좌우 바퀴) — 교차 도로 %.1f cm (way %lld, Ocean Ave 중심에서 %.0f m), Ocean Ave 오른쪽 차로 %.1f cm (교차 way %lld). 교차 도로 최대 경사 %.0f%%"),
+			CrossRoads, SeamChecks, WorstCross, WorstCrossWay, WorstCrossAtM, WorstMain, WorstMainWay, MaxCrossGrade));
+		TestTrue(TEXT("교차 도로 20개 이상"), CrossRoads >= 20);
+		TestTrue(TEXT("이음매 20곳 이상"), ExpectedSeams >= 20);
+		TestEqual(TEXT("표시된 이음매를 모두 검사"), SeamChecks, ExpectedSeams);
+		// 1 m 사이 경사가 5%p 넘게 바뀌면 턱으로 본다 (Ocean Ave). 교차 도로는 가장자리 이음매(띠 메시가 횡단 경사 0) 때문에 8%p 까지 허용.
+		TestTrue(TEXT("Ocean Ave 오른쪽 차로: 교차점에서 턱 없음 (경사 변화 1 m 당 5 cm 이하)"), WorstMain <= 5.0f);
+		TestTrue(TEXT("교차 도로 경사 20% 이하 (build_roads.py MAX_CROSS_EASED_GRADE)"), MaxCrossGrade <= 20.0f);
+		TestTrue(TEXT("교차 도로: 이음매 쪽 30 m 에 턱 없음 (경사 변화 1 m 당 8 cm 이하)"), WorstCross <= 8.0f);
 	}
 
 	// 2) 주행: 가장 긴 도로(Ocean Ave 북쪽 구간)를 키보드식 입력으로 약 300 m 달린다.

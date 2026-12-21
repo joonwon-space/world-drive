@@ -5,7 +5,7 @@
 
 | 파일 | 내용 | 출처·라이선스 |
 |---|---|---|
-| `ocean_ave_osm.json` | Overpass API 원본 (Ocean Avenue `highway` way 35개) | © OpenStreetMap contributors, **ODbL 1.0** |
+| `ocean_ave_osm.json` | Overpass API 원본 (Ocean Avenue `highway` way 35개 + 그 노드를 공유하는 교차 도로 32개 = 67개) | © OpenStreetMap contributors, **ODbL 1.0** |
 | `usgs_3dep_elevation_cache.json` | 도로 중심선 10 m 간격 지반고(NAVD88, m) | U.S. Geological Survey 3DEP (EPQS), 미국 퍼블릭 도메인 |
 | `Content/WorldData/Roads/ocean_ave_roads.json` | 가공 결과 (중심선, 차로 수, 폭, 타원체고) | OSM 파생 데이터베이스 → **ODbL 1.0** |
 
@@ -28,5 +28,6 @@ python3 -I Scripts/Data/build_roads.py build   # 고도 샘플링(캐시 사용)
 - 타원체고 = 정표고 + NOAA NGS GEOID18 지오이드고(-35.756 m, 1550 Ocean Ave 한 점 값을 구간 전체에 적용 — 근사).
 - 폭: OSM `width` 가 없으면 `lanes × 3.5 m` (추정, `width_source` 에 표시). `lanes` 가 없으면 도로 등급별 기본값(추정, `lanes_source`).
 - 방향별 차로: `lanes_forward`/`lanes_backward` (OSM `lanes:forward/backward`, 없으면 null), `turn_lanes_forward/backward` (OSM `turn:lanes*`, 그 방향 진행 기준 왼쪽→오른쪽). `oneway=-1` 은 점 순서를 뒤집어 진행 방향에 맞춘다.
-- 교량·입체교차는 따로 처리하지 않는다(이 구간에는 `bridge` 태그 없음).
+- 교량·입체교차는 따로 처리하지 않는다(이 구간에는 `bridge` 태그 없음). 교차 도로 중 교량·터널·다른 층은 제외한다.
+- 교차 도로(`role: cross`): 교차점에서 150 m 까지. Ocean Ave 주행면과 겹치는 부분은 잘라 내고(`edge_start`/`edge_end`), 잘린 끝 높이를 Ocean Ave 높이에 맞춘 뒤 20 m 에 걸쳐 USGS 높이로 완화한다. 45° 미만으로 비스듬히 갈라지는 길, 경사 15% 초과(DEM), 5 m 미만 조각은 제외한다(`build_roads.py` 가 이유를 출력).
 - **Google 3D Tiles 에서 어떤 값도 추출하지 않는다** (높이·중심선·충돌 모두).

@@ -35,7 +35,7 @@ git pull
 | 테스트 트랙 + Chaos 차량 + 키보드 주행 + HUD + 카메라 2종 | `mac-test.sh` 주행 테스트, `mac-capture.sh` 스크린샷 |
 | 월드 소스 자동 선택: 토큰 없음/잘못된 토큰 → 테스트 트랙, 정상 토큰 → 실제 지도 | `mac-world-source-check.sh`, `... invalid` |
 | Ocean Ave Google 3D Tiles 표시 + Cesium/Google 출처(왼쪽 아래) | `mac-capture.sh cesium` (Google 루트 요청 1회 소모) |
-| 보이지 않는 주행면 (OSM 도로 + USGS 3DEP 고도, Ocean Ave 35구간 3.4 km) + 데이터 출처(오른쪽 위) | `WorldDrive.Functional.Road.OceanAveSurfaceAndDrive` (300 m 주행), 캡처 |
+| 보이지 않는 주행면 (OSM 도로 + USGS 3DEP 고도, Ocean Ave 35구간 3.4 km + 교차 도로 23조각, 교차점에서 150 m) + 데이터 출처(오른쪽 위) | `WorldDrive.Functional.Road.OceanAveSurfaceAndDrive` (300 m 주행), 캡처 |
 | R 리셋·시작 배치: 가장 가까운 도로의 진행 방향 오른쪽 차로 (분기점에서 일방통행 역주행 회피) | `Functional.Road.OceanAveSurfaceAndDrive` 리셋 검사, 사람 확인 안 함 |
 | 휠 보정·휠 입력 소스·연결 해제 시 키보드 폴백 | 가짜 휠 장치 테스트 (`WorldDrive.SteeringWheel.*`, `Functional.TestTrack.WheelDriveAndFallback`) |
 
@@ -52,7 +52,7 @@ git pull
 
 Mac 에서 바로 할 수 있는 것
 1. ~~차량을 오른쪽 차로에 배치~~ — 완료 (`ARoadSurfaceActor::FindRightLaneResetPoint`, 우회전 전용 차로 건너뜀). 화면 확인은 안 함 (`mac-capture.sh cesium` 은 Google 요청을 쓰므로 필요할 때).
-2. **교차 도로 추가** — 지금은 `name=Ocean Avenue` 만. `Scripts/Data/build_roads.py` 의 쿼리 범위를 넓히고 교차로 이음매를 확인한다.
+2. ~~교차 도로 추가~~ — 완료 (23조각). 남은 것: 남쪽 분기(Neilson Way 등 45° 미만 분기, Ocean Ave 남쪽 연장), 교차 도로끼리 겹침, T자 바깥 모서리 틈. 근본 해결은 교차로 면(폴리곤) 패치.
 3. **Phase 4 차량 물리** — 가속 과다(0→100 km/h 약 3.5초), 타력 감속 과다(50→17 km/h / 2초). 원인 미확인. 물리 파라미터 데이터 에셋화, FFB 계산 함수(차량 상태 → 힘)와 단위 테스트, Telemetry.
 4. **`AccelerateAndBrake` 간헐 실패 추적** — Ocean Ave 주행 테스트도 한 번 56.7초(평소 11초)로 느렸음. 약 16회 중 2회, 액셀에 rpm 900 고정·차체가 천천히 가라앉음. 재현되면 샘플 로그의 `스로틀 x(Chaos y)` 로 입력 문제와 시뮬레이션 문제를 구분.
 5. 휠 보정 UI (중앙 잡기, 페달 끝값 측정) — 실기기 확인과 함께 하면 좋음.
@@ -76,7 +76,9 @@ Mac 에서 바로 할 수 있는 것
 | Cesium 오류 메시지에 토큰 원문 | 우리 로그는 `RedactSecrets` 로 가림. `LogCesium` 은 원문이 남음 → 로그 공유 주의 |
 | 캡처가 타일 로드 전에 찍힘 | 진행률이 처음부터 100% 로 보임 → 최소 10초 + 100% 3초 유지 후 캡처(구현됨) |
 | 셸 `grep` 이 UE 로그를 바이너리로 보고 결과 없음 | `/usr/bin/grep -a` 사용 |
-| Overpass 502/504 | `build_roads.py` 가 미러 3곳을 순서대로 시도. 실패하면 잠시 뒤 재시도 |
+| Overpass 502/504 | `build_roads.py` 가 미러 3곳을 순서대로 시도. 실패하면 잠시 뒤 재시도 (2026-12-22 세 곳 모두 "at capacity" → 1분 뒤 성공) |
+| 교차 도로가 Ocean Ave 위로 겹쳐 턱 | 띠 메시는 횡단 경사 0 → 경사가 다른 두 면이 겹치면 높은 쪽이 턱. 교차 도로를 주 도로 가장자리에서 자르고 높이를 맞춤 (`build_roads.py`) |
+| 경사 측정 테스트의 가짜 턱 | 샘플 간격을 꼭짓점마다 0 부터 세면 간격이 불규칙 → 경로 전체에서 일정 간격 유지 |
 | Codex CLI(`codex exec`)가 멈춤 | 표준입력 대기. `< /dev/null` 을 붙일 것 |
 | 공중에 뜬 녹색 조각 (실제 지도 화면) | Google 사진측량 데이터의 야자수로 추정. 로드 완료 뒤에도 같음 |
 

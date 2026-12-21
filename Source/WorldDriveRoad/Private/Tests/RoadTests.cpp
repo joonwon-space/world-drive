@@ -17,7 +17,14 @@ bool FRoadLoadDataTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	TestTrue(TEXT("도로 30개 이상"), Net.Roads.Num() >= 30);
+	int32 Main = 0, Cross = 0;
+	for (const FRoadPolyline& R : Net.Roads)
+	{
+		(R.Role == TEXT("cross") ? Cross : Main) += 1;
+	}
+	AddInfo(FString::Printf(TEXT("주 도로 %d, 교차 도로 %d"), Main, Cross));
+	TestEqual(TEXT("Ocean Avenue 주 도로 35개"), Main, 35);
+	TestTrue(TEXT("교차 도로 20개 이상"), Cross >= 20);
 	TestTrue(TEXT("OSM 출처 문구"), Net.Attribution.ContainsByPredicate([](const FString& S) { return S.Contains(TEXT("OpenStreetMap")) && S.Contains(TEXT("ODbL")); }));
 	const FRoadPolyline* Turning = Net.Roads.FindByPredicate([](const FRoadPolyline& R) { return R.OsmWayId == 13463299; });
 	if (TestNotNull(TEXT("way 13463299 (일방 through|right)"), Turning))
@@ -37,7 +44,23 @@ bool FRoadLoadDataTest::RunTest(const FString&)
 	for (const FRoadPolyline& R : Net.Roads)
 	{
 		TestTrue(*FString::Printf(TEXT("도로 %lld 폭 3~30 m"), R.OsmWayId), R.WidthM >= 3.0f && R.WidthM <= 30.0f);
-		TestEqual(*FString::Printf(TEXT("도로 %lld 이름"), R.OsmWayId), R.Name, FString(TEXT("Ocean Avenue")));
+		if (R.Role == TEXT("main"))
+		{
+			TestEqual(*FString::Printf(TEXT("주 도로 %lld 이름"), R.OsmWayId), R.Name, FString(TEXT("Ocean Avenue")));
+		}
+		else
+		{
+			// 교차점 양쪽 150 m 까지만 (한쪽 끝이 교차점이면 150 m 이하)
+			double LenM = 0.0;
+			for (int32 i = 0; i + 1 < R.LonLatHeight.Num(); ++i)
+			{
+				const FVector& A = R.LonLatHeight[i];
+				const FVector& B = R.LonLatHeight[i + 1];
+				LenM += FMath::Sqrt(FMath::Square((B.X - A.X) * 111320.0 * FMath::Cos(FMath::DegreesToRadians(A.Y))) + FMath::Square((B.Y - A.Y) * 111320.0));
+			}
+			TestTrue(*FString::Printf(TEXT("교차 도로 %lld 길이 %.0f m ≤ 301 m"), R.OsmWayId, LenM), LenM <= 301.0);
+			TestTrue(*FString::Printf(TEXT("교차 도로 %lld 이름 있음"), R.OsmWayId), !R.Name.IsEmpty());
+		}
 		for (const FVector& P : R.LonLatHeight)
 		{
 			MinH = FMath::Min(MinH, P.Z);

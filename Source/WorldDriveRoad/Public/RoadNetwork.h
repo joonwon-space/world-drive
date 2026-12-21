@@ -8,6 +8,11 @@ struct WORLDDRIVEROAD_API FRoadPolyline
 	int64 OsmWayId = 0;
 	FString Name;
 	FString Highway;
+	/** "main" (Ocean Avenue) 또는 "cross" (교차점에서 150 m 까지 자른 교차 도로). 없으면 "main". */
+	FString Role;
+	/** 교차 도로: 첫 점 / 마지막 점이 Ocean Ave 주행면 가장자리에서 잘린 끝인지 (이음매). */
+	bool bEdgeStart = false;
+	bool bEdgeEnd = false;
 	bool bOneway = false;
 	int32 Lanes = 0;
 	float WidthM = 0.0f;
