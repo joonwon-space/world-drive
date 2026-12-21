@@ -3,14 +3,22 @@
 이 문서 하나로 이어서 작업할 수 있게 썼다. 읽는 순서: **이 문서 → [CLAUDE.md](CLAUDE.md)(규칙) → [PROJECT_STATUS.md](PROJECT_STATUS.md)(현황) → [TASKS.md](TASKS.md)(할 일)**.
 오래 유지되는 함정 목록과 사용자 선호는 [HANDOFF.md](HANDOFF.md), 증상별 대응은 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-## 0. 지금 상태 (2026-12-22 갱신 — 아래 1~12장보다 우선)
+## 0. 지금 상태 (2026-12-22 저녁 갱신 — 아래 1~12장보다 우선)
 
-- **개발 체계가 바뀌었다.** Codex GPT 가 CTO(지시서·독립 리뷰·판정), Claude Code 는 Senior Game Developer(구현·증거 제출). 규칙은 [AGENTS.md](AGENTS.md), 문서는 `docs/management/`. `CLAUDE.md` "협업 체계" 참고.
-- `main` = `origin/main` = `7cce722` (CTO 관리 문서 추가). **체크아웃은 로컬 브랜치 `review/WD-001`** 이다: 구현 커밋 `bf6676d`(게임 코드 8개) + 문서 커밋. 푸시·main 병합 안 함. 상태 **REVIEW_REQUIRED** — Codex 리뷰를 기다린다.
-- WD-001 결과와 증거: [docs/management/DEVELOPMENT_RESULTS.md](docs/management/DEVELOPMENT_RESULTS.md), 로그는 `Saved/Evidence/WD-001/` (로컬, Git 에 없음).
-- 다음 세션은 먼저 `docs/management/CODE_REVIEW.md` 에 WD-001 판정이 추가됐는지 확인한다. CHANGES REQUESTED 면 같은 ID 로 수정·재제출, APPROVED 면 PO 지시에 따라 커밋하고 다음 지시서를 본다. 판정이 없으면 새 작업을 시작하지 말고 보고한다.
-- 커밋·푸시: 지시서마다 `review/<작업 ID>` 로컬 브랜치에 구현과 문서를 나눠 커밋한다. 독립 리뷰와 PO 승인 전에는 main 병합·원격 푸시를 하지 않는다 (이전의 "묻지 않고 진행" 은 이 체계에서 적용하지 않음).
-- CR-01 해결 전까지 캡처·맵 생성 스크립트는 공유 체크아웃에서 실행하지 않는다. `mac-test.sh` 도 공유 로그를 덮어쓰므로 검증은 격리 사본에서 한다.
+- **역할**: 이 Claude Code 세션(Fable 5.2)이 **CTO** 다. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). 규칙은 `CLAUDE.md` "역할과 운영 체계", Codex 쪽 규칙은 `AGENTS.md`. (같은 날 오전에는 Codex 가 CTO 였다 — 그 기록은 `docs/management/` 에 보존.)
+- **Git**: 체크아웃은 로컬 브랜치 `review/WD-001`, HEAD `9f0f111` (WD-001 구현 `bf6676d` + 문서). `main` = `origin/main` = `7cce722`. **미커밋 변경이 있다**: `AGENTS.md`, `CLAUDE.md`, `SESSION_HANDOFF.md`, `TASKS.md`, `CHANGELOG.md`, `HANDOFF.md`, `docs/management/` 9개(신규 `TECHNICAL_CONSULTATIONS.md` 포함). 게임 소스는 `bf6676d` 이후 변경 없음. 커밋·푸시는 PO 가 요청할 때 한다.
+- **진행 중**: WD-001 은 CHANGES_REQUESTED. 다음 작업은 [CTO 개정 재제출 지시](docs/management/DEVELOPMENT_ORDERS.md) (B+ 설계, 1세션 한도) → 격리 검증 → GPT Astra 6.3 독립 리뷰 → CTO 판정.
+- **우선순위** (D-12): ① PO 직접 주행 S-01 ② WD-001 재제출 ③ WD-003 시작 차로·이탈 복구 ④ WD-004 Windows 첫 실행 준비 ⑤ WD-002 캡처·맵 도구.
+- **CTO 인계 상세**: [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) — 미해결 기술 결정, 다음 세션 실행 계획, Codex 호출 방법.
+- 캡처·맵 생성 스크립트는 공유 체크아웃에서 실행하지 않는다(CR-01). 지시서 검증은 격리 사본에서. 외부 통신 차단 확인에 외부 도메인을 쓰지 않는다.
+
+### 다음 세션에 바로 쓸 프롬프트 (12장의 프롬프트보다 이것을 쓴다)
+
+```text
+SESSION_HANDOFF.md, CLAUDE.md, docs/management/CTO_HANDOFF.md 를 읽고 CTO 로서 이어서 진행해줘.
+먼저 git 상태를 확인하고, WD-001 재제출(CTO 개정 지시, B+ 설계)을 구현·격리 검증한 뒤 GPT Astra 6.3 독립 리뷰를 받아 판정해줘.
+(직접 주행 결과가 있으면) 내가 운전해 본 결과: <테스트 트랙 / Ocean Ave 에서 느낀 점>
+```
 
 ## 1. 마지막 작업
 

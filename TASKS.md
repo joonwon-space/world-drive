@@ -8,14 +8,18 @@
 
 신규 기능보다 **현실 확인**이 먼저다. 위에서부터 한다.
 
-### CTO 지시서 (docs/management/DEVELOPMENT_ORDERS.md 가 원본)
-- [ ] **WD-001** 기본 자동화에서 지도 요청·자격 접근 분리 — 구현·격리 검증 완료, **REVIEW_REQUIRED** (Codex 리뷰 대기, 로컬 브랜치 `review/WD-001` 커밋 `bf6676d`, main 미반영·푸시 안 함). 결과: `docs/management/DEVELOPMENT_RESULTS.md`
-- CR-01(캡처·맵 생성 도구) 해결 전까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다
+### CTO 지시서 (원본: docs/management/DEVELOPMENT_ORDERS.md — CTO 는 Fable 5.2, 2026-12-22 이관)
+- [ ] **WD-001** 기본 자동화에서 지도 요청·자격 접근 분리 — 1차 제출 반려(CHANGES_REQUESTED). **CTO 개정 재제출 지시(B+ 설계)** 대기, 1세션 한도. 브랜치 `review/WD-001`
+- [ ] **WD-003** 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) — BACKLOG, 설계 전 GPT Astra 6.3 협의
+- [ ] **WD-004** Windows 첫 실행 준비 (CR-04, CR-05, S-03) — BACKLOG, Mac 에서 가능한 부분
+- [ ] **WD-002** 캡처·맵 생성 도구의 기존 결과 보존 (CR-01, P1) — BACKLOG. 그때까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다
+- 우선순위 결정과 근거: `docs/management/DECISION_LOG.md` D-12. 첫 기술 협의: `docs/management/TECHNICAL_CONSULTATIONS.md` CONSULT-001
 
 ### 사용자가 직접 해야 하는 것 🔒
 - [ ] **S-01** Mac 에디터에서 직접 주행: 테스트 트랙 10분 + Ocean Ave(토큰 켠 상태) 10분. 조작감·카메라·감속·차로 위치·타일 화면을 각각 "괜찮음/고칠 것" 으로 기록
 - [ ] **결정**: 도로 높이에서 본 Google 사진측량 타일 화면을 받아들일 수 있는가 (PROJECT_STATUS.md 9장 5번) — M-07 착수 조건
 - [ ] **준비**: Windows PC (UE 5.8.4 + Visual Studio), 실제 그래픽카드 모델·VRAM 확인, G29 + G HUB
+- [ ] **확인**: 승인된 작업을 CTO 재량으로 커밋·병합·푸시해도 되는지 (지금은 요청하실 때만 함, D-13)
 - [ ] **결정**: 운전석 실내가 있는 차량 에셋을 구매할지·예산 (M-06)
 - [ ] **결정**: 외부 공개·배포 의사 (있으면 M-11 라이선스 서면 문의)
 

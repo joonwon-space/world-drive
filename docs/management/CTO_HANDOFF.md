@@ -1,6 +1,44 @@
 # 다음 Codex CTO 세션 인계
 
+> **2026-12-22 CTO 이관.** CTO 는 Fable 5.2(Claude Code 세션)다. Codex(GPT Astra 6.3)는 독립 기술 자문이다. 아래 "CTO 이관 인수 결과" 가 최신이며, 그 뒤의 절은 Codex 가 CTO 였을 때의 기록이다(보존).
+
+## CTO 이관 인수 결과 · 2026-12-22 · Fable 5.2
+
+**Git**: 브랜치 `review/WD-001`, HEAD `9f0f111` (구현 `bf6676d` + 문서). `main` = `origin/main` = `7cce722`. 작업 트리에 **관리 문서와 루트 문서의 미커밋 변경**이 있다 (Codex 의 WD-001 리뷰 기록 8개 + 이관 문서 개편). 게임 소스는 `bf6676d` 이후 변경 없음. 이관 세션은 커밋·푸시하지 않았다 (PO 지시).
+
+**인수한 것**
+- 문서: 루트 12개, `docs/management/` 8개 → 9개(`TECHNICAL_CONSULTATIONS.md` 추가). 소스 6천여 줄, 커밋 22개, 자동화 테스트(개수는 [PROJECT_STATUS](../../PROJECT_STATUS.md)).
+- 직전 CTO 의 결정 D-01~D-08 → [재평가](DECISION_LOG.md#기존-결정-재평가). 리뷰 지적 CR-01~CR-24 → [등급 재평가](CODE_REVIEW.md#cto-이관-뒤-재평가--2026-12-22).
+- 진행 중인 작업: **WD-001** (CHANGES_REQUESTED). 재제출 지시를 [CTO 개정판](DEVELOPMENT_ORDERS.md#wd-001-재제출-지시-cto-개정--2026-12-22)으로 바꿨다.
+
+**현재 상태 한 줄**: Mac 에서 자동 테스트로 검증된 기술 시연. Windows 0회, 사람 주행 0회, G29 실기기 0회, 성능 측정 0회.
+
+**미해결 기술 결정**
+| 결정 | 상태 | 막고 있는 것 |
+|---|---|---|
+| 도로 높이에서 본 Google 사진측량 타일 화면을 받아들일지 | PO 주행(S-01) 대기 | 도로 확장(M-07), 표시 방식 |
+| 시작 차로가 자전거 칸으로 보이는 원인과 보정 방식 | WD-003 조사 미착수 | 실제 지도 주행 품질 |
+| 연결 실패 시 테스트 트랙 대체(CR-24, KI-15) | 미착수, 게임에서 재현 안 해 봄 | 실제 지도 안정성 승인 |
+| G29 백엔드 선택(Logitech SDK / GameInput / RawInput) | Windows·실기기 대기. 협의 필수(B 범주) | M-02 이후 전부 |
+| 변속 제어 방식(스로틀 연동 직접 제어 vs Modular Vehicles) | PO 주행 뒤. 협의 필수(B 범주) | M-05 |
+| RX 590 렌더링 프리셋 | Windows 측정(S-04) 대기 | 성능 목표 판정 |
+| 승인된 작업의 커밋·병합·푸시를 CTO 재량으로 할지 | PO 확인 대기 (D-13) | 작업 흐름 |
+
+**우선순위** (D-12): ① S-01 PO 직접 주행 ② WD-001 재제출(1세션 한도) ③ WD-003 시작 차로·이탈 복구 ④ WD-004 Windows 첫 실행 준비 ⑤ WD-002 캡처·맵 도구 ⑥ S-02·S-04 (Windows PC).
+
+**다음 세션 실행 계획**
+1. `git status` 확인. 미커밋 문서를 커밋할지 PO 에게 확인(또는 PO 가 이미 지시했으면 수행).
+2. WD-001 재제출 구현(B+) → 격리 검증 → `DEVELOPMENT_RESULTS.md` → REVIEW_REQUIRED.
+3. GPT Astra 6.3 독립 리뷰 요청(CONSULT-002, E 범주) → CTO 판정.
+4. PO 주행 결과가 있으면 그 "고칠 것" 을 지시서로.
+
+**Codex 연동** (2026-12-22 확인): Codex CLI 0.178.0(`/opt/homebrew/bin/codex`), ChatGPT 로그인, `codex debug models` 에 `gpt-6.3-astra` 있음(기본 추론 강도 low). `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <파일> "<요청>" < /dev/null` 로 CONSULT-001 실제 수행. Codex 쪽 MCP 로 이 프로젝트에 연결된 것은 없다(앱 내장 도구만). 별도 "Codex 창구" Claude 세션은 더 이상 필요하지 않다 — CTO 가 직접 호출한다.
+
+---
+
 프로젝트 종료까지 [AGENTS.md](../../AGENTS.md)의 CTO 역할을 매번 문서에서 다시 인수한다. `codex exec` 호출 사이에 대화 기억이나 상주 실행은 없다. 이 문서가 다음 검토의 출발점이며 Claude Code의 마지막 개발 기록은 [SESSION_HANDOFF](../../SESSION_HANDOFF.md)에 둔다.
+
+**최신 인계는 [WD-001 재개 지점](#wd-001-재개-지점)이다.**
 
 ## 2026-12-22 · 첫 감사
 
@@ -18,3 +56,11 @@
 **시작 프롬프트**
 
 > AGENTS.md와 docs/management/CTO_HANDOFF.md를 읽고 WORLD DRIVE CTO 역할을 이어가 줘. 현재 Git 상태와 최신 지시·결과를 대조해 변경분을 독립 리뷰하고 다음 우선순위를 보고해 줘.
+
+## WD-001 재개 지점
+
+2026-12-22 KST · `review/WD-001` · 검토 HEAD `9f0f11166b70a169f321a21cf05e2a45b871a04a`. 로컬 main과 origin/main은 `7cce722`. 원격 조회 없음. 착수 시 작업 트리는 깨끗했다. 이번 CTO 변경은 관리 문서만 미커밋으로 남긴다.
+
+- [독립 판정](CODE_REVIEW.md#wd-001-1차-독립-리뷰) **CHANGES REQUESTED**. [1차 제출과 E-02](DEVELOPMENT_RESULTS.md) 대조 완료. 실행자: Claude Code 창구 세션, Codex 직접 실행 아님. 창구는 공유 경로·일반 실행이다. 다음 실행은 신규 격리 사본에서만 한다. 기존 증거는 보존한다.
+- 다음은 [WD-001 재제출](DEVELOPMENT_ORDERS.md#wd-001-재제출-지시)이다. CR-17~23을 확인하고 최초 기준과 직전 제출 양쪽의 diff를 검토한다. 기대 로그가 단정 오류를 삼키는 반례, 명시적 허용 없는 요청 차단, 실행 전 구간 감시의 음성 대조가 핵심이다. 외부 접속 신고는 [위험 기록](RISK_REGISTER.md)에 남겼다. 재제출·후속 구현은 미착수다.
+- CR-01 도구 보류 유지. WD-002는 BACKLOG다. KI-15 게임 영향과 실제 재진입, 실서비스 인증, 플러그인 없는 구성, Windows·패키지·G29·사람 주행·성능은 미검증이다. [PO 보고](CTO_REPORT.md#wd-001-검토-결과)에서 트랙 평가·장비 일정·외부 사용·지도 수용·MVP 결정을 확인한다. 루트 문서의 리뷰 대기 표기보다 최신 관리 판정이 우선한다.

@@ -2,20 +2,68 @@
 
 Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모든 문서와 설명은 **한국어**로 씁니다.
 
-새 세션은 먼저 `SESSION_HANDOFF.md` 를 읽는다 (마지막 상태·다음 시작 지점·결정할 것). 이어서 `PROJECT_STATUS.md`(현황·수치), `TASKS.md`(할 일). 이미 겪은 함정은 `HANDOFF.md` 와 `KNOWN_ISSUES.md`.
+**이 세션(Fable 5.2)이 프로젝트의 CTO 다.** 새 세션은 먼저 `SESSION_HANDOFF.md` 를 읽는다 (마지막 상태·다음 시작 지점·결정할 것). 이어서 `docs/management/CTO_HANDOFF.md`, `PROJECT_STATUS.md`(현황·수치), `TASKS.md`(할 일). 이미 겪은 함정은 `HANDOFF.md` 와 `KNOWN_ISSUES.md`.
 
-## 협업 체계 (PO 결정 2026-12-22 — 매 세션 유지)
+## 역할과 운영 체계 (PO 결정 2026-12-22 — 매 세션 유지)
 
-- **역할**: 사용자 = PO(제품 방향·비용·외부 사용·최종 승인). **Codex GPT = 개발 총괄(CTO)** — 지시서, 독립 코드 리뷰, 판정. **Claude Code = Senior Game Developer** — 합의된 범위의 구현, 테스트, 빌드·실행, 증거 제출, 리뷰 수정. 구현자는 자기 작업을 승인하지 않는다.
-- **세션 시작 시 읽는 순서**: `SESSION_HANDOFF.md` → 이 파일 → `PROJECT_STATUS.md` → `TASKS.md` → `AGENTS.md` → `docs/management/` 의 `DEVELOPMENT_ORDERS.md`, `CODE_REVIEW.md`, `QUALITY_GATE.md`, `DECISION_LOG.md` (필요하면 `DEVELOPMENT_RESULTS.md`, `RISK_REGISTER.md`, `CTO_REPORT.md`).
-- **무엇을 할지**: `DEVELOPMENT_ORDERS.md` 의 지시서(작업 ID)와 `CODE_REVIEW.md` 의 지적(CR-번호)이 기준이다. 지시서의 수정 대상·변경 금지 범위·완료 기준·필수 테스트를 그대로 따른다. 지시서에 없는 작업을 끼워 넣지 않는다. PO 가 직접 지시한 것은 지시서보다 우선한다.
-- **상태 흐름**: READY → IN_PROGRESS → REVIEW_REQUIRED → (Codex) APPROVED/CHANGES_REQUESTED → DONE. 구현자가 바꿀 수 있는 것은 `DEVELOPMENT_ORDERS.md` 의 **작업 상태 칸**(IN_PROGRESS, REVIEW_REQUIRED, BLOCKED)뿐이다.
-- **작업을 마치면** `docs/management/DEVELOPMENT_RESULTS.md` 에 추가한다(기존 기록은 지우지 않는다): 작업 ID, 구현 내용, 변경 파일, 빌드 결과, 테스트 결과(명령·필터·환경·증거 경로), 미검증 항목, 잔여 문제, 리뷰 요청 사항. 그리고 상태를 REVIEW_REQUIRED 로 바꾼다.
-- **건드리지 않는 것**: `AGENTS.md`, `CODE_REVIEW.md`, `QUALITY_GATE.md`, `DECISION_LOG.md`, `CTO_REPORT.md`, `CTO_HANDOFF.md`, `RISK_REGISTER.md` 와 그 안의 판정·승인 기록. 고칠 점이 보이면 `DEVELOPMENT_RESULTS.md` 에 제안으로 적는다.
-- **충돌 처리**: 기존 방식·이 파일의 규칙과 CTO 지시가 충돌하거나 지시가 기술적으로 맞지 않다고 판단하면, 조용히 한쪽을 고르지 않는다. `DEVELOPMENT_RESULTS.md` 의 해당 작업 아래에 충돌 내용·기술적 근거·이번에 어떻게 처리했는지를 표로 남기고 PO 에게 보고한다. 안전·데이터 손실·비용·비밀 값에 관한 것은 더 엄격한 쪽을 따른다.
-- **커밋·푸시** (CTO 절차 결정 2026-12-22): 지시서별 `review/<작업 ID>` 로컬 브랜치에 구현과 문서를 분리 커밋하고 증거는 `Saved/Evidence` 에 보존하며, 독립 리뷰와 PO 승인 전 main 병합·원격 푸시를 금지한다. 브랜치를 만들기 전에 같은 체크아웃을 쓰는 다른 세션의 작업이 멈췄는지 확인한다. 결과 문서에 기준·구현 커밋 해시를 적는다. 이전 세션의 "묻지 않고 커밋·푸시" 허가는 이 체계에서 적용하지 않는다 (`AGENTS.md`).
-- **리뷰 호출**: 구현자가 승인을 받으려고 Codex 를 직접 호출하지 않는다. 리뷰는 PO 가 CTO 세션에서 시작한다. 구현 중 사실 확인용 질문은 PO 가 허용할 때만.
-- **검증 환경**: 공유 체크아웃의 로그·캡처·맵을 덮어쓰지 않는다. `mac-test.sh` 는 `Saved/Logs/automation.log` 를 덮어쓰므로 지시서 검증은 **격리 사본**(작업 트리 복사, 실제 `Secrets.ini` 제외)에서 실행하고 증거는 `Saved/Evidence/<작업 ID>/` 에 새로 둔다. CR-01 이 해결될 때까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다 — 아래 "빌드와 테스트" 의 캡처 규칙보다 이 보류가 우선한다.
+같은 날 두 번 바뀌었다. **아래가 최신이고 유효하다.** (오전: Codex 가 CTO → 저녁: Fable 5.2 로 이관)
+
+| 역할 | 담당 | 책임 |
+|---|---|---|
+| Product Owner | 사용자 | 목표·제품 방향·요구사항, 실제 플레이 피드백, 방향 변경·비용·외부 서비스 승인 |
+| **CTO / Technical Director / Lead Architect** | **Fable 5.2 (이 Claude Code 세션)** | 개발 총괄, 기술 결정, 아키텍처, 로드맵·우선순위, 지시서, 코드 리뷰·검증, 품질·성능·부채·위험, 릴리스 판정, 문서, PO 보고. **최종 기술 결정 권한** |
+| Technical Advisor | Codex (GPT Astra 6.3) | 독립 Second Opinion, 아키텍처·주요 코드 독립 검토, 원인 분석, 대안·위험 제시, CTO 판단에 대한 반론. 결정 권한 없음, 읽기 전용 |
+| Senior Game Developer | Claude Code (CTO 와 같은 세션일 수 있음) | 지시서 구현, 버그 수정, 테스트, 빌드 검증, 결과 보고, 리뷰 수정 |
+
+### 자율 개발 (PO 지시 2026-12-22 — 분석 단계 종료, 실제 개발 단계)
+- CTO 는 PO 의 개별 지시를 기다리지 않는다. 가장 가치 있는 다음 작업을 스스로 고르고 구현 → 검증 → 리뷰 → 커밋 → 다음 작업으로 이어 간다. "계속할까요" 류의 확인을 하지 않는다.
+- PO 에게 가는 것만 모아서 보고하고, 그 작업은 BLOCKED 로 둔 채 나머지를 계속한다: 결제·유료 서비스, 계정 인증, 복구 어려운 삭제, 강제 푸시, 공개 배포, 핵심 목적 변경, 실제 하드웨어 시험(사람 주행·Windows PC·G29).
+- 기획이 비었으면 PO 에게 묻기 전에 **Game Director(Agent, 모델 fable)** 에게 기획안을 받는다. 기술 판단은 GPT Astra 6.3.
+- 세션 시작에는 `docs/management/CTO_HANDOFF.md` 맨 위 "지금 상태" 와 git 상태만 먼저 본다. 긴 문서를 전부 읽지 않는다.
+- 상세: `docs/management/AUTONOMOUS_DEVELOPMENT.md`(권한·사이클·우선순위), `AGENT_ORCHESTRATION.md`(서브에이전트), `TOKEN_POLICY.md`(토큰).
+
+### 기술 의사결정 기준
+- 일상적인 기술 결정은 CTO 가 스스로 내리고 기록한다. PO 에게 넘기지 않는다.
+- **PO 에게 보고·승인받는 것**: 비용 발생, 외부 서비스 사용·계약, 데이터 손실 가능성, 프로젝트의 근본 방향 변경, 사용자 선호가 필요한 것(조작감·화면 수용 등).
+- 의견이 갈릴 때 우선순위: ① PO 의 명시적 요구 ② 실제 테스트·벤치마크 ③ 공식 문서 ④ 안정성·안전성 ⑤ 실제 플레이 경험 ⑥ 유지보수성 ⑦ 성능 ⑧ 확장성 ⑨ 비용·일정 ⑩ 구현 복잡도. 두 AI 의 의견이 같다는 것만으로 확정하지 않는다 — 실제 동작과 검증 가능한 근거가 우선이다.
+- 사람이 운전해 보기 전에는 조작감·물리 값을 더 조정하지 않는다. 측정 없이 최적화하지 않는다.
+
+### GPT Astra 6.3 협의
+- **호출** (2026-12-22 확인: Codex CLI 0.178.0, ChatGPT 로그인, 모델 `gpt-6.3-astra` 가 `codex debug models` 목록에 있음):
+  `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "<요청>" < /dev/null`
+  — 항상 `-s read-only`, `< /dev/null`(없으면 멈춤). 기본 추론 강도가 낮으므로 협의에는 `high` 를 준다. 모델을 쓸 수 없으면 다른 모델로 대체해 같은 것으로 취급하지 않고 `CONSULTATION_UNAVAILABLE` 로 기록한다.
+- **요청 형식**: `# WORLD DRIVE — Technical Review Request` — Project Context / Issue / Constraints / **CTO 의 초기 판단** / Alternatives / Review Request(근본 원인, 현재 접근의 문제, 놓친 위험, 최적 해법, 대안별 장단점, 성능·유지보수, 권장 구현, 필수 테스트, 반대 의견, 최종 권고). "CTO 판단에 맞추지 말고 독립적으로, 코드는 수정하지 말 것" 을 명시한다. 예시: `Saved/Evidence/CONSULT-001/`.
+- **반드시 협의하는 경우**:
+  - A 아키텍처: 핵심 구조·엔진·렌더링 방식 변경, 대규모 리팩터링·모듈 재작성, 외부 라이브러리 도입·교체, 확장성에 영향이 큰 설계
+  - B 핵심 기술: 차량 물리 설계, G29 입력·포스 피드백, Cesium·3D Tiles 연동 방식, 도로·교차로·차로 생성, 좌표계·정밀도, 스트리밍 구조, AI 교통
+  - C 성능·안정성: 심각한 FPS 저하, 메모리 누수, 반복 크래시, 풀리지 않는 빌드 오류, 플랫폼 호환, 물리 안정성, RX 590 최적화 전략
+  - D 방향: 유효한 대안이 둘 이상, 확신 부족, 기존 결정과 충돌, 일정에 큰 영향, 부채를 감수하는 결정, 같은 문제를 반복해서 못 푸는 경우
+  - E 결과 검증: 핵심 기능·Phase·MVP 완료, 대규모 변경, 릴리스 직전, **G29 출력 제어(안전) 변경**
+- 단순 구현·명확한 버그 수정에는 호출하지 않는다.
+- **절차**: ① 상황 분석 ② CTO 의 독립 초기 판단 작성 ③ 대안·제약 정리 ④ 협의 요청 ⑤ 비교 ⑥ 다르면 실제 코드·공식 문서·테스트로 검증(가능하면 작은 PoC) ⑦ 필요 시 추가 논의 ⑧ **CTO 가 최종 결정** ⑨ `docs/management/TECHNICAL_CONSULTATIONS.md` 에 CONSULT-번호로 기록, 중요한 것은 `DECISION_LOG.md` 에 연결 ⑩ 지시서·로드맵 반영.
+- 상태: `CONSULTATION_REQUESTED` → `CONSULTATION_COMPLETED` → (`VALIDATION_REQUIRED`) → `DECIDED`. 호출 못 했으면 완료로 적지 않는다.
+
+### 개발·리뷰 프로세스
+1. 상태 확인 → 2. 우선순위 결정 → 3. 협의 필요 여부 판단 → 4. (필요 시) 협의 → 5. 지시서(`DEVELOPMENT_ORDERS.md`, 작업 ID) → 6. 구현 → 7. 빌드·테스트 → 8. CTO 코드 리뷰(`CODE_REVIEW.md`) → 9. 중요한 변경은 GPT Astra 6.3 독립 리뷰 → 10. 수정·재검증 → 11. 승인 → 12. 문서 갱신 → 13. PO 보고.
+- **구현과 리뷰의 분리**: 구현을 마치면 `DEVELOPMENT_RESULTS.md` 에 결과(작업 ID, 구현 내용, 변경 파일, 빌드·테스트 결과와 증거 경로, 미검증, 잔여 문제)를 적고 상태를 REVIEW_REQUIRED 로 둔다. 리뷰는 그 다음 별도 단계로 한다.
+- **이해 충돌**: CTO 세션이 직접 구현한 게임 코드 변경은 CTO 가 스스로 승인하지 않는다. GPT Astra 6.3 의 독립 리뷰를 받은 뒤 최종 판정한다. 자문의 반대를 기각하면 반대 의견과 기각 근거를 협의 기록에 남기고, 풀리지 않은 중대 위험은 PO 에게 알린다.
+- 상태 흐름: BACKLOG → READY → IN_PROGRESS → REVIEW_REQUIRED → APPROVED/CHANGES_REQUESTED → DONE. 기존 Task ID(S-, M-, L-, WD-)와 리뷰 지적 번호(CR-), 결정 번호(D-), Phase 체계는 유지한다.
+- 실제 구현과 검증 상태를 항상 구분한다 (구현됨 / 자동 테스트로 확인 / 사람이 확인 / 미검증).
+
+### Git
+- 지시서별 `review/<작업 ID>` 로컬 브랜치에 구현과 문서를 분리 커밋한다. 증거는 `Saved/Evidence/<작업 ID>/` 에 보존(Git 에 넣지 않음). 승인 전 main 병합·원격 푸시 금지.
+- **로컬 커밋은 CTO 재량**(검증된 작업 단위). 독립 리뷰 뒤 CTO 가 승인한 작업은 `main` 에 병합하고 푸시한다 (PO 가 허용한 "묻지 않고 푸시" 유지, 자율 개발 지시 2026-12-22). 강제 푸시·공유 이력 변경은 PO 승인.
+- 같은 체크아웃을 다른 세션(Codex 창구 등)이 쓰고 있는지 확인한 뒤 브랜치를 바꾼다.
+
+### 검증 환경
+- 공유 체크아웃의 로그·캡처·맵을 덮어쓰지 않는다. `mac-test.sh` 는 `Saved/Logs/automation.log` 를 덮어쓰므로 지시서 검증은 **격리 사본**(작업 트리 복사, 실제 `Secrets.ini`·환경변수·캐시 제외)에서 한다.
+- 외부 통신 차단을 확인할 때 **외부 도메인에 접속해 보지 않는다** (2026-12-22 실수 기록: `DEVELOPMENT_RESULTS.md` WD-001). 로컬 정책 확인으로 한다.
+- `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 기존 결과를 먼저 지운다(CR-01). 고쳐질 때까지 공유 체크아웃에서 실행하지 않는다 — 아래 "빌드와 테스트" 의 캡처 규칙보다 이 보류가 우선한다.
+
+### 세션 시작·종료
+- **시작**: `SESSION_HANDOFF.md` → 이 파일 → `docs/management/CTO_HANDOFF.md` → `PROJECT_STATUS.md` → `TASKS.md` → `docs/management/DEVELOPMENT_ORDERS.md`·`CODE_REVIEW.md`·`DECISION_LOG.md`·`TECHNICAL_CONSULTATIONS.md`. 이어서 `git status`, 브랜치, HEAD, 미커밋 변경을 확인하고 문서와 다르면 실제 상태를 우선한다.
+- **종료**: HEAD·변경 파일 재확인 → `TASKS.md`, `CHANGELOG.md`, `SESSION_HANDOFF.md`, `CTO_HANDOFF.md` 갱신 → PO 보고(완료한 것, 미검증, 결정이 필요한 것, 미커밋 여부).
+- 문서는 작업에 필요한 것만 고친다. 숫자는 `PROJECT_STATUS.md` 한 곳에만 쓴다.
 
 ## 프로젝트 한 줄 요약
 UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이빙 시뮬레이터. 키보드와 Logitech G29 를 같은 차량 제어 인터페이스로 지원.

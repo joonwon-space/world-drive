@@ -91,8 +91,8 @@ Mac 에서 바로 할 수 있는 것
 
 - 설명·문서는 한국어. 실행·테스트하지 않은 것은 완료로 표시하지 않고 "미검증"이라 적는다.
 - 코드를 바꾸면 `mac-build.sh` + `mac-test.sh`, 화면이 바뀌면 `mac-capture.sh`(필요 시 `cesium`) 후 커밋.
-- ~~커밋·push 는 묻지 않고 바로 한다 (사용자 결정 2026-12-22)~~ → **2026-12-22 CTO 체계 도입으로 대체**: 리뷰 전 변경의 커밋·푸시는 PO 가 명시적으로 지시할 때만 (`AGENTS.md`, `CLAUDE.md` "협업 체계").
-- ~~작업 단위마다 GPT Astra 6.3 리뷰를 Claude 가 직접 호출~~ → 리뷰는 Codex CTO 의 독립 행위다. 구현자는 `docs/management/DEVELOPMENT_RESULTS.md` 에 결과를 제출하고 REVIEW_REQUIRED 로 둔다. (Codex CLI 사용법 참고: `codex exec -m gpt-6.3-astra -s read-only "<요청>" < /dev/null`)
+- ~~커밋·push 는 묻지 않고 바로 한다 (사용자 결정 2026-12-22)~~ → **2026-12-22 CTO 체계 도입으로 대체**: 커밋·푸시는 PO 가 요청할 때만 (`CLAUDE.md` "역할과 운영 체계" → Git).
+- 리뷰·협의 (2026-12-22 저녁 CTO 이관 뒤): CTO 는 Fable 5.2, Codex(GPT Astra 6.3)는 독립 자문. 구현을 마치면 `docs/management/DEVELOPMENT_RESULTS.md` 에 결과를 적고 REVIEW_REQUIRED → CTO 리뷰, 중요한 변경과 CTO 가 직접 구현한 변경은 GPT Astra 6.3 독립 리뷰. 호출법과 협의 조건은 `CLAUDE.md` "GPT Astra 6.3 협의".
 - 유료·비용 발생 작업, 계정 생성, 다운로드는 먼저 설명하고 승인받는다. 비밀번호·인증 코드는 사용자가 직접 입력한다.
 - 커밋 메시지 끝의 `Co-Authored-By` 줄은 그 세션의 Claude Code 가 안내하는 모델 이름을 따른다 (이력에는 Opus 5.5 와 Fable 5.2 가 섞여 있다).
 

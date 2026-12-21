@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 운영 — CTO 업무 이관 (2026-12-22, 게임 코드 변경 없음)
+- CTO 가 Codex GPT 에서 Fable 5.2 로 바뀜. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). `AGENTS.md`, `CLAUDE.md` "역할과 운영 체계" 개편
+- 직전 CTO 결정 D-01~D-08 과 리뷰 지적 CR-01~CR-24 재평가 (`DECISION_LOG.md` D-09~D-14, `CODE_REVIEW.md` 재평가 표)
+- 첫 기술 협의 CONSULT-001 (`docs/management/TECHNICAL_CONSULTATIONS.md` 신설): WD-001 재제출을 접근 정책 방식(B+)으로, CR-01 을 P1 로, 우선순위를 제품 병목(사람 주행·시작 차로·Windows 준비)으로
+- WD-001 은 반려 상태 유지 — 재제출 지시를 CTO 개정판으로 교체. WD-002 축소, WD-003·WD-004 추가
+
 ### 변경 — WD-001 기본 자동화에서 지도 요청·자격 접근 분리 (2026-12-22, 리뷰 대기 — 브랜치 `review/WD-001`, main 미반영)
 - 개발 체계 변경: Codex GPT 가 CTO(지시·독립 리뷰), Claude Code 가 구현 담당 (`AGENTS.md`, `docs/management/`)
 - 강제 오프라인(`?WorldSource=Offline`)이면 자격을 읽기 전에 분기 (`WorldSourceSelection::DecideAtStartup`), 로그에 자격 조각 없음
