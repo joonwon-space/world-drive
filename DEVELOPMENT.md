@@ -64,12 +64,13 @@
 - Cesium Unreal 좌표 규약: 원점 기준 +X 동, +Y 남, +Z 위 (`WorldDrive.World.Cesium.GeoreferenceOrigin` 테스트로 확인).
 - 높이가 3D 타일 지면과 얼마나 맞는지는 **유효 토큰으로 렌더링해 봐야 확인 가능(미검증)**.
 
-## Cesium 요청 캐시 (🔒 토큰 사용 전 결정 필요)
+## Cesium 요청 캐시 (결정: Cesium 기본 캐시 허용, 2026-12-21)
 
 - Cesium for Unreal 은 모든 HTTP 요청을 `<프로젝트>/cesium-request-cache.sqlite` 에 캐시한다(`CesiumRuntime.cpp` `getCacheDatabaseName`, 위치 = `FPaths::ProjectUserDir()`). 끄는 설정은 없고, 프로젝트 설정 `[/Script/CesiumRuntime.CesiumRuntimeSettings]` 의 `MaxCacheItems`(기본 4096), `RequestsPerCachePrune`(기본 10000)만 있다.
 - 캐시 여부는 서버 응답의 `Cache-Control` 헤더를 따른다(cesium-native `CachingAssetAccessor`). Google 정책은 헤더가 허용하는 범위의 캐시만 허용하는 것으로 읽히지만, 우리 규칙(CLAUDE.md)은 더 엄격하게 "캐싱 금지"로 적혀 있다.
 - 정상 토큰 첫 실행(2026-12-21)에서 Google 타일 1,007개, 약 63 MB 가 캐시됐다. 응답 헤더는 `Cache-Control: private`, 만료는 저장 후 약 3시간. 우리 규칙(캐싱 금지)에 맞추기 위해 **확인 직후 캐시 파일을 삭제했다.** 파일은 `.gitignore` 처리돼 있다.
-- 정상 토큰으로 처음 실행하기 전에 정할 것: (1) Cesium 기본 동작(헤더 준수 캐시) 허용, 또는 (2) `MaxCacheItems` 를 아주 작게 줄이고 실행 후 캐시를 지우는 방식. (2)의 실제 효과는 토큰으로 확인해야 한다(미검증).
+- **결정 (사용자, 2026-12-21): Cesium 기본 동작을 허용한다.** 응답 헤더가 허용하는 범위(현재 `private`, 약 3시간 만료)에서만 캐시되고, 설정은 기본값(`MaxCacheItems` 4096)을 유지한다. 우리 코드가 따로 타일을 저장하거나 미리 받지 않는다.
+- 캐시 파일은 계속 `.gitignore` 대상이며, 공유·배포물에 넣지 않는다. Google 약관이나 헤더가 바뀌면 다시 검토한다.
 
 ## Cesium ion 계정 (2026-12-21)
 

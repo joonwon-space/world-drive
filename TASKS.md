@@ -36,7 +36,7 @@
 - [x] 자동화 테스트는 토큰이 있어도 항상 오프라인 (`?WorldSource=Offline`) — 무료 한도 보호
 - [x] Ocean Avenue 원점 좌표 (TIGER + USGS + NGS, DEVELOPMENT.md)
 - [ ] Google 직접 키 경로 (현재 미구현 → 테스트 트랙으로 대체하고 로그에 명시)
-- [ ] 🔒 Cesium 요청 캐시 정책 결정 (DEVELOPMENT.md "Cesium 요청 캐시") — 정상 토큰 첫 사용 전
+- [x] Cesium 요청 캐시 정책: Cesium 기본 캐시(Cache-Control 헤더 범위) 허용 — 사용자 결정 2026-12-21
 - [ ] 🔒 도로 데이터 라이선스 결정 (Google §3.2.3(e) vs OSM)
 
 ## 확인하지 못한 것 / 알려진 한계

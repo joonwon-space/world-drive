@@ -27,7 +27,6 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, DEVELOPMENT.md 알려진 문제).
 - 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게).
-- 실제 지도로 실행한 뒤 생긴 `cesium-request-cache.sqlite*` 는 캐시 정책이 정해질 때까지 지운다.
 
 ## 코드 구조 규칙
 - 시스템별 모듈 분리: 상세는 ARCHITECTURE.md.
@@ -47,7 +46,8 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 커밋은 작은 단위로, 커밋 메시지는 한국어 요약 + 필요 시 본문.
 
 ## 데이터·라이선스 규칙
-- Google 3D Tiles 는 화면 표시용으로만 쓴다. 캐싱·추출·도로 트레이싱·충돌 메시 생성 금지.
+- Google 3D Tiles 는 화면 표시용으로만 쓴다. 추출·도로 트레이싱·충돌 메시 생성 금지.
+- 캐시는 Cesium 기본 동작(응답 `Cache-Control` 헤더 범위, 현재 `private` 약 3시간)만 허용한다 (사용자 결정 2026-12-21). 별도로 타일을 저장·사전 다운로드·오프라인용으로 보관하지 않는다.
 - 출처 표시(Google, Cesium, OSM 등)를 가리지 않는다.
 - Cesium 타일셋은 `SetCreatePhysicsMeshes(false)` 를 유지한다 (Google 타일로 충돌을 만들지 않는다).
 - 토큰·키가 섞일 수 있는 메시지는 `AWorldDriveCesiumWorld::RedactSecrets` 를 거쳐 기록한다.

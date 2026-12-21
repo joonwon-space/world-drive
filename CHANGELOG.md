@@ -9,6 +9,7 @@
 - `mac-capture.sh cesium` 모드, 캡처 테스트가 타일 로드 완료(100% 3초 유지, 최소 10초)를 기다림
 - `AWorldDriveCesiumWorld::GetTilesetLoadProgress`
 - 자동화 테스트(`mac-test.sh`, `win-test.bat`)는 `?WorldSource=Offline` 으로 고정
+- 캐시 정책 결정: Cesium 기본 캐시(Cache-Control 헤더 범위) 허용, CLAUDE.md 데이터 규칙 갱신
 
 ### 추가 — Phase 2 Cesium 연동 (2026-12-21)
 - Cesium for Unreal v2.32.0 설치 스크립트 `install-cesium.sh/.bat` (SHA-256 검증, 엔진 Marketplace 폴더에 설치)
