@@ -26,6 +26,8 @@ public:
 	float ShoulderM = 1.0f;
 	/** 도로 양 끝 연장(m). 이어지는 도로와 겹쳐 이음매 틈을 없앤다. */
 	float EndOverlapM = 1.0f;
+	/** 리셋 위치를 고를 때 일방통행을 거꾸로 타게 되는 도로에 더하는 거리(m). */
+	float WrongWayPenaltyM = 10.0f;
 
 	bool Build(const FRoadNetwork& Network, const FGeoToUnreal& GeoToUnreal, FString& OutError);
 
@@ -34,9 +36,20 @@ public:
 	const TArray<FVector>& GetCenterline(int32 Index) const { return Centerlines[Index]; }
 	float GetRoadWidthCm(int32 Index) const { return WidthsCm[Index]; }
 	int64 GetOsmWayId(int32 Index) const { return OsmIds[Index]; }
+	int32 GetLaneCount(int32 Index) const { return LaneCounts[Index]; }
+	bool IsOneway(int32 Index) const { return Oneways[Index]; }
 
 	/** 가장 가까운 도로 중심선 위 지점과 그 진행 방향. 도로가 없으면 false. */
-	bool FindNearestRoadPoint(const FVector& WorldLocation, FTransform& OutTransform, float* OutDistanceCm = nullptr) const;
+	bool FindNearestRoadPoint(const FVector& WorldLocation, FTransform& OutTransform, float* OutDistanceCm = nullptr, int32* OutRoadIndex = nullptr) const;
+
+	/**
+	 * 차량을 놓을 위치: 가장 가까운 도로의 진행 방향 가장 오른쪽 차로 중심 (우측 통행).
+	 * 일방통행은 OSM 방향만. 양방향은 PreferredForward 와 가까운 쪽 방향을 고르고 그 방향의 오른쪽 차로에 놓는다.
+	 * 일방통행을 거꾸로 타게 되는 도로는 WrongWayPenaltyM 만큼 먼 것으로 친다 (분기점에서 갈 수 있는 도로 우선).
+	 * PreferredForward 가 0 이면 OSM way 방향. 도로가 없으면 false.
+	 * 한계: 가장 오른쪽 차로가 우회전 전용일 수 있다 (turn:lanes 미반영).
+	 */
+	bool FindRightLaneResetPoint(const FVector& WorldLocation, const FVector& PreferredForward, FTransform& OutTransform, int32* OutRoadIndex = nullptr) const;
 
 	UProceduralMeshComponent* GetSurface() const { return Surface; }
 
@@ -46,4 +59,6 @@ private:
 	TArray<TArray<FVector>> Centerlines;
 	TArray<float> WidthsCm;
 	TArray<int64> OsmIds;
+	TArray<int32> LaneCounts;
+	TArray<bool> Oneways;
 };

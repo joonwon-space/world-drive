@@ -27,8 +27,11 @@ public:
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
 
-	/** 리셋(R) 위치: 실제 지도 모드면 가장 가까운 도로 위. 도로가 없으면 false (차량 기본 리셋 사용). */
-	bool FindRoadResetTransform(const FVector& From, FTransform& OutTransform) const;
+	/**
+	 * 리셋(R) 위치: 실제 지도 모드면 가장 가까운 도로의 오른쪽 차로 (양방향은 PreferredForward 에 가까운 방향).
+	 * 도로가 없으면 false (차량 기본 리셋 사용).
+	 */
+	bool FindRoadResetTransform(const FVector& From, const FVector& PreferredForward, FTransform& OutTransform) const;
 
 	/** 화면에 표시할 우리 데이터 출처 (실제 지도 모드에서만). */
 	FString GetDataAttribution() const;

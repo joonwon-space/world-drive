@@ -31,6 +31,20 @@ struct WORLDDRIVEROAD_API FRoadNetwork
 	static FString ShortAttribution() { return TEXT("도로: © OpenStreetMap contributors (ODbL) · 고도: USGS 3DEP"); }
 };
 
+namespace RoadLane
+{
+	/**
+	 * 진행 방향 기준 가장 오른쪽 차로 중심이 중심선에서 오른쪽으로 떨어진 거리(cm). 미국은 우측 통행.
+	 * 차로 폭 = 도로 폭 / 차로 수. 오른쪽 차로 중심 = 도로 폭/2 − 차로 폭/2.
+	 * 차로가 1개 이하이거나 폭이 0 이하면 0 (중심선).
+	 * OSM 중심선은 도로 전체 폭의 가운데라고 가정한다 (일방통행·양방향 모두).
+	 */
+	WORLDDRIVEROAD_API float RightmostLaneOffsetCm(float RoadWidthCm, int32 Lanes);
+
+	/** XY 평면에서 진행 방향의 오른쪽 수평 단위 벡터 (Unreal: X 앞, Y 오른쪽, Z 위). */
+	inline FVector RightOf(const FVector& Forward2D) { return FVector(-Forward2D.Y, Forward2D.X, 0.0f).GetSafeNormal(); }
+}
+
 namespace RoadMesh
 {
 	/**

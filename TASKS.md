@@ -40,7 +40,9 @@
 - [x] 도로 데이터 결정: OSM + USGS 3DEP (GPT Astra 6.3 논의, DEVELOPMENT.md)
 - [x] `WorldDriveRoad`: 도로 데이터 로드·띠 메시 충돌·가장 가까운 도로 찾기, R 리셋 시 도로 위로 — 테스트 4개
 - [x] `Scripts/Data/build_roads.py`: OSM 받기·USGS 고도 샘플링·가공, 데이터 ODbL 고지 (`Data/Roads/README.md`)
-- [ ] 차량을 오른쪽 차로에 배치, 교차 도로 추가
+- [x] 차량을 오른쪽 차로에 배치 (시작·R 리셋) — `Road.RightLaneOffset` + Ocean Ave 기능 테스트(지리 방향·분기점). 사람 눈으로 화면 확인은 안 함
+- [ ] 오른쪽 차로가 우회전 전용이면 직진 차로로 (`turn:lanes` 를 도로 JSON 에 포함)
+- [ ] 교차 도로 추가
 - [ ] 🔒 외부 플레이테스트·배포 전: Cesium/Google 에 비가시 OSM 충돌 병용 가능 여부 서면 확인
 
 ## Phase 3 — 플랫폼 공통 부분 진행

@@ -5,7 +5,7 @@
 
 ## 1. 한 줄 요약
 
-UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(Phase 1)**, **실제 산타모니카 Ocean Avenue 표시와 주행(Phase 2)**, **G29 입력의 플랫폼 공통 부분(Phase 3 일부)** 까지 완료. 자동화 테스트 31개 통과. Windows 는 아직 한 번도 빌드하지 않았다.
+UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(Phase 1)**, **실제 산타모니카 Ocean Avenue 표시와 주행(Phase 2)**, **G29 입력의 플랫폼 공통 부분(Phase 3 일부)** 까지 완료. 자동화 테스트 32개 통과. Windows 는 아직 한 번도 빌드하지 않았다.
 
 - 저장소: https://github.com/joonwon-space/world-drive (main, 마지막 push `958c445`, 로컬과 동일)
 - 로컬 경로: `/Users/joonwonlee/Documents/sources-joonwon/world-drive`
@@ -16,7 +16,7 @@ UE 5.8 C++ 드라이빙 시뮬레이터. macOS 에서 **테스트 트랙 주행(
 cd /Users/joonwonlee/Documents/sources-joonwon/world-drive
 git pull
 ./Scripts/mac-build.sh        # 기대: Result: Succeeded
-./Scripts/mac-test.sh         # 기대: 31개 Success, EXIT CODE 0 (약 2~3분, 항상 오프라인 모드)
+./Scripts/mac-test.sh         # 기대: 32개 Success, EXIT CODE 0 (약 2~3분, 항상 오프라인 모드)
 ```
 
 저장소에 없고 이 Mac 에만 있는 것 (새 PC 면 다시 준비):
@@ -36,7 +36,7 @@ git pull
 | 월드 소스 자동 선택: 토큰 없음/잘못된 토큰 → 테스트 트랙, 정상 토큰 → 실제 지도 | `mac-world-source-check.sh`, `... invalid` |
 | Ocean Ave Google 3D Tiles 표시 + Cesium/Google 출처(왼쪽 아래) | `mac-capture.sh cesium` (Google 루트 요청 1회 소모) |
 | 보이지 않는 주행면 (OSM 도로 + USGS 3DEP 고도, Ocean Ave 35구간 3.4 km) + 데이터 출처(오른쪽 위) | `WorldDrive.Functional.Road.OceanAveSurfaceAndDrive` (300 m 주행), 캡처 |
-| R 리셋: 실제 지도 모드면 가장 가까운 도로 위로 | 코드 경로만, 사람 확인 안 함 |
+| R 리셋·시작 배치: 가장 가까운 도로의 진행 방향 오른쪽 차로 (분기점에서 일방통행 역주행 회피) | `Functional.Road.OceanAveSurfaceAndDrive` 리셋 검사, 사람 확인 안 함 |
 | 휠 보정·휠 입력 소스·연결 해제 시 키보드 폴백 | 가짜 휠 장치 테스트 (`WorldDrive.SteeringWheel.*`, `Functional.TestTrack.WheelDriveAndFallback`) |
 
 ## 4. 결정된 사항 (다시 묻지 말 것)
@@ -51,7 +51,7 @@ git pull
 ## 5. 다음 할 일 (우선순위 순)
 
 Mac 에서 바로 할 수 있는 것
-1. **차량을 오른쪽 차로에 배치** — 지금은 OSM 중심선(왕복 도로 한가운데, 중앙선 위)에 놓인다. 양방향 도로면 진행 방향 오른쪽으로 (차로 수/2 − 0.5) × 차로 폭만큼 옮긴다. `AWorldDriveGameMode::FindRoadResetTransform`, `ARoadSurfaceActor::FindNearestRoadPoint`.
+1. ~~차량을 오른쪽 차로에 배치~~ — 완료 (`ARoadSurfaceActor::FindRightLaneResetPoint`). 남은 것: 가장 오른쪽 차로가 우회전 전용인 구간(way 13463299, 397470298)은 직진 차로로 — `build_roads.py` 가 `turn:lanes` 를 JSON 에 넣어야 함.
 2. **교차 도로 추가** — 지금은 `name=Ocean Avenue` 만. `Scripts/Data/build_roads.py` 의 쿼리 범위를 넓히고 교차로 이음매를 확인한다.
 3. **Phase 4 차량 물리** — 가속 과다(0→100 km/h 약 3.5초), 타력 감속 과다(50→17 km/h / 2초). 원인 미확인. 물리 파라미터 데이터 에셋화, FFB 계산 함수(차량 상태 → 힘)와 단위 테스트, Telemetry.
 4. **`AccelerateAndBrake` 간헐 실패 추적** — 약 16회 중 2회, 액셀에 rpm 900 고정·차체가 천천히 가라앉음. 재현되면 샘플 로그의 `스로틀 x(Chaos y)` 로 입력 문제와 시뮬레이션 문제를 구분.
@@ -83,7 +83,9 @@ Mac 에서 바로 할 수 있는 것
 ## 7. 작업 방식 (사용자 선호)
 
 - 설명·문서는 한국어. 실행·테스트하지 않은 것은 완료로 표시하지 않고 "미검증"이라 적는다.
-- 코드를 바꾸면 `mac-build.sh` + `mac-test.sh`, 화면이 바뀌면 `mac-capture.sh`(필요 시 `cesium`) 후 커밋. 커밋은 로컬까지만, **push 는 사용자가 요청할 때**.
+- 코드를 바꾸면 `mac-build.sh` + `mac-test.sh`, 화면이 바뀌면 `mac-capture.sh`(필요 시 `cesium`) 후 커밋.
+- **커밋·push 는 묻지 않고 바로 한다** (사용자 결정 2026-12-22).
+- **작업 단위마다 GPT Astra 6.3 리뷰**: `codex exec -m gpt-6.3-astra -s read-only "<요청>" < /dev/null`. 지적은 반영하거나 한계로 문서화한다.
 - 유료·비용 발생 작업, 계정 생성, 다운로드는 먼저 설명하고 승인받는다. 비밀번호·인증 코드는 사용자가 직접 입력한다.
 - 커밋 메시지 끝: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 

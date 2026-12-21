@@ -20,6 +20,8 @@ bool ARoadSurfaceActor::Build(const FRoadNetwork& Network, const FGeoToUnreal& G
 	Centerlines.Reset();
 	WidthsCm.Reset();
 	OsmIds.Reset();
+	LaneCounts.Reset();
+	Oneways.Reset();
 
 	const FTransform ToLocal = GetActorTransform().Inverse();
 	int32 Section = 0;
@@ -52,6 +54,8 @@ bool ARoadSurfaceActor::Build(const FRoadNetwork& Network, const FGeoToUnreal& G
 		Centerlines.Add(World);
 		WidthsCm.Add(Road.WidthM * 100.0f);
 		OsmIds.Add(Road.OsmWayId);
+		LaneCounts.Add(Road.Lanes);
+		Oneways.Add(Road.bOneway);
 	}
 	if (Centerlines.IsEmpty())
 	{
@@ -62,12 +66,13 @@ bool ARoadSurfaceActor::Build(const FRoadNetwork& Network, const FGeoToUnreal& G
 	return true;
 }
 
-bool ARoadSurfaceActor::FindNearestRoadPoint(const FVector& WorldLocation, FTransform& OutTransform, float* OutDistanceCm) const
+bool ARoadSurfaceActor::FindNearestRoadPoint(const FVector& WorldLocation, FTransform& OutTransform, float* OutDistanceCm, int32* OutRoadIndex) const
 {
 	float Best = TNumericLimits<float>::Max();
 	bool bFound = false;
-	for (const TArray<FVector>& Line : Centerlines)
+	for (int32 r = 0; r < Centerlines.Num(); ++r)
 	{
+		const TArray<FVector>& Line = Centerlines[r];
 		for (int32 i = 0; i + 1 < Line.Num(); ++i)
 		{
 			const FVector P = FMath::ClosestPointOnSegment(WorldLocation, Line[i], Line[i + 1]);
@@ -78,6 +83,10 @@ bool ARoadSurfaceActor::FindNearestRoadPoint(const FVector& WorldLocation, FTran
 				const FVector Dir = (Line[i + 1] - Line[i]).GetSafeNormal2D();
 				OutTransform = FTransform(Dir.Rotation(), P);
 				bFound = true;
+				if (OutRoadIndex)
+				{
+					*OutRoadIndex = r;
+				}
 			}
 		}
 	}
@@ -86,4 +95,52 @@ bool ARoadSurfaceActor::FindNearestRoadPoint(const FVector& WorldLocation, FTran
 		*OutDistanceCm = Best;
 	}
 	return bFound;
+}
+
+bool ARoadSurfaceActor::FindRightLaneResetPoint(const FVector& WorldLocation, const FVector& PreferredForward, FTransform& OutTransform, int32* OutRoadIndex) const
+{
+	// 가장 가까운 도로를 고르되, 일방통행을 거꾸로 타게 되는 후보는 WrongWayPenaltyM 만큼 멀게 친다.
+	// 분기점처럼 양방향 도로와 일방통행 도로가 끝점을 공유할 때 차가 향한 방향으로 갈 수 있는 도로를 고르기 위함.
+	const FVector Preferred = PreferredForward.GetSafeNormal2D();
+	float BestScore = TNumericLimits<float>::Max();
+	int32 BestRoad = INDEX_NONE;
+	FVector BestPoint = FVector::ZeroVector, BestDir = FVector::ForwardVector;
+	for (int32 r = 0; r < Centerlines.Num(); ++r)
+	{
+		const TArray<FVector>& Line = Centerlines[r];
+		for (int32 i = 0; i + 1 < Line.Num(); ++i)
+		{
+			const FVector Dir = (Line[i + 1] - Line[i]).GetSafeNormal2D();
+			if (Dir.IsNearlyZero())
+			{
+				continue;
+			}
+			const FVector P = FMath::ClosestPointOnSegment(WorldLocation, Line[i], Line[i + 1]);
+			const bool bAgainstOneway = Oneways[r] && !Preferred.IsNearlyZero() && FVector::DotProduct(Dir, Preferred) < 0.0f;
+			const float Score = FVector::Dist(P, WorldLocation) + (bAgainstOneway ? WrongWayPenaltyM * 100.0f : 0.0f);
+			if (Score < BestScore)
+			{
+				BestScore = Score;
+				BestRoad = r;
+				BestPoint = P;
+				BestDir = Dir;
+			}
+		}
+	}
+	if (BestRoad == INDEX_NONE)
+	{
+		return false;
+	}
+	FVector Dir = BestDir;
+	if (!Oneways[BestRoad] && !Preferred.IsNearlyZero() && FVector::DotProduct(Dir, Preferred) < 0.0f)
+	{
+		Dir = -Dir; // 양방향 도로: 반대 방향 차로로
+	}
+	const float OffsetCm = RoadLane::RightmostLaneOffsetCm(WidthsCm[BestRoad], LaneCounts[BestRoad]);
+	OutTransform = FTransform(Dir.Rotation(), BestPoint + RoadLane::RightOf(Dir) * OffsetCm);
+	if (OutRoadIndex)
+	{
+		*OutRoadIndex = BestRoad;
+	}
+	return true;
 }

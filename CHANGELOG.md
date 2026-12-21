@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 변경 — 리셋 시 오른쪽 차로 배치 (2026-12-22)
+- `ARoadSurfaceActor::FindRightLaneResetPoint`: 가장 가까운 도로의 진행 방향 가장 오른쪽 차로 중심(오프셋 = 폭/2 − 차로 폭/2)에 놓는다. 양방향 도로는 차가 향한 방향에 가까운 쪽, 일방통행은 OSM 방향만
+- 분기점에서 일방통행을 거꾸로 타게 되는 도로는 10 m 먼 것으로 쳐서 갈 수 있는 도로 우선 (GPT Astra 6.3 리뷰 지적 반영)
+- `RoadLane::RightmostLaneOffsetCm`, `RoadLane::RightOf`. 게임 시작 배치·R 리셋 모두 적용
+- 테스트 1개 추가 (총 32개): Road.RightLaneOffset. Functional.Road.OceanAveSurfaceAndDrive 에 지리 방향(북행=동쪽) 검사 61건, 일방통행 17건, 분기점 4건 추가
+- 한계: 가장 오른쪽 차로가 우회전 전용일 수 있음(turn:lanes 미반영), 폭은 차로 수 × 3.5 m 추정, 주차 차로 미반영
+
 ### 추가 — Phase 2 주행용 도로 (2026-12-21)
 - 도로 데이터 결정: OSM(ODbL) 도로 중심선 + USGS 3DEP 고도. GPT Astra 6.3 과 논의, 라이선스 원문 확인
 - `Scripts/Data/build_roads.py`, `Data/Roads/` (OSM 원본·고도 캐시, ODbL 고지), `Content/WorldData/Roads/ocean_ave_roads.json`

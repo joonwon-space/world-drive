@@ -85,4 +85,23 @@ bool FRoadRibbonTest::RunTest(const FString&)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadRightLaneOffsetTest, "WorldDrive.Road.RightLaneOffset", RoadTestFlags)
+bool FRoadRightLaneOffsetTest::RunTest(const FString&)
+{
+	TestEqual(TEXT("1차로는 중심선"), RoadLane::RightmostLaneOffsetCm(350.0f, 1), 0.0f);
+	TestEqual(TEXT("차로 수 미상(0)은 중심선"), RoadLane::RightmostLaneOffsetCm(700.0f, 0), 0.0f);
+	TestEqual(TEXT("폭 0 은 중심선"), RoadLane::RightmostLaneOffsetCm(0.0f, 2), 0.0f);
+	TestEqual(TEXT("2차로 7 m → 1.75 m"), RoadLane::RightmostLaneOffsetCm(700.0f, 2), 175.0f, 0.01f);
+	TestEqual(TEXT("4차로 14 m → 5.25 m"), RoadLane::RightmostLaneOffsetCm(1400.0f, 4), 525.0f, 0.01f);
+	TestEqual(TEXT("5차로 17.5 m → 7 m"), RoadLane::RightmostLaneOffsetCm(1750.0f, 5), 700.0f, 0.01f);
+	// 오른쪽 차로 중심 + 반 차로 = 도로 가장자리 (도로 밖으로 나가지 않음)
+	TestEqual(TEXT("6차로: 오프셋 + 반 차로 = 반폭"), RoadLane::RightmostLaneOffsetCm(2100.0f, 6) + 2100.0f / 6 * 0.5f, 1050.0f, 0.01f);
+
+	// Unreal 은 X 앞, Y 오른쪽: +X 로 가면 오른쪽은 +Y, +Y 로 가면 오른쪽은 -X
+	TestTrue(TEXT("+X 진행의 오른쪽 = +Y"), RoadLane::RightOf(FVector(1, 0, 0)).Equals(FVector(0, 1, 0)));
+	TestTrue(TEXT("+Y 진행의 오른쪽 = -X"), RoadLane::RightOf(FVector(0, 1, 0)).Equals(FVector(-1, 0, 0)));
+	TestTrue(TEXT("FRotator 오른쪽 벡터와 일치"), RoadLane::RightOf(FRotator(0, 37, 0).Vector()).Equals(FRotationMatrix(FRotator(0, 37, 0)).GetUnitAxis(EAxis::Y), 1e-4f));
+	return true;
+}
+
 #endif

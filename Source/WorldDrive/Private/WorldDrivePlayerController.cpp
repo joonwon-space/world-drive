@@ -180,10 +180,10 @@ void AWorldDrivePlayerController::OnResetVehicle()
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ResetVehicle"));
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
-		// 실제 지도 모드: 가장 가까운 도로 위로. 그 외: 제자리에서 바로 세우기.
+		// 실제 지도 모드: 가장 가까운 도로의 오른쪽 차로로 (지금 향한 방향에 가까운 쪽). 그 외: 제자리에서 바로 세우기.
 		FTransform OnRoad;
 		const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
-		if (Gm && Gm->FindRoadResetTransform(Vehicle->GetActorLocation(), OnRoad))
+		if (Gm && Gm->FindRoadResetTransform(Vehicle->GetActorLocation(), Vehicle->GetActorForwardVector(), OnRoad))
 		{
 			Vehicle->ResetVehicleTo(OnRoad);
 		}

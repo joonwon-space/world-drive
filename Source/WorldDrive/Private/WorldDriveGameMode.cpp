@@ -126,7 +126,7 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	{
 		APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
 		FTransform OnRoad;
-		if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(Pawn); Vehicle && FindRoadResetTransform(FVector::ZeroVector, OnRoad))
+		if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(Pawn); Vehicle && FindRoadResetTransform(FVector::ZeroVector, Vehicle->GetActorForwardVector(), OnRoad))
 		{
 			Vehicle->ResetVehicleTo(OnRoad);
 		}
@@ -134,9 +134,9 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	return true;
 }
 
-bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, FTransform& OutTransform) const
+bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, const FVector& PreferredForward, FTransform& OutTransform) const
 {
-	if (!RoadSurface || !RoadSurface->FindNearestRoadPoint(From, OutTransform))
+	if (!RoadSurface || !RoadSurface->FindRightLaneResetPoint(From, PreferredForward, OutTransform))
 	{
 		return false;
 	}

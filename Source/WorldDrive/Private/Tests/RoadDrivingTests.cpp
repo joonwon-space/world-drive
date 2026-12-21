@@ -87,6 +87,122 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 	// 교차로·나란한 차로에서는 옆 도로에 맞을 수 있어 일부만 허용
 	TestTrue(TEXT("도로 밖은 대부분 비어 있음"), OffRoadHits < Road->GetRoadCount() / 2);
 
+	// 1-2) 오른쪽 차로 리셋 위치: 실제 지리 방향(동쪽)으로 확인한다 (미국 우측 통행).
+	{
+		// 동·북 방향을 지오레퍼런스 변환으로 직접 구한다 (RightOf 의 좌표계 가정과 독립적인 확인).
+		FVector O, E1, N1;
+		const FVector Probe(-118.4957, 34.0120, 0.0);
+		TestTrue(TEXT("동·북 방향 계산"), Geo->GeoToUnreal(Probe, O) && Geo->GeoToUnreal(Probe + FVector(0.001, 0, 0), E1) && Geo->GeoToUnreal(Probe + FVector(0, 0.001, 0), N1));
+		const FVector East = (E1 - O).GetSafeNormal2D();
+		const FVector North = (N1 - O).GetSafeNormal2D();
+		TestTrue(TEXT("북쪽에서 보면 동쪽이 오른쪽 (RightOf 와 지도 일치)"), RoadLane::RightOf(North).Equals(East, 0.01f));
+		// 선택된 도로 기준 불변식: 일방통행이면 반환 방향이 그 도로의 OSM 방향과 같고, 양방향이면 OSM 방향 또는 반대.
+		// 반환 방향이 아니라 선택된 도로 자체의 선분 방향으로 판단한다. 반환값: 선택된 도로의 OSM 방향.
+		auto CheckChosen = [this, &Road](const FVector& From, const FTransform& T, int32 Chosen, const TCHAR* What) -> FVector
+		{
+			if (!TestTrue(*FString::Printf(TEXT("%s: 도로 선택됨"), What), Chosen >= 0 && Chosen < Road->GetRoadCount()))
+			{
+				return FVector::ZeroVector;
+			}
+			const TArray<FVector>& C = Road->GetCenterline(Chosen);
+			float Best = TNumericLimits<float>::Max();
+			FVector WayDir = FVector::ZeroVector;
+			for (int32 k = 0; k + 1 < C.Num(); ++k)
+			{
+				const float D = FVector::Dist(FMath::ClosestPointOnSegment(From, C[k], C[k + 1]), From);
+				if (D < Best) { Best = D; WayDir = (C[k + 1] - C[k]).GetSafeNormal2D(); }
+			}
+			const float Dot = FVector::DotProduct(T.GetRotation().GetForwardVector().GetSafeNormal2D(), WayDir);
+			TestTrue(*FString::Printf(TEXT("%s: 선택된 way %lld 방향 (일방 %d)"), What, Road->GetOsmWayId(Chosen), Road->IsOneway(Chosen)),
+				Road->IsOneway(Chosen) ? Dot > 0.99f : FMath::Abs(Dot) > 0.99f);
+			TestTrue(*FString::Printf(TEXT("%s: 선택된 도로까지 10 m 이내"), What), Best <= 1000.0f + 1.0f);
+			return WayDir;
+		};
+
+		int32 Checked = 0, OnewayChecked = 0, Rerouted = 0;
+		for (int32 r = 0; r < Road->GetRoadCount(); ++r)
+		{
+			const TArray<FVector>& L = Road->GetCenterline(r);
+			const int32 i = L.Num() / 2 - 1;
+			const FVector Dir = (L[i + 1] - L[i]).GetSafeNormal2D();
+			const FVector Mid = (L[i] + L[i + 1]) * 0.5;
+			const float Expected = RoadLane::RightmostLaneOffsetCm(Road->GetRoadWidthCm(r), Road->GetLaneCount(r));
+			for (const FVector& Pref : { Dir, -Dir })
+			{
+				FTransform T;
+				int32 Chosen = INDEX_NONE;
+				if (!Road->FindRightLaneResetPoint(Mid, Pref, T, &Chosen))
+				{
+					AddError(TEXT("리셋 위치 없음"));
+					continue;
+				}
+				CheckChosen(Mid, T, Chosen, TEXT("중간점"));
+				if (Chosen != r)
+				{
+					// 일방통행을 거꾸로 요청했고 10 m 안에 갈 수 있는 다른 도로가 있으면 그쪽을 고른다.
+					TestTrue(*FString::Printf(TEXT("way %lld: 다른 도로를 고른 건 일방통행 역방향일 때만"), Road->GetOsmWayId(r)), Road->IsOneway(r) && Pref.Equals(-Dir));
+					TestTrue(*FString::Printf(TEXT("way %lld: 다른 도로로 요청 방향 주행 가능"), Road->GetOsmWayId(r)),
+						FVector::DotProduct(T.GetRotation().GetForwardVector().GetSafeNormal2D(), Pref) > 0.0f);
+					++Rerouted;
+					continue;
+				}
+				const FVector Fwd = T.GetRotation().GetForwardVector().GetSafeNormal2D();
+				const FVector Delta = T.GetLocation() - Mid;
+				const bool bShouldFlip = !Road->IsOneway(r) && Pref.Equals(-Dir);
+				TestTrue(*FString::Printf(TEXT("way %lld 방향 (반대 요청, 일방 %d)"), Road->GetOsmWayId(r), Road->IsOneway(r)),
+					FVector::DotProduct(Fwd, bShouldFlip ? -Dir : Dir) > 0.99f);
+				TestEqual(*FString::Printf(TEXT("way %lld 오프셋 거리"), Road->GetOsmWayId(r)), static_cast<float>(Delta.Size2D()), Expected, 2.0f);
+				if (Expected > 1.0f)
+				{
+					TestTrue(*FString::Printf(TEXT("way %lld 진행 방향 오른쪽"), Road->GetOsmWayId(r)), FVector::DotProduct(Delta.GetSafeNormal2D(), RoadLane::RightOf(Fwd)) > 0.99f);
+					// 지리 확인: 북쪽으로 가는 차는 중심선 동쪽, 남쪽으로 가는 차는 서쪽에 있어야 한다.
+					const float NorthComponent = FVector::DotProduct(Fwd, North);
+					if (FMath::Abs(NorthComponent) > 0.7f)
+					{
+						TestTrue(*FString::Printf(TEXT("way %lld 북행=동쪽/남행=서쪽"), Road->GetOsmWayId(r)),
+							FVector::DotProduct(Delta, East) * NorthComponent > 0.0f);
+						++Checked;
+					}
+				}
+				FHitResult Hit;
+				TestTrue(*FString::Printf(TEXT("way %lld 리셋 위치가 주행면 위"), Road->GetOsmWayId(r)),
+					Surface->LineTraceComponent(Hit, T.GetLocation() + FVector(0, 0, 300), T.GetLocation() - FVector(0, 0, 300), FCollisionQueryParams(NAME_None, true)));
+				OnewayChecked += Road->IsOneway(r) ? 1 : 0;
+			}
+		}
+		// 분기점: 일방통행과 양방향 도로가 끝점을 공유하는 곳에서, 일방통행 역방향을 향하면 양방향 도로를 골라야 한다.
+		int32 Junctions = 0;
+		for (int32 a = 0; a < Road->GetRoadCount(); ++a)
+		{
+			if (!Road->IsOneway(a)) { continue; }
+			const TArray<FVector>& A = Road->GetCenterline(a);
+			for (int32 b = 0; b < Road->GetRoadCount(); ++b)
+			{
+				if (Road->IsOneway(b)) { continue; }
+				const TArray<FVector>& B = Road->GetCenterline(b);
+				for (const int32 ai : { 0, A.Num() - 1 })
+				{
+					if (FVector::Dist(A[ai], B[0]) > 100.0f && FVector::Dist(A[ai], B.Last()) > 100.0f) { continue; }
+					const FVector OnewayDir = ai == 0 ? (A[1] - A[0]).GetSafeNormal2D() : (A[ai] - A[ai - 1]).GetSafeNormal2D();
+					FTransform T;
+					int32 Chosen = INDEX_NONE;
+					Road->FindRightLaneResetPoint(A[ai], -OnewayDir, T, &Chosen);
+					++Junctions;
+					const FVector WayDir = CheckChosen(A[ai], T, Chosen, TEXT("분기점"));
+					// 선택된 도로 자체가 일방통행이면 그 OSM 방향이 요청 방향(-OnewayDir)과 같은 쪽이어야 한다.
+					TestTrue(*FString::Printf(TEXT("분기점 way %lld/%lld: 일방통행을 거꾸로 고르지 않음"), Road->GetOsmWayId(a), Road->GetOsmWayId(b)),
+						Chosen >= 0 && !(Road->IsOneway(Chosen) && FVector::DotProduct(WayDir, -OnewayDir) < 0.0f));
+				}
+			}
+		}
+		Log(*this, FString::Printf(TEXT("분기점 검사 %d건"), Junctions));
+		TestTrue(TEXT("분기점 검사 있음 (way 384964939 등)"), Junctions > 0);
+
+		Log(*this, FString::Printf(TEXT("오른쪽 차로 리셋: 남북 방향 지리 확인 %d건, 일방통행 확인 %d건, 역방향 요청 시 다른 도로 %d건"), Checked, OnewayChecked, Rerouted));
+		TestTrue(TEXT("남북 방향 지리 확인 10건 이상"), Checked >= 10);
+		TestTrue(TEXT("일방통행 확인 있음"), OnewayChecked > 0);
+	}
+
 	// 2) 주행: 가장 긴 도로(Ocean Ave 북쪽 구간)를 키보드식 입력으로 약 300 m 달린다.
 	int32 Longest = 0;
 	for (int32 r = 1; r < Road->GetRoadCount(); ++r)

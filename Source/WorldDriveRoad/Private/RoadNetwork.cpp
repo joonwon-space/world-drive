@@ -87,6 +87,16 @@ bool FRoadNetwork::LoadFromString(const FString& Json, FRoadNetwork& Out, FStrin
 	return true;
 }
 
+float RoadLane::RightmostLaneOffsetCm(float RoadWidthCm, int32 Lanes)
+{
+	if (Lanes <= 1 || RoadWidthCm <= 0.0f)
+	{
+		return 0.0f;
+	}
+	const float LaneWidthCm = RoadWidthCm / Lanes;
+	return RoadWidthCm * 0.5f - LaneWidthCm * 0.5f;
+}
+
 bool RoadMesh::BuildRibbon(const TArray<FVector>& Centerline, float WidthCm,
 	TArray<FVector>& OutVertices, TArray<int32>& OutTriangles, TArray<FVector>& OutNormals, float EndExtensionCm)
 {
