@@ -1,0 +1,25 @@
+# Unreal 생성물
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+Build/
+.vs/
+.vscode/
+.idea/
+*.xcworkspace
+*.xcodeproj
+*.sln
+*.code-workspace
+Plugins/*/Binaries/
+Plugins/*/Intermediate/
+
+# 외부 SDK (라이선스상 커밋 금지) - 각자 로컬에 설치
+Source/ThirdParty/LogitechSteeringWheelSDK/
+
+# 비밀 값 (API 키 등)
+Config/Secrets*.ini
+*.env
+.env*
+
+.DS_Store

@@ -1,0 +1,91 @@
+# ROADMAP — WORLD DRIVE
+
+표기: ✅ 검증 완료(검증 방법 명시) · ⏳ 진행 중/미검증 · ⬜ 시작 전
+
+**규칙**: 완료 조건의 모든 항목이 실제로 실행·확인되어야 Phase 를 완료로 표시한다.
+
+---
+
+## Phase 0 — 개발 환경 및 Windows 빌드 구축 (⏳ 진행 중)
+
+**목표**: Mac 에서 개발하고 Windows 에서 빌드·실행할 수 있는 기반.
+
+완료 조건
+- [x] Mac 개발 환경 확인 (UE 5.8.4, Xcode 27.3) — `Build.sh` 실행으로 확인
+- [x] UE 5.8 C++ 프로젝트가 macOS 에서 컴파일 — `./Scripts/mac-build.sh` 성공
+- [x] 자동화 테스트 실행 체계 — `./Scripts/mac-test.sh` 5/5 통과
+- [x] Git + LFS 규칙(.gitattributes, .gitignore)
+- [x] 아키텍처·로드맵·개발 문서
+- [ ] **Windows 11 PC 에서 clone → 에디터 컴파일 성공** (Windows 미검증)
+- [ ] **Windows 에서 자동화 테스트 통과** (Windows 미검증)
+- [ ] Windows 에서 에디터 실행 확인
+- [ ] GitHub 원격에 push (사용자 승인 대기)
+
+테스트 항목
+- macOS: `mac-build.sh` 성공, `mac-test.sh` 종료 코드 0
+- Windows: `Scripts\win-build.bat` 성공, `Scripts\win-test.bat` 에서 5개 테스트 Success
+- Windows: G29 미연결 상태에서 에디터 실행 시 로그에 휠 백엔드 `None` (Phase 1 맵이 생긴 뒤 PIE 로 확인)
+
+## Phase 1 — 테스트 트랙 및 키보드 차량 주행 (⬜)
+
+완료 조건
+- 평지 + 곡선 + 경사로가 있는 테스트 트랙 맵 (API 키 불필요)
+- Chaos Vehicles 기반 4륜 차량 1대 (엔진 기본 에셋 또는 자체 제작 메시, 라이선스 확인된 것만)
+- 키보드 입력이 `IVehicleInputSource` → `IVehicleControllable` 경로로 차량을 움직임
+- 추적 카메라, 운전석 카메라 전환
+- 속도·기어 HUD (UMG)
+- Windows 패키지 빌드(`win-package.bat`) 실행 가능
+
+테스트 항목
+- 자동화: 키보드 소스가 키 입력 없을 때 0, 동시 입력 시 규약 범위 유지
+- 자동화(Functional Test): 차량이 Throttle 1.0 으로 N초 후 전진 속도 > 0, Brake 로 정지
+- 수동: Mac PIE, Windows 패키지에서 트랙 한 바퀴 주행
+
+## Phase 2 — LA 산타모니카 실제 지도 연동 (⬜)
+
+완료 조건
+- Cesium for Unreal (5.8 지원 버전) 설치, 지오레퍼런스를 Ocean Avenue 부근에 설정
+- Google Photorealistic 3D Tiles 표시(ion 또는 직접 키, 비용 승인 후), 출처 표시 화면 노출
+- 키가 없으면 테스트 트랙으로 자동 대체되고 오류 없이 실행
+- Ocean Avenue 구간 주행용 도로·충돌을 라이선스 확인된 데이터로 생성 (Google 데이터 미사용)
+- 도로가 3D 타일 표면과 시각적으로 크게 어긋나지 않음(허용 오차는 Phase 2 시작 시 정의)
+
+테스트 항목
+- 키 없음/잘못된 키/정상 키 세 경우 실행
+- 출처 표시가 항상 보이는지 스크린샷 확인
+- 도로 이탈 없이 Ocean Avenue 지정 구간 주행
+
+## Phase 3 — Logitech G29 입력 지원 (⬜)
+
+완료 조건
+- Windows 에서 G29 조향·3페달·버튼 입력이 `IVehicleInputSource` 로 들어옴
+- 백엔드 선택: Logitech SDK vs GameInputWindows vs RawInput(Deprecated) 실측 비교 후 결정, 근거 기록
+- 캘리브레이션(중앙, 회전각 900°, 페달 범위) 저장
+- 실행 중 연결/해제 시 키보드로 자동 폴백, 재연결 시 복귀
+- macOS 빌드 영향 없음
+
+테스트 항목
+- 자동화: 원시값 → 정규화 매핑(기존 테스트 확장), 연결 해제 폴백
+- 수동(G29 실기기): 각 축 끝값, 페달 반전 여부, 핫플러그
+
+## Phase 4 — 포스 피드백 및 차량 물리 고도화 (⬜)
+
+완료 조건
+- 속도 의존 센터링, 노면 진동, 충돌 충격 FFB
+- FFB 강도 설정, 장치 없을 때 FFB 비활성
+- 차량 물리 파라미터(타이어, 서스펜션, 기어비) 데이터 에셋화
+- Telemetry: 속도/조향/페달/FFB 출력 기록·그래프
+
+테스트 항목
+- 자동화: FFB 계산 함수(차량 상태 → 힘) 단위 테스트
+- 수동: G29 로 저속/고속 조향감 비교
+
+## Phase 5 — LA 오픈월드 확장 (⬜)
+산타모니카 → 인접 지역 도로망 확장, 내비게이션, 기본 교통, 날씨·시간대, 오디오.
+완료 조건·테스트는 Phase 4 종료 시 구체화.
+
+## Phase 6 — 미션 및 게임 콘텐츠 (⬜)
+드라이브 루트, 체크포인트, 저장/불러오기, 설정 UI.
+
+## Phase 7 — 세계 도시, VR, 멀티플레이 확장 (⬜)
+도시 추가 파이프라인, VR(OpenXR), 멀티플레이. 각 항목은 별도 타당성 검토 후 착수.
