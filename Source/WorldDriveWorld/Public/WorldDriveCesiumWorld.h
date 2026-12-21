@@ -8,6 +8,17 @@
 /** Cesium ion 의 Google Photorealistic 3D Tiles 자산 ID (Cesium for Unreal 소스 GoogleTilesTestSetup.cpp 와 동일) */
 constexpr int64 WorldDriveGoogleTilesIonAssetId = 2275207;
 
+/** 타일셋 로드 실패의 종류. HTTP 상태 코드로 구분한다 (Cesium: 응답이 없으면 0). */
+enum class EWorldDriveLoadFailureKind : uint8
+{
+	/** 서버가 자격을 거부 (401, 403) — 토큰 문제 */
+	AuthRejected,
+	/** 응답 자체가 없음 (0) — 네트워크 연결 문제 */
+	ConnectionFailed,
+	/** 그 밖의 응답 (404, 5xx 등) */
+	Other,
+};
+
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldDriveCesiumLoadFailed, int32 /*HttpStatusCode*/, const FString& /*Message*/);
 
 /**
@@ -32,6 +43,19 @@ public:
 	/** 문자열 안의 access_token=…, key=… 값을 *** 로 가린다. */
 	static FString RedactSecrets(const FString& Text);
 
+	static EWorldDriveLoadFailureKind ClassifyLoadFailure(int32 HttpStatusCode);
+	static const TCHAR* ToString(EWorldDriveLoadFailureKind Kind);
+	/** 사용자·로그용 실패 설명 (비밀 값 미포함). 종류에 따라 확인할 것이 다르다. */
+	static FString DescribeLoadFailure(int32 HttpStatusCode);
+
+	/**
+	 * 타일셋 로드 실패 한 건을 처리한다: 메시지의 토큰을 가리고, 상태를 저장하고, OnLoadFailed 를 알린다.
+	 * **첫 실패만** 저장·방송한다 (타일마다 실패가 이어져도 대체 흐름은 한 번만 시작돼야 한다).
+	 * 실제 Cesium 콜백과 테스트의 합성 실패 이벤트가 같은 경로를 탄다. 네트워크를 쓰지 않는다.
+	 * 처리했으면(첫 실패) true.
+	 */
+	bool ReportLoadFailure(int32 HttpStatusCode, const FString& RawMessage);
+
 	/** 지오레퍼런스만 만든다(네트워크 사용 없음). */
 	bool SpawnGeoreference(const FGeoOrigin& Origin, FString& OutError);
 
@@ -47,6 +71,7 @@ public:
 	float GetTilesetLoadProgress() const;
 	bool HasLoadFailed() const { return bLoadFailed; }
 	int32 GetLastFailureHttpStatus() const { return LastFailureHttpStatus; }
+	EWorldDriveLoadFailureKind GetLastFailureKind() const { return ClassifyLoadFailure(LastFailureHttpStatus); }
 	const FString& GetLastFailureMessage() const { return LastFailureMessage; }
 
 	FOnWorldDriveCesiumLoadFailed OnLoadFailed;

@@ -22,9 +22,11 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	Super::InitGame(MapName, Options, ErrorMessage);
 
 	const bool bForceOffline = UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
-	Credentials = FMapServiceCredentials::Load();
-	Decision = WorldSourceSelection::Choose(Credentials, WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium(),
-		bForceOffline ? EWorldSourcePreference::ForceOfflineTestTrack : EWorldSourcePreference::Auto);
+	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
+	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline,
+		WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium(),
+		[]() { return FMapServiceCredentials::Load(); });
+	FWorldSourceDecision& Decision = Startup.Decision;
 
 	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
 	if (bForceOffline && !FallbackHttp.IsEmpty())
@@ -45,7 +47,7 @@ AActor* AWorldDriveGameMode::ChoosePlayerStart_Implementation(AController* Playe
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
-	if (Decision.Source == EWorldSource::CesiumIonGoogleTiles)
+	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
 	{
 		// 지오레퍼런스 원점(=지면 높이 근사)에서 Ocean Ave 방향으로 놓는다.
 		const FGeoOrigin& Origin = WorldDriveGeo::OceanAvenueOrigin();
@@ -70,11 +72,9 @@ void AWorldDriveGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
-	UE_LOG(LogWorldDrive, Display, TEXT("월드 소스=%s (%s) / ion 토큰 %s / Google 키 %s"),
-		WorldSourceSelection::ToString(Decision.Source), *Decision.Reason,
-		*FMapServiceCredentials::Mask(Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Credentials.GoogleMapsApiKey));
+	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
 
-	if (Decision.Source == EWorldSource::CesiumIonGoogleTiles)
+	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
 	{
 		FString Error;
 		if (!StartCesiumWorld(Error))
@@ -100,10 +100,10 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	}
 	CesiumWorld->OnLoadFailed.AddWeakLambda(this, [this](int32 HttpStatus, const FString&)
 	{
-		FallBackToOffline(FString::Printf(TEXT("Google 3D Tiles 로드 실패 (HTTP %d). 토큰이 올바른지, 네트워크가 연결됐는지 확인하세요."), HttpStatus), HttpStatus);
+		FallBackToOffline(AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus), HttpStatus);
 	});
 	if (!CesiumWorld->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), OutError)
-		|| !CesiumWorld->SpawnGoogleTiles(Credentials.CesiumIonToken, OutError))
+		|| !CesiumWorld->SpawnGoogleTiles(Startup.Credentials.CesiumIonToken, OutError))
 	{
 		return false;
 	}

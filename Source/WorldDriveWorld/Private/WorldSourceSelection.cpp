@@ -5,11 +5,14 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include <atomic>
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, WorldDriveWorld);
 
 namespace
 {
+	std::atomic<int32> GCredentialLoadCalls{ 0 };
+
 	const TCHAR* SecretsSection = TEXT("WorldDrive.Secrets");
 
 	FString ReadIniValue(const FString& IniText, const FString& Key)
@@ -62,8 +65,14 @@ FMapServiceCredentials FMapServiceCredentials::Resolve(const FString& EnvCesium,
 	return Out;
 }
 
+int32 FMapServiceCredentials::GetLoadCallCount()
+{
+	return GCredentialLoadCalls.load();
+}
+
 FMapServiceCredentials FMapServiceCredentials::Load()
 {
+	++GCredentialLoadCalls;
 	FString IniText;
 	const FString SecretsPath = FPaths::ProjectConfigDir() / TEXT("Secrets.ini");
 	if (FPaths::FileExists(SecretsPath))
@@ -127,4 +136,33 @@ FWorldSourceDecision WorldSourceSelection::Choose(const FMapServiceCredentials& 
 	}
 	D.Reason = TEXT("Cesium ion 토큰과 Google API 키가 모두 없어 오프라인 테스트 트랙을 사용합니다.");
 	return D;
+}
+
+FWorldSourceStartup WorldSourceSelection::DecideAtStartup(bool bForceOffline, bool bCesiumPluginAvailable,
+	TFunctionRef<FMapServiceCredentials()> LoadCredentials)
+{
+	FWorldSourceStartup Out;
+	Out.bForcedOffline = bForceOffline;
+	if (bForceOffline)
+	{
+		// 자격을 읽기 전에 갈라진다: 강제 오프라인 실행(기본 자동화 테스트 포함)은 환경변수·Secrets.ini 를 건드리지 않는다.
+		Out.Decision = Choose(FMapServiceCredentials(), bCesiumPluginAvailable, EWorldSourcePreference::ForceOfflineTestTrack);
+		return Out;
+	}
+	Out.Credentials = LoadCredentials();
+	Out.bCredentialsLoaded = true;
+	Out.Decision = Choose(Out.Credentials, bCesiumPluginAvailable, EWorldSourcePreference::Auto);
+	return Out;
+}
+
+FString WorldSourceSelection::DescribeForLog(const FWorldSourceStartup& Startup)
+{
+	if (!Startup.bCredentialsLoaded)
+	{
+		return FString::Printf(TEXT("월드 소스=%s (%s) / 자격 증명: 읽지 않음"),
+			ToString(Startup.Decision.Source), *Startup.Decision.Reason);
+	}
+	return FString::Printf(TEXT("월드 소스=%s (%s) / ion 토큰 %s / Google 키 %s"),
+		ToString(Startup.Decision.Source), *Startup.Decision.Reason,
+		*FMapServiceCredentials::Mask(Startup.Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Startup.Credentials.GoogleMapsApiKey));
 }

@@ -22,6 +22,9 @@ struct WORLDDRIVEWORLD_API FMapServiceCredentials
 	 */
 	static FMapServiceCredentials Load();
 
+	/** 이 프로세스에서 Load() 가 불린 횟수. 강제 오프라인 실행이 자격을 읽지 않았음을 확인하는 호출 감시용. */
+	static int32 GetLoadCallCount();
+
 	/** 테스트용: 환경변수 값과 ini 내용(문자열)을 직접 넘겨 같은 규칙으로 해석한다. */
 	static FMapServiceCredentials Resolve(const FString& EnvCesium, const FString& EnvGoogle, const FString& SecretsIniText);
 };
@@ -52,8 +55,31 @@ struct WORLDDRIVEWORLD_API FWorldSourceDecision
 	FString Reason;
 };
 
+/** 게임 시작 시 월드 소스 결정 결과. 강제 오프라인이면 자격을 읽지 않으므로 Credentials 는 비어 있고 bCredentialsLoaded 가 false 다. */
+struct WORLDDRIVEWORLD_API FWorldSourceStartup
+{
+	FWorldSourceDecision Decision;
+	FMapServiceCredentials Credentials;
+	bool bForcedOffline = false;
+	bool bCredentialsLoaded = false;
+};
+
 namespace WorldSourceSelection
 {
+	/**
+	 * 게임 시작 시 결정. **강제 오프라인이면 LoadCredentials 를 호출하지 않는다** (환경변수·Secrets.ini 에 손대지 않음).
+	 * 그 외에는 LoadCredentials 를 정확히 한 번 호출하고 Choose(Auto) 와 같은 규칙으로 고른다.
+	 * LoadCredentials 는 주입 가능하다 (실행 시 FMapServiceCredentials::Load, 테스트는 대역).
+	 */
+	WORLDDRIVEWORLD_API FWorldSourceStartup DecideAtStartup(bool bForceOffline, bool bCesiumPluginAvailable,
+		TFunctionRef<FMapServiceCredentials()> LoadCredentials);
+
+	/**
+	 * 시작 로그 한 줄. 자격을 읽지 않은 실행에서는 자격에 관한 어떤 조각(앞뒤 글자·길이·있음/없음)도 넣지 않는다.
+	 * 읽은 실행에서는 FMapServiceCredentials::Mask 로 가린 값만 넣는다.
+	 */
+	WORLDDRIVEWORLD_API FString DescribeForLog(const FWorldSourceStartup& Startup);
+
 	/**
 	 * 어떤 월드 소스를 쓸지 결정한다. 순수 함수 (테스트 가능).
 	 * Cesium 플러그인이 없거나 필요한 자격 증명이 없으면 항상 OfflineTestTrack 으로 떨어지며, 이유를 남긴다.

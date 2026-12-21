@@ -32,6 +32,60 @@ FString AWorldDriveCesiumWorld::RedactSecrets(const FString& Text)
 	return Out;
 }
 
+EWorldDriveLoadFailureKind AWorldDriveCesiumWorld::ClassifyLoadFailure(int32 HttpStatusCode)
+{
+	if (HttpStatusCode == 401 || HttpStatusCode == 403)
+	{
+		return EWorldDriveLoadFailureKind::AuthRejected;
+	}
+	if (HttpStatusCode <= 0)
+	{
+		return EWorldDriveLoadFailureKind::ConnectionFailed;
+	}
+	return EWorldDriveLoadFailureKind::Other;
+}
+
+const TCHAR* AWorldDriveCesiumWorld::ToString(EWorldDriveLoadFailureKind Kind)
+{
+	switch (Kind)
+	{
+	case EWorldDriveLoadFailureKind::AuthRejected: return TEXT("AuthRejected");
+	case EWorldDriveLoadFailureKind::ConnectionFailed: return TEXT("ConnectionFailed");
+	default: return TEXT("Other");
+	}
+}
+
+FString AWorldDriveCesiumWorld::DescribeLoadFailure(int32 HttpStatusCode)
+{
+	switch (ClassifyLoadFailure(HttpStatusCode))
+	{
+	case EWorldDriveLoadFailureKind::AuthRejected:
+		return FString::Printf(TEXT("Google 3D Tiles 로드 실패: 서버가 토큰을 거부했습니다 (HTTP %d). 토큰이 올바른지 확인하세요."), HttpStatusCode);
+	case EWorldDriveLoadFailureKind::ConnectionFailed:
+		return TEXT("Google 3D Tiles 로드 실패: 서버 응답이 없습니다. 네트워크 연결을 확인하세요.");
+	default:
+		return FString::Printf(TEXT("Google 3D Tiles 로드 실패 (HTTP %d). 서비스 상태와 자산 설정을 확인하세요."), HttpStatusCode);
+	}
+}
+
+bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FString& RawMessage)
+{
+	if (bLoadFailed)
+	{
+		// 이미 알린 뒤의 실패(타일별 후속 오류)는 다시 방송하지 않는다.
+		UE_LOG(LogWorldDrive, Verbose, TEXT("Google 3D Tiles 추가 로드 실패 (HTTP %d) — 이미 처리됨"), HttpStatusCode);
+		return false;
+	}
+	bLoadFailed = true;
+	LastFailureHttpStatus = HttpStatusCode;
+	// Cesium 메시지 URL 에 토큰이 들어 있으므로 가린 뒤에만 저장·기록한다.
+	LastFailureMessage = RedactSecrets(RawMessage);
+	UE_LOG(LogWorldDrive, Warning, TEXT("Google 3D Tiles 로드 실패 (HTTP %d, %s): %s"),
+		HttpStatusCode, ToString(ClassifyLoadFailure(HttpStatusCode)), *LastFailureMessage);
+	OnLoadFailed.Broadcast(HttpStatusCode, LastFailureMessage);
+	return true;
+}
+
 bool AWorldDriveCesiumWorld::IsCompiledWithCesium()
 {
 	return WITH_CESIUM != 0;
@@ -117,12 +171,7 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 			{
 				return;
 			}
-			Self->bLoadFailed = true;
-			Self->LastFailureHttpStatus = Details.HttpStatusCode;
-			// Cesium 메시지 URL 에 토큰이 들어 있으므로 가린 뒤에만 저장·기록한다.
-			Self->LastFailureMessage = RedactSecrets(Details.Message);
-			UE_LOG(LogWorldDrive, Warning, TEXT("Google 3D Tiles 로드 실패 (HTTP %d): %s"), Details.HttpStatusCode, *Self->LastFailureMessage);
-			Self->OnLoadFailed.Broadcast(Details.HttpStatusCode, Self->LastFailureMessage);
+			Self->ReportLoadFailure(Details.HttpStatusCode, Details.Message);
 		});
 
 	Tiles->FinishSpawning(FTransform::Identity);

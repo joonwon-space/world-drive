@@ -106,15 +106,104 @@ bool FRedactSecretsTest::RunTest(const FString&)
 	return true;
 }
 
-// 네트워크 사용: 가짜 토큰으로 Cesium ion 에 요청해 실패가 감지되는지 본다 (비용 없음, 개인정보 미전송).
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumInvalidTokenTest, "WorldDrive.World.Cesium.InvalidTokenReportsFailure",
+/**
+ * 합성 실패 이벤트 (네트워크·Cesium 플러그인 불필요): 로드 실패가 전달되고, 토큰이 가려지고, 한 번만 방송되는지,
+ * 인증 거부와 연결 실패가 구분되는지 본다. 실제 Cesium 콜백도 같은 ReportLoadFailure 경로를 탄다 (WD-001).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumLoadFailureHandlingTest, "WorldDrive.World.Cesium.LoadFailureHandling",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
-bool FCesiumInvalidTokenTest::RunTest(const FString&)
+bool FCesiumLoadFailureHandlingTest::RunTest(const FString&)
 {
-	if (!AWorldDriveCesiumWorld::IsCompiledWithCesium())
+	using EKind = EWorldDriveLoadFailureKind;
+	TestTrue(TEXT("401 → 인증 거부"), AWorldDriveCesiumWorld::ClassifyLoadFailure(401) == EKind::AuthRejected);
+	TestTrue(TEXT("403 → 인증 거부"), AWorldDriveCesiumWorld::ClassifyLoadFailure(403) == EKind::AuthRejected);
+	TestTrue(TEXT("0(응답 없음) → 연결 실패"), AWorldDriveCesiumWorld::ClassifyLoadFailure(0) == EKind::ConnectionFailed);
+	TestTrue(TEXT("404 → 기타"), AWorldDriveCesiumWorld::ClassifyLoadFailure(404) == EKind::Other);
+	TestTrue(TEXT("503 → 기타"), AWorldDriveCesiumWorld::ClassifyLoadFailure(503) == EKind::Other);
+	TestTrue(TEXT("인증 거부 안내는 토큰 확인"), AWorldDriveCesiumWorld::DescribeLoadFailure(401).Contains(TEXT("토큰")));
+	TestFalse(TEXT("인증 거부 안내에 네트워크 언급 없음"), AWorldDriveCesiumWorld::DescribeLoadFailure(401).Contains(TEXT("네트워크")));
+	TestTrue(TEXT("연결 실패 안내는 네트워크 확인"), AWorldDriveCesiumWorld::DescribeLoadFailure(0).Contains(TEXT("네트워크")));
+	TestFalse(TEXT("연결 실패 안내에 토큰 언급 없음"), AWorldDriveCesiumWorld::DescribeLoadFailure(0).Contains(TEXT("토큰")));
+
+	UWorld* World = FindGameWorldForCesiumTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
 	{
-		AddWarning(TEXT("Cesium 없이 빌드되어 건너뜀"));
-		return true;
+		return false;
+	}
+	const FString Secret = TEXT("SYNTHSECRET.abc-123_xyz");
+	// 가린 뒤의 경고 로그는 첫 실패에서 정확히 한 번만 나와야 한다 (원문 토큰은 포함되지 않아야 함).
+	// 패턴은 정규식으로 해석되므로 괄호를 넣지 않는다.
+	AddExpectedMessage(TEXT("HTTP 401, AuthRejected"), EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("HTTP 0, ConnectionFailed"), EAutomationExpectedMessageFlags::Contains, 1);
+
+	// 1) 인증 거부 뒤 후속 실패가 이어지는 경우
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터"), Cw))
+		{
+			return false;
+		}
+		int32 Broadcasts = 0;
+		int32 SeenStatus = -1;
+		FString SeenMessage;
+		Cw->OnLoadFailed.AddLambda([&](int32 Status, const FString& Message) { ++Broadcasts; SeenStatus = Status; SeenMessage = Message; });
+		TestFalse(TEXT("처음엔 실패 아님"), Cw->HasLoadFailed());
+
+		const FString Raw = FString::Printf(TEXT("Received status code 401 for asset response https://api.cesium.com/v1/assets/2275207/endpoint?access_token=%s"), *Secret);
+		TestTrue(TEXT("첫 실패 처리됨"), Cw->ReportLoadFailure(401, Raw));
+		TestTrue(TEXT("실패 상태"), Cw->HasLoadFailed());
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 전달"), SeenStatus, 401);
+		TestTrue(TEXT("종류 = 인증 거부"), Cw->GetLastFailureKind() == EKind::AuthRejected);
+		TestFalse(TEXT("전달된 메시지에 토큰 원문 없음"), SeenMessage.Contains(Secret));
+		TestFalse(TEXT("저장된 메시지에 토큰 원문 없음"), Cw->GetLastFailureMessage().Contains(Secret));
+		TestTrue(TEXT("가림 표시"), SeenMessage.Contains(TEXT("access_token=***")));
+
+		// 타일별 후속 실패(다른 코드 포함)는 다시 방송하지 않고 첫 원인을 덮어쓰지 않는다
+		TestFalse(TEXT("두 번째 실패는 무시"), Cw->ReportLoadFailure(0, TEXT("connection lost")));
+		TestFalse(TEXT("세 번째 실패도 무시"), Cw->ReportLoadFailure(401, Raw));
+		TestEqual(TEXT("방송은 여전히 1회"), Broadcasts, 1);
+		TestEqual(TEXT("첫 실패 코드 유지"), Cw->GetLastFailureHttpStatus(), 401);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+
+	// 2) 연결 실패(응답 없음)는 인증 거부와 다른 종류로 전달된다
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 2"), Cw))
+		{
+			return false;
+		}
+		int32 Broadcasts = 0;
+		int32 SeenStatus = -1;
+		Cw->OnLoadFailed.AddLambda([&](int32 Status, const FString&) { ++Broadcasts; SeenStatus = Status; });
+		TestTrue(TEXT("연결 실패 처리됨"), Cw->ReportLoadFailure(0, FString::Printf(TEXT("Request failed: https://api.cesium.com/x?access_token=%s&v=1"), *Secret)));
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 0 전달"), SeenStatus, 0);
+		TestTrue(TEXT("종류 = 연결 실패"), Cw->GetLastFailureKind() == EKind::ConnectionFailed);
+		TestFalse(TEXT("메시지에 토큰 원문 없음"), Cw->GetLastFailureMessage().Contains(Secret));
+		TestTrue(TEXT("다른 파라미터는 유지"), Cw->GetLastFailureMessage().Contains(TEXT("&v=1")));
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	return true;
+}
+
+/**
+ * **통합 시험 — 네트워크 사용.** 기본 자동화(필터 "WorldDrive")에 포함되지 않도록 이름에 "WorldDrive" 를 넣지 않는다
+ * (UE 자동화 필터는 부분 문자열 일치). 명시적으로 고를 때만 실행한다:
+ *   ./Scripts/mac-test.sh WDIntegration
+ * 가짜 토큰으로 Cesium ion 에 요청해 서버의 **인증 거부(HTTP 401)** 를 확인한다. 연결 실패(HTTP 0)나 다른 응답은 실패로 본다 —
+ * 인증 거부를 검증하지 못했기 때문이다. 외부 서비스 사용이므로 승인된 경우에만 실행한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumInvalidTokenIntegrationTest, "WDIntegration.MapService.InvalidTokenIsRejected",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumInvalidTokenIntegrationTest::RunTest(const FString&)
+{
+	if (!TestTrue(TEXT("Cesium 플러그인으로 빌드돼 있어야 이 통합 시험을 실행할 수 있음 (Scripts/install-cesium.*)"), AWorldDriveCesiumWorld::IsCompiledWithCesium()))
+	{
+		return false;
 	}
 	UWorld* World = FindGameWorldForCesiumTest();
 	if (!TestNotNull(TEXT("게임 월드"), World))
@@ -128,7 +217,7 @@ bool FCesiumInvalidTokenTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	// Cesium 이 자체적으로 남기는 오류 로그는 이 테스트에서 예상된 것이다.
+	// 인증 거부일 때 나오는 로그만 예상된 것으로 등록한다. 다른 오류 로그는 그대로 실패 원인이 된다.
 	AddExpectedMessage(TEXT("Errors when loading tileset"), EAutomationExpectedMessageFlags::Contains, 0);
 	AddExpectedMessage(TEXT("401"), EAutomationExpectedMessageFlags::Contains, 0);
 	TSharedRef<int32> Broadcasts = MakeShared<int32>(0);
@@ -145,14 +234,26 @@ bool FCesiumInvalidTokenTest::RunTest(const FString&)
 		const double Elapsed = FPlatformTime::Seconds() - Start;
 		if (Cw->HasLoadFailed() || Elapsed > 30.0)
 		{
-			TestTrue(TEXT("30초 안에 로드 실패 감지"), Cw->HasLoadFailed());
-			TestEqual(TEXT("OnLoadFailed 1회 방송"), *Broadcasts, 1);
-			AddInfo(FString::Printf(TEXT("경과 %.1f초, HTTP %d"), Elapsed, Cw->GetLastFailureHttpStatus()));
-			// 가짜 토큰이면 ion 이 401 을 준다. 네트워크가 없으면 0 일 수 있어 경고만 남긴다.
-			TestFalse(TEXT("실패 메시지에 토큰이 남지 않음"), Cw->GetLastFailureMessage().Contains(TEXT("invalid-test-token")));
-			if (Cw->GetLastFailureHttpStatus() != 401)
+			AddInfo(FString::Printf(TEXT("경과 %.1f초, HTTP %d (%s)"), Elapsed, Cw->GetLastFailureHttpStatus(),
+				AWorldDriveCesiumWorld::ToString(Cw->GetLastFailureKind())));
+			if (!Cw->HasLoadFailed())
 			{
-				AddWarning(FString::Printf(TEXT("HTTP 401 이 아님 (%d) — 네트워크 상태 확인"), Cw->GetLastFailureHttpStatus()));
+				// 네트워크를 막고 실행해 보면 Cesium 은 타일 요청 실패를 로그로만 남기고 로드 실패 이벤트를 주지 않는다 (2026-12-22 확인).
+				AddError(TEXT("30초 안에 서버의 거부 응답을 받지 못했습니다. 연결 실패로 보이며 인증 거부를 검증하지 못했습니다 — 네트워크 연결을 확인하고 다시 실행하세요."));
+			}
+			else
+			{
+				TestEqual(TEXT("OnLoadFailed 1회 방송"), *Broadcasts, 1);
+				TestFalse(TEXT("실패 메시지에 토큰이 남지 않음"), Cw->GetLastFailureMessage().Contains(TEXT("invalid-test-token")));
+				if (Cw->GetLastFailureKind() == EWorldDriveLoadFailureKind::ConnectionFailed)
+				{
+					AddError(TEXT("서버 응답이 없습니다(연결 실패, HTTP 0). 인증 거부를 검증하지 못했습니다 — 네트워크 연결을 확인하고 다시 실행하세요."));
+				}
+				else
+				{
+					TestEqual(TEXT("가짜 토큰은 인증 거부(HTTP 401)"), Cw->GetLastFailureHttpStatus(), 401);
+					TestTrue(TEXT("종류 = 인증 거부"), Cw->GetLastFailureKind() == EWorldDriveLoadFailureKind::AuthRejected);
+				}
 			}
 			Cw->Destroy();
 			return true;
