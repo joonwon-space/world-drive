@@ -19,7 +19,7 @@
 - [ ] **Windows 11 PC 에서 clone → 에디터 컴파일 성공** (Windows 미검증)
 - [ ] **Windows 에서 자동화 테스트 통과** (Windows 미검증)
 - [ ] Windows 에서 에디터 실행 확인
-- [ ] GitHub 원격에 push (사용자 승인 대기)
+- [x] GitHub 원격에 push — origin/main
 
 테스트 항목
 - macOS: `mac-build.sh` 성공, `mac-test.sh` 종료 코드 0

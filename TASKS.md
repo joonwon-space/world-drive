@@ -12,7 +12,7 @@
 - [x] 최소 C++ 프로젝트 (WorldDrive, WorldDriveCore, WorldDriveSteeringWheel)
 - [x] macOS 컴파일 — `Scripts/mac-build.sh` 성공 (2026-12-21)
 - [x] 자동화 테스트 5개 — `Scripts/mac-test.sh` 5/5 Success (2026-12-21)
-- [ ] 🔒 GitHub 원격 push (public 저장소)
+- [x] GitHub 원격 push — origin/main (2026-12-21)
 - [ ] Windows PC: clone → `win-build.bat` (Windows 미검증)
 - [ ] Windows PC: `win-test.bat` 5/5 (Windows 미검증)
 - [ ] Windows PC: 툴체인 버전 기록 (VS, MSVC, Windows SDK)
