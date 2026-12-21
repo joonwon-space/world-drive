@@ -4,7 +4,10 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
+#include "WorldDriveCore.h"
 #include <atomic>
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, WorldDriveWorld);
@@ -65,6 +68,102 @@ FMapServiceCredentials FMapServiceCredentials::Resolve(const FString& EnvCesium,
 	return Out;
 }
 
+namespace
+{
+	std::atomic<int32> GAccessViolations{ 0 };
+	std::atomic<int32> GApprovedTileScopes{ 0 };
+	// 테스트 대역 상태 (게임 스레드에서만 쓴다)
+	bool GTestOverrideActive = false;
+	EMapServiceAccessMode GTestOverrideMode = EMapServiceAccessMode::Normal;
+	int32 GTestDenied = 0;
+
+	EMapServiceAccessMode EffectiveMode()
+	{
+		return GTestOverrideActive ? GTestOverrideMode : MapServiceAccess::GetMode();
+	}
+
+	bool Deny(const TCHAR* What, const TCHAR* Context)
+	{
+		if (GTestOverrideActive)
+		{
+			++GTestDenied;
+			return false;
+		}
+		++GAccessViolations;
+		UE_LOG(LogWorldDrive, Error, TEXT("%s: %s 시도를 막았습니다 (모드 %s, 위치 %s). 이 실행에서는 지도 서비스에 접근하면 안 됩니다."),
+			MapServiceAccess::ViolationMarker, What, MapServiceAccess::ToString(MapServiceAccess::GetMode()), Context ? Context : TEXT("?"));
+		return false;
+	}
+}
+
+EMapServiceAccessMode MapServiceAccess::ParseMode(const TCHAR* CommandLine)
+{
+	if (CommandLine && FParse::Param(CommandLine, ApprovedIntegrationArg))
+	{
+		return EMapServiceAccessMode::ApprovedIntegration;
+	}
+	if (CommandLine && FParse::Param(CommandLine, IsolatedAutomationArg))
+	{
+		return EMapServiceAccessMode::IsolatedAutomation;
+	}
+	return EMapServiceAccessMode::Normal;
+}
+
+EMapServiceAccessMode MapServiceAccess::GetMode()
+{
+	static const EMapServiceAccessMode Mode = ParseMode(FCommandLine::Get());
+	return Mode;
+}
+
+const TCHAR* MapServiceAccess::ToString(EMapServiceAccessMode Mode)
+{
+	switch (Mode)
+	{
+	case EMapServiceAccessMode::IsolatedAutomation: return TEXT("IsolatedAutomation");
+	case EMapServiceAccessMode::ApprovedIntegration: return TEXT("ApprovedIntegration");
+	default: return TEXT("Normal");
+	}
+}
+
+bool MapServiceAccess::AllowCredentialLoad(const TCHAR* Context)
+{
+	// 통합 시험도 가짜 토큰만 쓰므로 실제 자격은 읽지 않는다.
+	return EffectiveMode() == EMapServiceAccessMode::Normal ? true : Deny(TEXT("자격 읽기"), Context);
+}
+
+bool MapServiceAccess::AllowTileRequest(const TCHAR* Context)
+{
+	switch (EffectiveMode())
+	{
+	case EMapServiceAccessMode::Normal:
+		return true;
+	case EMapServiceAccessMode::ApprovedIntegration:
+		return GApprovedTileScopes.load() > 0 ? true : Deny(TEXT("승인 구간 밖의 타일 요청"), Context);
+	default:
+		return Deny(TEXT("타일 요청"), Context);
+	}
+}
+
+int32 MapServiceAccess::GetViolationCount()
+{
+	return GAccessViolations.load();
+}
+
+MapServiceAccess::FScopedApprovedTileRequests::FScopedApprovedTileRequests() { ++GApprovedTileScopes; }
+MapServiceAccess::FScopedApprovedTileRequests::~FScopedApprovedTileRequests() { --GApprovedTileScopes; }
+
+#if WITH_DEV_AUTOMATION_TESTS
+MapServiceAccess::FScopedModeForTest::FScopedModeForTest(EMapServiceAccessMode Mode)
+{
+	check(!GTestOverrideActive);
+	GTestOverrideActive = true;
+	GTestOverrideMode = Mode;
+	GTestDenied = 0;
+}
+MapServiceAccess::FScopedModeForTest::~FScopedModeForTest() { GTestOverrideActive = false; }
+int32 MapServiceAccess::FScopedModeForTest::GetDeniedCount() const { return GTestDenied; }
+#endif
+
 int32 FMapServiceCredentials::GetLoadCallCount()
 {
 	return GCredentialLoadCalls.load();
@@ -72,6 +171,11 @@ int32 FMapServiceCredentials::GetLoadCallCount()
 
 FMapServiceCredentials FMapServiceCredentials::Load()
 {
+	// 접근 정책 확인이 먼저다: 막힌 실행에서는 파일 존재 확인·환경변수 읽기조차 하지 않는다.
+	if (!MapServiceAccess::AllowCredentialLoad(TEXT("FMapServiceCredentials::Load")))
+	{
+		return FMapServiceCredentials();
+	}
 	++GCredentialLoadCalls;
 	FString IniText;
 	const FString SecretsPath = FPaths::ProjectConfigDir() / TEXT("Secrets.ini");

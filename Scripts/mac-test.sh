@@ -10,9 +10,20 @@ set -euo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FILTER="${1:-WorldDrive}"
+# 지도 서비스 접근 정책 (Source/WorldDriveWorld/Public/WorldSourceSelection.h MapServiceAccess):
+#   기본: 격리 자동화 — 자격(환경변수·Secrets.ini) 읽기와 타일 요청을 모두 막는다.
+#   WD_ALLOW_MAP_SERVICE_TESTS=1: 승인된 통합 실행 — 외부 서비스에 요청하는 시험(WDIntegration.*)을 허용한다. PO 승인 뒤에만.
+ACCESS_ARG="-WDIsolatedAutomation"
+[ "${WD_ALLOW_MAP_SERVICE_TESTS:-0}" = "1" ] && ACCESS_ARG="-WDAllowMapServiceTests"
 mkdir -p "$ROOT/Saved/Logs"
 LOG="$ROOT/Saved/Logs/automation.log"
 "$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$ROOT/WorldDrive.uproject" "/Game/Maps/TestTrack?WorldSource=Offline" \
-  -game -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nullrhi -nosplash -nosound -NoP4 -stdout ${WD_PHYSICS_ARGS--UseFixedTimeStep -FPS=60} ${WD_EXTRA_ARGS:-} > "$LOG" 2>&1 || true
+  -game -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nullrhi -nosplash -nosound -NoP4 -stdout ${WD_PHYSICS_ARGS--UseFixedTimeStep -FPS=60} $ACCESS_ARG ${WD_EXTRA_ARGS:-} > "$LOG" 2>&1 || true
 grep -E "Test Completed|TEST COMPLETE|LogAutomationController: (Error|Display: .*(km/h|이동))" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+# 지도 서비스 접근 위반은 시험 밖(기동·시험 사이·종료)에서 생겨도 실패로 처리한다.
+if grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG"; then
+  echo "실패: 지도 서비스 접근 위반이 기록됐습니다 (격리 자동화에서 자격 읽기 또는 타일 요청 시도)."
+  grep -a "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | head -5
+  exit 1
+fi
 grep -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"

@@ -1,6 +1,4 @@
 #include "WorldSourceSelection.h"
-#include "Engine/Engine.h"
-#include "Engine/World.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -113,36 +111,65 @@ bool FWorldDriveStartupDecisionTest::RunTest(const FString& Parameters)
 }
 
 /**
- * 호출 감시: 이 프로세스가 강제 오프라인(?WorldSource=Offline)으로 열린 게임 월드라면
- * 실제 자격 읽기(FMapServiceCredentials::Load)가 한 번도 일어나지 않았어야 한다 (WD-001).
- * 기본 자동화(Scripts/mac-test.sh)는 항상 이 조건으로 실행한다. 그 조건이 아닌 실행에서는 검사 대상이 아니므로 실패로 알린다
- * — 조용히 통과시키지 않는다.
+ * 접근 정책: 명령행 → 모드, 자격 읽기 게이트 (WD-001 재제출). 실제 환경변수·파일을 읽지 않는 대역 검사.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveOfflineRunCredentialAccessTest, "WorldDrive.World.OfflineRunDoesNotLoadCredentials",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapServiceAccessTest, "WorldDrive.World.MapServiceAccess",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FWorldDriveOfflineRunCredentialAccessTest::RunTest(const FString& Parameters)
+bool FWorldDriveMapServiceAccessTest::RunTest(const FString& Parameters)
 {
-	const UWorld* GameWorld = nullptr;
-	for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+	using namespace MapServiceAccess;
+	TestTrue(TEXT("인자 없음 → Normal"), ParseMode(TEXT("Game.uproject /Game/Maps/TestTrack -game")) == EMapServiceAccessMode::Normal);
+	TestTrue(TEXT("빈 명령행 → Normal"), ParseMode(TEXT("")) == EMapServiceAccessMode::Normal);
+	TestTrue(TEXT("널 → Normal"), ParseMode(nullptr) == EMapServiceAccessMode::Normal);
+	TestTrue(TEXT("-WDIsolatedAutomation → 격리"), ParseMode(TEXT("x -game -WDIsolatedAutomation -nullrhi")) == EMapServiceAccessMode::IsolatedAutomation);
+	TestTrue(TEXT("-WDAllowMapServiceTests → 승인된 통합"), ParseMode(TEXT("x -WDAllowMapServiceTests")) == EMapServiceAccessMode::ApprovedIntegration);
+	TestTrue(TEXT("둘 다 → 통합이 우선"), ParseMode(TEXT("x -WDIsolatedAutomation -WDAllowMapServiceTests")) == EMapServiceAccessMode::ApprovedIntegration);
+	TestTrue(TEXT("맵 옵션 WorldSource=Offline 은 모드와 무관"), ParseMode(TEXT("x /Game/Maps/TestTrack?WorldSource=Offline -game")) == EMapServiceAccessMode::Normal);
+	TestTrue(TEXT("접두만 같은 다른 인자는 무시"), ParseMode(TEXT("x -WDIsolatedAutomationX")) == EMapServiceAccessMode::Normal);
+
+	const int32 ViolationsBefore = GetViolationCount();
+	const int32 ReadsBefore = FMapServiceCredentials::GetLoadCallCount();
 	{
-		if ((Ctx.WorldType == EWorldType::Game || Ctx.WorldType == EWorldType::PIE) && Ctx.World())
-		{
-			GameWorld = Ctx.World();
-			break;
-		}
+		FScopedModeForTest Isolated(EMapServiceAccessMode::IsolatedAutomation);
+		TestFalse(TEXT("격리: 자격 읽기 거부"), AllowCredentialLoad(TEXT("test")));
+		const FMapServiceCredentials C = FMapServiceCredentials::Load();
+		TestTrue(TEXT("격리: Load 는 빈 자격을 돌려준다"), !C.HasCesiumIonToken() && !C.HasGoogleMapsApiKey());
+		TestEqual(TEXT("격리: 실제 읽기 횟수가 늘지 않는다 (파일·환경변수에 닿지 않음)"), FMapServiceCredentials::GetLoadCallCount(), ReadsBefore);
+		TestEqual(TEXT("거부 2회 (직접 1 + Load 1)"), Isolated.GetDeniedCount(), 2);
+		// 막힌 자격으로는 어떤 지도 소스도 고르지 못한다
+		const FWorldSourceStartup S = WorldSourceSelection::DecideAtStartup(false, true, []() { return FMapServiceCredentials::Load(); });
+		TestTrue(TEXT("격리 + 자동 선택 → 자격이 막혀 테스트 트랙"), S.Decision.Source == EWorldSource::OfflineTestTrack);
 	}
-	if (!TestNotNull(TEXT("게임 월드 (-game 으로 맵을 연 상태)"), GameWorld))
+	{
+		FScopedModeForTest Normal(EMapServiceAccessMode::Normal);
+		TestTrue(TEXT("일반: 자격 읽기 허용"), AllowCredentialLoad(TEXT("test")));
+		TestTrue(TEXT("일반: 타일 요청 허용"), AllowTileRequest(TEXT("test")));
+		TestEqual(TEXT("거부 0회"), Normal.GetDeniedCount(), 0);
+	}
+	TestEqual(TEXT("테스트 대역의 거부는 프로세스 위반 횟수에 넣지 않음"), GetViolationCount(), ViolationsBefore);
+	return true;
+}
+
+/**
+ * 실행 감시: 기본 자동화(Scripts/mac-test.sh)는 격리 자동화 모드로 돈다. 그 실행에서는
+ * 실제 자격 읽기가 0회이고 접근 위반이 0회여야 한다. 이 시험 뒤에 생기는 위반은 실행이 끝난 뒤
+ * 스크립트가 로그의 위반 표식으로 잡는다 (시험 하나로 전 구간을 보증하지 않는다).
+ * 격리 모드가 아닌 실행에서는 검사 대상이 아니므로 실패로 알린다 — 조용히 통과시키지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveIsolatedRunAccessTest, "WorldDrive.World.IsolatedRunHasNoMapServiceAccess",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveIsolatedRunAccessTest::RunTest(const FString& Parameters)
+{
+	const EMapServiceAccessMode Mode = MapServiceAccess::GetMode();
+	if (!TestTrue(FString::Printf(TEXT("이 검사는 격리 자동화 실행(-%s) 전용입니다 (현재 모드 %s)"),
+		MapServiceAccess::IsolatedAutomationArg, MapServiceAccess::ToString(Mode)), Mode == EMapServiceAccessMode::IsolatedAutomation))
 	{
 		return false;
 	}
-	const FString Option = GameWorld->URL.GetOption(TEXT("WorldSource="), TEXT(""));
-	if (!TestTrue(FString::Printf(TEXT("이 검사는 강제 오프라인 실행 전용입니다 (맵 URL 옵션 WorldSource=Offline 필요, 현재 '%s')"), *Option),
-		Option.Equals(TEXT("Offline"), ESearchCase::IgnoreCase)))
-	{
-		return false;
-	}
-	TestEqual(TEXT("강제 오프라인 실행에서 실제 자격 읽기 호출 0회"), FMapServiceCredentials::GetLoadCallCount(), 0);
+	TestEqual(TEXT("격리 실행: 실제 자격 읽기 0회"), FMapServiceCredentials::GetLoadCallCount(), 0);
+	TestEqual(TEXT("격리 실행: 지도 서비스 접근 위반 0회"), MapServiceAccess::GetViolationCount(), 0);
 	return true;
 }
 

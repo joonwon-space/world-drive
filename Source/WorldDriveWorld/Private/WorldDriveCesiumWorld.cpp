@@ -1,5 +1,6 @@
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveCore.h"
+#include "WorldSourceSelection.h"
 #include "Engine/World.h"
 #include "Internationalization/Regex.h"
 
@@ -141,6 +142,14 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 	if (Tileset)
 	{
 		OutError = TEXT("타일셋이 이미 있습니다.");
+		return false;
+	}
+
+	// 접근 정책: 유효성 검사를 통과한 "실제로 요청이 나갈" 호출만 여기 온다. 막히면 타일셋을 만들지 않는다.
+	// (빈 토큰은 위에서 이미 거부했다 — Cesium 은 빈 토큰이면 서버 기본 토큰으로 요청한다.)
+	if (!MapServiceAccess::AllowTileRequest(TEXT("AWorldDriveCesiumWorld::SpawnGoogleTiles")))
+	{
+		OutError = TEXT("지도 서비스 접근 정책이 타일 요청을 막았습니다 (격리 자동화 또는 승인 구간 밖).");
 		return false;
 	}
 

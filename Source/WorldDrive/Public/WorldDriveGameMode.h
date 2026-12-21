@@ -24,8 +24,8 @@ public:
 	AWorldDriveGameMode();
 
 	const FWorldSourceDecision& GetWorldSourceDecision() const { return Startup.Decision; }
-	/** 시작 시 결정 전체 (강제 오프라인이면 자격을 읽지 않았다는 표시 포함). */
-	const FWorldSourceStartup& GetWorldSourceStartup() const { return Startup; }
+	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
+	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
 

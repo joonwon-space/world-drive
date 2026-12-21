@@ -2,6 +2,64 @@
 
 #include "CoreMinimal.h"
 
+/**
+ * 지도 서비스 접근 정책 (WD-001). 프로세스 시작 때 명령행으로 정해지고 실행 중 바뀌지 않는다.
+ * 월드 옵션(?WorldSource=Offline)과는 별개다 — 그 옵션은 "어느 월드로 뜰지" 이고, 이것은 "이 프로세스가 지도 서비스에 닿아도 되는지" 다.
+ */
+enum class EMapServiceAccessMode : uint8
+{
+	/** 일반 실행(게임, 에디터). 자격 읽기와 타일 요청을 허용한다. */
+	Normal,
+	/** 격리 자동화(-WDIsolatedAutomation). 자격 읽기와 타일 요청을 모두 막는다. 시도는 위반으로 기록된다. */
+	IsolatedAutomation,
+	/** 승인된 통합 시험(-WDAllowMapServiceTests). 자격 읽기는 막고, 시험이 명시적으로 연 구간의 타일 요청만 허용한다. */
+	ApprovedIntegration,
+};
+
+namespace MapServiceAccess
+{
+	/** 로그에 남는 고정 위반 표식 (비밀 값 없음). 테스트 스크립트가 실행 뒤 이 문자열을 찾는다. */
+	inline const TCHAR* ViolationMarker = TEXT("WD_MAP_SERVICE_ACCESS_VIOLATION");
+	inline const TCHAR* IsolatedAutomationArg = TEXT("WDIsolatedAutomation");
+	inline const TCHAR* ApprovedIntegrationArg = TEXT("WDAllowMapServiceTests");
+
+	/** 명령행 문자열에서 모드를 정한다 (순수 함수). 통합 허용 인자가 있으면 그것이 우선한다. */
+	WORLDDRIVEWORLD_API EMapServiceAccessMode ParseMode(const TCHAR* CommandLine);
+	/** 이 프로세스의 모드. 처음 불릴 때 명령행에서 한 번 정한다. */
+	WORLDDRIVEWORLD_API EMapServiceAccessMode GetMode();
+	WORLDDRIVEWORLD_API const TCHAR* ToString(EMapServiceAccessMode Mode);
+
+	/** 자격(환경변수·Secrets.ini) 읽기를 해도 되는지. 안 되면 위반을 기록하고 false. 실제 읽기 **전에** 부른다. */
+	WORLDDRIVEWORLD_API bool AllowCredentialLoad(const TCHAR* Context);
+	/** 지도 타일 요청(타일셋 생성)을 해도 되는지. 안 되면 위반을 기록하고 false. 실제 생성 **전에** 부른다. */
+	WORLDDRIVEWORLD_API bool AllowTileRequest(const TCHAR* Context);
+	/** 이 프로세스에서 기록된 위반 횟수 (조용한 시험 구간의 것은 제외). */
+	WORLDDRIVEWORLD_API int32 GetViolationCount();
+
+	/**
+	 * 승인된 통합 시험이 타일 요청을 여는 구간. ApprovedIntegration 모드에서만 효과가 있다.
+	 * 이 구간 밖의 타일 요청은 ApprovedIntegration 모드에서도 위반이다.
+	 */
+	struct WORLDDRIVEWORLD_API FScopedApprovedTileRequests
+	{
+		FScopedApprovedTileRequests();
+		~FScopedApprovedTileRequests();
+	};
+
+#if WITH_DEV_AUTOMATION_TESTS
+	/**
+	 * 테스트 전용: 모드를 잠시 바꾸고, 그동안의 거부를 프로세스 위반(표식·횟수)으로 올리지 않고 따로 센다.
+	 * 게이트가 실제 I/O 전에 막는지를 네트워크·실자격 없이 확인하는 대역이다.
+	 */
+	struct WORLDDRIVEWORLD_API FScopedModeForTest
+	{
+		explicit FScopedModeForTest(EMapServiceAccessMode Mode);
+		~FScopedModeForTest();
+		int32 GetDeniedCount() const;
+	};
+#endif
+}
+
 /** 지도 서비스 자격 증명. 값은 절대 로그·화면에 그대로 출력하지 않는다(Mask 사용). */
 struct WORLDDRIVEWORLD_API FMapServiceCredentials
 {
@@ -19,10 +77,14 @@ struct WORLDDRIVEWORLD_API FMapServiceCredentials
 	 *  1) 환경변수 WORLDDRIVE_CESIUM_ION_TOKEN, WORLDDRIVE_GOOGLE_MAPS_KEY
 	 *  2) <프로젝트>/Config/Secrets.ini 의 [WorldDrive.Secrets] CesiumIonToken=, GoogleMapsApiKey=
 	 * Secrets.ini 는 .gitignore 대상이다.
+	 * 접근 정책(MapServiceAccess)이 막으면 아무것도 읽지 않고 빈 값을 돌려준다.
 	 */
 	static FMapServiceCredentials Load();
 
-	/** 이 프로세스에서 Load() 가 불린 횟수. 강제 오프라인 실행이 자격을 읽지 않았음을 확인하는 호출 감시용. */
+	/**
+	 * 이 프로세스에서 Load() 가 **실제로** 환경변수·파일을 읽은 횟수 (접근 정책이 막은 호출은 세지 않는다).
+	 * 격리 자동화에서는 0 이어야 한다.
+	 */
 	static int32 GetLoadCallCount();
 
 	/** 테스트용: 환경변수 값과 ini 내용(문자열)을 직접 넘겨 같은 규칙으로 해석한다. */
