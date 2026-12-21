@@ -7,6 +7,7 @@
 #include "WorldDriveInputActions.h"
 #include "WorldDriveVehiclePawn.h"
 #include "Blueprint/UserWidget.h"
+#include "Misc/ConfigCacheIni.h"
 
 AWorldDrivePlayerController::AWorldDrivePlayerController() = default;
 AWorldDrivePlayerController::~AWorldDrivePlayerController() = default;
@@ -20,11 +21,18 @@ void AWorldDrivePlayerController::BeginPlay()
 		InputActions = UWorldDriveInputActions::Create(this);
 	}
 
-	WheelDevice = SteeringWheel::CreatePlatformDevice();
-	if (WheelDevice)
+	// 휠 보정 값: 사용자 설정(GameUserSettings.ini [WorldDrive.SteeringWheel]) → 없으면 G29 기본값(추정)
+	FSteeringWheelCalibration Calibration;
+	if (FSteeringWheelCalibration::LoadFromConfig(GGameUserSettingsIni, Calibration))
 	{
-		WheelDevice->Initialize();
+		UE_LOG(LogWorldDrive, Display, TEXT("휠 보정 값: 사용자 설정 사용 (조향 락 %.0f°)"), Calibration.SteeringLockDeg);
 	}
+	else
+	{
+		Calibration = FSteeringWheelCalibration::LogitechG29Default();
+	}
+	WheelSource.SetCalibration(Calibration);
+	ReplaceWheelDevice(SteeringWheel::CreatePlatformDevice());
 
 	if (IsLocalPlayerController())
 	{
@@ -44,12 +52,25 @@ void AWorldDrivePlayerController::BeginPlay()
 
 void AWorldDrivePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	ReplaceWheelDevice(nullptr);
+	Super::EndPlay(EndPlayReason);
+}
+
+void AWorldDrivePlayerController::ReplaceWheelDevice(TUniquePtr<ISteeringWheelDevice> NewDevice)
+{
+	WheelSource.SetDevice(nullptr);
 	if (WheelDevice)
 	{
 		WheelDevice->Shutdown();
-		WheelDevice.Reset();
 	}
-	Super::EndPlay(EndPlayReason);
+	WheelDevice = MoveTemp(NewDevice);
+	if (WheelDevice)
+	{
+		WheelDevice->Initialize();
+		UE_LOG(LogWorldDrive, Display, TEXT("휠 백엔드: %s (%s)"), *WheelDevice->GetBackendName().ToString(),
+			WheelDevice->IsConnected() ? TEXT("연결됨") : TEXT("연결 안 됨"));
+	}
+	WheelSource.SetDevice(WheelDevice.Get());
 }
 
 void AWorldDrivePlayerController::SetupInputComponent()
@@ -96,12 +117,18 @@ void AWorldDrivePlayerController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 
+	WheelSource.Poll(DeltaTime);
 	KeyboardSource.Poll(DeltaTime);
 
-	// 우선순위: (Phase 3) 휠 → 키보드
-	IVehicleInputSource* Sources[] = { &KeyboardSource };
+	// 우선순위: 휠 → 키보드. 휠이 끊기면 자동으로 키보드.
+	IVehicleInputSource* Sources[] = { &WheelSource, &KeyboardSource };
 	IVehicleInputSource* Active = VehicleInputRouting::SelectActiveSource(Sources);
-	ActiveSourceName = Active ? Active->GetSourceName() : NAME_None;
+	const FName NewSourceName = Active ? Active->GetSourceName() : NAME_None;
+	if (NewSourceName != ActiveSourceName)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("입력 장치 전환: %s → %s"), *ActiveSourceName.ToString(), *NewSourceName.ToString());
+		ActiveSourceName = NewSourceName;
+	}
 
 	if (IVehicleControllable* Vehicle = Cast<IVehicleControllable>(GetPawn()))
 	{

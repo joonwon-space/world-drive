@@ -139,6 +139,11 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | Chaos 차량을 `ETeleportType::ResetPhysics` 로 옮기면 액터만 움직이고 물리 바디는 제자리 → 영구 불일치 | UE 5.8.4 에서 진단 테스트로 확인 | 항상 `TeleportPhysics` 사용 (`PlaceVehicle`, `ResetVehicle`) |
 | Chaos 토크 커브가 비면 엔진이 꺼짐 | "no torque curve defined, disabling mechanical simulation" | C++ 에서 커브 키 입력 |
 
+## G29 원시 값 (추정, 실기기 미확인)
+
+- `FSteeringWheelCalibration::LogitechG29Default()` 는 Logitech Steering Wheel SDK 의 DIJOYSTATE2 기준으로 알려진 값을 쓴다: 조향 lX -32768~32767(900°), 페달 뗌 32767 / 밟음 -32768. **공식 문서·실기기로 확인하지 않았다.** Windows 에서 G29 를 연결해 각 축 끝값을 기록하고 수정한다.
+- 사용자 보정 값은 `GameUserSettings.ini` 의 `[WorldDrive.SteeringWheel]` 에 저장되며, 없거나 잘못되면 위 기본값을 쓴다.
+
 ## 비밀 값 관리
 - API 키는 커밋하지 않습니다. 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN`, `WORLDDRIVE_GOOGLE_MAPS_KEY` 가 우선이고, 없으면 `Config/Secrets.ini`(ignore 됨, 형식은 `Config/Secrets.ini.example`)를 읽습니다. — 구현·테스트됨 (`FMapServiceCredentials`)
 - 로그에는 앞 4자·뒤 4자·길이만 표시합니다(`Mask`).

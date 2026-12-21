@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+### 추가 — Phase 3 플랫폼 공통 (2026-12-21)
+- `FSteeringWheelCalibration`: 휠 원시 값 정규화(조향 락, 페달 뗌/밟음, 데드존, 핸드브레이크 버튼), ini 저장/불러오기, 검증
+- `FSteeringWheelInputSource`: 휠 장치를 `IVehicleInputSource` 로 감쌈. 끊기면 사용 불가 → 키보드 폴백
+- PlayerController: 휠 → 키보드 우선순위, 입력 장치 전환 로그, `ReplaceWheelDevice`
+- `FFakeSteeringWheelDevice` (테스트 전용)
+- 테스트 5개 추가 (총 27개): Calibration.G29Mapping/Invalid/ConfigRoundTrip, InputSourceFallback, Functional.TestTrack.WheelDriveAndFallback
+
 ### 추가 — Phase 2 실제 지도 표시 확인 (2026-12-21)
 - Cesium ion 계정·전용 토큰 발급, 정상 토큰으로 Ocean Ave 의 Google 3D Tiles 와 출처 표시 렌더링 확인
 - `mac-capture.sh cesium` 모드, 캡처 테스트가 타일 로드 완료(100% 3초 유지, 최소 10초)를 기다림

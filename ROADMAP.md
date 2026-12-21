@@ -86,7 +86,15 @@
 - 출처 표시가 항상 보이는지 스크린샷 확인
 - 도로 이탈 없이 Ocean Avenue 지정 구간 주행
 
-## Phase 3 — Logitech G29 입력 지원 (⬜)
+## Phase 3 — Logitech G29 입력 지원 (⏳ 플랫폼 공통 부분 완료, Windows 실기기 필요)
+
+진행 (macOS 자동화 테스트로 확인, 가짜 휠 장치 사용 — 실기기 아님)
+- [x] `FSteeringWheelCalibration`: 원시 값 → 휠 각도 → 조향 락 기준 -1~1, 페달 뗌/밟음 값으로 0~1, 데드존, 핸드브레이크 버튼 — `WorldDrive.SteeringWheel.Calibration.*`
+- [x] 보정 값 저장/불러오기 (`GameUserSettings.ini` [WorldDrive.SteeringWheel]), 잘못된 값 거부 — `Calibration.ConfigRoundTrip`
+- [x] `FSteeringWheelInputSource` + PlayerController 우선순위(휠 → 키보드), 해제 시 키보드 폴백·재연결 시 복귀 — `SteeringWheel.InputSourceFallback`, `Functional.TestTrack.WheelDriveAndFallback`
+- [ ] G29 원시 값 범위(`LogitechG29Default`)는 **추정값** — Windows 실기기로 확인 필요
+- [ ] Windows 백엔드 (Logitech SDK / GameInputWindows / RawInput 비교) — Windows 필요
+- [ ] 보정 UI (중앙 잡기, 페달 끝값 측정) — 실기기와 함께
 
 완료 조건
 - Windows 에서 G29 조향·3페달·버튼 입력이 `IVehicleInputSource` 로 들어옴

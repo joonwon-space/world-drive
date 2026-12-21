@@ -46,7 +46,7 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 | 모듈 | 상태 | 역할 | 의존 |
 |---|---|---|---|
 | `WorldDriveCore` | ✅ 있음 | 로그 카테고리, 입력 규약, `IVehicleInputSource`, `IVehicleControllable`, 정규화 수학 | Core, Engine |
-| `WorldDriveSteeringWheel` | ✅ 골격 | `ISteeringWheelDevice`, 플랫폼별 백엔드 팩토리. 현재 Null 백엔드만 | Core |
+| `WorldDriveSteeringWheel` | ✅ 공통 부분 | `ISteeringWheelDevice`, 플랫폼별 백엔드 팩토리(현재 Null 만), `FSteeringWheelCalibration`(원시 값 정규화·저장), `FSteeringWheelInputSource` | Core |
 | `WorldDrive` | ✅ 있음 | 게임 모듈. GameMode, PlayerController(입력→차량 연결), `ATestTrackActor` | 아래 모듈 전부 |
 | `WorldDriveVehicle` | ✅ 있음 | VehicleSystem + VehiclePhysics: `AWorldDriveVehiclePawn`(Chaos), 휠 클래스, 카메라 2종 | Core, ChaosVehicles |
 | `WorldDriveInput` | ✅ 있음 | `FKeyboardVehicleInputSource`, Enhanced Input 액션·매핑(C++ 생성) | Core, EnhancedInput |
@@ -87,8 +87,8 @@ AWorldDriveGameMode
  └─ PlayerController = AWorldDrivePlayerController
       ├─ UWorldDriveInputActions (IA_*, IMC_Keyboard — 런타임 생성, .uasset 없음)
       ├─ FKeyboardVehicleInputSource  ◄─ Enhanced Input Started/Completed
-      ├─ ISteeringWheelDevice (현재 Null)
-      ├─ PlayerTick: Poll → SelectActiveSource → Cast<IVehicleControllable>(Pawn)->ApplyControlInput
+      ├─ ISteeringWheelDevice (현재 Null) ─► FSteeringWheelInputSource (보정: GameUserSettings.ini 또는 G29 기본값)
+      ├─ PlayerTick: Poll(휠, 키보드) → SelectActiveSource{휠, 키보드} → Cast<IVehicleControllable>(Pawn)->ApplyControlInput
       └─ UWorldDriveHUDWidget ◄─ FWorldDriveHUDData (UI 는 차량·입력 모듈을 모른다)
 ```
 
