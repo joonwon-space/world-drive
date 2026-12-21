@@ -50,7 +50,7 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 | `WorldDrive` | ✅ 있음 | 게임 모듈. GameMode, PlayerController(입력→차량 연결), `ATestTrackActor` | 아래 모듈 전부 |
 | `WorldDriveVehicle` | ✅ 있음 | VehicleSystem + VehiclePhysics: `AWorldDriveVehiclePawn`(Chaos), 휠 클래스, 카메라 2종 | Core, ChaosVehicles |
 | `WorldDriveInput` | ✅ 있음 | `FKeyboardVehicleInputSource`, Enhanced Input 액션·매핑(C++ 생성) | Core, EnhancedInput |
-| `WorldDriveWorld` | Phase 2 | WorldStreaming (Cesium 래핑), 지오레퍼런스 | Core, CesiumRuntime |
+| `WorldDriveWorld` | ✅ 일부 | 자격 증명 로드·마스킹, 월드 소스 선택(`WorldSourceSelection`). Cesium 제공자·지오레퍼런스는 플러그인 설치 후 | Core, Projects (→ CesiumRuntime 예정) |
 | `WorldDriveRoad` | Phase 2 | 주행용 도로·충돌 (OSM 등 외부 데이터) | Core |
 | `WorldDriveForceFeedback` | Phase 4 | 차량 상태 → FFB 효과 계산 | Core, SteeringWheel |
 | `WorldDriveUI` | ✅ 있음 | `UWorldDriveHUDWidget` (UMG, 위젯 트리 C++ 생성). 출처 표시는 Phase 2 | Core, UMG |

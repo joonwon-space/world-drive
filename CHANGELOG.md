@@ -13,6 +13,11 @@
 - 자동화 테스트 7개 추가 (총 12개) — 실제 맵 주행 테스트, 캡처 테스트 포함
 - 스크립트: `import-engine-vehicle.*`, `mac-create-map.sh`, `win-create-map.bat`, `mac-capture.sh`
 
+### 추가 — Phase 2 준비 (API 키 불필요)
+- `WorldDriveWorld` 모듈: `FMapServiceCredentials`(환경변수 → Secrets.ini, 마스킹), `WorldSourceSelection::Choose`
+- 시작 시 월드 소스와 이유를 로그로 출력 (키 값은 마스킹)
+- `Config/Secrets.ini.example`, 테스트 2개 (총 18개)
+
 ### 추가 — Phase 1 자동 검증 보강
 - 주행 테스트 4개: 곡선 조향, 경사로, 뒤집힘 리셋, 핸드브레이크 (총 16개)
 - 테스트 도우미 `DriveTestUtils.h`: 키를 누르고 떼는 방식(Enhanced Input 주입)으로만 차량 조작

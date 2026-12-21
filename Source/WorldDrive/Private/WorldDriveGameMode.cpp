@@ -3,6 +3,7 @@
 #include "WorldDriveCore.h"
 #include "WorldDrivePlayerController.h"
 #include "WorldDriveVehiclePawn.h"
+#include "WorldSourceSelection.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 
@@ -32,5 +33,12 @@ AActor* AWorldDriveGameMode::ChoosePlayerStart_Implementation(AController* Playe
 void AWorldDriveGameMode::BeginPlay()
 {
 	Super::BeginPlay();
-	UE_LOG(LogWorldDrive, Log, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
+	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
+
+	// 월드 소스 결정 (Phase 2 준비). 지금은 결정과 기록만 하고, Cesium 제공자는 플러그인 설치 후 연결한다.
+	const FMapServiceCredentials Credentials = FMapServiceCredentials::Load();
+	const FWorldSourceDecision Decision = WorldSourceSelection::Choose(Credentials, WorldSourceSelection::IsCesiumPluginAvailable());
+	UE_LOG(LogWorldDrive, Display, TEXT("월드 소스=%s (%s) / ion 토큰 %s / Google 키 %s"),
+		WorldSourceSelection::ToString(Decision.Source), *Decision.Reason,
+		*FMapServiceCredentials::Mask(Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Credentials.GoogleMapsApiKey));
 }

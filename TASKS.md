@@ -23,6 +23,16 @@
 - [x] 곡선·경사로 자동 주행 테스트 (키보드식 on/off 조향) — macOS 통과
 - [x] 차량 리셋(R), 핸드브레이크 자동 테스트 — macOS 통과
 
+## Phase 2 — 준비 중
+
+- [x] `WorldDriveWorld`: 자격 증명 로드·마스킹, 월드 소스 선택 — 테스트 2개
+- [x] `Config/Secrets.ini.example`
+- [ ] 🔒 Cesium for Unreal v2.32.0 설치 (약 1.2 GB 다운로드)
+- [ ] 🔒 Cesium ion 무료 계정·토큰 (사용자 본인 가입)
+- [ ] Cesium 제공자, 지오레퍼런스, 출처 표시
+- [ ] Ocean Avenue 원점 좌표 (출처 기록)
+- [ ] 🔒 도로 데이터 라이선스 결정 (Google §3.2.3(e) vs OSM)
+
 ## 확인하지 못한 것 / 알려진 한계
 - 가속이 일반 승용차보다 빠름 (0→100 약 3.5초). 원인 미확인 → Phase 4
 - 타력 주행 감속이 과함 (50→17 km/h / 2초) → Phase 4

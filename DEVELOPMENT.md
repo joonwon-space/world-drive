@@ -99,5 +99,6 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 | Chaos 토크 커브가 비면 엔진이 꺼짐 | "no torque curve defined, disabling mechanical simulation" | C++ 에서 커브 키 입력 |
 
 ## 비밀 값 관리
-- API 키는 커밋하지 않습니다. 계획: `Config/Secrets.ini`(ignore 됨) 또는 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN`, `WORLDDRIVE_GOOGLE_MAPS_KEY` 에서 읽기 (Phase 2 에서 구현).
-- 키가 없으면 테스트 트랙으로 대체하고 로그에 알립니다.
+- API 키는 커밋하지 않습니다. 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN`, `WORLDDRIVE_GOOGLE_MAPS_KEY` 가 우선이고, 없으면 `Config/Secrets.ini`(ignore 됨, 형식은 `Config/Secrets.ini.example`)를 읽습니다. — 구현·테스트됨 (`FMapServiceCredentials`)
+- 로그에는 앞 4자·뒤 4자·길이만 표시합니다(`Mask`).
+- 키나 Cesium 플러그인이 없으면 테스트 트랙으로 실행하고 이유를 로그로 남깁니다. 예: `월드 소스=OfflineTestTrack (Cesium for Unreal 플러그인이 없어 …) / ion 토큰 (없음) / Google 키 (없음)`

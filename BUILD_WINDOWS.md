@@ -54,7 +54,7 @@ Scripts\win-package.bat            REM 패키징 → Build\Win64
 
 기대 결과 (Phase 1, macOS 결과 기준):
 - 컴파일 성공
-- 자동화 테스트 16개 Success (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과)
+- 자동화 테스트 18개 Success (`WorldDrive.Capture.*` 는 렌더링 없는 실행이라 경고 후 통과)
 - `WorldDrive.Functional.TestTrack.AccelerateAndBrake`: 4초 후 약 110 km/h, 브레이크 후 정지 (Windows 수치는 다를 수 있음)
 - 패키지 실행 시 테스트 트랙에서 키보드로 주행 가능
 
