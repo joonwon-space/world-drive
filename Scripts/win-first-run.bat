@@ -99,6 +99,10 @@ if not "%RC%"=="0" goto :step_failed
 echo. >> "%REPORT%"
 echo RESULT: ALL STEPS PASSED >> "%REPORT%"
 echo Finished: %DATE% %TIME% >> "%REPORT%"
+REM The report must really hold the final line (a full disk would lose it).
+findstr /C:"RESULT: ALL STEPS PASSED" "%REPORT%" >nul
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" goto :report_incomplete
 echo.
 echo ALL STEPS PASSED. Please send this file back: "%REPORT%"
 echo Next (by hand): open WorldDrive.uproject and press Play, then Scripts\win-package.bat. See BUILD_WINDOWS.md.
@@ -106,6 +110,10 @@ exit /b 0
 
 :no_report
 echo FAILED: cannot write the report file: "%REPORT%"
+exit /b 1
+
+:report_incomplete
+echo FAILED: all steps ran, but the report file is incomplete (disk full?): "%REPORT%"
 exit /b 1
 
 :no_engine

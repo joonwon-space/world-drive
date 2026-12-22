@@ -14,8 +14,8 @@
   - 로그가 한 번의 실행이다 (발견 표식·완료 표식이 하나씩), 로그에 적힌 필터가 --filter 와 같다
   - 시작만 하고 끝나지 않은 테스트가 없다
   - 필터가 기본 전체("WorldDrive")면 완료한 테스트 이름이 기대 목록과 정확히 같다 (빠지거나 새로 생긴 이름은 실패)
-  - 본문을 건너뛴 시험이 허용 목록(렌더링이 필요한 WorldDrive.Capture.*) 밖에 없다. --allow-skips 를 주면 실패로 보지 않고
-    목록만 낸다 (Cesium 을 설치하지 않은 첫 Windows 실행용 — 그 시험들은 이름만 Success 이고 기능을 확인한 것이 아니다).
+  - 본문을 건너뛴 시험이 허용 목록(렌더링이 필요한 WorldDrive.Capture.*) 밖에 없다. --allow-skips 를 주면 Cesium 없이
+    빌드했을 때 건너뛰는 시험(CESIUM_SKIPPED)까지 허용한다 (첫 Windows 실행용 — 이름만 Success 이고 기능을 확인한 것이 아니다).
 실패하면 로그의 오류 줄과 마지막 부분을 함께 출력한다 (이 출력만으로 원인을 볼 수 있게. 키·토큰처럼 보이는 값은 가린다).
 
 표준 라이브러리만 쓴다 (엔진에 들어 있는 Python 으로 실행: Engine/Binaries/ThirdParty/Python3).
@@ -37,13 +37,21 @@ RE_STARTED = re.compile(r"Test Started\. Name=\{[^}]*\} Path=\{([^}]+)\}")
 SKIP_WORDS = ("건너뜁니다", "건너뜀")
 # 기본 실행(렌더링 없음)에서 항상 본문을 건너뛰는 시험. 그 밖의 건너뜀은 --allow-skips 없이는 실패다.
 ALWAYS_SKIPPED_PREFIXES = ("WorldDrive.Capture.",)
-RE_SECRET = re.compile(r"(?i)((?:token|key|secret|password|authorization)[\w.\-]*\s*[=:]\s*)(\S+)")
-RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.]{40,}")
+# Cesium 플러그인 없이 빌드하면 본문을 건너뛰는 시험. --allow-skips 는 이 이름들만 허용한다.
+CESIUM_SKIPPED = (
+    "WorldDrive.Functional.Road.OffRoadRecovery",
+    "WorldDrive.Functional.Road.OceanAveSurfaceAndDrive",
+    "WorldDrive.Functional.Route.RealRoadRoute",
+    "WorldDrive.World.Cesium.GeoreferenceOrigin",
+)
+# 키·토큰 이름이 보이면 그 뒤는 줄 끝까지 가린다 (Authorization: Bearer xxx, "token": "xxx", key=xxx 모두).
+RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey)(.*)$")
+RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.+/=]{32,}")
 
 
 def redact(line):
-    """오류 줄을 보고에 옮길 때: 키·토큰처럼 보이는 값과 긴 영숫자 덩어리를 가린다."""
-    line = RE_SECRET.sub(lambda m: m.group(1) + "<redacted>", line)
+    """로그에서 온 글자를 보고에 옮길 때: 키·토큰 이름 뒤와 긴 영숫자 덩어리를 가린다. 넓게 가린다(놓치는 것보다 낫다)."""
+    line = RE_SECRET.sub(lambda m: m.group(1) + " <redacted>", line)
     return RE_LONG_BLOB.sub("<redacted>", line)
 
 
@@ -82,7 +90,7 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--filter", default=FULL_FILTER)
     ap.add_argument("--engine-exit", type=int, default=None)
-    ap.add_argument("--allow-skips", action="store_true", help="허용 목록 밖의 건너뜀을 실패로 보지 않는다 (목록은 출력)")
+    ap.add_argument("--allow-skips", action="store_true", help="Cesium 없이 빌드하면 건너뛰는 시험(CESIUM_SKIPPED)도 허용한다 (목록은 출력)")
     ap.add_argument("--expected", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "expected-tests.txt"))
     ap.add_argument("--write-expected", action="store_true", help="이 로그의 테스트 이름으로 기대 목록을 다시 쓴다 (전체 실행이 성공했을 때만)")
     args = ap.parse_args()
@@ -159,10 +167,11 @@ def main():
     unfinished = sorted(set(started) - set(results))
     if unfinished:
         problems.append("시작만 하고 끝나지 않은 테스트: %s" % ", ".join(unfinished))
-    unexpected_skips = sorted(p for p in skipped if not p.startswith(ALWAYS_SKIPPED_PREFIXES))
-    if unexpected_skips and not args.allow_skips:
-        problems.append("허용 목록 밖에서 본문을 건너뜀 %d개 (기능을 확인하지 못함. Cesium 없는 실행이면 --allow-skips): %s" % (
-            len(unexpected_skips), ", ".join(unexpected_skips)))
+    allowed = ALWAYS_SKIPPED_PREFIXES + (CESIUM_SKIPPED if args.allow_skips else ())
+    unexpected_skips = sorted(p for p in skipped if not p.startswith(allowed))
+    if unexpected_skips:
+        problems.append("허용 목록 밖에서 본문을 건너뜀 %d개 (기능을 확인하지 못함%s): %s" % (
+            len(unexpected_skips), "" if args.allow_skips else ". Cesium 없는 실행이면 --allow-skips", ", ".join(unexpected_skips)))
     if failed:
         problems.append("실패 %d개: %s" % (len(failed), ", ".join(failed)))
     if duplicates:
@@ -202,7 +211,7 @@ def main():
     out("요약: 발견 %s / 완료 %d / 성공 %d / 실패 %d / 본문 건너뜀 %d / %s" % (
         "?" if found is None else found, len(results), success, len(failed), len(skipped), compared))
     for path in sorted(skipped):
-        out("  건너뜀: %s — %s" % (path, skipped[path]))
+        out("  건너뜀: %s — %s" % (path, redact(skipped[path])))
     if problems:
         for p in problems:
             out("FAIL: %s" % p)

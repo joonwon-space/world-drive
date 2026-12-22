@@ -21,7 +21,7 @@ set "GOT="
 
 if not exist "%UE_ROOT%\Engine" goto :no_engine
 if exist "%MARKER%" goto :download
-if exist "%DST%\CesiumForUnreal.uplugin" goto :already
+if exist "%DST%\CesiumForUnreal.uplugin" goto :check_existing
 
 :download
 curl -fL --retry 3 -o "%TMPZIP%" "%URL%"
@@ -38,7 +38,7 @@ tar -xf "%TMPZIP%" -C "%TMPDIR%"
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" goto :extract_failed
 if not exist "%TMPDIR%\CesiumForUnreal\CesiumForUnreal.uplugin" goto :extract_failed
-if not exist "%TMPDIR%\CesiumForUnreal\Binaries\Win64" goto :extract_failed
+if not exist "%TMPDIR%\CesiumForUnreal\Binaries\Win64\UnrealEditor-CesiumRuntime.dll" goto :extract_failed
 if not exist "%DST%" mkdir "%DST%"
 if not exist "%DST%" goto :install_failed
 echo incomplete > "%MARKER%"
@@ -46,6 +46,7 @@ if not exist "%MARKER%" goto :install_failed
 robocopy "%TMPDIR%\CesiumForUnreal" "%DST%" /E >nul
 if errorlevel 8 goto :install_failed
 if not exist "%DST%\CesiumForUnreal.uplugin" goto :install_failed
+if not exist "%DST%\Binaries\Win64\UnrealEditor-CesiumRuntime.dll" goto :install_failed
 del "%MARKER%"
 if exist "%MARKER%" goto :install_failed
 rmdir /s /q "%TMPDIR%"
@@ -53,9 +54,22 @@ del "%TMPZIP%"
 echo Installed: "%DST%"
 exit /b 0
 
-:already
-echo Already installed: "%DST%"
+:check_existing
+REM An existing install (this script or Fab) counts only if it is the expected version and has the Win64 runtime module.
+findstr /C:"VersionName" "%DST%\CesiumForUnreal.uplugin" | findstr /C:"%VERSION:~1%" >nul
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" goto :other_version
+if not exist "%DST%\Binaries\Win64\UnrealEditor-CesiumRuntime.dll" goto :existing_broken
+echo Already installed: "%DST%" (%VERSION%)
 exit /b 0
+
+:other_version
+echo FAILED: "%DST%" holds another version than %VERSION% (see VersionName in CesiumForUnreal.uplugin). Remove or update it by hand.
+exit /b 1
+
+:existing_broken
+echo FAILED: "%DST%" has no Binaries\Win64\UnrealEditor-CesiumRuntime.dll. Remove the folder by hand and run again.
+exit /b 1
 
 :no_engine
 echo FAILED: engine not found: "%UE_ROOT%" (set UE_ROOT)
@@ -79,7 +93,7 @@ echo FAILED: temporary folder already exists, run again: "%TMPDIR%"
 exit /b 1
 
 :extract_failed
-echo FAILED: could not extract the archive or it has no CesiumForUnreal\Binaries\Win64. The download is kept: "%TMPZIP%"
+echo FAILED: could not extract the archive or it has no CesiumForUnreal\Binaries\Win64\UnrealEditor-CesiumRuntime.dll. The download is kept: "%TMPZIP%"
 exit /b 1
 
 :install_failed

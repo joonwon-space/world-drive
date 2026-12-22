@@ -23,8 +23,13 @@ set "ROADS=%OUT%\WorldDrive\Content\WorldData\Roads\ocean_ave_roads.json"
 
 if not exist "%UAT%" goto :no_engine
 if exist "%OUT%" goto :out_exists
+REM UE stages every .ini under Config (subfolders too) and under Platforms\*\Config unless it is on the deny list,
+REM and the deny list holds exactly one path: WorldDrive/Config/Secrets.ini.
 set "UNLISTED="
-for %%F in ("%ROOT%\Config\Secrets*.ini") do if /i not "%%~nxF"=="Secrets.ini" set "UNLISTED=%%~nxF"
+for /r "%ROOT%\Config" %%F in (Secrets*.ini) do if /i not "%%~fF"=="%ROOT%\Config\Secrets.ini" set "UNLISTED=%%~fF"
+if not exist "%ROOT%\Platforms" goto :platforms_checked
+for /r "%ROOT%\Platforms" %%F in (Secrets*.ini) do set "UNLISTED=%%~fF"
+:platforms_checked
 if defined UNLISTED goto :unlisted_secret
 findstr /C:"+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" "%ROOT%\Config\DefaultGame.ini" >nul
 if errorlevel 1 goto :no_deny_rule
@@ -35,14 +40,37 @@ if not "%RC%"=="0" goto :failed
 if not exist "%OUT%\WorldDrive.exe" goto :no_exe
 if not exist "%ROADS%" goto :no_roads
 for %%F in ("%ROADS%") do if "%%~zF"=="0" goto :no_roads
+REM findstr: 0 = found, 1 = not found, anything else = the search itself failed (treated as unverified).
 if not exist "%OUT%\Manifest_UFSFiles_Win64.txt" goto :no_manifest
 findstr /I /C:"Secrets" "%OUT%\Manifest_UFSFiles_Win64.txt" >nul
-if not errorlevel 1 goto :secret_in_package
-if exist "%OUT%\Manifest_NonUFSFiles_Win64.txt" findstr /I /C:"Secrets" "%OUT%\Manifest_NonUFSFiles_Win64.txt" >nul && goto :secret_in_package
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto :secret_in_package
+if not "%RC%"=="1" goto :no_manifest
+if not exist "%OUT%\Manifest_NonUFSFiles_Win64.txt" goto :nonufs_checked
+findstr /I /C:"Secrets" "%OUT%\Manifest_NonUFSFiles_Win64.txt" >nul
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto :secret_in_package
+if not "%RC%"=="1" goto :no_manifest
+:nonufs_checked
 set "LOOSE_SECRET="
 for /r "%OUT%" %%F in (Secrets*.ini) do set "LOOSE_SECRET=%%F"
 if defined LOOSE_SECRET goto :secret_in_package
-echo Package OK: "%OUT%" (executable and road data present, no secrets file listed)
+REM Best effort: list what is really inside the .pak files. If UnrealPak is missing this check is skipped (said below).
+set "UNREALPAK=%UE_ROOT%\Engine\Binaries\Win64\UnrealPak.exe"
+set "PAKLIST=%OUT%\pak-contents.txt"
+set "PAK_CHECK=skipped (UnrealPak.exe not found)"
+if not exist "%UNREALPAK%" goto :pak_checked
+for /r "%OUT%" %%F in (*.pak) do "%UNREALPAK%" "%%F" -List >> "%PAKLIST%" 2>&1
+set "PAK_CHECK=skipped (no listing produced)"
+if not exist "%PAKLIST%" goto :pak_checked
+findstr /I /C:"Secrets" "%PAKLIST%" >nul
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto :secret_in_package
+set "PAK_CHECK=unreadable listing"
+if "%RC%"=="1" set "PAK_CHECK=no Secrets entry in %PAKLIST%"
+:pak_checked
+echo Pak content check: %PAK_CHECK%
+echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
 exit /b 0
 
 :failed
@@ -66,7 +94,7 @@ echo FAILED: a Secrets file is listed in the package. DO NOT SHARE THIS PACKAGE:
 exit /b 1
 
 :unlisted_secret
-echo FAILED: Config\%UNLISTED% would be packaged. Add it to [Staging] DisallowedConfigFiles in Config\DefaultGame.ini first.
+echo FAILED: "%UNLISTED%" would be packaged. Add it to [Staging] DisallowedConfigFiles in Config\DefaultGame.ini first.
 exit /b 1
 
 :no_deny_rule
