@@ -1,4 +1,5 @@
 #include "WorldDriveGameMode.h"
+#include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
 #include "GeoOrigin.h"
 #include "RoadSurfaceActor.h"
@@ -78,6 +79,7 @@ void AWorldDriveGameMode::BeginPlay()
 {
 	Super::BeginPlay();
 	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
+	UE_LOG(LogWorldDrive, Display, TEXT("빌드: %s"), *WorldDriveBuildInfo::GetLabel());
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
 	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 

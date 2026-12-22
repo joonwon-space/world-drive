@@ -49,6 +49,8 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("키 열과 설명 열의 줄 수가 같음"), KeyLines.Num(), DescLines.Num());
 	auto DescOf = [&](const TCHAR* Key) { const int32 i = KeyLines.IndexOfByKey(FString(Key)); return DescLines.IsValidIndex(i) ? DescLines[i] : FString(); };
 	TestEqual(TEXT("첫 줄은 계속하기"), DescOf(TEXT("Esc · P")), FString(TEXT("계속하기")));
+	TestEqual(TEXT("둘째 줄은 다시 시작"), KeyLines.Num() > 1 ? KeyLines[1] : FString(), FString(TEXT("Backspace")));
+	TestTrue(TEXT("끝내는 방법이 적혀 있음"), DescOf(TEXT("Alt + F4")).Contains(TEXT("끝내기")));
 	TestTrue(TEXT("Backspace = 다시 시작"), DescOf(TEXT("Backspace")).Contains(TEXT("다시 시작")));
 	TestTrue(TEXT("R = 세우기·복귀"), DescOf(TEXT("R")).Contains(TEXT("세우기")) && DescOf(TEXT("R")).Contains(TEXT("복귀")));
 	TestTrue(TEXT("F = 휠 주행 방향"), DescOf(TEXT("F")).Contains(TEXT("휠")) && DescOf(TEXT("F")).Contains(TEXT("D ↔ R")));
@@ -59,6 +61,19 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 	{
 		TestEqual(*FString::Printf(TEXT("%d번째 줄: 키와 설명이 함께 있거나 함께 비어 있음"), i), KeyLines[i].IsEmpty(), DescLines[i].IsEmpty());
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveHUDInfoLineTest, "WorldDrive.UI.HUD.InfoLine",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveHUDInfoLineTest::RunTest(const FString& Parameters)
+{
+	// 휠이 없으면 휠 상태를 적지 않는다 (키보드 사용자에게 "연결 안 됨" 은 필요 없는 정보).
+	const FString NoWheel = UWorldDriveHUDWidget::FormatInfoLine(TEXT("Keyboard"), TEXT("연결 안 됨"), false, TEXT("추적"), false);
+	TestEqual(TEXT("휠 없음"), NoWheel, FString(TEXT("입력: Keyboard   카메라: 추적")));
+	const FString Wheel = UWorldDriveHUDWidget::FormatInfoLine(TEXT("Wheel"), TEXT("G29"), true, TEXT("운전석"), true);
+	TestEqual(TEXT("휠 있음 + 핸드브레이크"), Wheel, FString(TEXT("입력: Wheel   휠: G29   카메라: 운전석   [핸드브레이크]")));
 	return true;
 }
 

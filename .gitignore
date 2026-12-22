@@ -32,3 +32,5 @@ Plugins/CesiumForUnreal/
 
 # Cesium HTTP 요청 캐시 (프로젝트 폴더에 생성됨, Cache-Control 헤더 기준) - 커밋 금지
 cesium-request-cache.sqlite*
+# 패키징 스크립트가 쓰는 빌드 표시 (WD-025)
+Content/WorldData/BuildInfo/build.txt

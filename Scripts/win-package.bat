@@ -37,6 +37,14 @@ if defined UNLISTED goto :unlisted_secret
 findstr /C:"+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" "%ROOT%\Config\DefaultGame.ini" >nul
 if errorlevel 1 goto :no_deny_rule
 
+REM Build label (WD-025): commit, "+local" when the checkout has changes besides the LFS map marker, and the time.
+REM The game shows it in the start log, the drive log and the pause screen. Not fatal if git is missing: the label says so.
+set "WD_COMMIT=unknown"
+for /f %%H in ('git -C "%ROOT%" rev-parse --short HEAD 2^>nul') do set "WD_COMMIT=%%H"
+set "WD_LOCAL="
+for /f "delims=" %%S in ('git -C "%ROOT%" status --porcelain -- Source Config WorldDrive.uproject 2^>nul') do set "WD_LOCAL=+local"
+if not exist "%ROOT%\Content\WorldData\BuildInfo" mkdir "%ROOT%\Content\WorldData\BuildInfo"
+> "%ROOT%\Content\WorldData\BuildInfo\build.txt" echo %WD_COMMIT%%WD_LOCAL% win64 %STAMP%
 call "%UAT%" BuildCookRun -project="%ROOT%\WorldDrive.uproject" -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" goto :failed

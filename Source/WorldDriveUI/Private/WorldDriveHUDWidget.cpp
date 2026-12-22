@@ -39,6 +39,9 @@ namespace
 		return Bar;
 	}
 
+	/** 오른쪽 아래 막대 앞 라벨 칸의 폭. */
+	constexpr float GaugeLabelWidth = 84.0f;
+
 	USizeBox* Sized(UWidgetTree* Tree, UWidget* Child, float W, float H)
 	{
 		USizeBox* Box = Tree->ConstructWidget<USizeBox>();
@@ -76,6 +79,8 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 	// 키보드와 휠을 함께 적는다. 휠 버튼 매핑은 아직 없어서(실제 장치 백엔드 없음) 휠 줄도 키보드 키다.
 	static const TCHAR* Rows[][2] = {
 		{ TEXT("Esc · P"), TEXT("계속하기") },
+		{ TEXT("Backspace"), TEXT("드라이브 루트 다시 시작") },
+		{ TEXT("Alt + F4"), TEXT("게임 끝내기") },
 		{ TEXT(""), TEXT("") },
 		{ TEXT("W · ↑"), TEXT("액셀") },
 		{ TEXT("S · ↓"), TEXT("브레이크 (멈춘 뒤 계속 누르면 후진)") },
@@ -83,7 +88,6 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		{ TEXT("Space"), TEXT("핸드브레이크") },
 		{ TEXT("C"), TEXT("카메라 (추적 ↔ 운전석)") },
 		{ TEXT("R"), TEXT("차량 세우기 (실제 지도에서는 도로로 복귀)") },
-		{ TEXT("Backspace"), TEXT("드라이브 루트 다시 시작") },
 		{ TEXT("F"), TEXT("휠을 쓸 때 주행 방향 D ↔ R (멈추면 전환)") },
 		{ TEXT("M"), TEXT("\"여기 이상함\" 표시 (주행 기록에 남김)") },
 	};
@@ -94,6 +98,22 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		OutKeys += (i > 0 ? TEXT("\n") : TEXT("")) + FString(Rows[i][0]);
 		OutDescriptions += (i > 0 ? TEXT("\n") : TEXT("")) + FString(Rows[i][1]);
 	}
+}
+
+FString UWorldDriveHUDWidget::FormatInfoLine(const FString& InputSourceName, const FString& WheelStatus, bool bWheelConnected,
+	const FString& CameraName, bool bHandbrake)
+{
+	FString Out = FString::Printf(TEXT("입력: %s"), *InputSourceName);
+	if (bWheelConnected)
+	{
+		Out += FString::Printf(TEXT("   휠: %s"), *WheelStatus);
+	}
+	Out += FString::Printf(TEXT("   카메라: %s"), *CameraName);
+	if (bHandbrake)
+	{
+		Out += TEXT("   [핸드브레이크]");
+	}
+	return Out;
 }
 
 FString UWorldDriveHUDWidget::FormatGear(int32 Gear)
@@ -133,9 +153,10 @@ void UWorldDriveHUDWidget::BuildTree()
 	auto AddLabeledBar = [&](const FText& Label, UProgressBar* Bar)
 	{
 		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-		UTextBlock* LabelText = MakeText(WidgetTree, 12);
+		UTextBlock* LabelText = MakeText(WidgetTree, 13);
 		LabelText->SetText(Label);
-		Row->AddChildToHorizontalBox(Sized(WidgetTree, LabelText, 60.0f, 18.0f));
+		// 라벨 칸은 "브레이크" 네 글자가 막대와 겹치지 않을 폭 (WD-025: 60 에서는 글자가 막대 위로 넘쳤다).
+		Row->AddChildToHorizontalBox(Sized(WidgetTree, LabelText, GaugeLabelWidth, 20.0f));
 		Row->AddChildToHorizontalBox(Sized(WidgetTree, Bar, 200.0f, 14.0f));
 		Gauge->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2));
 	};
@@ -146,11 +167,11 @@ void UWorldDriveHUDWidget::BuildTree()
 
 	// 조향: 가운데서 좌우로 차는 두 개의 바
 	UHorizontalBox* SteerRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-	UTextBlock* SteerLabel = MakeText(WidgetTree, 12);
+	UTextBlock* SteerLabel = MakeText(WidgetTree, 13);
 	SteerLabel->SetText(LOCTEXT("Steer", "조향"));
 	SteerLeftBar = MakeBar(WidgetTree, FLinearColor(0.3f, 0.6f, 1.0f), EProgressBarFillType::RightToLeft);
 	SteerRightBar = MakeBar(WidgetTree, FLinearColor(0.3f, 0.6f, 1.0f), EProgressBarFillType::LeftToRight);
-	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLabel, 60.0f, 18.0f));
+	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLabel, GaugeLabelWidth, 20.0f));
 	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLeftBar, 100.0f, 14.0f));
 	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerRightBar, 100.0f, 14.0f));
 	Gauge->AddChildToVerticalBox(SteerRow)->SetPadding(FMargin(0, 2));
@@ -162,9 +183,15 @@ void UWorldDriveHUDWidget::BuildTree()
 	GaugeSlot->SetAutoSize(true);
 
 	// 왼쪽 위: 입력 장치·카메라·조작법
-	InfoText = MakeText(WidgetTree, 12, FLinearColor(0.9f, 0.9f, 0.9f));
-	UCanvasPanelSlot* InfoSlot = Root->AddChildToCanvas(InfoText);
-	InfoSlot->SetPosition(FVector2D(24.0f, 24.0f));
+	// 밝은 하늘 위에서도 읽히게 글자를 키우고 어두운 상자에 넣는다 (WD-025, UX 검토: 12pt 흰 글씨는 하늘에 묻혔다).
+	InfoText = MakeText(WidgetTree, 14, FLinearColor(0.95f, 0.95f, 0.95f));
+	UBorder* InfoBox = WidgetTree->ConstructWidget<UBorder>();
+	InfoBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f));
+	InfoBox->SetPadding(FMargin(10.0f, 6.0f));
+	InfoBox->SetContent(InfoText);
+	InfoBox->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UCanvasPanelSlot* InfoSlot = Root->AddChildToCanvas(InfoBox);
+	InfoSlot->SetPosition(FVector2D(16.0f, 16.0f));
 	InfoSlot->SetAutoSize(true);
 
 	// 오른쪽 위: 데이터 출처 표시 (Google/Cesium 크레딧은 Cesium 이 왼쪽 아래에 그린다 — 겹치지 않게)
@@ -247,6 +274,11 @@ void UWorldDriveHUDWidget::BuildTree()
 	HelpRow->AddChildToHorizontalBox(PauseKeysText)->SetPadding(FMargin(0, 0, 24, 0));
 	HelpRow->AddChildToHorizontalBox(PauseDescText);
 	PauseBox->AddChildToVerticalBox(HelpRow)->SetHorizontalAlignment(HAlign_Center);
+	// 맨 아래에 작게: 어느 빌드인지 (문제를 알릴 때 이 글자를 함께 알려 주면 된다).
+	BuildLabelText = MakeText(WidgetTree, 12, FLinearColor(0.7f, 0.7f, 0.7f));
+	UVerticalBoxSlot* BuildSlot = PauseBox->AddChildToVerticalBox(BuildLabelText);
+	BuildSlot->SetHorizontalAlignment(HAlign_Center);
+	BuildSlot->SetPadding(FMargin(0, 18, 0, 0));
 	Pause->SetContent(PauseBox);
 	UCanvasPanelSlot* PauseSlot = Root->AddChildToCanvas(Pause);
 	PauseSlot->SetAnchors(FAnchors(0.5f, 0.5f));
@@ -319,10 +351,12 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	SteerLeftBar->SetPercent(FMath::Max(0.0f, -In.Steering));
 	SteerRightBar->SetPercent(FMath::Max(0.0f, In.Steering));
 
-	InfoText->SetText(FText::FromString(FString::Printf(
-		TEXT("입력: %s   휠: %s   카메라: %s%s\n%s"),
-		*Data.InputSourceName.ToString(), *Data.WheelStatus, *Data.CameraName,
-		In.bHandbrake ? TEXT("   [핸드브레이크]") : TEXT(""), *FormatControlsHint(In.Direction))));
+	InfoText->SetText(FText::FromString(FormatInfoLine(Data.InputSourceName.ToString(), Data.WheelStatus, Data.bWheelConnected,
+		Data.CameraName, In.bHandbrake) + TEXT("\n") + FormatControlsHint(In.Direction)));
+	if (BuildLabelText)
+	{
+		BuildLabelText->SetText(FText::FromString(Data.BuildLabel.IsEmpty() ? FString() : FString::Printf(TEXT("빌드 %s"), *Data.BuildLabel)));
+	}
 
 	AttributionText->SetText(FText::FromString(Data.DataAttribution));
 

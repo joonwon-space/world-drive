@@ -62,6 +62,8 @@ public:
 	static bool ShouldAutoRecordDriveLog(bool bUnattended, bool bIsolatedAutomation, bool bDisabledByFlag);
 	/** 표시 안내가 떠 있는 시간 (초). */
 	static constexpr double MarkNoticeSeconds = 3.0;
+	/** 카메라 전환 알림이 떠 있는 시간(초). */
+	static constexpr double CameraNoticeSeconds = 2.0;
 
 protected:
 	virtual void BeginPlay() override;
