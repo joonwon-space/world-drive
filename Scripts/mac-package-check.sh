@@ -222,8 +222,8 @@ count_lines() { # count_lines <고정 문자열> <파일> → 줄 수. 검색 �
 }
 [ "$(count_lines "차량 설정: 설정 파일 값이 틀려" "$GAMELOG")" = "0" ] || fail "패키지된 게임이 차량 설정을 거부했습니다(또는 로그를 읽지 못했습니다): $GAMELOG"
 [ "$(count_lines "LogWorldDrive: Display: 차량 설정: " "$GAMELOG")" = "1" ] || fail "패키지된 게임 로그에 \"차량 설정:\" 줄이 한 번 있어야 합니다: $GAMELOG"
-base_torque() { # 로그의 "차량 설정:" 줄에서 MaxTorque 값 (정수 부분). 못 읽으면 빈 값.
-  grep -a -F -- "LogWorldDrive: Display: 차량 설정: " "$1" | sed -n 's/.* MaxTorque=\([0-9][0-9]*\).*/\1/p' | head -1
+base_torque() { # 로그의 "차량 설정:" 줄에서 MaxTorque 값 (적힌 그대로). 못 읽으면 빈 값.
+  grep -a -F -- "LogWorldDrive: Display: 차량 설정: " "$1" | sed -n 's/.* MaxTorque=\([0-9.][0-9.]*\) .*/\1/p' | head -1
 }
 BASE_TORQUE="$(base_torque "$GAMELOG")"
 [ -n "$BASE_TORQUE" ] || fail "(미확인) 패키지된 게임 로그에서 MaxTorque 를 읽지 못했습니다: $GAMELOG"
