@@ -7,10 +7,11 @@
 #       계속 쓸 값은 Config/DefaultGame.ini 의 [/Script/WorldDriveVehicle.WorldDriveVehicleTuning] 에 적는다.
 #       배열(기어비·토크 커브)은 --tune 으로 바꾸지 않는다 — 설정 파일에 적는다.
 #   옵션: --no-build (빌드 확인 생략)  --fullscreen  --size 1920x1080 (창 크기, 기본 1600x900)
-# 결과: 실행마다 새 폴더 Saved/PlayLogs/<시각>-<PID>/play.log. 끝나면 차량 설정·화면 안내·오류 줄을 요약해 보여 준다.
+# 결과: 실행마다 새 폴더 Saved/PlayLogs/<시각>-<PID>/ — play.log(게임 로그)와 drive.csv(주행 기록: 매 프레임의 속도·기어·입력과 사건).
+#       운전 중 이상한 순간에 M 을 누르면 기록에 표시가 남는다. 끝나면 설정·안내·오류와 주행 기록 요약을 보여 준다.
 # 안내서: docs/FIRST_DRIVE.md (무엇을 보면 되는지, 느낀 점을 적는 양식).
 # 조작: W/S 액셀·브레이크, A/D 조향, Space 핸드브레이크, C 카메라, R 리셋, Backspace 루트 다시 시작, Esc/P 일시정지·조작 안내.
-#       끝내기: 창을 닫거나 Cmd+Q.
+#       M "여기 이상함" 표시. 끝내기: 창을 닫거나 Cmd+Q.
 # 검증용: WD_PLAY_QUIT_AFTER=<초> 를 주면 그 시간 뒤 스스로 끝낸다 (사람이 없는 실행에서 뜨는지만 볼 때).
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -75,11 +76,11 @@ if [ "$BUILD" = "1" ]; then
 fi
 
 echo "게임을 띄웁니다: ${MODE}${TUNE_TEXT:+ (이번 실행의 차량 값:$TUNE_TEXT)}"
-echo "조작: W/S 액셀·브레이크  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋  Backspace 루트 다시 시작  Esc/P 일시정지·조작 안내"
+echo "조작: W/S 액셀·브레이크  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋  Backspace 루트 다시 시작  Esc/P 일시정지·조작 안내  M 여기 이상함 표시"
 QUIT_AFTER="${WD_PLAY_QUIT_AFTER:-}"
 SOUND_ARG=""; [ -z "$QUIT_AFTER" ] || SOUND_ARG="-nosound"   # 사람이 없는 검증 실행은 소리를 내지 않는다
 "$EDITOR" "$ROOT/WorldDrive.uproject" "$MAP_URL" -game "$WINDOW" "-ResX=$RESX" "-ResY=$RESY" -nosplash -NoP4 $SOUND_ARG \
-  "-abslog=$LOG" ${TUNE_ARGS[@]+"${TUNE_ARGS[@]}"} > "$RUN/stdout.log" 2>&1 &
+  "-abslog=$LOG" "-WDDriveLogDir=$RUN" ${TUNE_ARGS[@]+"${TUNE_ARGS[@]}"} > "$RUN/stdout.log" 2>&1 &
 GAME_PID=$!
 if [ -n "$QUIT_AFTER" ]; then
   case "$QUIT_AFTER" in *[!0-9]*) kill "$GAME_PID" 2>/dev/null; echo "실패: WD_PLAY_QUIT_AFTER 는 초(정수)입니다"; exit 2 ;; esac
@@ -104,6 +105,13 @@ ERRORS="$(grep -a -c -E "LogWorldDrive: (Error|Warning)" "$LOG")"
 if [ "${ERRORS:-0}" != "0" ]; then
   echo "경고·오류 ${ERRORS}줄 (앞의 5줄):"
   grep -a -E "LogWorldDrive: (Error|Warning)" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-240 | head -5
+fi
+if [ -s "$RUN/drive.csv" ]; then
+  echo
+  python3 "$ROOT/Scripts/Dev/summarize_drive_log.py" "$RUN" || echo "(주행 기록을 요약하지 못했습니다: $RUN/drive.csv)"
+  echo
+else
+  echo "주행 기록(drive.csv)이 없습니다."
 fi
 echo "로그: $LOG"
 echo "느낀 점은 docs/FIRST_DRIVE.md 의 양식대로 적어 주세요. 이 폴더 이름($(basename "$RUN"))을 함께 알려 주면 로그와 맞춰 볼 수 있습니다."

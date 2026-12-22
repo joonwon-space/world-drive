@@ -41,6 +41,7 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	// 일시정지 중에도 눌려야 다시 풀 수 있다. 다른 액션은 일시정지 중 발생하지 않는다.
 	A->TogglePause = MakePressAction(A, TEXT("IA_TogglePause"));
 	A->TogglePause->bTriggerWhenPaused = true;
+	A->MarkMoment = MakePressAction(A, TEXT("IA_MarkMoment"));
 
 	UInputMappingContext* Ctx = NewObject<UInputMappingContext>(A, TEXT("IMC_Keyboard"));
 	Ctx->MapKey(A->Throttle, EKeys::W);
@@ -58,6 +59,7 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->RestartRoute, EKeys::BackSpace);
 	Ctx->MapKey(A->TogglePause, EKeys::Escape);
 	Ctx->MapKey(A->TogglePause, EKeys::P);
+	Ctx->MapKey(A->MarkMoment, EKeys::M);
 	A->KeyboardContext = Ctx;
 	return A;
 }

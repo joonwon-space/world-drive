@@ -70,6 +70,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	bool IsAnyWheelInContact() const;
 
+	/** 지면에 닿아 있는 바퀴 수. */
+	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
+	int32 GetWheelsInContactCount() const;
+
 	/** 모든 바퀴가 지면에 닿아 있는지. 바퀴가 없으면 false. */
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	bool AreAllWheelsInContact() const;

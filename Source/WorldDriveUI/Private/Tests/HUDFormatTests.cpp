@@ -53,6 +53,7 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("R = 세우기·복귀"), DescOf(TEXT("R")).Contains(TEXT("세우기")) && DescOf(TEXT("R")).Contains(TEXT("복귀")));
 	TestTrue(TEXT("F = 휠 주행 방향"), DescOf(TEXT("F")).Contains(TEXT("휠")) && DescOf(TEXT("F")).Contains(TEXT("D ↔ R")));
 	TestTrue(TEXT("C = 카메라"), DescOf(TEXT("C")).StartsWith(TEXT("카메라")));
+	TestTrue(TEXT("M = 표시"), DescOf(TEXT("M")).Contains(TEXT("표시")) && DescOf(TEXT("M")).Contains(TEXT("주행 기록")));
 	TestTrue(TEXT("S = 브레이크·후진"), DescOf(TEXT("S · ↓")).Contains(TEXT("후진")));
 	for (int32 i = 0; i < FMath::Min(KeyLines.Num(), DescLines.Num()); ++i)
 	{

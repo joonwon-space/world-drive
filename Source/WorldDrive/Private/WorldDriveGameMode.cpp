@@ -482,9 +482,10 @@ FString AWorldDriveGameMode::ComposeStartupNotice(const FString& FallbackReason,
 	return Notice;
 }
 
-void AWorldDriveGameMode::ShowScreenNotice(const FString& Text)
+void AWorldDriveGameMode::ShowScreenNotice(const FString& Text, double Seconds)
 {
 	ScreenNotice = Text;
+	ScreenNoticeDuration = FMath::Max(Seconds, 0.0);
 	ScreenNoticeStartWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 	if (!Text.IsEmpty())
 	{
@@ -499,7 +500,7 @@ FString AWorldDriveGameMode::GetScreenNotice() const
 		return FString();
 	}
 	const double Elapsed = GetWorld()->GetTimeSeconds() - ScreenNoticeStartWorldTime;
-	return Elapsed < ScreenNoticeSeconds ? ScreenNotice : FString();
+	return Elapsed < ScreenNoticeDuration ? ScreenNotice : FString();
 }
 
 void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout)

@@ -38,10 +38,10 @@ public:
 	 */
 	FString GetScreenNotice() const;
 	/** 안내를 (다시) 띄운다. 빈 문자열이면 지운다. 시간은 지금부터 다시 센다. */
-	void ShowScreenNotice(const FString& Text);
+	void ShowScreenNotice(const FString& Text, double Seconds = ScreenNoticeSeconds);
 	/** 시작할 때 띄울 안내를 만든다. 둘 다 해당 없으면 빈 문자열. 순수 함수. */
 	static FString ComposeStartupNotice(const FString& FallbackReason, bool bVehicleTuningRejected);
-	/** 안내가 떠 있는 시간 (초, 월드 시간 — 일시정지 중에는 흐르지 않는다). */
+	/** 안내가 떠 있는 기본 시간 (초, 월드 시간 — 일시정지 중에는 흐르지 않는다). */
 	static constexpr double ScreenNoticeSeconds = 15.0;
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
 
@@ -122,6 +122,7 @@ private:
 	FString StartupFallbackReason;
 	FString ScreenNotice;
 	double ScreenNoticeStartWorldTime = 0.0;
+	double ScreenNoticeDuration = ScreenNoticeSeconds;
 	FOffRoadRecovery OffRoadRecovery;
 	TWeakObjectPtr<AWorldDriveVehiclePawn> TrackedVehicle;
 	uint64 LastRecoveryFrame = 0;

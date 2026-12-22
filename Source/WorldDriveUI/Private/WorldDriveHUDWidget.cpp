@@ -85,6 +85,7 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		{ TEXT("R"), TEXT("차량 세우기 (실제 지도에서는 도로로 복귀)") },
 		{ TEXT("Backspace"), TEXT("드라이브 루트 다시 시작") },
 		{ TEXT("F"), TEXT("휠을 쓸 때 주행 방향 D ↔ R (멈추면 전환)") },
+		{ TEXT("M"), TEXT("\"여기 이상함\" 표시 (주행 기록에 남김)") },
 	};
 	OutKeys.Reset();
 	OutDescriptions.Reset();

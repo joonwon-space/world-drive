@@ -387,6 +387,16 @@ float AWorldDriveVehiclePawn::GetEngineRPM() const
 	return ChaosMovement ? ChaosMovement->GetEngineRotationSpeed() : 0.0f;
 }
 
+int32 AWorldDriveVehiclePawn::GetWheelsInContactCount() const
+{
+	int32 Count = 0;
+	for (int32 i = 0; ChaosMovement && i < ChaosMovement->WheelSetups.Num(); ++i)
+	{
+		Count += ChaosMovement->GetWheelState(i).bInContact ? 1 : 0;
+	}
+	return Count;
+}
+
 bool AWorldDriveVehiclePawn::AreAllWheelsInContact() const
 {
 	if (!ChaosMovement || ChaosMovement->WheelSetups.IsEmpty())

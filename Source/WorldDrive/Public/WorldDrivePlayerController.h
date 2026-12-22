@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "DriveLogRecorder.h"
 #include "KeyboardVehicleInputSource.h"
 #include "SteeringWheelCalibration.h"
 #include "SteeringWheelDevice.h"
@@ -47,6 +48,21 @@ public:
 	bool SetGamePaused(bool bPaused);
 	bool IsGamePaused() const;
 
+	/**
+	 * 주행 기록 (WD-019): 매 프레임의 차량 상태와 사건을 <폴더>/drive.csv 에 남긴다.
+	 * 사람이 직접 띄운 실행에서는 BeginPlay 가 스스로 시작한다 (ShouldAutoRecordDriveLog). 자동화 실행은 시작하지 않는다.
+	 */
+	bool StartDriveLog(const FString& Directory);
+	void StopDriveLog();
+	const FDriveLogRecorder& GetDriveLog() const { return DriveLog; }
+	/** "여기 이상함" 표시 (M 키): 기록에 MARK 사건을 남기고 화면에 잠깐 알린다. 기록 중이 아니면 false. */
+	bool MarkDriveLog();
+	int32 GetDriveLogMarkCount() const { return DriveLogMarkCount; }
+	/** 이 실행에서 주행 기록을 스스로 시작할지: 사람 없는 실행(-unattended)·격리 자동화·-WDNoDriveLog 면 아니다. 순수 함수. */
+	static bool ShouldAutoRecordDriveLog(bool bUnattended, bool bIsolatedAutomation, bool bDisabledByFlag);
+	/** 표시 안내가 떠 있는 시간 (초). */
+	static constexpr double MarkNoticeSeconds = 3.0;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -64,6 +80,10 @@ private:
 	void OnToggleReverse();
 	void OnRestartRoute();
 	void OnTogglePause();
+	void OnMarkMoment();
+	void RecordDriveLog(float DeltaTime);
+	void LogDriveEvent(const TCHAR* Event, const FString& Text = FString());
+	double DriveLogRealSeconds() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldDriveInputActions> InputActions;
@@ -75,4 +95,15 @@ private:
 	TUniquePtr<ISteeringWheelDevice> WheelDevice;
 	FSteeringWheelInputSource WheelSource;
 	FName ActiveSourceName = NAME_None;
+
+	FDriveLogRecorder DriveLog;
+	double DriveLogRealStart = 0.0;
+	int32 DriveLogMarkCount = 0;
+	// 사건을 찾기 위해 지난 프레임의 상태를 기억한다
+	int32 DriveLogPassedCount = 0;
+	int32 DriveLogRecoveryCount = 0;
+	bool bDriveLogArrived = false;
+	bool bDriveLogPaused = false;
+	FName DriveLogInputSource = NAME_None;
+	FString DriveLogCamera;
 };
