@@ -206,7 +206,8 @@ bool AWorldDrivePlayerController::SetGamePaused(bool bPaused)
 		return false;
 	}
 	// 엔진 일시정지: 월드 시간·물리·액터 틱이 멈춘다 (루트 시계는 월드 시간이라 함께 멈춘다).
-	// 주행 키는 엔진이 놓은 것으로 처리하고, 풀 때 아직 누르고 있으면 다시 눌린 것으로 들어온다.
+	// 주행 키(누르고 있는 동안 켜지는 것)는 엔진이 놓은 것으로 처리하고, 풀 때 아직 누르고 있으면 다시 눌린 것으로 들어온다.
+	// 페달·조향의 보간값은 멈춘 동안 그대로라, 멈춘 동안 뗀 키는 풀린 뒤 평소 떼는 속도로 0 이 된다 (값을 바꾸지 않는다).
 	SetPause(bPaused);
 	const bool bNow = IsGamePaused();
 	if (bNow != bPaused)
@@ -217,11 +218,22 @@ bool AWorldDrivePlayerController::SetGamePaused(bool bPaused)
 	{
 		UE_LOG(LogWorldDrive, Display, TEXT("일시정지: %s"), bNow ? TEXT("켬") : TEXT("끔"));
 	}
-	if (HUDWidget)
-	{
-		HUDWidget->SetPauseMenuVisible(bNow);
-	}
+	SyncPauseScreen();
 	return bNow == bPaused;
+}
+
+void AWorldDrivePlayerController::SyncPauseScreen()
+{
+	if (HUDWidget && HUDWidget->IsPauseMenuVisible() != IsGamePaused())
+	{
+		HUDWidget->SetPauseMenuVisible(IsGamePaused());
+	}
+}
+
+void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
+{
+	Super::PostProcessInput(DeltaTime, bGamePaused);
+	SyncPauseScreen();
 }
 
 void AWorldDrivePlayerController::OnTogglePause()

@@ -30,7 +30,7 @@ bool FWorldDriveHUDDirectionFormatTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("휠 안내에 F 키 (R)"), UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection::Reverse).Contains(TEXT("F 주행 방향")));
 	for (EVehicleDriveDirection D : { EVehicleDriveDirection::Arcade, EVehicleDriveDirection::Forward, EVehicleDriveDirection::Reverse })
 	{
-		TestTrue(TEXT("안내 줄에 일시정지 키"), UWorldDriveHUDWidget::FormatControlsHint(D).EndsWith(TEXT("Esc 일시정지·조작법")));
+		TestTrue(TEXT("안내 줄에 일시정지 키"), UWorldDriveHUDWidget::FormatControlsHint(D).EndsWith(TEXT("Esc/P 일시정지·조작법")));
 	}
 	return true;
 }

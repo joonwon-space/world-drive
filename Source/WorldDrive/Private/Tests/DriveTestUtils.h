@@ -85,15 +85,16 @@ namespace WorldDriveTest
 	class FWaitFrames : public IAutomationLatentCommand
 	{
 	public:
-		explicit FWaitFrames(int32 InFrames) : Frames(InFrames) {}
+		explicit FWaitFrames(int32 InFrames) : Frames(static_cast<uint64>(FMath::Max(InFrames, 0))) {}
 		virtual bool Update() override
 		{
-			if (Start == 0) { Start = GFrameCounter; }
-			return GFrameCounter - Start >= static_cast<uint64>(Frames);
+			if (!bStarted) { bStarted = true; Start = GFrameCounter; }
+			return GFrameCounter - Start >= Frames;
 		}
 	private:
-		int32 Frames;
+		uint64 Frames;
 		uint64 Start = 0;
+		bool bStarted = false;
 	};
 
 	/** 월드 시간 TimeoutWorld 또는 실제 시간 (TimeoutWorld × 5 + 10) 을 넘으면 true. 루프형 대기의 안전장치. */

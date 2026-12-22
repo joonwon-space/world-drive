@@ -67,8 +67,8 @@ FString UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection Directio
 {
 	// 키보드(Arcade)는 S 를 계속 누르면 후진, 휠(D/R)은 F 로 방향을 바꾼다 — 쓰는 장치에 맞는 안내만 보인다.
 	return Direction == EVehicleDriveDirection::Arcade
-		? FString(TEXT("W/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋  Esc 일시정지·조작법"))
-		: FString(TEXT("액셀·브레이크 페달  F 주행 방향 D/R(멈추면 전환)  C 카메라  R 리셋  Esc 일시정지·조작법"));
+		? FString(TEXT("W/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋  Esc/P 일시정지·조작법"))
+		: FString(TEXT("액셀·브레이크 페달  F 주행 방향 D/R(멈추면 전환)  C 카메라  R 리셋  Esc/P 일시정지·조작법"));
 }
 
 void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescriptions)
@@ -209,12 +209,11 @@ void UWorldDriveHUDWidget::BuildTree()
 	Arrival->SetVisibility(ESlateVisibility::Collapsed);
 	ArrivalPanel = Arrival;
 
-	// 일시정지 화면: 화면 전체를 어둡게 덮고 가운데에 제목과 조작 안내 표 (마지막에 넣어 맨 위에 그린다).
-	// 출처 표시(오른쪽 위)와 Cesium 크레딧(왼쪽 아래)은 반투명 아래로 계속 읽힌다.
+	// 일시정지 화면: 가운데의 어두운 상자에 제목과 조작 안내 표 (마지막에 넣어 도착 화면보다 위에 그린다).
+	// 화면 전체를 덮지 않는다 — 출처 표시(오른쪽 위)와 Google·Cesium 크레딧(왼쪽 아래)을 가리거나 어둡게 하지 않기 위해서다.
 	UBorder* Pause = WidgetTree->ConstructWidget<UBorder>();
-	Pause->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f));
-	Pause->SetHorizontalAlignment(HAlign_Center);
-	Pause->SetVerticalAlignment(VAlign_Center);
+	Pause->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
+	Pause->SetPadding(FMargin(48.0f, 32.0f));
 	UVerticalBox* PauseBox = WidgetTree->ConstructWidget<UVerticalBox>();
 	PauseTitleText = MakeText(WidgetTree, 40);
 	PauseTitleText->SetText(LOCTEXT("Paused", "일시정지"));
@@ -234,10 +233,12 @@ void UWorldDriveHUDWidget::BuildTree()
 	PauseBox->AddChildToVerticalBox(HelpRow)->SetHorizontalAlignment(HAlign_Center);
 	Pause->SetContent(PauseBox);
 	UCanvasPanelSlot* PauseSlot = Root->AddChildToCanvas(Pause);
-	PauseSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-	PauseSlot->SetOffsets(FMargin(0.0f));
-	Pause->SetVisibility(ESlateVisibility::Collapsed);
+	PauseSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+	PauseSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+	PauseSlot->SetAutoSize(true);
 	PausePanel = Pause;
+	// 트리가 만들어지기 전에 받은 상태를 반영한다
+	SetPauseMenuVisible(bPauseMenuVisible);
 }
 
 void UWorldDriveHUDWidget::SplitArrivalLines(const TArray<FString>& Lines, FString& OutTitle, FString& OutBody)
@@ -258,7 +259,7 @@ FString UWorldDriveHUDWidget::GetArrivalText() const
 }
 bool UWorldDriveHUDWidget::IsArrivalPanelVisible() const { return ArrivalPanel && ArrivalPanel->GetVisibility() != ESlateVisibility::Collapsed; }
 
-bool UWorldDriveHUDWidget::IsPauseMenuVisible() const { return PausePanel && PausePanel->GetVisibility() != ESlateVisibility::Collapsed; }
+bool UWorldDriveHUDWidget::IsPauseMenuVisible() const { return bPauseMenuVisible; }
 FString UWorldDriveHUDWidget::GetPauseText() const
 {
 	return PauseTitleText ? PauseTitleText->GetText().ToString() + TEXT("\n") + PauseKeysText->GetText().ToString() + TEXT("\n") + PauseDescText->GetText().ToString() : FString();
@@ -266,6 +267,7 @@ FString UWorldDriveHUDWidget::GetPauseText() const
 
 void UWorldDriveHUDWidget::SetPauseMenuVisible(bool bVisible)
 {
+	bPauseMenuVisible = bVisible;
 	if (!PausePanel)
 	{
 		return;
