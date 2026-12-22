@@ -10,6 +10,7 @@
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 (`Result: Succeeded`) |
 | `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) — 커밋 `ce88832` 기준 |
+| WD-022 (2026-12-22, **Windows 렌더링**, RX 590, D3D12, 창 없는 모드) | 캡처 시험 2개 Success, 1280×720 스크린샷 6장. 패키지 게임 정지 장면 프레임 시간 중앙값 약 8.7 ms — **상한에 걸린 값으로 보이며 성능 수치가 아니다** (해상도 인자 적용 미확인) |
 | WD-021 (2026-12-22, **Windows + Cesium v2.32.0**, 같은 PC, 렌더링 없음, 고정 1/60 s, 오프라인) | **에디터: 72개 Success, 실패 0, `RESULT: PASS` — 건너뜀 허용 없이** (본문 건너뜀은 캡처 2개뿐. 도로·루트·지오레퍼런스 시험 4개가 Windows 에서 처음 실행됨). **패키지된 Windows 게임: 72개 Success, `RESULT: PASS` — 허용 없이** |
 | WD-020 (2026-12-22, **Windows 첫 실행** — Windows 10 22H2, VS 2022 17.14 / MSVC 14.44.35230, UE 5.8.4, RX 590 8 GB, RAM 16 GB. 렌더링 없음, 고정 1/60 s, Cesium 없음) | **에디터: 72개 Success, 실패 0, `RESULT: PASS`** (기대 목록 72개와 일치, 본문 건너뜀 6 = 캡처 2 + Cesium 미설치 4). **패키지된 Windows 게임: 72개 Success** (기본 판정은 Cesium 건너뜀 4개로 FAIL, `WD_ALLOW_SKIPS=1` 로 PASS). 0→100 km/h 9.32 s·타력 0.05 g — Mac 과 같음. 같은 커밋 Mac 격리 실행 72개 Success |
 | WD-019 (2026-12-22, 주행 기록기) — 격리 실행, 에디터 | **72개 Success, 실패 0, `RESULT: PASS`** (기대 목록 72개와 일치. 새 시험 2개). 30·120 fps 에서 `WorldDrive.Functional` 19개 통과. **패키지된 Mac 게임으로도 72개 Success**(`mac-package-check.sh`, 차량 설정 양성 대조 포함) |
