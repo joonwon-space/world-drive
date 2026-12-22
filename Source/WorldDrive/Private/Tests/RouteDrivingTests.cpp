@@ -5,7 +5,11 @@
 #include "DriveTestUtils.h"
 #include "DriveRouteMarkerActor.h"
 #include "EngineUtils.h"
+#include "DriveRouteRecords.h"
 #include "GeoOrigin.h"
+#include "HAL/FileManager.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
@@ -152,6 +156,12 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("체크포인트 6개"), C->Gm->GetDriveRoute().GetCheckpointCount(), 6);
+	// 최고 기록 (WD-026): 이 시험만의 임시 파일에 저장하게 한다 — 사람이 띄운 실행이 타는 경로(파일 저장)를 여기서 실제로 탄다.
+	const FString RecordsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("RouteRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString RecordsPath = RecordsDir / TEXT("route-best.tsv");
+	const FString PreviousRecordsPath = C->Gm->GetRouteRecordsPath();
+	C->Gm->SetRouteRecordsPath(RecordsPath);
+	TestEqual(TEXT("기록: 빈 책으로 시작"), C->Gm->GetRouteRecords().Num(), 0);
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
 	{
@@ -266,7 +276,17 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("화면: 도착 화면이 보임"), Hud->IsArrivalPanelVisible());
 			TestTrue(TEXT("화면: 도착 화면에 목적지·다시 시작 안내"), Hud->GetArrivalText().StartsWith(TEXT("도착\n테스트 트랙 직선 끝\n걸린 시간 ")) && Hud->GetArrivalText().EndsWith(TEXT("도로 복귀 0회\n다시 시작: Backspace")));
 			TestTrue(TEXT("화면: 위 줄은 비움"), Hud->GetRouteText().IsEmpty());
+			TestTrue(TEXT("화면: 도착 화면에 첫 기록 줄"), Hud->GetArrivalText().Contains(TEXT("\n첫 기록 ")));
 		}
+		// 최고 기록: 출발 지점에서 시작했으므로 기록에 들어가고, 파일에 쓰였고, 다시 읽으면 같은 값이다.
+		TestTrue(*FString::Printf(TEXT("기록: 시계가 출발 지점 근처에서 시작됨 (%.1f m)"), R.GetClockStartS() / 100.0), FDriveRouteRecordBook::IsEligible(R.GetClockStartS()));
+		TestTrue(TEXT("기록: 첫 기록 줄"), C->Gm->GetRouteRecordLine().StartsWith(TEXT("첫 기록 ")) && !C->Gm->GetRouteRecordLine().Contains(TEXT("저장 안 됨")));
+		TestEqual(TEXT("기록: 책에 1개"), C->Gm->GetRouteRecords().Num(), 1);
+		FDriveRouteRecordBook FromDisk;
+		const FString Key = FDriveRouteRecordBook::MakeKey(R.GetDestinationName(), R.GetFinishS(), AWorldDriveGameMode::MakeVehicleRecordId());
+		double Saved = 0.0;
+		TestTrue(TEXT("기록: 파일에서 다시 읽힘"), FromDisk.Load(C->Gm->GetRouteRecordsPath()) && FromDisk.Find(Key, Saved));
+		TestEqual(TEXT("기록: 파일의 값 = 걸린 시간"), Saved, C->ElapsedAtArrival, 0.002);
 		TestTrue(TEXT("시작 위치에서 멀리 와 있음 (다시 시작 확인의 전제)"), FVector::Dist2D(C->Drive->Vehicle->GetActorLocation(), C->Start) > 10000.0);
 		// 다시 시작: Backspace 키
 		C->Drive->Keys.Set(C->Drive->Keys.Actions()->RestartRoute, true);
@@ -292,8 +312,16 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
 			TestFalse(TEXT("화면: 다시 시작하면 도착 화면이 사라짐"), Hud->IsArrivalPanelVisible());
+			TestTrue(TEXT("기록: 다시 시작하면 한 줄은 지워지고 기록은 남는다"), C->Gm->GetRouteRecordLine().IsEmpty() && C->Gm->GetRouteRecords().Num() == 1);
 			TestTrue(TEXT("화면: 대기 문구로 돌아옴"), Hud->GetRouteText().StartsWith(TEXT("목적지: 테스트 트랙 직선 끝 · ")));
 		}
+		return true;
+	}));
+	// 기록 저장 위치를 되돌리고 임시 폴더를 지운다 (뒤따르는 시험과 사람이 쓰는 파일에 영향이 없게).
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, PreviousRecordsPath, RecordsDir]()
+	{
+		if (C->Gm.IsValid()) { C->Gm->SetRouteRecordsPath(PreviousRecordsPath); }
+		IFileManager::Get().DeleteDirectory(*RecordsDir, false, true);
 		return true;
 	}));
 	AddCleanup(C);

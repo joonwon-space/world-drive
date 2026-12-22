@@ -146,6 +146,8 @@ private:
 	FDriveRouteRecordBook RouteRecords;
 	FString RouteRecordsPath;
 	FString RouteRecordLine;
+	/** 파일에 아직 쓰지 못한 새 기록이 있다. */
+	bool bRouteRecordsUnsaved = false;
 	FTransform RouteStartTransform = FTransform::Identity;
 	/** 표식이 서 있는 체크포인트 번호 (없으면 INDEX_NONE). */
 	int32 MarkedCheckpoint = INDEX_NONE;

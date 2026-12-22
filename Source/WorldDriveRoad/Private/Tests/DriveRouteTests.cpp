@@ -270,7 +270,7 @@ bool FDriveRouteTextTest::RunTest(const FString&)
 	{
 		TestEqual(TEXT("도착 1"), T.ArrivalLines[0], FString(TEXT("도착")));
 		TestEqual(TEXT("도착 2"), T.ArrivalLines[1], FString(TEXT("Ocean Avenue 북쪽 끝")));
-		TestEqual(TEXT("도착 3"), T.ArrivalLines[2], FString(TEXT("걸린 시간 04:37")));
+		TestEqual(TEXT("도착 3"), T.ArrivalLines[2], FString(TEXT("걸린 시간 04:37.4")));
 		// 2100 m / 277.4 s = 7.570 m/s = 27.25 km/h
 		TestEqual(TEXT("도착 4"), T.ArrivalLines[3], FString(TEXT("평균 속도 27 km/h · 도로 복귀 1회")));
 		TestEqual(TEXT("도착 5"), T.ArrivalLines[4], FString(TEXT("다시 시작: Backspace")));

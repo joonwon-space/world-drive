@@ -360,6 +360,13 @@ FString DriveRouteText::FormatClock(double Seconds)
 	return FString::Printf(TEXT("%02d:%02d"), Total / 60, Total % 60);
 }
 
+FString DriveRouteText::FormatClockTenths(double Seconds)
+{
+	// 0.1초 단위로 반올림한 뒤 나눈다 (59.96 → 01:00.0)
+	const int32 Tenths = FMath::RoundToInt32(FMath::Max(0.0, Seconds) * 10.0);
+	return FString::Printf(TEXT("%02d:%02d.%d"), Tenths / 600, (Tenths / 10) % 60, Tenths % 10);
+}
+
 FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double WorldSeconds, const FString& RecordLine)
 {
 	FDriveRouteHudText Out;
@@ -388,7 +395,8 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 	case EDriveRouteState::Arrived:
 		Out.ArrivalLines.Add(TEXT("도착"));
 		Out.ArrivalLines.Add(Route.GetDestinationName());
-		Out.ArrivalLines.Add(FString::Printf(TEXT("걸린 시간 %s"), *FormatClock(Route.GetElapsedSeconds(WorldSeconds))));
+		// 도착 화면은 소수 한 자리까지 (최고 기록 줄과 같은 정밀도). 주행 중의 위 줄은 분:초 그대로.
+		Out.ArrivalLines.Add(FString::Printf(TEXT("걸린 시간 %s"), *FormatClockTenths(Route.GetElapsedSeconds(WorldSeconds))));
 		if (!RecordLine.IsEmpty())
 		{
 			Out.ArrivalLines.Add(RecordLine);

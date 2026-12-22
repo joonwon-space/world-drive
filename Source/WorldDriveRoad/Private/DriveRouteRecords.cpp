@@ -1,5 +1,6 @@
 #include "DriveRouteRecords.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 
@@ -24,7 +25,7 @@ namespace
 FString FDriveRouteRecordBook::MakeKey(const FString& RouteName, double FinishDistanceCm, const FString& VehicleId)
 {
 	const int32 Tens = FMath::IsFinite(FinishDistanceCm) ? FMath::RoundToInt32(FMath::Max(0.0, FinishDistanceCm) / 1000.0) * 10 : 0;
-	return FString::Printf(TEXT("%s|%dm|%s"), *OneLine(RouteName), Tens, *OneLine(VehicleId));
+	return FString::Printf(TEXT("%s|%dm|%s|r%d"), *OneLine(RouteName), Tens, *OneLine(VehicleId), RulesVersion);
 }
 
 FDriveRouteRecordResult FDriveRouteRecordBook::Submit(const FString& Key, double Seconds, const FString& Context)
@@ -64,13 +65,18 @@ FString FDriveRouteRecordBook::FormatResultLine(const FDriveRouteRecordResult& R
 		return FString::Printf(TEXT("첫 기록 %.1f초"), Seconds);
 	}
 	const double Delta = Seconds - Result.PreviousSeconds;
-	// 0.05초 안쪽은 "같음" — 한 자리로 반올림하면 +0.0 / -0.0 이 되는 값들.
+	// 한 자리로 반올림하면 0.0 이 되는 차이: 숫자 대신 말로 적는다. 판정(새 기록인가)은 숨기지 않는다.
 	if (FMath::Abs(Delta) < 0.05)
 	{
-		return FString::Printf(TEXT("최고 기록 %.1f초와 같음"), Result.PreviousSeconds);
+		return FString::Printf(TEXT("최고 기록 %.1f초와 %s"), Result.PreviousSeconds, Result.bNewBest ? TEXT("거의 같음 · 근소한 새 기록") : TEXT("거의 같음"));
 	}
 	return FString::Printf(TEXT("최고 기록 %.1f초 대비 %s%.1f초%s"), Result.PreviousSeconds, Delta < 0.0 ? TEXT("-") : TEXT("+"), FMath::Abs(Delta),
 		Result.bNewBest ? TEXT(" · 새 기록") : TEXT(""));
+}
+
+FString FDriveRouteRecordBook::FormatExcludedLine()
+{
+	return TEXT("기록 제외 — 출발 지점에서 시작한 주행만 기록합니다");
 }
 
 int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
@@ -121,17 +127,31 @@ FString FDriveRouteRecordBook::SaveToString() const
 bool FDriveRouteRecordBook::Load(const FString& Path)
 {
 	Records.Reset();
-	if (!IFileManager::Get().FileExists(*Path))
+	IFileManager& Fm = IFileManager::Get();
+	FString Source = Path;
+	if (!Fm.FileExists(*Source))
 	{
-		return true;
+		// 교체 도중 끊기면 본 파일이 없고 직전 판만 남는다.
+		Source = Path + TEXT(".bak");
+		if (!Fm.FileExists(*Source))
+		{
+			return true;
+		}
 	}
 	// 기록 파일은 작다. 지나치게 크면 우리가 쓴 파일이 아니다.
-	if (IFileManager::Get().FileSize(*Path) > 1024 * 1024)
+	if (Fm.FileSize(*Source) > 1024 * 1024)
 	{
 		return false;
 	}
 	FString Text;
-	if (!FFileHelper::LoadFileToString(Text, *Path))
+	if (!FFileHelper::LoadFileToString(Text, *Source))
+	{
+		return false;
+	}
+	// 우리가 아는 판의 머리말이 첫 줄에 있어야 한다 (다른 파일·다른 판 위에 덮어쓰지 않는다).
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines, true);
+	if (Lines.Num() == 0 || Lines[0] != HeaderLine)
 	{
 		return false;
 	}
@@ -141,14 +161,40 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 
 bool FDriveRouteRecordBook::Save(const FString& Path) const
 {
-	// 임시 파일에 쓰고 바꿔치기: 쓰다 끊겨도 이전 기록이 남는다.
+	IFileManager& Fm = IFileManager::Get();
+	IPlatformFile& Pf = FPlatformFileManager::Get().GetPlatformFile();
 	const FString Temp = Path + TEXT(".tmp");
-	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	const FString Backup = Path + TEXT(".bak");
+	Fm.MakeDirectory(*FPaths::GetPath(Path), true);
 	if (!FFileHelper::SaveStringToFile(SaveToString(), *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 	{
 		return false;
 	}
-	return IFileManager::Get().Move(*Path, *Temp, true, true);
+	if (Pf.FileExists(*Path))
+	{
+		// 지금 파일을 직전 판으로. (.bak 이 이미 있으면 먼저 지운다 — 이때 본 파일은 그대로 있다.)
+		if (Pf.FileExists(*Backup) && !Pf.DeleteFile(*Backup))
+		{
+			Pf.DeleteFile(*Temp);
+			return false;
+		}
+		if (!Pf.MoveFile(*Backup, *Path))
+		{
+			Pf.DeleteFile(*Temp);
+			return false;
+		}
+	}
+	if (!Pf.MoveFile(*Path, *Temp))
+	{
+		// 새 파일을 제자리에 놓지 못했다: 직전 판을 되돌린다 (안 되면 .bak 으로 남아 다음 Load 가 읽는다).
+		if (Pf.FileExists(*Backup))
+		{
+			Pf.MoveFile(*Path, *Backup);
+		}
+		Pf.DeleteFile(*Temp);
+		return false;
+	}
+	return true;
 }
 
 bool FDriveRouteRecordBook::Find(const FString& Key, double& OutSeconds) const

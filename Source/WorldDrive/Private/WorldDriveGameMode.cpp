@@ -414,6 +414,7 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
 {
 	RouteRecordsPath = Path;
 	RouteRecords = FDriveRouteRecordBook();
+	bRouteRecordsUnsaved = false;
 	if (!Path.IsEmpty() && !RouteRecords.Load(Path))
 	{
 		// 읽지 못한 파일 위에 덮어쓰지 않는다: 이번 실행은 메모리에만 둔다.
@@ -479,14 +480,33 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			const double Elapsed = DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds());
 			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
 				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
-			// 최고 기록 (WD-026): 같은 루트·같은 차량 설정끼리만 비교한다.
+			// 최고 기록 (WD-026): 같은 루트·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
+			// 천천히 굴러가 결승 앞에서 가속하면 마지막 구간만 잰 시간이 전체 루트 기록이 되기 때문이다.
 			const FString Key = FDriveRouteRecordBook::MakeKey(DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), MakeVehicleRecordId());
-			const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, Elapsed, WorldDriveBuildInfo::GetLabel());
-			RouteRecordLine = FDriveRouteRecordBook::FormatResultLine(Result, Elapsed);
-			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록: %s [%s]"), *RouteRecordLine, *Key);
-			if (Result.bNewBest && !RouteRecordsPath.IsEmpty() && !RouteRecords.Save(RouteRecordsPath))
+			if (!FDriveRouteRecordBook::IsEligible(DriveRoute.GetClockStartS()))
 			{
-				UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다: %s"), *RouteRecordsPath);
+				RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
+				UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 시계가 %.0f m 지점에서 시작됨 [%s]"), DriveRoute.GetClockStartS() / 100.0, *Key);
+			}
+			else
+			{
+				const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, Elapsed, WorldDriveBuildInfo::GetLabel());
+				RouteRecordLine = FDriveRouteRecordBook::FormatResultLine(Result, Elapsed);
+				bRouteRecordsUnsaved |= Result.bNewBest;
+				UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록: %s [%s]"), *RouteRecordLine, *Key);
+			}
+			// 저장은 도착할 때마다 다시 시도한다 (지난번에 실패했으면 이번에).
+			if (bRouteRecordsUnsaved && !RouteRecordsPath.IsEmpty())
+			{
+				if (RouteRecords.Save(RouteRecordsPath))
+				{
+					bRouteRecordsUnsaved = false;
+				}
+				else
+				{
+					UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다 (이번 실행 동안만 기억합니다): %s"), *RouteRecordsPath);
+					RouteRecordLine += TEXT(" (저장 안 됨)");
+				}
 			}
 		}
 	}
