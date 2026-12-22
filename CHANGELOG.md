@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+### 추가 — WD-012 소리 탐침 (2026-12-22, `cdb732b`)
+- `./Scripts/mac-audio-probe.sh`: 음소거 상태로 차량 소리 재생 경로를 확인. 일시정지 중에는 합성이 멎고 풀면 다시 시작하는 것을 프레임 수로 확인
 ### 보안 — 패키지에 비밀 파일이 들어가지 않게 (2026-12-22, WD-004)
 - `Config/DefaultGame.ini` `[Staging] DisallowedConfigFiles` 에 `Config/Secrets.ini` 추가. 그 전에는 패키징하면 토큰 파일이 패키지에 들어가는 설정이었다 (패키지를 만든 적은 없음). `win-package.bat` 이 패키징 전후로 확인. **실제 패키지로는 미확인**
 
