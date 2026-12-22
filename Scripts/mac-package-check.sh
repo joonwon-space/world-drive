@@ -1,120 +1,176 @@
 #!/usr/bin/env bash
-# Mac 패키징 점검 (WD-013): 격리 사본에서 실제로 패키징해 보고, 패키지에 들어간 것을 확인한다.
+# Mac 패키징 점검 (WD-013): 전용 사본에서 실제로 패키징해 보고, 패키지에 들어간 것을 확인한다.
 #   ./Scripts/mac-package-check.sh
-# Windows 패키징(win-package.bat)을 대신하지 않는다 — 스테이징 설정(Config/DefaultGame.ini)이 플랫폼과 무관하게
-# 뜻대로 동작하는지를 Mac 에서 미리 본다:
-#   1. 비밀 파일: 사본의 Config/Secrets.ini 에 가짜 값(실제 토큰 아님)을 넣고 패키징한다. 패키지의 매니페스트·pak 목록·
-#      폴더 어디에도 Secrets 가 없어야 한다 ([Staging] DisallowedConfigFiles).
-#   2. 도로 데이터: Content/WorldData/Roads/ocean_ave_roads.json 이 패키지에 낱개 파일로 들어가야 한다.
+# Windows 패키징(win-package.bat)을 대신하지 않는다 — 스테이징 설정(Config/DefaultGame.ini)이 뜻대로 동작하는지를
+# Mac 에서 미리 본다:
+#   1. 비밀 파일: 사본의 Config/Secrets.ini 에 가짜 값(실제 토큰 아님)을 넣고 패키징한다. 스테이징 매니페스트, 낱개 파일,
+#      pak 목록, pak 에서 꺼낸 설정 파일의 글자 어디에도 없어야 한다 ([Staging] DisallowedConfigFiles).
+#   2. 도로 데이터: Content/WorldData/Roads/ocean_ave_roads.json 이 낱개 파일로 들어가야 한다.
 #   3. 게임 실행 파일이 만들어져야 한다.
-#   4. 패키지된 게임으로 기본 자동화 테스트 전체를 돌린다 (mac-test.sh 와 같은 인자·같은 판정). 쿡된 내용과 게임 타깃으로
-#      실제로 도는지, 도로 데이터를 패키지에서 읽는지를 본다. 렌더링 없는 실행이다 — 화면은 확인하지 않는다.
-#      이 단계만 통신 차단 샌드박스 밖에서 돈다: 패키지된 앱은 macOS 앱 샌드박스로 서명돼 있어 다른 샌드박스 안에서는
-#      시작하지 못한다. 토큰이 없는 패키지이고(위 1), 환경변수를 비우고, 지도 접근 차단 인자(-WDIsolatedAutomation)를 준다.
-# 실제 Config/Secrets.ini·환경변수 토큰은 사본에 가져가지 않고, 외부 통신을 막는다 (mac-isolated-test.sh 와 같은 방식).
-# 처음 실행은 셰이더 컴파일 때문에 수십 분 걸릴 수 있다. 사본: $WD_PKG_DIR (기본 $TMPDIR/worlddrive-package), 로그: 사본의 out/.
-# 확인 대상은 사본의 Saved/StagedBuilds/Mac (스테이징 폴더) 이다. Mac 의 보관(-archive) 폴더에는 껍데기 .app 만 놓이고
-# 내용 전체는 스테이징 폴더에 있다. 실행 전에 사본의 이전 스테이징 폴더를 지운다 (예전 결과로 통과하지 않게. 임시 사본 안이다).
-# WD_PKG_NO_DENY=1: 검증용 음성 대조 — 사본에서 금지 규칙을 지우고 패키징한다. 이때는 Secrets 가 "들어가야" 하고(검사가 살아
-#   있다는 증거), 스크립트는 실패로 끝난다.
+#   4. 패키지된 게임으로 기본 자동화 테스트 전체를 돌린다 (mac-test.sh 와 같은 인자·같은 판정). 렌더링 없는 실행이다.
+# 검사 자체가 실패하면(파일을 못 읽음, 목록을 못 만듦 등) "없음" 으로 보지 않고 실패로 끝낸다.
+#
+# 사본: $TMPDIR/worlddrive-package (고정. 이 스크립트가 만들고 표식 파일로 자기 것임을 확인한 폴더만 쓴다 — 다른 폴더를
+#   건드리지 않는다. 약 7 GB, 다시 실행하면 증분으로 돈다). 실행마다 스테이징 폴더와 로그는 사본의 out/ 아래 새 이름으로 만든다
+#   (예전 결과를 지우지도, 예전 결과로 통과하지도 않는다. 쌓이면 사본 폴더를 통째로 지우면 된다).
+# 실제 Config/Secrets*.ini·환경변수 토큰은 사본에 가져가지 않는다. 패키징은 외부 통신을 막고 돈다(sandbox-exec).
+# 4단계의 게임은 sandbox-exec 안에서 시작하지 못한다(패키지 앱이 macOS 앱 샌드박스로 서명돼 있다). 대신 그 앱을 네트워크 권한
+#   없는 앱 샌드박스로 다시 서명해(임시 서명) 실행한다 — macOS 가 게임의 외부 통신을 막는다. 서명 결과의 권한을 확인하고 돈다.
+# WD_PKG_NO_DENY=1: 음성 대조 — 사본에서 금지 규칙을 지우고 패키징한다. Secrets 가 매니페스트·pak 목록·글자 검색 모두에서
+#   "발견돼야" 한다(검사가 살아 있다는 증거). 그 경우 "RESULT: NEGATIVE CONTROL CONFIRMED" 와 종료 코드 0, 아니면 실패.
 # 쿡은 앱 안의 실행 파일로 한다: Cesium for Unreal 의 Mac 바이너리는 UnrealEditor-Cmd 에서 의존 라이브러리를 찾지 못한다
 #   (rpath 가 .app 안의 실행 파일 기준, KNOWN_ISSUES).
 set -uo pipefail
+fail() { echo "실패: $*"; echo "RESULT: FAIL"; exit 1; }
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ISO="${WD_PKG_DIR:-${TMPDIR:-/tmp}/worlddrive-package}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)" || fail "저장소 경로를 알 수 없습니다"
+[ -n "$ROOT" ] && [ -f "$ROOT/WorldDrive.uproject" ] || fail "저장소 경로가 올바르지 않습니다: $ROOT"
 SB="$ROOT/Scripts/Dev/nonet.sb"
 UAT="$UE_ROOT/Engine/Build/BatchFiles/RunUAT.sh"
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 UNREALPAK="$UE_ROOT/Engine/Binaries/Mac/UnrealPak"
-fail() { echo "실패: $*"; echo "RESULT: FAIL"; exit 1; }
-[ -x "$UAT" ] && [ -x "$EDITOR" ] || fail "엔진을 찾을 수 없습니다: $UE_ROOT (UE_ROOT 확인)"
+PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
+[ -x "$UAT" ] && [ -x "$EDITOR" ] && [ -x "$PYTHON" ] || fail "엔진을 찾을 수 없습니다: $UE_ROOT (UE_ROOT 확인)"
 [ -x "$UNREALPAK" ] || fail "UnrealPak 이 없습니다: $UNREALPAK (pak 내용을 확인할 수 없음)"
-mkdir -p "$ISO" || fail "사본 폴더를 만들 수 없습니다: $ISO"
-ISO="$(cd "$ISO" && pwd -P)"
-OUT="$ISO/out"; mkdir -p "$OUT"
-STAMP="$(date +%Y%m%d-%H%M%S)-$$"
-PKG="$ISO/Saved/StagedBuilds/Mac"
-LOG="$OUT/package-$STAMP.log"
+
+# ── 전용 사본. 이 스크립트가 만든 폴더(표식 파일)만 쓴다.
+TMPBASE="$(cd "${TMPDIR:-/tmp}" && pwd -P)" || fail "임시 폴더를 알 수 없습니다"
+[ -n "$TMPBASE" ] && [ "$TMPBASE" != "/" ] || fail "임시 폴더가 올바르지 않습니다: $TMPBASE"
+ISO="$TMPBASE/worlddrive-package"
+MARK="$ISO/.worlddrive-package-copy"
+case "$ISO" in "$ROOT"|"$ROOT"/*) fail "사본 폴더가 저장소 안입니다: $ISO";; esac
+if [ -e "$ISO" ] || [ -L "$ISO" ]; then
+  [ -d "$ISO" ] && [ ! -L "$ISO" ] && [ -f "$MARK" ] || fail "사본 폴더가 이 스크립트가 만든 것이 아닙니다(표식 없음): $ISO — 직접 확인하고 치운 뒤 다시 실행하십시오"
+else
+  mkdir "$ISO" && : > "$MARK" || fail "사본 폴더를 만들 수 없습니다: $ISO"
+fi
+for LINK in Saved Config Config/Secrets.ini out Binaries Intermediate; do
+  [ ! -L "$ISO/$LINK" ] || fail "사본 안에 심볼릭 링크가 있습니다: $ISO/$LINK"
+done
+# 저장소 → 사본. --delete 는 표식을 확인한 전용 사본 안에서만 쓴다. 비밀 파일은 어느 폴더에 있든 가져가지 않는다.
 rsync -a --delete --exclude .git --exclude Intermediate --exclude Saved --exclude Binaries --exclude DerivedDataCache --exclude Build \
-  --exclude out --exclude 'cesium-request-cache.sqlite*' --exclude 'Config/Secrets*.ini' "$ROOT/" "$ISO/" || fail "사본 복사 실패"
+  --exclude out --exclude .worlddrive-package-copy --exclude 'cesium-request-cache.sqlite*' --exclude 'Secrets*.ini' "$ROOT/" "$ISO/" || fail "사본 복사 실패"
 unset WORLDDRIVE_CESIUM_ION_TOKEN WORLDDRIVE_GOOGLE_MAPS_KEY
 cd "$ISO" || fail "사본 폴더로 이동할 수 없습니다"
-case "$ISO" in "$ROOT"|"$ROOT"/*) fail "사본 폴더가 저장소 안입니다: $ISO";; esac
-rm -rf "$ISO/Saved/StagedBuilds"
+OUT="$ISO/out"; mkdir -p "$OUT" || fail "결과 폴더를 만들 수 없습니다"
+STAMP="$(date +%Y%m%d-%H%M%S)-$$"
+STAGEBASE="$OUT/stage-$STAMP"
+PKG="$STAGEBASE/Mac"
+LOG="$OUT/package-$STAMP.log"
+[ ! -e "$STAGEBASE" ] || fail "스테이징 폴더가 이미 있습니다: $STAGEBASE"
 # 가짜 비밀 파일 (실제 토큰이 아니다). 이 글자가 패키지 어디에도 없어야 한다.
 CANARY="WD_PACKAGE_CANARY_NOT_A_TOKEN"
+# 사본의 소스 쪽에 비밀 파일이 남아 있으면 안 된다. 이전 실행이 쓴 가짜 파일(가짜 값이 들어 있는 Config/Secrets.ini)만 예외다.
+if [ -e Config/Secrets.ini ]; then
+  grep -q -F -- "PackagingCanary=$CANARY" Config/Secrets.ini || fail "사본의 Config/Secrets.ini 가 이 스크립트의 가짜 파일이 아닙니다: $ISO/Config/Secrets.ini"
+  [ "$(grep -c '' Config/Secrets.ini)" = "3" ] || fail "사본의 Config/Secrets.ini 에 가짜 값 말고 다른 줄이 있습니다: $ISO/Config/Secrets.ini"
+fi
+LEFT="$(find "$ISO/Config" "$ISO/Content" "$ISO/Source" "$ISO/Scripts" -iname 'Secrets*.ini' ! -path "$ISO/Config/Secrets.ini")" || fail "사본을 살펴보지 못했습니다"
+if [ -d "$ISO/Platforms" ]; then MORE="$(find "$ISO/Platforms" -iname 'Secrets*.ini')" || fail "사본을 살펴보지 못했습니다"; LEFT="$LEFT$MORE"; fi
+[ -z "$LEFT" ] || fail "사본에 비밀 파일이 남아 있습니다: $LEFT"
 printf '[WorldDrive.Secrets]\n; 패키징 점검용 가짜 값\nPackagingCanary=%s\n' "$CANARY" > Config/Secrets.ini || fail "가짜 Secrets.ini 를 쓸 수 없습니다"
-EXPECT_SECRET=0
+RULE="+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini"
+NEGATIVE=0
 if [ "${WD_PKG_NO_DENY:-0}" = "1" ]; then
-  EXPECT_SECRET=1
-  grep -v "DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" Config/DefaultGame.ini > Config/DefaultGame.ini.tmp && mv Config/DefaultGame.ini.tmp Config/DefaultGame.ini
+  NEGATIVE=1
+  grep -v -F -- "$RULE" Config/DefaultGame.ini > Config/DefaultGame.ini.tmp; [ $? -le 1 ] || fail "금지 규칙을 지우지 못했습니다"
+  mv Config/DefaultGame.ini.tmp Config/DefaultGame.ini || fail "금지 규칙을 지우지 못했습니다"
+  grep -q -F -- "DisallowedConfigFiles" Config/DefaultGame.ini && fail "금지 규칙이 사본에 남아 있습니다 (음성 대조를 할 수 없음)"
   echo "음성 대조: 사본에서 금지 규칙을 지웠습니다 (Secrets 가 패키지에 들어가야 정상)."
 else
-  grep -q "^+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" Config/DefaultGame.ini || fail "Config/DefaultGame.ini 에 Secrets.ini 금지 규칙이 없습니다"
+  grep -q -x -F -- "$RULE" Config/DefaultGame.ini || fail "Config/DefaultGame.ini 에 Secrets.ini 금지 규칙이 없습니다"
 fi
+
 echo "패키징 중… (로그: $LOG)"
 sandbox-exec -f "$SB" "$UAT" BuildCookRun -project="$ISO/WorldDrive.uproject" -platform=Mac -clientconfig=Development \
-  -build -cook -stage -pak -unrealexe="$EDITOR" -unattended -utf8output > "$LOG" 2>&1
+  -build -cook -stage -stagingdirectory="$STAGEBASE" -pak -unrealexe="$EDITOR" -unattended -utf8output > "$LOG" 2>&1
 RC=$?
 grep -a -E "BUILD SUCCESSFUL|BUILD FAILED|AutomationTool exiting" "$LOG" | tail -2
 grep -a -E "Secrets\.ini" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-200 | sort -u | head -5
 [ "$RC" = "0" ] || fail "BuildCookRun 종료 코드 $RC (로그: $LOG)"
 [ -d "$PKG" ] || fail "스테이징 폴더가 없습니다: $PKG"
 
-APP="$(find "$PKG" -maxdepth 3 -name "WorldDrive*.app" -type d | head -1)"
-[ -n "$APP" ] || fail "게임 실행 파일(WorldDrive*.app)이 패키지에 없습니다"
-ROADS="$(find "$PKG" -path "*WorldData/Roads/ocean_ave_roads.json" -type f | head -1)"
-[ -n "$ROADS" ] && [ -s "$ROADS" ] || fail "도로 데이터(ocean_ave_roads.json)가 패키지에 없거나 비어 있습니다"
+APP="$PKG/WorldDrive.app"
+[ -d "$APP" ] && [ -x "$APP/Contents/MacOS/WorldDrive" ] || fail "게임 실행 파일이 없습니다: $APP"
+ROADS="$APP/Contents/UE/WorldDrive/Content/WorldData/Roads/ocean_ave_roads.json"
+[ -s "$ROADS" ] || fail "도로 데이터가 패키지에 없거나 비어 있습니다: $ROADS"
 
-# 비밀 파일: 매니페스트, 낱개 파일, pak 목록, 그리고 가짜 값의 글자 자체
+# ── 비밀 파일 검사. contains: 0 = 있음, 1 = 없음, 그 밖 = 검사 실패(→ 스크립트 실패)
+contains() { # contains <고정 문자열> <파일…> ; -i 는 3번째 인자로
+  grep -a -q -i -F -- "$1" "${@:2}"; local R=$?
+  [ $R -le 1 ] || fail "(미확인) 검색에 실패했습니다: ${*:2}"
+  return $R
+}
 FOUND=""
-MANIFESTS="$(find "$PKG" -maxdepth 1 -name "Manifest_*UFSFiles_*.txt" -type f)"
-[ -n "$MANIFESTS" ] || fail "(미확인) 스테이징 매니페스트가 없습니다 — 비밀 파일이 없는지 확인할 수 없습니다"
-echo "$MANIFESTS" | while IFS= read -r M; do grep -a -i -l "Secrets" "$M"; done > "$OUT/secret-hits-$STAMP.txt"
-[ -s "$OUT/secret-hits-$STAMP.txt" ] && FOUND="매니페스트"
-[ -n "$(find "$PKG" -iname "Secrets*.ini" | head -1)" ] && FOUND="$FOUND 낱개파일"
-PAKLIST="$OUT/pak-contents-$STAMP.txt"; : > "$PAKLIST"
-PAKS=0
-while IFS= read -r -d '' PAK; do
-  PAKS=$((PAKS + 1))
-  "$UNREALPAK" "$PAK" -List >> "$PAKLIST" 2>&1 || fail "(미확인) pak 목록을 읽지 못했습니다: $PAK"
-done < <(find "$PKG" -name "*.pak" -type f -print0)
+UFS="$PKG/Manifest_UFSFiles_Mac.txt"
+[ -s "$UFS" ] || fail "(미확인) 스테이징 매니페스트가 없습니다: $UFS"
+contains "DefaultGame.ini" "$UFS" || fail "(미확인) 매니페스트에 DefaultGame.ini 가 없습니다 — 설정 파일 목록으로 볼 수 없습니다"
+contains "Secrets" "$UFS" && FOUND="$FOUND 매니페스트"
+if [ -e "$PKG/Manifest_NonUFSFiles_Mac.txt" ]; then contains "Secrets" "$PKG/Manifest_NonUFSFiles_Mac.txt" && FOUND="$FOUND 매니페스트(NonUFS)"; fi
+LOOSE="$(find "$PKG" -iname 'Secrets*.ini')" || fail "(미확인) 스테이징 폴더를 살펴보지 못했습니다"
+[ -z "$LOOSE" ] || FOUND="$FOUND 낱개파일"
+
+PAKFILES="$OUT/pak-files-$STAMP.txt"
+find "$PKG" -name "*.pak" -type f > "$PAKFILES" || fail "(미확인) pak 파일을 찾지 못했습니다"
+PAKS="$(wc -l < "$PAKFILES" | tr -d ' ')"
 [ "$PAKS" -gt 0 ] || fail "(미확인) pak 파일이 없습니다"
-grep -a -q "FileNamesNotLoaded" "$PAKLIST" && fail "(미확인) pak 목록에서 파일 이름을 읽지 못했습니다"
-grep -a -q "DefaultGame.ini" "$PAKLIST" || fail "(미확인) pak 목록에 DefaultGame.ini 가 보이지 않습니다 — 목록이 설정 파일을 담고 있는지 알 수 없습니다"
-grep -a -i -q "Secrets" "$PAKLIST" && FOUND="$FOUND pak목록"
-# 가짜 값의 글자: 낱개 파일과, pak 에서 꺼낸 설정 파일 전체에서 찾는다 (pak 은 압축될 수 있어 그대로 찾으면 놓친다)
-EXTRACT="$OUT/pak-extract-$STAMP"; mkdir -p "$EXTRACT"
-while IFS= read -r -d '' PAK; do
-  "$UNREALPAK" "$PAK" -Extract "$EXTRACT/$(basename "$PAK")" -Filter="*.ini" >> "$OUT/pak-extract-$STAMP.log" 2>&1 || fail "(미확인) pak 에서 설정 파일을 꺼내지 못했습니다: $PAK"
-done < <(find "$PKG" -name "*.pak" -type f -print0)
-[ -n "$(find "$EXTRACT" -name "DefaultGame.ini" | head -1)" ] || fail "(미확인) pak 에서 꺼낸 것에 DefaultGame.ini 가 없습니다"
-grep -a -r -l "$CANARY" "$PKG" "$EXTRACT" > "$OUT/canary-hits-$STAMP.txt" 2>/dev/null
-[ -s "$OUT/canary-hits-$STAMP.txt" ] && FOUND="$FOUND 가짜값글자"
+PAKLIST="$OUT/pak-contents-$STAMP.txt"; : > "$PAKLIST" || fail "(미확인) 목록 파일을 쓸 수 없습니다"
+EXTRACT="$OUT/pak-extract-$STAMP"; mkdir "$EXTRACT" || fail "(미확인) 추출 폴더를 만들 수 없습니다"
+N=0
+while IFS= read -r PAK; do
+  N=$((N + 1))
+  ONE="$OUT/pak-contents-$STAMP-$N.txt"; XLOG="$OUT/pak-extract-$STAMP-$N.log"; XDIR="$EXTRACT/$N"
+  "$UNREALPAK" "$PAK" -List > "$ONE" 2>&1 || fail "(미확인) pak 목록을 읽지 못했습니다: $PAK"
+  contains "FileNamesNotLoaded" "$ONE" && fail "(미확인) pak 목록에서 파일 이름을 읽지 못했습니다: $PAK"
+  contains "DefaultGame.ini" "$ONE" || fail "(미확인) pak 목록에 DefaultGame.ini 가 없습니다 — 설정 파일을 담은 목록으로 볼 수 없습니다: $PAK"
+  cat "$ONE" >> "$PAKLIST" || fail "(미확인) 목록을 모으지 못했습니다"
+  # 글자 검색을 위해 설정 파일을 꺼낸다. UnrealPak 은 일부를 못 꺼내도 0 으로 끝날 수 있어 로그의 오류와 개수를 따로 본다.
+  "$UNREALPAK" "$PAK" -Extract "$XDIR" -Filter="*.ini" > "$XLOG" 2>&1 || fail "(미확인) pak 에서 설정 파일을 꺼내지 못했습니다: $PAK"
+  contains "Error:" "$XLOG" && fail "(미확인) pak 추출 로그에 오류가 있습니다: $XLOG"
+  WANT="$(grep -a -c -F 'Extracted "' "$XLOG")"; GOT="$(find "$XDIR" -type f -name "*.ini" | wc -l | tr -d ' ')"
+  [ "$WANT" -gt 0 ] && [ "$WANT" = "$GOT" ] || fail "(미확인) pak 에서 꺼낸 설정 파일 수가 맞지 않습니다 (로그 ${WANT}, 파일 ${GOT}): $PAK"
+  [ -f "$XDIR/WorldDrive/Config/DefaultGame.ini" ] || fail "(미확인) 꺼낸 것에 DefaultGame.ini 가 없습니다: $XDIR"
+done < "$PAKFILES"
+[ "$N" = "$PAKS" ] || fail "(미확인) pak ${PAKS}개 중 ${N}개만 조사했습니다"
+contains "Secrets" "$PAKLIST" && FOUND="$FOUND pak목록"
+# 가짜 값의 글자: 스테이징 폴더의 모든 파일과, pak 에서 꺼낸 설정 파일
+grep -a -r -l -F -- "$CANARY" "$PKG" "$EXTRACT" > "$OUT/canary-hits-$STAMP.txt"; R=$?
+[ $R -le 1 ] || fail "(미확인) 가짜 값 글자를 검색하지 못했습니다"
+[ $R = 1 ] || FOUND="$FOUND 가짜값글자"
 
 echo "스테이징 폴더: $PKG"
-echo "  실행 파일: ${APP#"$PKG"/}"
 echo "  도로 데이터: ${ROADS#"$PKG"/} ($(wc -c < "$ROADS" | tr -d ' ') 바이트)"
 echo "  pak ${PAKS}개, 목록 $(wc -l < "$PAKLIST" | tr -d ' ')줄: $PAKLIST"
-if [ "$EXPECT_SECRET" = "1" ]; then
-  [ -n "$FOUND" ] && echo "음성 대조 결과: 금지 규칙이 없으면 Secrets 가 패키지에 들어갑니다 (발견:$FOUND) — 검사가 동작합니다."
-  [ -n "$FOUND" ] || echo "음성 대조 결과: 금지 규칙이 없는데도 Secrets 가 발견되지 않았습니다 — 검사를 믿을 수 없습니다."
-  echo "RESULT: FAIL (음성 대조 실행은 항상 실패로 끝납니다)"
-  exit 1
+if [ "$NEGATIVE" = "1" ]; then
+  echo "  음성 대조에서 발견된 곳:${FOUND:- 없음}"
+  for NEED in "매니페스트" "pak목록" "가짜값글자"; do
+    case "$FOUND" in *" $NEED"*) ;; *) fail "음성 대조: 금지 규칙이 없는데 '$NEED' 검사가 Secrets 를 찾지 못했습니다 — 이 검사를 믿을 수 없습니다";; esac
+  done
+  echo "  금지 규칙이 없으면 Secrets.ini 와 그 내용이 패키지에 들어가고, 세 검사가 모두 찾아냅니다."
+  echo "RESULT: NEGATIVE CONTROL CONFIRMED"
+  exit 0
 fi
 [ -z "$FOUND" ] || fail "비밀 파일이 패키지에 들어 있습니다 (발견:$FOUND). 이 패키지를 공유하지 마십시오: $PKG"
 echo "  비밀 파일: 매니페스트·낱개 파일·pak 목록·가짜 값 글자 어디에도 없음"
 
-# 4. 패키지된 게임으로 자동화 테스트
+# ── 4. 패키지된 게임으로 자동화 테스트. 네트워크 권한 없는 앱 샌드박스로 다시 서명해 macOS 가 외부 통신을 막게 한다.
+ENT="$OUT/no-network-$STAMP.entitlements"
+cat > "$ENT" <<'PLIST' || fail "권한 파일을 쓸 수 없습니다"
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>com.apple.security.app-sandbox</key><true/></dict></plist>
+PLIST
+codesign --force --sign - --entitlements "$ENT" "$APP" > "$OUT/codesign-$STAMP.log" 2>&1 || fail "앱을 다시 서명하지 못했습니다 (로그: $OUT/codesign-$STAMP.log)"
+SIGNED="$(codesign -d --entitlements - "$APP" 2>/dev/null)" || fail "서명된 권한을 읽지 못했습니다"
+echo "$SIGNED" | grep -q "com.apple.security.app-sandbox" || fail "다시 서명한 앱에 앱 샌드박스 권한이 없습니다"
+echo "$SIGNED" | grep -q "com.apple.security.network" && fail "다시 서명한 앱에 네트워크 권한이 남아 있습니다"
 GAME="$APP/Contents/MacOS/WorldDrive"
-[ -x "$GAME" ] || fail "패키지된 게임 실행 파일이 없습니다: $GAME"
 GAMELOG="$OUT/packaged-game-tests-$STAMP.log"
-echo "패키지된 게임으로 테스트 중… (로그: $GAMELOG)"
+echo "패키지된 게임으로 테스트 중… (앱 샌드박스, 네트워크 권한 없음. 로그: $GAMELOG)"
 "$GAME" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive; Quit" \
   -unattended -nullrhi -nosplash -nosound -stdout -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation > "$GAMELOG" 2>&1
 GAME_EXIT=$?
-"$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3" "$ROOT/Scripts/Dev/check_automation_log.py" "$GAMELOG" --engine-exit "$GAME_EXIT" \
+"$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$GAMELOG" --engine-exit "$GAME_EXIT" \
   | grep -E "^(요약|  건너뜀|FAIL|RESULT)" | sed 's/^RESULT:/  패키지 게임 테스트:/'
 [ "${PIPESTATUS[0]}" = "0" ] || fail "패키지된 게임의 자동화 테스트가 실패했습니다 (로그: $GAMELOG)"
 echo "RESULT: PASS"
