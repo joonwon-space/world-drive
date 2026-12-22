@@ -34,7 +34,9 @@ namespace
 		{
 			static const FString DefaultDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive"))
 				/ (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
-			Dir = DefaultDir;   // 한 프로세스의 캡처 시험들이 같은 폴더를 쓴다
+			// 한 프로세스의 캡처 시험들이 같은 폴더를 쓴다. 그래서 인자 없이 같은 프로세스에서 캡처를 두 번 돌리면
+			// 두 번째는 "이미 있는 파일" 로 실패한다 (덮어쓰지 않는다). mac-capture.sh 는 항상 인자를 준다.
+			Dir = DefaultDir;
 		}
 		return Dir;
 	}
@@ -57,6 +59,30 @@ namespace
 			return false;
 		}
 		return true;
+	}
+
+	/**
+	 * 테스트 트랙이면 루트·차량 위치·카메라를 처음 상태로 돌린다 (대기 상태, 시작 위치, 추적 카메라).
+	 * 캡처 시험들이 서로의 뒤 상태(도착 패널, 직선 끝 위치, 운전석 카메라)를 찍지 않게 — 실행 순서에 기대지 않는다.
+	 */
+	void ResetTestTrackScene(AWorldDriveGameMode* Gm, AWorldDriveVehiclePawn* Vehicle)
+	{
+		if (!Gm || !Vehicle || Gm->GetWorldSourceDecision().Source != EWorldSource::OfflineTestTrack)
+		{
+			return;
+		}
+		TActorIterator<ATestTrackActor> Track(Gm->GetWorld());
+		if (!Track)
+		{
+			return;
+		}
+		Gm->StartDriveRouteOnTestTrack();
+		const FTransform Start = Track->GetStartTransform();
+		WorldDriveTest::PlaceVehicle(Vehicle, Start.GetLocation(), Start.Rotator());
+		if (Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase)
+		{
+			Vehicle->ToggleCamera();
+		}
 	}
 
 	/** 이미 있는 파일은 덮어쓰지 않는다. 있으면 오류를 남기고 false. */
@@ -172,6 +198,7 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	ResetTestTrackScene(World->GetAuthGameMode<AWorldDriveGameMode>(), Vehicle);
 
 	// 찍는 도중 월드가 바뀌면(실제 지도 로드 실패 → 오프라인으로 다시 열림) 다른 월드의 화면이 이 이름으로 저장된다.
 	// 각 촬영 직전과 마지막 확인에서 지금의 게임 월드가 시작 때와 같은 소스인지 다시 본다. 다르면 실패하고 더 찍지 않는다.
@@ -304,20 +331,34 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		AddWarning(TEXT("렌더링이 없는 실행이라 스크린샷을 건너뜁니다 (Scripts/mac-capture.sh 사용)."));
 		return true;
 	}
-	TSharedPtr<FContext> C = Setup(*this);
-	if (!C)
+	UWorld* World = FindGameWorld();
+	TWeakObjectPtr<AWorldDriveGameMode> Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestTrue(TEXT("게임 월드·게임모드"), Gm.IsValid()))
 	{
 		return false;
 	}
-	UWorld* World = C->Vehicle->GetWorld();
-	TWeakObjectPtr<AWorldDriveGameMode> Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
-	TActorIterator<ATestTrackActor> Track(World);
-	if (!Gm.IsValid() || Gm->GetWorldSourceDecision().Source != EWorldSource::OfflineTestTrack || !Track)
+	// 건너뛸지는 입력 준비(Setup)보다 먼저 정한다 — 찍지도 않을 시험이 실제 지도 캡처를 실패시키지 않게.
+	if (Gm->GetWorldSourceDecision().Source != EWorldSource::OfflineTestTrack)
 	{
+		// 오프라인을 요청한 실행이면 건너뛰지 않고 실패한다 (요청과 실제가 다르다).
+		if (!CheckExpectedSource(*this, Gm.Get(), true))
+		{
+			return false;
+		}
 		AddInfo(TEXT("테스트 트랙이 아니라서 루트 화면 캡처를 건너뜁니다."));
 		return true;
 	}
 	if (!CheckExpectedSource(*this, Gm.Get(), false))
+	{
+		return false;
+	}
+	TActorIterator<ATestTrackActor> Track(World);
+	if (!TestTrue(TEXT("테스트 트랙 액터"), static_cast<bool>(Track)))
+	{
+		return false;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
 	{
 		return false;
 	}
@@ -356,7 +397,8 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	{
 		if (!Alive()) { return Fail(TEXT("차량 또는 게임모드가 사라졌습니다.")); }
 		DriveTowards(*C, Target, 60.0f);
-		if (Gm->GetDriveRoute().GetPassedCount() >= 1)
+		// 통과 알림은 주행 상태에서만 뜬다. 도착 화면이 이 이름으로 저장되지 않게 상태도 본다.
+		if (Gm->GetDriveRoute().GetPassedCount() >= 1 && Gm->GetDriveRoute().GetState() == EDriveRouteState::Driving)
 		{
 			FScreenshotRequest::RequestScreenshot(Dir / TEXT("03_route_checkpoint.png"), true, false);
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 루트: 체크포인트 통과 화면 (%.0f km/h)"), C->Vehicle->GetForwardSpeedKmh());
@@ -396,6 +438,13 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	// 다음 시험이 도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm]()
+	{
+		C->Keys.ReleaseAll();
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+		return true;
+	}));
 	return true;
 }
 
