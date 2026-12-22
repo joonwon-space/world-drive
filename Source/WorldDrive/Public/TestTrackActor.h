@@ -43,6 +43,8 @@ public:
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float CurveRadius = 6000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float TrackWidth = 1400.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float BarrierSpacing = 400.0f;
+	/** 방호벽의 마찰 계수 (엔진 기본 0.7). 낮을수록 벽에 스친 차가 덜 붙잡힌다. 생성 시에만 읽는다. */
+	static constexpr float BarrierFriction = 0.05f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampLength = 3000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampHeight = 300.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Ramp") float RampPlateauLength = 2000.0f;
@@ -57,6 +59,7 @@ private:
 	void AddBarrierRing(UInstancedStaticMeshComponent* Ism, float Offset);
 
 	UPROPERTY(VisibleAnywhere) TObjectPtr<USceneComponent> Root;
+	UPROPERTY(VisibleAnywhere) TObjectPtr<class UPhysicalMaterial> BarrierPhysicalMaterial;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UStaticMeshComponent> Ground;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> InnerBarriers;
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UInstancedStaticMeshComponent> OuterBarriers;

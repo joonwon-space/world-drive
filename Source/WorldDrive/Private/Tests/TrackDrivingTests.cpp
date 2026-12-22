@@ -283,4 +283,80 @@ bool FWorldDriveHandbrakeTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 방호벽에 비스듬히 붙어 달릴 때 벽이 차를 붙잡지 않는지 본다 (PO 첫 주행 2026-12-22 의 "여기 이상함" 표시:
+// 안쪽 벽에 붙은 채 풀 액셀 1단인데 72 → 29 km/h 로 줄었다). 같은 시간 동안 벽 없이 달린 속도와 비교한다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveBarrierScrapeTest, "WorldDrive.Functional.TestTrack.BarrierScrape",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveBarrierScrapeTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FContext> Ctx = Setup(*this);
+	ATestTrackActor* Track = Ctx ? FindTrack(Ctx->Vehicle.Get()) : nullptr;
+	if (!Ctx || !TestNotNull(TEXT("테스트 트랙"), Track))
+	{
+		return false;
+	}
+
+	// 북쪽 직선(y = +CurveRadius). 안쪽 벽의 바깥 면은 y = CurveRadius - TrackWidth/2 + 20 cm (벽 두께 40 cm).
+	const float CenterY = Track->CurveRadius;
+	const float InnerFaceY = Track->CurveRadius - Track->TrackWidth * 0.5f + 20.0f;
+	const FTransform TrackTm = Track->GetActorTransform();
+	const float TrackYaw = TrackTm.Rotator().Yaw;
+	const float StartX = -Track->StraightHalfLength * 0.6f;
+	// 벽에서 차 폭의 절반쯤(110 cm) 떨어진 곳에서 벽 쪽으로 3도 틀어 출발한다: 곧 벽에 닿고 계속 벽으로 민다.
+	const FVector FreeStart = TrackTm.TransformPosition(FVector(StartX, CenterY, 80.0f));
+	const FVector WallStart = TrackTm.TransformPosition(FVector(StartX, InnerFaceY + 110.0f, 80.0f));
+	constexpr float DriveSeconds = 5.0f;
+	constexpr float IntoWallYawDeg = -3.0f;
+
+	TSharedPtr<float> Speeds[2] = { MakeShared<float>(0.0f), MakeShared<float>(0.0f) };
+	TSharedPtr<float> EndOffsetFromFace = MakeShared<float>(0.0f);
+	TSharedPtr<bool> bEverFlipped = MakeShared<bool>(false);
+	for (int32 Run = 0; Run < 2; ++Run)
+	{
+		const bool bWall = Run == 1;
+		const FVector Start = bWall ? WallStart : FreeStart;
+		const float Yaw = TrackYaw + (bWall ? IntoWallYawDeg : 0.0f);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, Start, Yaw]()
+		{
+			Ctx->Keys.ReleaseAll();
+			PlaceVehicle(Ctx->Vehicle.Get(), Start, Yaw);
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
+		AddTimedLoop(this, Ctx, DriveSeconds + 5.0f, TEXT("풀 액셀 주행"), [bEverFlipped, DriveSeconds](FContext& C)
+		{
+			C.Keys.Set(C.Keys.Actions()->Throttle, true);
+			*bEverFlipped |= C.Vehicle->GetActorUpVector().Z < 0.5f;
+			return WorldNow() - C.PhaseStart >= DriveSeconds;
+		});
+		TSharedPtr<float> ThisSpeed = Speeds[Run];
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, Track, bWall, ThisSpeed, EndOffsetFromFace, InnerFaceY]()
+		{
+			*ThisSpeed = Ctx->Vehicle->GetForwardSpeedKmh();
+			const FVector Local = Track->GetActorTransform().InverseTransformPosition(Ctx->Vehicle->GetActorLocation());
+			if (bWall)
+			{
+				*EndOffsetFromFace = Local.Y - InnerFaceY;
+			}
+			Log(*this, FString::Printf(TEXT("[벽] %s 풀 액셀 5초 뒤 %.1f km/h, 벽 면에서 %.0f cm"),
+				bWall ? TEXT("벽에 붙어") : TEXT("벽 없이"), *ThisSpeed, Local.Y - InnerFaceY));
+			Ctx->Keys.ReleaseAll();
+			return true;
+		}));
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Speeds, EndOffsetFromFace, bEverFlipped]()
+	{
+		TestFalse(TEXT("뒤집히지 않음"), *bEverFlipped);
+		TestTrue(TEXT("벽 없는 기준 주행이 50 km/h 이상"), *Speeds[0] >= 50.0f);
+		// 정말 벽에 붙어 달렸어야 비교가 된다: 끝날 때 차 중심이 벽 면에서 2 m 안.
+		TestTrue(TEXT("끝까지 벽에 붙어 있었음 (벽 면에서 2 m 안)"), *EndOffsetFromFace > 0.0f && *EndOffsetFromFace < 200.0f);
+		TestTrue(FString::Printf(TEXT("벽에 붙어도 기준 속도의 80%% 이상 (%.1f / %.1f km/h)"), *Speeds[1], *Speeds[0]),
+			*Speeds[1] >= *Speeds[0] * 0.8f);
+		return true;
+	}));
+	return true;
+}
+
 #endif

@@ -1,4 +1,5 @@
 #include "TestTrackActor.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Engine/CollisionProfile.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -41,6 +42,15 @@ ATestTrackActor::ATestTrackActor()
 
 	InnerBarriers = MakeIsm(TEXT("InnerBarriers"));
 	OuterBarriers = MakeIsm(TEXT("OuterBarriers"));
+	// 방호벽은 미끄럽게: 기본 마찰(0.7)에서는 벽에 비스듬히 붙은 차가 풀 액셀에서도 붙잡혀 속도를 잃는다
+	// (PO 첫 주행 2026-12-22 의 표시 구간, 시험 WorldDrive.Functional.TestTrack.BarrierScrape). 두 물체 중 작은 마찰을 쓴다.
+	BarrierPhysicalMaterial = CreateDefaultSubobject<UPhysicalMaterial>(TEXT("BarrierPhysicalMaterial"));
+	BarrierPhysicalMaterial->Friction = BarrierFriction;
+	BarrierPhysicalMaterial->StaticFriction = BarrierFriction;
+	BarrierPhysicalMaterial->bOverrideFrictionCombineMode = true;
+	BarrierPhysicalMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
+	InnerBarriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
+	OuterBarriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
 	RampPieces = MakeIsm(TEXT("RampPieces"));
 	RampPieces->SetMaterial(0, Grid.Object);
 	CenterLine = MakeIsm(TEXT("CenterLine"));
