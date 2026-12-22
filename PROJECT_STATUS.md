@@ -10,6 +10,7 @@
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 (`Result: Succeeded`) |
 | `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) — 커밋 `ce88832` 기준 |
+| WD-007 승인본 (2026-12-22, 차량 소리) — 같은 조건 | **47개 Success, 실패 0**. 음소거 실행(`-muteaudio`)에서 소리 합성기가 2초에 95,232 프레임 생성(재생 경로 동작). **사람이 들어 본 적 없음** |
 | WD-006 승인본 (2026-12-22, 스로틀 연동 변속) — 같은 조건 | **45개 Success, 실패 0** (60 fps). 30·120 fps 주행 테스트 10개 통과. 50 km/h 정속 3단 1515 rpm(이전 1단 약 3800), 0→100 km/h 9.32 s(이전 9.15), 페달 뗌 0.05 g — [결과](docs/management/DEVELOPMENT_RESULTS.md) |
 | WD-001 승인본 `b79c983` (2026-12-22) — 격리 사본 + 외부 통신 차단에서 `mac-test.sh` | **42개 Success, 실패 0**. 지도 요청·자격 읽기·접근 위반 0건. 기본 실행 밖: 통합 시험 1개(`WDIntegration.*`, 실제 네트워크로는 미실행), 일부러 실패하는 음성 대조 2개(`WDNegative.*`) — [결과](docs/management/DEVELOPMENT_RESULTS.md) |
 | `./Scripts/mac-world-source-check.sh invalid` | 가짜 토큰 → HTTP 401 → 테스트 트랙으로 다시 열림. 우리 로그는 오류 URL 의 토큰을 `***` 로, 토큰 표시는 앞뒤 4자와 길이만 남김. Cesium 자체 로그에는 원문이 남음 |
