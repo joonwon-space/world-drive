@@ -43,8 +43,10 @@ bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("근소하게 빠르면 새 기록"), R.bNewBest);
 	TestEqual(TEXT("근소하게 빠른 문구"), FDriveRouteRecordBook::FormatResultLine(R, 11.07), FString(TEXT("최고 기록 11.1초와 거의 같음 · 근소한 새 기록")));
 	TestTrue(TEXT("근소한 새 기록이 책에 반영됨"), Book.Find(Key, Best) && FMath::IsNearlyEqual(Best, 11.07));
-	// 출발 구역: 20 m 안에서 시계가 시작된 주행만 기록 대상
-	TestTrue(TEXT("출발 지점에서 시작"), FDriveRouteRecordBook::IsEligible(0.0) && FDriveRouteRecordBook::IsEligible(1500.0));
+	// 출발 구역: 3 m 안에서 시계가 시작된 주행만 기록 대상
+	TestTrue(TEXT("출발 지점에서 시작 (0, 3 m 경계 안)"), FDriveRouteRecordBook::IsEligible(0.0) && FDriveRouteRecordBook::IsEligible(299.0) && FDriveRouteRecordBook::IsEligible(300.0));
+	TestFalse(TEXT("3 m 를 넘으면 제외"), FDriveRouteRecordBook::IsEligible(301.0));
+	TestFalse(TEXT("15 m 굴러간 뒤 시작한 주행은 제외"), FDriveRouteRecordBook::IsEligible(1500.0));
 	TestFalse(TEXT("결승 앞에서 시작한 주행은 제외"), FDriveRouteRecordBook::IsEligible(15000.0));
 	TestFalse(TEXT("유한하지 않은 값은 제외"), FDriveRouteRecordBook::IsEligible(static_cast<double>(std::numeric_limits<float>::infinity())));
 	TestTrue(TEXT("제외 문구"), FDriveRouteRecordBook::FormatExcludedLine().StartsWith(TEXT("기록 제외")));
@@ -95,6 +97,47 @@ bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("다른 판의 파일은 거부"), FromDisk.Load(Foreign));
 	FFileHelper::SaveStringToFile(FString(TEXT("just some text\n")), *Foreign);
 	TestFalse(TEXT("머리말 없는 파일은 거부"), FromDisk.Load(Foreign));
+	// 교체 도중의 실패 (파일 동작을 갈아 끼워 실패를 넣는다). 본 파일 A(11.07 판) 위에 C 를 쓰려는 상황.
+	{
+		const FString P2 = Dir / TEXT("inject.tsv");
+		FDriveRouteRecordBook A;
+		A.Submit(Key, 20.0, TEXT("a"));
+		TestTrue(TEXT("주입: 기준 파일 저장"), A.Save(P2));
+		FDriveRouteRecordBook C2;
+		C2.Submit(Key, 15.0, TEXT("c"));
+		auto BestOnDisk = [&](double& Out) { FDriveRouteRecordBook B; return B.Load(P2) && B.Find(Key, Out); };
+		double OnDisk = 0.0;
+
+		// (1) 마지막 이동(.tmp → 본 파일) 실패, 되돌리기 성공: 본 파일은 A 그대로
+		FDriveRouteRecordFileOps Ops = FDriveRouteRecordFileOps::Real();
+		const FDriveRouteRecordFileOps Real = FDriveRouteRecordFileOps::Real();
+		Ops.Move = [Real](const FString& To, const FString& From) { return From.EndsWith(TEXT(".tmp")) ? false : Real.Move(To, From); };
+		TestFalse(TEXT("주입 1: 저장 실패를 알림"), C2.Save(P2, Ops));
+		TestTrue(TEXT("주입 1: 본 파일이 되돌아옴"), IFileManager::Get().FileExists(*P2) && BestOnDisk(OnDisk) && FMath::IsNearlyEqual(OnDisk, 20.0, 0.001));
+		TestFalse(TEXT("주입 1: 임시 파일 정리"), IFileManager::Get().FileExists(*(P2 + TEXT(".tmp"))));
+
+		// (2) 마지막 이동 실패 + 되돌리기도 실패: 본 파일은 없고 .bak 에 A 가 남아 다음 Load 가 읽는다
+		Ops.Move = [Real](const FString& To, const FString& From) { return (From.EndsWith(TEXT(".tmp")) || From.EndsWith(TEXT(".bak"))) ? false : Real.Move(To, From); };
+		TestFalse(TEXT("주입 2: 저장 실패를 알림"), C2.Save(P2, Ops));
+		TestFalse(TEXT("주입 2: 본 파일 없음"), IFileManager::Get().FileExists(*P2));
+		FDriveRouteRecordBook Recovered;
+		TestTrue(TEXT("주입 2: .bak 에서 A 를 읽음"), Recovered.Load(P2) && Recovered.WasLoadedFromBackup() && Recovered.Find(Key, OnDisk) && FMath::IsNearlyEqual(OnDisk, 20.0, 0.001));
+
+		// (3) 임시 파일 쓰기 실패: 아무것도 바뀌지 않는다 (.bak 의 A 그대로)
+		Ops = Real;
+		Ops.Write = [](const FString&, const FString&) { return false; };
+		TestFalse(TEXT("주입 3: 저장 실패를 알림"), C2.Save(P2, Ops));
+		TestTrue(TEXT("주입 3: 직전 판 그대로"), Recovered.Load(P2) && Recovered.Find(Key, OnDisk) && FMath::IsNearlyEqual(OnDisk, 20.0, 0.001));
+
+		// (4) 지금 파일을 .bak 으로 옮기지 못함: 본 파일 그대로
+		TestTrue(TEXT("주입 4 준비: 정상 저장으로 본 파일 복원"), A.Save(P2));
+		Ops = Real;
+		Ops.Move = [Real](const FString& To, const FString& From) { return To.EndsWith(TEXT(".bak")) ? false : Real.Move(To, From); };
+		TestFalse(TEXT("주입 4: 저장 실패를 알림"), C2.Save(P2, Ops));
+		TestTrue(TEXT("주입 4: 본 파일 그대로"), BestOnDisk(OnDisk) && FMath::IsNearlyEqual(OnDisk, 20.0, 0.001));
+		// 실패가 사라지면 저장된다
+		TestTrue(TEXT("주입 뒤: 정상 저장 성공"), C2.Save(P2) && BestOnDisk(OnDisk) && FMath::IsNearlyEqual(OnDisk, 15.0, 0.001));
+	}
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;
 }

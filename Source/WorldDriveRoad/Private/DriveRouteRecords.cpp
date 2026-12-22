@@ -127,6 +127,7 @@ FString FDriveRouteRecordBook::SaveToString() const
 bool FDriveRouteRecordBook::Load(const FString& Path)
 {
 	Records.Reset();
+	bLoadedFromBackup = false;
 	IFileManager& Fm = IFileManager::Get();
 	FString Source = Path;
 	if (!Fm.FileExists(*Source))
@@ -156,42 +157,60 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 		return false;
 	}
 	LoadFromString(Text);
+	bLoadedFromBackup = Source != Path;
 	return true;
+}
+
+FDriveRouteRecordFileOps FDriveRouteRecordFileOps::Real()
+{
+	FDriveRouteRecordFileOps Ops;
+	Ops.Exists = [](const FString& Path) { return FPlatformFileManager::Get().GetPlatformFile().FileExists(*Path); };
+	Ops.Delete = [](const FString& Path) { return FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*Path); };
+	Ops.Move = [](const FString& To, const FString& From) { return FPlatformFileManager::Get().GetPlatformFile().MoveFile(*To, *From); };
+	Ops.Write = [](const FString& Text, const FString& Path)
+	{
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+		return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	};
+	return Ops;
 }
 
 bool FDriveRouteRecordBook::Save(const FString& Path) const
 {
-	IFileManager& Fm = IFileManager::Get();
-	IPlatformFile& Pf = FPlatformFileManager::Get().GetPlatformFile();
+	return Save(Path, FDriveRouteRecordFileOps::Real());
+}
+
+bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFileOps& Ops) const
+{
 	const FString Temp = Path + TEXT(".tmp");
 	const FString Backup = Path + TEXT(".bak");
-	Fm.MakeDirectory(*FPaths::GetPath(Path), true);
-	if (!FFileHelper::SaveStringToFile(SaveToString(), *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	if (!Ops.Write(SaveToString(), Temp))
 	{
+		Ops.Delete(Temp);
 		return false;
 	}
-	if (Pf.FileExists(*Path))
+	if (Ops.Exists(Path))
 	{
 		// 지금 파일을 직전 판으로. (.bak 이 이미 있으면 먼저 지운다 — 이때 본 파일은 그대로 있다.)
-		if (Pf.FileExists(*Backup) && !Pf.DeleteFile(*Backup))
+		if (Ops.Exists(Backup) && !Ops.Delete(Backup))
 		{
-			Pf.DeleteFile(*Temp);
+			Ops.Delete(Temp);
 			return false;
 		}
-		if (!Pf.MoveFile(*Backup, *Path))
+		if (!Ops.Move(Backup, Path))
 		{
-			Pf.DeleteFile(*Temp);
+			Ops.Delete(Temp);
 			return false;
 		}
 	}
-	if (!Pf.MoveFile(*Path, *Temp))
+	if (!Ops.Move(Path, Temp))
 	{
 		// 새 파일을 제자리에 놓지 못했다: 직전 판을 되돌린다 (안 되면 .bak 으로 남아 다음 Load 가 읽는다).
-		if (Pf.FileExists(*Backup))
+		if (Ops.Exists(Backup))
 		{
-			Pf.MoveFile(*Path, *Backup);
+			Ops.Move(Path, Backup);
 		}
-		Pf.DeleteFile(*Temp);
+		Ops.Delete(Temp);
 		return false;
 	}
 	return true;

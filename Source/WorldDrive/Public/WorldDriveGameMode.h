@@ -99,6 +99,15 @@ public:
 	const FString& GetRouteRecordLine() const { return RouteRecordLine; }
 	const FDriveRouteRecordBook& GetRouteRecords() const { return RouteRecords; }
 	static bool ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation);
+	/**
+	 * 도착 한 번을 기록에 넣고 도착 화면의 한 줄을 만든다 (UpdateDriveRoute 가 부른다. 시험이 주행 없이 부를 수 있게 공개).
+	 * ClockStartS: 시계가 시작된 진행거리. 출발 구역 밖이면 기록에 넣지 않는다. 저장에 실패하면 줄 끝에 "(저장 안 됨)" 을 붙이고
+	 * 다음 도착 때 다시 시도한다.
+	 */
+	const FString& SubmitRouteArrival(const FString& RouteName, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds);
+	/** 시험용: 기록 파일 동작을 갈아 끼운다 (실패 주입). */
+	void SetRouteRecordFileOpsForTest(const FDriveRouteRecordFileOps& Ops) { RouteRecordFileOps = Ops; }
+	bool HasUnsavedRouteRecords() const { return bRouteRecordsUnsaved; }
 	/** 기록을 가르는 차량 설정 식별자 (설정 값 전체의 해시 8자). */
 	static FString MakeVehicleRecordId();
 	/** 다시 시작(Backspace): 차를 시작 자세로 정지시키고 통과·시계를 지운다. 루트가 없으면 false. */
@@ -148,6 +157,9 @@ private:
 	FString RouteRecordLine;
 	/** 파일에 아직 쓰지 못한 새 기록이 있다. */
 	bool bRouteRecordsUnsaved = false;
+	/** 기록 파일을 읽지 못해 이번 실행은 저장하지 않는다 (사람에게 알린다). */
+	bool bRouteRecordsReadFailed = false;
+	FDriveRouteRecordFileOps RouteRecordFileOps = FDriveRouteRecordFileOps::Real();
 	FTransform RouteStartTransform = FTransform::Identity;
 	/** 표식이 서 있는 체크포인트 번호 (없으면 INDEX_NONE). */
 	int32 MarkedCheckpoint = INDEX_NONE;

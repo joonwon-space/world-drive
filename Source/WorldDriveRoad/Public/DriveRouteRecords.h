@@ -18,6 +18,20 @@ struct WORLDDRIVEROAD_API FDriveRouteRecordResult
 	bool bNewBest = false;
 };
 
+/**
+ * 기록 파일을 다루는 네 동작. 기본값은 실제 파일(IPlatformFile)이다. 시험이 실패를 끼워 넣을 수 있게 갈아 끼울 수 있다 —
+ * 교체 도중의 실패는 실제 파일로는 재현하기 어렵다(CONSULT-028).
+ */
+struct WORLDDRIVEROAD_API FDriveRouteRecordFileOps
+{
+	TFunction<bool(const FString& Path)> Exists;
+	TFunction<bool(const FString& Path)> Delete;
+	/** To 가 없을 때 From 을 To 로 옮긴다. */
+	TFunction<bool(const FString& To, const FString& From)> Move;
+	TFunction<bool(const FString& Text, const FString& Path)> Write;
+	static FDriveRouteRecordFileOps Real();
+};
+
 class WORLDDRIVEROAD_API FDriveRouteRecordBook
 {
 public:
@@ -26,8 +40,11 @@ public:
 	 * (루트의 모양이 바뀌면 루트 이름이나 길이가 달라져 키가 갈린다. 이름만 같고 길이도 비슷한 다른 루트는 가르지 못한다 — TD-30.)
 	 */
 	static constexpr int32 RulesVersion = 1;
-	/** 시계가 출발 지점에서 이 거리(cm) 안에서 시작한 주행만 기록에 넣는다. */
-	static constexpr double StartZoneCm = 2000.0;
+	/**
+	 * 시계가 출발 지점에서 이 거리(cm) 안에서 시작한 주행만 기록에 넣는다. 서 있다가 출발하면 시계는 3 km/h 를 넘는 순간
+	 * 시작되고 그때까지 수십 cm 를 움직인다 — 3 m 는 그 오차를 받아 주는 값이다. 천천히 굴러가 거리를 벌어 두는 것을 막는다.
+	 */
+	static constexpr double StartZoneCm = 300.0;
 
 	/** 키: 루트 이름 | 결승까지 길이(10 m 단위) | 차량 설정 식별자 | r<규칙 판>. 탭·줄바꿈은 빈칸으로 바꾼다. */
 	static FString MakeKey(const FString& RouteName, double FinishDistanceCm, const FString& VehicleId);
@@ -52,6 +69,9 @@ public:
 	 * 본 파일이나 .bak 중 하나에 남는다. 엔진의 재시도(수 초)는 쓰지 않는다 — 주행 중에 부른다.
 	 */
 	bool Save(const FString& Path) const;
+	bool Save(const FString& Path, const FDriveRouteRecordFileOps& Ops) const;
+	/** 마지막 Load 가 본 파일 대신 직전 판(.bak)을 읽었는가. */
+	bool WasLoadedFromBackup() const { return bLoadedFromBackup; }
 	/** 시계가 시작된 진행거리로 볼 때 기록에 넣을 주행인가 (출발 구역 안에서 시작). */
 	static bool IsEligible(double ClockStartS) { return FMath::IsFinite(ClockStartS) && ClockStartS <= StartZoneCm; }
 	/** 도착 화면 한 줄: 출발 지점에서 시작하지 않아 기록에 넣지 않은 주행. */
@@ -63,4 +83,5 @@ public:
 private:
 	struct FEntry { double Seconds = 0.0; FString Context; };
 	TMap<FString, FEntry> Records;
+	bool bLoadedFromBackup = false;
 };

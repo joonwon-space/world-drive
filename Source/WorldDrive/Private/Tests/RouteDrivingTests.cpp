@@ -8,6 +8,7 @@
 #include "DriveRouteRecords.h"
 #include "GeoOrigin.h"
 #include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
@@ -324,6 +325,77 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		IFileManager::Get().DeleteDirectory(*RecordsDir, false, true);
 		return true;
 	}));
+	AddCleanup(C);
+	return true;
+}
+
+/**
+ * 최고 기록의 저장 경로 (WD-026): 주행 없이 도착 처리만 불러, 저장 실패 → 알림 → 다음 도착에서 재시도, 출발 구역 밖 주행의 제외,
+ * 읽지 못하는 기록 파일 위에 덮어쓰지 않는 것을 게임 모드에서 확인한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRouteRecordSavingTest, "WorldDrive.Functional.Route.RecordSaving",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveRouteRecordSavingTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FRouteCtx> C = SetupRoute(*this);
+	if (!C)
+	{
+		return false;
+	}
+	AWorldDriveGameMode* Gm = C->Gm.Get();
+	// 저장 정책: 사람이 띄운 실행만 파일을 쓴다
+	TestTrue(TEXT("정책: 사람 실행은 저장"), AWorldDriveGameMode::ShouldPersistRouteRecords(false, false));
+	TestFalse(TEXT("정책: 무인 실행은 저장 안 함"), AWorldDriveGameMode::ShouldPersistRouteRecords(true, false));
+	TestFalse(TEXT("정책: 격리 자동화는 저장 안 함"), AWorldDriveGameMode::ShouldPersistRouteRecords(false, true));
+	TestFalse(TEXT("정책: 둘 다면 저장 안 함"), AWorldDriveGameMode::ShouldPersistRouteRecords(true, true));
+
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("RouteRecordSaving-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString Path = Dir / TEXT("route-best.tsv");
+	const FString Previous = Gm->GetRouteRecordsPath();
+	const FString Name = TEXT("시험 루트");
+	const FString Key = FDriveRouteRecordBook::MakeKey(Name, 18000.0, AWorldDriveGameMode::MakeVehicleRecordId());
+	auto OnDisk = [&](double& Out) { FDriveRouteRecordBook B; return B.Load(Path) && B.Find(Key, Out); };
+	double Disk = 0.0;
+	Gm->SetRouteRecordsPath(Path);
+
+	// 저장 실패: 줄 끝에 알림, 메모리에는 기록, 파일에는 없음
+	FDriveRouteRecordFileOps Failing = FDriveRouteRecordFileOps::Real();
+	Failing.Write = [](const FString&, const FString&) { return false; };
+	Gm->SetRouteRecordFileOpsForTest(Failing);
+	TestEqual(TEXT("저장 실패: 첫 기록 + 저장 안 됨"), Gm->SubmitRouteArrival(Name, 18000.0, 30.0, 12.0), FString(TEXT("첫 기록 12.0초 (저장 안 됨)")));
+	TestTrue(TEXT("저장 실패: 미저장 상태"), Gm->HasUnsavedRouteRecords());
+	TestFalse(TEXT("저장 실패: 파일 없음"), OnDisk(Disk));
+	// 실패가 사라진 뒤 더 느리게 도착: 새 기록은 아니지만 지난번의 12.0초가 이때 저장된다
+	Gm->SetRouteRecordFileOpsForTest(FDriveRouteRecordFileOps::Real());
+	TestEqual(TEXT("재시도: 느린 도착의 문구 (저장됐으므로 알림 없음)"), Gm->SubmitRouteArrival(Name, 18000.0, 30.0, 13.0), FString(TEXT("최고 기록 12.0초 대비 +1.0초")));
+	TestFalse(TEXT("재시도: 미저장 해소"), Gm->HasUnsavedRouteRecords());
+	TestTrue(TEXT("재시도: 파일에 실패 당시의 더 빠른 기록"), OnDisk(Disk) && FMath::IsNearlyEqual(Disk, 12.0, 0.001));
+
+	// 출발 구역 밖에서 시계가 시작된 주행: 훨씬 빠른 시간이어도 기록에 넣지 않는다
+	TestEqual(TEXT("제외: 15 m 굴러간 뒤 시작한 주행"), Gm->SubmitRouteArrival(Name, 18000.0, 1500.0, 5.0), FDriveRouteRecordBook::FormatExcludedLine());
+	TestTrue(TEXT("제외: 파일의 기록 그대로"), OnDisk(Disk) && FMath::IsNearlyEqual(Disk, 12.0, 0.001));
+	double Mem = 0.0;
+	TestTrue(TEXT("제외: 메모리의 기록 그대로"), Gm->GetRouteRecords().Find(Key, Mem) && FMath::IsNearlyEqual(Mem, 12.0));
+
+	// 다음 실행을 흉내: 같은 경로로 다시 열면 지난 기록과 비교한다
+	Gm->SetRouteRecordsPath(Path);
+	TestEqual(TEXT("다시 열기: 지난 기록 대비"), Gm->SubmitRouteArrival(Name, 18000.0, 0.0, 11.5), FString(TEXT("최고 기록 12.0초 대비 -0.5초 · 새 기록")));
+	TestTrue(TEXT("다시 열기: 파일 갱신"), OnDisk(Disk) && FMath::IsNearlyEqual(Disk, 11.5, 0.001));
+
+	// 읽지 못하는 파일(다른 판): 덮어쓰지 않고, 새 기록에는 저장되지 않는다고 알린다
+	const FString Foreign = Dir / TEXT("foreign.tsv");
+	const FString ForeignText = TEXT("# WORLD DRIVE route best times v9\nsomething\n");
+	FFileHelper::SaveStringToFile(ForeignText, *Foreign);
+	AddExpectedMessage(TEXT("최고 기록 파일을 읽지 못해"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	Gm->SetRouteRecordsPath(Foreign);
+	TestTrue(TEXT("읽기 실패: 경로를 비움"), Gm->GetRouteRecordsPath().IsEmpty());
+	TestEqual(TEXT("읽기 실패: 새 기록에 저장 안 됨 알림"), Gm->SubmitRouteArrival(Name, 18000.0, 0.0, 14.0), FString(TEXT("첫 기록 14.0초 (저장 안 됨)")));
+	FString After;
+	TestTrue(TEXT("읽기 실패: 원본 파일 그대로"), FFileHelper::LoadFileToString(After, *Foreign) && After == ForeignText);
+
+	Gm->SetRouteRecordsPath(Previous);
+	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	AddCleanup(C);
 	return true;
 }

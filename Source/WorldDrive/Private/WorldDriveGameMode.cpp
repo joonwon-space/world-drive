@@ -415,12 +415,55 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
 	RouteRecordsPath = Path;
 	RouteRecords = FDriveRouteRecordBook();
 	bRouteRecordsUnsaved = false;
+	bRouteRecordsReadFailed = false;
 	if (!Path.IsEmpty() && !RouteRecords.Load(Path))
 	{
-		// 읽지 못한 파일 위에 덮어쓰지 않는다: 이번 실행은 메모리에만 둔다.
+		// 읽지 못한 파일 위에 덮어쓰지 않는다: 이번 실행은 메모리에만 두고, 새 기록이 나오면 저장되지 않는다고 알린다.
 		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록 파일을 읽지 못해 이번 실행은 저장하지 않습니다: %s"), *Path);
 		RouteRecordsPath.Reset();
+		bRouteRecordsReadFailed = true;
 	}
+	else if (RouteRecords.WasLoadedFromBackup())
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 본 파일이 없어 직전 판(.bak)에서 읽었습니다: %s"), *Path);
+	}
+}
+
+const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& RouteName, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
+{
+	// 같은 루트·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
+	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
+	const FString Key = FDriveRouteRecordBook::MakeKey(RouteName, FinishDistanceCm, MakeVehicleRecordId());
+	if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
+	{
+		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 시계가 %.1f m 지점에서 시작됨 [%s]"), ClockStartS / 100.0, *Key);
+	}
+	else
+	{
+		const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, ElapsedSeconds, WorldDriveBuildInfo::GetLabel());
+		RouteRecordLine = FDriveRouteRecordBook::FormatResultLine(Result, ElapsedSeconds);
+		bRouteRecordsUnsaved |= Result.bNewBest;
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록: %s (시계 시작 %.1f m) [%s]"), *RouteRecordLine, ClockStartS / 100.0, *Key);
+	}
+	// 저장은 도착할 때마다 다시 시도한다 (지난번에 실패했으면 이번에).
+	if (bRouteRecordsUnsaved && !RouteRecordsPath.IsEmpty())
+	{
+		if (RouteRecords.Save(RouteRecordsPath, RouteRecordFileOps))
+		{
+			bRouteRecordsUnsaved = false;
+		}
+		else
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다 (이번 실행 동안만 기억합니다): %s"), *RouteRecordsPath);
+		}
+	}
+	// 파일에 남지 않는 새 기록은 그렇다고 알린다: 저장 실패, 또는 기록 파일을 읽지 못해 저장을 멈춘 실행.
+	if (bRouteRecordsUnsaved && (!RouteRecordsPath.IsEmpty() || bRouteRecordsReadFailed) && !RouteRecordLine.IsEmpty())
+	{
+		RouteRecordLine += TEXT(" (저장 안 됨)");
+	}
+	return RouteRecordLine;
 }
 
 bool AWorldDriveGameMode::ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation)
@@ -480,34 +523,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			const double Elapsed = DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds());
 			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
 				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
-			// 최고 기록 (WD-026): 같은 루트·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
-			// 천천히 굴러가 결승 앞에서 가속하면 마지막 구간만 잰 시간이 전체 루트 기록이 되기 때문이다.
-			const FString Key = FDriveRouteRecordBook::MakeKey(DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), MakeVehicleRecordId());
-			if (!FDriveRouteRecordBook::IsEligible(DriveRoute.GetClockStartS()))
-			{
-				RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
-				UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 시계가 %.0f m 지점에서 시작됨 [%s]"), DriveRoute.GetClockStartS() / 100.0, *Key);
-			}
-			else
-			{
-				const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, Elapsed, WorldDriveBuildInfo::GetLabel());
-				RouteRecordLine = FDriveRouteRecordBook::FormatResultLine(Result, Elapsed);
-				bRouteRecordsUnsaved |= Result.bNewBest;
-				UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록: %s [%s]"), *RouteRecordLine, *Key);
-			}
-			// 저장은 도착할 때마다 다시 시도한다 (지난번에 실패했으면 이번에).
-			if (bRouteRecordsUnsaved && !RouteRecordsPath.IsEmpty())
-			{
-				if (RouteRecords.Save(RouteRecordsPath))
-				{
-					bRouteRecordsUnsaved = false;
-				}
-				else
-				{
-					UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다 (이번 실행 동안만 기억합니다): %s"), *RouteRecordsPath);
-					RouteRecordLine += TEXT(" (저장 안 됨)");
-				}
-			}
+			SubmitRouteArrival(DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
 		}
 	}
 	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다.

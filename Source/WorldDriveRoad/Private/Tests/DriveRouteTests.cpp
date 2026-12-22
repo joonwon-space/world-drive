@@ -69,6 +69,34 @@ bool FDriveRouteCheckpointTest::RunTest(const FString&)
 	return true;
 }
 
+// 시계가 시작된 진행거리 (WD-026): 서 있다가 출발하면 0 근처, 천천히 굴러간 뒤 가속하면 그 지점. 최고 기록의 자격을 가르는 값이다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDriveRouteClockStartTest, "WorldDrive.Route.ClockStart", RouteTestFlags)
+bool FDriveRouteClockStartTest::RunTest(const FString&)
+{
+	FDriveRoute R;
+	R.Build(StraightPath(660.0), TEXT("끝"));
+	R.Update(At(0, 0, 0.0f), 10.0);
+	TestEqual(TEXT("대기 중에는 0"), R.GetClockStartS(), 0.0);
+	// 정상 출발: 30 cm 움직인 곳에서 3 km/h 를 넘는다
+	R.Update(At(30, 0, 5.0f), 10.5);
+	TestTrue(TEXT("주행 시작"), R.GetState() == EDriveRouteState::Driving);
+	TestEqual(TEXT("정상 출발의 시계 시작 지점"), R.GetClockStartS(), 30.0, 1.0);
+	// 다시 시작한 뒤, 3 km/h 이하로 15 m 를 굴러가서 가속: 시계는 15 m 지점에서 시작된다
+	R.Restart();
+	TestEqual(TEXT("다시 시작하면 0"), R.GetClockStartS(), 0.0);
+	double Now = 20.0;
+	for (double X = 0.0; X <= 1500.0; X += 50.0)
+	{
+		R.Update(At(X, 0, 2.5f), Now);
+		Now += 0.7;
+	}
+	TestTrue(TEXT("천천히 굴러가는 동안은 대기"), R.GetState() == EDriveRouteState::Waiting);
+	R.Update(At(1500, 0, 30.0f), Now);
+	TestTrue(TEXT("가속하면 주행"), R.GetState() == EDriveRouteState::Driving);
+	TestEqual(TEXT("굴러간 뒤 시작한 주행의 시계 시작 지점 = 15 m"), R.GetClockStartS(), 1500.0, 1.0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDriveRouteProgressTest, "WorldDrive.Route.Progress", RouteTestFlags)
 bool FDriveRouteProgressTest::RunTest(const FString&)
 {
