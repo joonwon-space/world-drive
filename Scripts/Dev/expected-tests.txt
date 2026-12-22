@@ -9,6 +9,7 @@ WorldDrive.Core.Input.NormalizeSteering
 WorldDrive.Core.Input.Normalized
 WorldDrive.Core.Input.SelectActiveSource
 WorldDrive.Functional.Pause.FreezeAndResume
+WorldDrive.Functional.Pause.WheelDirectionKey
 WorldDrive.Functional.Road.OceanAveSurfaceAndDrive
 WorldDrive.Functional.Road.OffRoadRecovery
 WorldDrive.Functional.Route.DriveToDestination
