@@ -261,6 +261,20 @@ bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 	}
 	if (bCurveOk)
 	{
+		// Chaos 는 가장 큰 키 값으로 나눠 정규화한다 — 전부 0 이면 0 으로 나누게 되므로 먼저 거른다.
+		float MaxFactor = 0.0f;
+		for (const FVector2D& Key : TorqueCurve)
+		{
+			MaxFactor = FMath::Max(MaxFactor, static_cast<float>(Key.Y));
+		}
+		if (!(MaxFactor > 0.0f))
+		{
+			OutErrors.Add(TEXT("TorqueCurve: 비율이 전부 0"));
+			bCurveOk = false;
+		}
+	}
+	if (bCurveOk)
+	{
 		// Chaos 가 실제로 쓰는 표본 그래프(0 ~ MaxRPM 20등분, 사이는 직선)로 본다. 직선 조각이므로 구간의 양 끝과
 		// 그 사이의 표본점이 모두 0 보다 크면 구간 전체가 0 보다 크다.
 		TArray<float> Graph;
@@ -317,7 +331,8 @@ bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 			const float Step = ForwardGearRatios[i] / ForwardGearRatios[i + 1]; // 한 단 내릴 때 rpm 이 곱해지는 비
 			// 올려 변속(ChooseForwardGear): 지금 단 rpm ≥ 업시프트 rpm 이고 윗단 rpm ≥ MinRpmAfterUpshift.
 			// 엔진이 닿을 수 있는 가장 높은 rpm(MaxRPM)에서도 윗단이 그 값을 못 넘으면 영영 올라가지 못한다.
-			// (내려 변속은 속도가 줄수록 모든 조건이 풀리므로 막히는 조합이 없다 — 따로 보지 않는다.)
+			// 내려 변속은 여기서 보지 않는다: 속도가 줄수록 조건이 풀리고, 약 5 km/h 아래에서는 Pawn 이 1단으로 직접 돌린다.
+			// 다만 DownshiftHeadroom 이 아주 작으면 그 사이의 한 단씩 내려 변속이 사실상 일어나지 않는다 (TD-09 잔여, CONSULT-019).
 			if (MaxRPM / Step < MinRpmAfterUpshift)
 			{
 				OutErrors.Add(FString::Printf(TEXT("%d→%d단: MaxRPM 에서 올려도 윗단이 %g rpm 이라 MinRpmAfterUpshift(%g) 에 못 미침 — 올려 변속 불가"),
