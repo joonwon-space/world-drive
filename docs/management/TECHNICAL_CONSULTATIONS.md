@@ -31,6 +31,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-020 | 2026-12-22 | WD-016 독립 코드 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: URL 옵션 글자가 안내 문구로 노출) → 세 자리 상태 코드만 다시 써서 넣도록 수정 → 재심 APPROVE | CODE_REVIEW |
 | CONSULT-021 | 2026-12-22 | WD-017 독립 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 패키징 점검 5단계가 시험 미완료를 통과로 봄) → 공용 판정 도구로 교체 → 재심 APPROVE | CODE_REVIEW |
 | CONSULT-022 | 2026-12-22 | WD-019 독립 코드 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 쓰기 실패 뒤 널 참조 / 월드 재진입 시 기록 유실 / 바퀴 상태 배열 범위) → 반영 → 재심 APPROVE. 기록이 Google 타일 추출에 해당하지 않는다는 판단 | CODE_REVIEW |
+| CONSULT-023 | 2026-12-22 | WD-020 독립 코드 리뷰 + 재심 3회 — GPT Astra 6.3 (Codex). 증거 `Saved/Evidence/CONSULT-023/` | 1차 CHANGES_REQUESTED(P1: 단계 출력 병합 실패를 무시해도 PASS 가능) → 재심 CHANGES_REQUESTED(P1: 표식이 있어도 하위 배치 실행·병합을 보장 못 함) → 2차 재심 CHANGES_REQUESTED(P1: 사라진 보고서가 다시 만들어져 PASS 가능) → 3차 재심 **APPROVE**. 모두 반영. CTO 가 받아들인 것: 리디렉션 종료 코드를 믿지 않는 설계(실제 Windows 에서 확인됨), fast-math 게임 타깃에서의 무한대 시험 보강. 남긴 것 P2-06·P3-04 | DECIDED · CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 

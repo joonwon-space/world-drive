@@ -273,6 +273,28 @@ CTO 세션 직접 구현(`57a5cc5`), 브랜치 `review/WD-002`. 지시: [WD-002 
 - **반영 뒤에도 미검증**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 **실행해 본 적 없다** — 네트워크가 있어야 한다. 공백·괄호가 든 경로. bat 전체(Windows). bat 은 복원 때 원래 읽기 전용이 아니었어도 읽기 전용으로 둔다.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-002-판정--2026-12-22)).
 
+## WD-020 · Windows 첫 빌드·테스트·패키지 (S-02) · 2026-12-22
+
+CTO 세션 직접 수행(마지막 `dcf7ef7`), 브랜치 `review/WD-020`. PO 가 같은 네트워크의 Windows PC 를 SSH 로 열어 줬고("여기서 테스트해", "알아서 테스트 진행해") Visual Studio 원격 설치를 승인했다. **이 프로젝트가 Windows 에서 빌드·실행된 첫 기록이다.**
+
+- **환경** (실측): Windows 10 22H2 (10.0.19045), Ryzen 5 3600XT, RAM 16 GB, ASUS Radeon RX 590(그래픽 메모리 8 GB, 드라이버 31.0.21912.14). UE 5.8.4(런처 설치, `C:\Program Files\Epic Games\UE_5.8`), Visual Studio 2022 Community 17.14.38010(17.7 에서 원격 업데이트, C++ 게임·데스크톱 워크로드 추가), MSVC 도구 폴더 14.44.35207 = UBT 가 읽은 버전 14.44.35230, Windows SDK 10.0.22621(사용)·10.0.26100. 저장소는 그 PC 에 GitHub 접근이 없어 git 번들로 `C:\dev\world-drive` 에 보냈다(맵 파일은 따로 복사, SHA-256 대조).
+- **드러난 문제와 수정**
+  - MSVC 오류 2건(clang 은 통과): `VehicleAudioTests.cpp` 의 `Max() * 10.0f` 상수 넘침(C4056) → `std::numeric_limits<float>::infinity()`. `WorldDriveVehiclePawn.cpp` 람다 인자 `Mesh` 가 부모 멤버를 가림(C4458) → `VisualMesh`. 동작 변화 없음.
+  - `win-first-run.bat`: `for /f` 가 `Program Files (x86)` 의 괄호로 구문 오류 → `vswhere -find ...\cl.exe`. 엔진이 띄운 보조 프로세스가 리디렉션 핸들을 잡아 다음 단계가 보고서에 못 씀 → 단계별 파일 + PowerShell 병합. Windows 에서 **리디렉션 실패는 명령을 건너뛰고도 종료 코드를 남기지 않는다**는 것을 실제로 확인 → 단계 실행을 `STEP_DONE` 변수로 증명, 판정 전 보고서 완전성 검사.
+  - `win-test.bat`: 낡은 `automation.log` 를 지우고 시작(못 지우면 FAIL, 폴더면 지우지 않고 FAIL). `win-package-test.bat`: `WD_ALLOW_SKIPS=1` 지원. 배치 5개에 `set "ERRORLEVEL="`.
+  - 오디오 시험 보강(리뷰 P2): 무한대가 실제 무한대인지, ±Inf 속도에서 바람 0, 무한대·NaN 샘플레이트 대체, 합성 샘플 수.
+- **Windows 결과** (증거 `Saved/Evidence/WD-020/`, 최종 `win-first-run-final3.txt` = `dcf7ef7`)
+  - `win-first-run.bat` 6단계 ALL STEPS PASSED: 차량 에셋, 에디터 빌드, 자동화 **전부 Success**(개수는 PROJECT_STATUS, 기대 목록 일치, 본문 건너뜀 6 = 캡처 2 + Cesium 미설치 4), 게임 타깃 빌드.
+  - `win-package.bat` 성공(실행 파일·도로 데이터 있음, 매니페스트·pak 목록에 Secrets 없음). `win-package-test.bat`: 패키지 게임으로 전부 Success — 기본 판정은 Cesium 건너뜀 4개로 **FAIL**(의도된 엄격함), `WD_ALLOW_SKIPS=1` 로 PASS. (`5c2d1e5` 기준)
+  - 물리 기준: 0→100 km/h 9.32 s(월드), 타력 0.05 g — **Mac 과 같다.** 고정 1/60 s.
+  - 첫 전체 빌드 약 7분(UBT 가 여유 메모리를 보고 동시 작업을 4개로 줄임 — 따로 조정하지 않음), 게임 타깃 약 5분, 패키징 약 2분.
+  - 실패 주입 12가지(대체 하위 배치, `failure-injection-3.txt`): 정상만 PASS, 나머지 11가지 FAIL. 낡은 로그 잠금·로그 이름의 폴더도 FAIL. 합성 로그 2종(허용 시험이 Fail, 목록 밖 건너뜀)도 FAIL.
+- **Mac**: 격리 실행 전부 Success(`mac-isolated-final.txt`, `5c2d1e5`).
+- **미검증**: Windows 에서 Cesium(실제 도로 시험 4개), 화면 렌더링(SSH 세션, `-nullrhi` 만 돌렸다), 사람 주행·소리, RX 590 프레임 측정, 에디터 열기·PIE, G29, Shipping, 패키지 실행 파일을 창으로 띄우기, `win-create-map.bat`·`install-cesium.bat`, 비밀 파일 차단의 양성 대조(Windows 패키지에 가짜 Secrets 를 넣어 보는 시험). 마지막 `dcf7ef7` 의 Windows 빌드는 "최신 상태" 확인이었다(컴파일은 `bcd0f82` 까지의 소스로 실제 수행).
+- **독립 리뷰 CONSULT-023** (GPT Astra 6.3): 1차·재심·2차 재심 CHANGES_REQUESTED → 3차 재심 **APPROVE**. 상세는 [협의 기록](TECHNICAL_CONSULTATIONS.md).
+- **남긴 것**: 보고서 완전성 검사는 헤더와 단계 표식의 존재만 본다(P2-06), 최종 문구 기록 실패 때 메시지의 누락 항목이 빔(P3-04). `RawInput` 플러그인이 5.8 에서 deprecated 라는 빌드 경고.
+- **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-020-판정--2026-12-22)).
+
 ## WD-019 · 주행 기록기와 표시 키 · 2026-12-22
 
 CTO 세션 직접 구현(구현 → 리뷰 반영 두 번, 마지막 `216eb82`), 브랜치 `review/WD-019`. 코드 리뷰 CONSULT-022(GPT Astra 6.3, 1차·재심). Game Director 기획 2·3번.

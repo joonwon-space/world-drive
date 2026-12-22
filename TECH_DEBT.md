@@ -157,6 +157,7 @@
 - **TD-23** `DefaultEngine.ini` 의 `AndroidFileServerRuntimeSettings` 블록(템플릿이 만든 `SecurityToken` 포함)은 쓰지 않는다. 실제 비밀 값은 아니지만 지워도 된다.
 - **TD-24** `Saved/Telemetry/physics_baseline_*.csv` 가 실행마다 하나씩 쌓인다(현재 20여 개). 최신 N개만 남기는 정리 필요.
 - **TD-25** CI 없음. GitHub 호스티드 러너에는 UE 가 없어 Windows PC 에 self-hosted 러너를 두는 방법뿐.
+- **TD-26** `win-first-run.bat` 의 보고서 완전성 검사는 헤더와 단계 시작 표식의 존재만 본다(단계 출력 일부 유실·다른 실행의 보고서로 교체·검사 직후 이동은 못 잡는다). 최종 성공 문구 기록 실패 때 메시지의 누락 항목이 빈다. 진단 도구라 그대로 둠 (CONSULT-023 P2-06·P3-04). Windows 체크아웃 갱신이 git 번들 수작업이다(그 PC 에 GitHub 접근 없음).
 
 ## 점검했지만 문제를 찾지 못한 것
 

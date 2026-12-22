@@ -10,6 +10,7 @@
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 (`Result: Succeeded`) |
 | `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) — 커밋 `ce88832` 기준 |
+| WD-020 (2026-12-22, **Windows 첫 실행** — Windows 10 22H2, VS 2022 17.14 / MSVC 14.44.35230, UE 5.8.4, RX 590 8 GB, RAM 16 GB. 렌더링 없음, 고정 1/60 s, Cesium 없음) | **에디터: 72개 Success, 실패 0, `RESULT: PASS`** (기대 목록 72개와 일치, 본문 건너뜀 6 = 캡처 2 + Cesium 미설치 4). **패키지된 Windows 게임: 72개 Success** (기본 판정은 Cesium 건너뜀 4개로 FAIL, `WD_ALLOW_SKIPS=1` 로 PASS). 0→100 km/h 9.32 s·타력 0.05 g — Mac 과 같음. 같은 커밋 Mac 격리 실행 72개 Success |
 | WD-019 (2026-12-22, 주행 기록기) — 격리 실행, 에디터 | **72개 Success, 실패 0, `RESULT: PASS`** (기대 목록 72개와 일치. 새 시험 2개). 30·120 fps 에서 `WorldDrive.Functional` 19개 통과. **패키지된 Mac 게임으로도 72개 Success**(`mac-package-check.sh`, 차량 설정 양성 대조 포함) |
 | WD-017 (2026-12-22, **Mac 패키지된 게임**, 렌더링 없음, 고정 1/60 s, 네트워크 권한 없는 앱 샌드박스) | **70개 Success, 실패 0, `RESULT: PASS`** (기대 목록 70개와 일치). 차량 설정 양성 대조 통과 |
 | WD-016 (2026-12-22, 화면 안내) — 격리 실행, 에디터 | **70개 Success, 실패 0, `RESULT: PASS`** (기대 목록 70개와 일치. 새 시험 1개). 오프라인 캡처 6장 |
@@ -30,7 +31,7 @@
 | `./Scripts/mac-capture.sh` | 테스트 트랙 스크린샷 (결산 때 2장: 추적·운전석. WD-010 부터 4장: + 체크포인트 통과, 도착. WD-011 부터 5장: + 일시정지) |
 | `WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium` | 실제 지도 스크린샷 2장. 타일 로드 100%, 출처 표시 양쪽 확인. Google 루트 요청 1회 사용 |
 
-실행하지 않은 것: Windows 의 모든 것, 패키징, 사람의 직접 주행, G29 실기기, 성능 측정.
+실행하지 않은 것(2026-12-22 WD-020 뒤 기준): 사람의 직접 주행, G29 실기기, 성능 측정, **Windows 에서의 화면 렌더링·Cesium·에디터 실행**. (Windows 빌드·자동화 테스트·패키징은 WD-020 에서 처음 실행했다. 아래 장들의 "Windows 실행 0회" 서술은 결산 시점 기록이다.)
 
 > 참고(당시 기록 — WD-002 로 고쳐져 지금은 실행마다 새 폴더에 저장하고 지우지 않는다): `mac-capture.sh` 는 실행할 때 `Saved/Screenshots/WorldDrive` 를 비웠다. 결산 중 오프라인 캡처를 돌리면서 12월 21일자 실제 지도 스크린샷이 지워져, 실제 지도 캡처를 다시 찍어 채웠다(현재 4장).
 

@@ -40,6 +40,7 @@
 - MSVC 최소 14.38, 권장 14.50
 - Windows SDK 최소 10.0.22621.0, 권장 10.0.26100 이상
 - VS 2026 사용 시 .NET 10.0
+- **실제로 빌드에 성공한 조합 (2026-12-22, WD-020)**: Visual Studio 2022 Community 17.14.38010, MSVC 14.44.35230(도구 폴더 14.44.35207), Windows SDK 10.0.22621.0, UE 5.8.4, Windows 10 22H2. 엔진의 `Engine/Config/Windows/Windows_SDK.json` 이 14.44.35211 미만과 14.39~14.43 을 금지 목록에 둔다(설치본에서 확인).
 - https://dev.epicgames.com/documentation/en-us/unreal-engine/setting-up-visual-studio-development-environment-for-cplusplus-projects-in-unreal-engine?application_version=5.8
 
 ## Cesium for Unreal 설치 방식
