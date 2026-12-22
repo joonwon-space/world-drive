@@ -1,4 +1,5 @@
 #include "KeyboardVehicleInputSource.h"
+#include <limits>
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS

@@ -28,4 +28,6 @@ LOG="$ROOT/Saved/Logs/automation.log"
   -game -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nullrhi -nosplash -nosound -NoP4 -stdout ${WD_PHYSICS_ARGS--UseFixedTimeStep -FPS=60} $ACCESS_ARG ${WD_EXTRA_ARGS:-} > "$LOG" 2>&1
 ENGINE_EXIT=$?
 grep -a -E "Test Completed|TEST COMPLETE|LogAutomationController: (Error|Display: .*(km/h|이동))" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//'
-"$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$LOG" --filter "$FILTER" --engine-exit "$ENGINE_EXIT"
+# WD_ALLOW_SKIPS=1: 허용 목록 밖의 "본문 건너뜀" 을 실패로 보지 않는다 (Cesium 을 설치하지 않은 PC).
+SKIP_ARG=""; [ "${WD_ALLOW_SKIPS:-0}" = "1" ] && SKIP_ARG="--allow-skips"
+"$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$LOG" --filter "$FILTER" --engine-exit "$ENGINE_EXIT" $SKIP_ARG

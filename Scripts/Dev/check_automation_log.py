@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """자동화 테스트 로그 판정 (WD-004, CR-05). Mac 과 Windows 가 같은 기준으로 성공·실패를 정한다.
 
-  python3 check_automation_log.py <automation.log> [--filter WorldDrive] [--engine-exit N]
+  python3 check_automation_log.py <automation.log> [--filter WorldDrive] [--engine-exit N] [--allow-skips]
                                   [--expected Scripts/Dev/expected-tests.txt] [--write-expected]
 
 성공(종료 코드 0)의 조건 — 하나라도 어긋나면 1:
@@ -11,9 +11,12 @@
   - 발견한 테스트 수 > 0 이고 완료한 수와 같다 (빈 선택·중단은 실패)
   - 실패한 테스트가 없다
   - 지도 서비스 접근 위반 표식이 없다
+  - 로그가 한 번의 실행이다 (발견 표식·완료 표식이 하나씩), 로그에 적힌 필터가 --filter 와 같다
+  - 시작만 하고 끝나지 않은 테스트가 없다
   - 필터가 기본 전체("WorldDrive")면 완료한 테스트 이름이 기대 목록과 정확히 같다 (빠지거나 새로 생긴 이름은 실패)
-"건너뜀" 은 실패가 아니지만 따로 센다: 본문을 건너뛰고 경고만 남긴 시험(렌더링 없음, Cesium 미설치 등)은
-이름은 Success 여도 그 기능을 확인한 것이 아니다.
+  - 본문을 건너뛴 시험이 허용 목록(렌더링이 필요한 WorldDrive.Capture.*) 밖에 없다. --allow-skips 를 주면 실패로 보지 않고
+    목록만 낸다 (Cesium 을 설치하지 않은 첫 Windows 실행용 — 그 시험들은 이름만 Success 이고 기능을 확인한 것이 아니다).
+실패하면 로그의 오류 줄과 마지막 부분을 함께 출력한다 (이 출력만으로 원인을 볼 수 있게. 키·토큰처럼 보이는 값은 가린다).
 
 표준 라이브러리만 쓴다 (엔진에 들어 있는 Python 으로 실행: Engine/Binaries/ThirdParty/Python3).
 출력은 ASCII 가 아닌 글자를 포함하므로 Windows 콘솔에서 깨질 수 있다 — 판정은 종료 코드로 한다.
@@ -32,6 +35,16 @@ RE_COMPLETE = re.compile(r"TEST COMPLETE\. EXIT CODE: (-?\d+)")
 RE_STARTED = re.compile(r"Test Started\. Name=\{[^}]*\} Path=\{([^}]+)\}")
 # 본문을 건너뛴 시험이 남기는 경고 (테스트 코드의 문구와 맞춘다)
 SKIP_WORDS = ("건너뜁니다", "건너뜀")
+# 기본 실행(렌더링 없음)에서 항상 본문을 건너뛰는 시험. 그 밖의 건너뜀은 --allow-skips 없이는 실패다.
+ALWAYS_SKIPPED_PREFIXES = ("WorldDrive.Capture.",)
+RE_SECRET = re.compile(r"(?i)((?:token|key|secret|password|authorization)[\w.\-]*\s*[=:]\s*)(\S+)")
+RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.]{40,}")
+
+
+def redact(line):
+    """오류 줄을 보고에 옮길 때: 키·토큰처럼 보이는 값과 긴 영숫자 덩어리를 가린다."""
+    line = RE_SECRET.sub(lambda m: m.group(1) + "<redacted>", line)
+    return RE_LONG_BLOB.sub("<redacted>", line)
 
 
 def read_log(path):
@@ -69,6 +82,7 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--filter", default=FULL_FILTER)
     ap.add_argument("--engine-exit", type=int, default=None)
+    ap.add_argument("--allow-skips", action="store_true", help="허용 목록 밖의 건너뜀을 실패로 보지 않는다 (목록은 출력)")
     ap.add_argument("--expected", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "expected-tests.txt"))
     ap.add_argument("--write-expected", action="store_true", help="이 로그의 테스트 이름으로 기대 목록을 다시 쓴다 (전체 실행이 성공했을 때만)")
     args = ap.parse_args()
@@ -81,6 +95,9 @@ def main():
     lines = text.splitlines()
 
     found = None
+    found_count = 0
+    log_filter = None
+    complete_count = 0
     results = {}      # path -> result
     duplicates = []
     started = []
@@ -92,6 +109,8 @@ def main():
         m = RE_FOUND.search(line)
         if m:
             found = int(m.group(1))
+            log_filter = m.group(2)
+            found_count += 1
             continue
         m = RE_STARTED.search(line)
         if m:
@@ -109,6 +128,7 @@ def main():
         m = RE_COMPLETE.search(line)
         if m:
             complete_code = int(m.group(1))
+            complete_count += 1
             continue
         if "Warning" in line and any(w in line for w in SKIP_WORDS):
             # 자동화 컨트롤러는 시험의 경고를 "Test Completed" 줄 바로 뒤에 찍는다
@@ -132,6 +152,17 @@ def main():
         problems.append("발견 %d개 중 %d개만 완료했습니다" % (found, len(results)))
     if not results:
         problems.append("완료한 테스트가 없습니다")
+    if found_count > 1 or complete_count > 1:
+        problems.append("로그에 실행이 여러 번 섞여 있습니다 (발견 표식 %d개, 완료 표식 %d개)" % (found_count, complete_count))
+    if log_filter is not None and log_filter != args.filter:
+        problems.append("로그의 필터 '%s' 가 --filter '%s' 와 다릅니다" % (log_filter, args.filter))
+    unfinished = sorted(set(started) - set(results))
+    if unfinished:
+        problems.append("시작만 하고 끝나지 않은 테스트: %s" % ", ".join(unfinished))
+    unexpected_skips = sorted(p for p in skipped if not p.startswith(ALWAYS_SKIPPED_PREFIXES))
+    if unexpected_skips and not args.allow_skips:
+        problems.append("허용 목록 밖에서 본문을 건너뜀 %d개 (기능을 확인하지 못함. Cesium 없는 실행이면 --allow-skips): %s" % (
+            len(unexpected_skips), ", ".join(unexpected_skips)))
     if failed:
         problems.append("실패 %d개: %s" % (len(failed), ", ".join(failed)))
     if duplicates:
@@ -145,12 +176,14 @@ def main():
             if problems:
                 out("FAIL: 실패한 실행으로는 기대 목록을 쓰지 않습니다")
             else:
-                with io.open(args.expected, "w", encoding="utf-8", newline="\n") as f:
+                tmp_path = args.expected + ".tmp"
+                with io.open(tmp_path, "w", encoding="utf-8", newline="\n") as f:
                     f.write(u"# 기본 전체 실행(필터 WorldDrive)에서 완료돼야 하는 자동화 테스트 이름. 한 줄에 하나.\n")
                     f.write(u"# 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).\n")
                     f.write(u"# Mac 과 Windows 가 같은 목록을 쓴다. 개수는 이 파일의 줄 수이고, 문서에는 PROJECT_STATUS.md 에만 적는다.\n")
                     for name in sorted(results):
                         f.write(name + u"\n")
+                os.replace(tmp_path, args.expected)
                 out("기대 목록을 다시 썼습니다: %s (%d개)" % (args.expected, len(results)))
         if not os.path.isfile(args.expected):
             problems.append("기대 목록이 없습니다: %s" % args.expected)
@@ -173,6 +206,15 @@ def main():
     if problems:
         for p in problems:
             out("FAIL: %s" % p)
+        # 이 출력만으로 원인을 볼 수 있게: 오류 줄과 로그의 마지막 부분
+        errors = [l for l in lines if "Error:" in l or "Fatal error" in l or "Assertion failed" in l or "Unhandled Exception" in l]
+        if errors:
+            out("-- 로그의 오류 줄 (최대 60줄)")
+            for l in errors[:60]:
+                out("  " + redact(l.strip())[:400])
+        out("-- 로그의 마지막 25줄")
+        for l in lines[-25:]:
+            out("  " + redact(l.strip())[:400])
         out("RESULT: FAIL")
         return 1
     out("RESULT: PASS")

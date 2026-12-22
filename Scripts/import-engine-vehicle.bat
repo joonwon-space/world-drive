@@ -1,9 +1,10 @@
 @echo off
 REM Copies the engine's Vehicle template resources (SportsCar) into Content\Vehicles. NOT VERIFIED ON WINDOWS.
 REM The assets are Epic content and are not in the repository; every PC gets them with this script.
-REM WD-004 (CR-04): a failed or partial copy ends with a non-zero exit code. robocopy returns 8 or more on failure
-REM (0-7 are success variants), and after the copy every asset the vehicle loads by name must exist
-REM (see WorldDriveVehiclePawn.cpp: SKM_SportsCar, ABP_SportsCar, SM_SportsCar, SM_SportsCar_Glass, SM_SportsCar_Wheel).
+REM WD-004 (CR-04): a failed or partial copy ends with a non-zero exit code.
+REM   - robocopy returns 8 or more on failure (0-7 are success variants)
+REM   - every asset the vehicle loads by name (WorldDriveVehiclePawn.cpp) and both physical materials must exist in the
+REM     ENGINE folder, and the copy must have the same size - a leftover file from an older run does not count
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
@@ -17,31 +18,42 @@ if errorlevel 8 goto :copy_failed
 robocopy "%SRC%\PhysicsMaterials" "%DST%\PhysicsMaterials" /E >nul
 if errorlevel 8 goto :copy_failed
 
-set "MISSING="
-if not exist "%DST%\SportsCar\SKM_SportsCar.uasset" set "MISSING=SKM_SportsCar.uasset"
-if not exist "%DST%\SportsCar\ABP_SportsCar.uasset" set "MISSING=ABP_SportsCar.uasset"
-if not exist "%DST%\SportsCar\SM_SportsCar.uasset" set "MISSING=SM_SportsCar.uasset"
-if not exist "%DST%\SportsCar\SM_SportsCar_Glass.uasset" set "MISSING=SM_SportsCar_Glass.uasset"
-if not exist "%DST%\SportsCar\SM_SportsCar_Wheel.uasset" set "MISSING=SM_SportsCar_Wheel.uasset"
-if defined MISSING goto :missing
-set "PM_COUNT=0"
-for /r "%DST%\PhysicsMaterials" %%F in (*.uasset) do set /a PM_COUNT+=1
-if "%PM_COUNT%"=="0" goto :no_physmat
-echo Copy complete: %DST%
+set "BAD="
+call :check "SportsCar\SKM_SportsCar.uasset"
+call :check "SportsCar\ABP_SportsCar.uasset"
+call :check "SportsCar\SM_SportsCar.uasset"
+call :check "SportsCar\SM_SportsCar_Glass.uasset"
+call :check "SportsCar\SM_SportsCar_Wheel.uasset"
+call :check "PhysicsMaterials\NonSlippery.uasset"
+call :check "PhysicsMaterials\Slippery.uasset"
+if defined BAD goto :bad
+echo Copy complete: "%DST%"
+exit /b 0
+
+REM :check <relative path>  - the file must exist in the engine folder, be non-empty, and have the same size in the copy.
+:check
+set "A=%SRC%\%~1"
+set "B=%DST%\%~1"
+if not exist "%A%" set "BAD=%~1 (missing in the engine folder)"
+if not exist "%A%" exit /b 0
+if not exist "%B%" set "BAD=%~1 (missing after the copy)"
+if not exist "%B%" exit /b 0
+set "SA=0"
+set "SB=0"
+for %%X in ("%A%") do set "SA=%%~zX"
+for %%X in ("%B%") do set "SB=%%~zX"
+if "%SA%"=="0" set "BAD=%~1 (empty in the engine folder)"
+if not "%SA%"=="%SB%" set "BAD=%~1 (size differs: engine %SA%, copy %SB%)"
 exit /b 0
 
 :no_source
-echo FAILED: engine template resources not found: %SRC% (set UE_ROOT)
+echo FAILED: engine template resources not found: "%SRC%" (set UE_ROOT)
 exit /b 1
 
 :copy_failed
-echo FAILED: robocopy reported an error (exit code 8 or more). Check that %DST% is writable.
+echo FAILED: robocopy reported an error (exit code 8 or more). Check that "%DST%" is writable.
 exit /b 1
 
-:missing
-echo FAILED: required vehicle asset is missing after the copy: %DST%\SportsCar\%MISSING%
-exit /b 1
-
-:no_physmat
-echo FAILED: no physical material assets in %DST%\PhysicsMaterials
+:bad
+echo FAILED: required vehicle asset problem: %BAD%
 exit /b 1

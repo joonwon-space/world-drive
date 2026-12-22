@@ -3,6 +3,8 @@ REM Downloads Cesium for Unreal v2.32.0 (UE 5.8, about 1.2 GB), checks its SHA-2
 REM Engine\Plugins\Marketplace\CesiumForUnreal (the same place Fab / the launcher uses). NOT VERIFIED ON WINDOWS.
 REM An engine under Program Files may need an administrator command prompt. Installing through Fab works too.
 REM Uses curl, tar and certutil, which ship with Windows 10 and later.
+REM The archive is extracted into a temporary folder first and copied only when complete. While the copy runs a marker
+REM file "worlddrive-install-incomplete" lies in the target, so an interrupted install is not reported as installed.
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
 set "VERSION=v2.32.0"
@@ -12,32 +14,51 @@ set "URL=https://github.com/CesiumGS/cesium-unreal/releases/download/%VERSION%/%
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 set "INSTALL_DIR=%UE_ROOT%\Engine\Plugins\Marketplace"
 set "DST=%INSTALL_DIR%\CesiumForUnreal"
+set "MARKER=%DST%\worlddrive-install-incomplete"
 set "TMPZIP=%TEMP%\%ASSET%"
+set "TMPDIR=%TEMP%\worlddrive-cesium-%RANDOM%%RANDOM%"
 set "GOT="
 
 if not exist "%UE_ROOT%\Engine" goto :no_engine
+if exist "%MARKER%" goto :download
 if exist "%DST%\CesiumForUnreal.uplugin" goto :already
+
+:download
 curl -fL --retry 3 -o "%TMPZIP%" "%URL%"
-if errorlevel 1 goto :download_failed
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" goto :download_failed
 for /f "skip=1 tokens=* delims=" %%h in ('certutil -hashfile "%TMPZIP%" SHA256') do if not defined GOT set "GOT=%%h"
 if not defined GOT goto :hash_failed
 set "GOT=%GOT: =%"
 if /i not "%GOT%"=="%SHA256%" goto :hash_mismatch
-if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
-if not exist "%INSTALL_DIR%" goto :install_failed
-tar -xf "%TMPZIP%" -C "%INSTALL_DIR%"
-if errorlevel 1 goto :install_failed
+if exist "%TMPDIR%" goto :tmp_exists
+mkdir "%TMPDIR%"
+if not exist "%TMPDIR%" goto :extract_failed
+tar -xf "%TMPZIP%" -C "%TMPDIR%"
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" goto :extract_failed
+if not exist "%TMPDIR%\CesiumForUnreal\CesiumForUnreal.uplugin" goto :extract_failed
+if not exist "%TMPDIR%\CesiumForUnreal\Binaries\Win64" goto :extract_failed
+if not exist "%DST%" mkdir "%DST%"
+if not exist "%DST%" goto :install_failed
+echo incomplete > "%MARKER%"
+if not exist "%MARKER%" goto :install_failed
+robocopy "%TMPDIR%\CesiumForUnreal" "%DST%" /E >nul
+if errorlevel 8 goto :install_failed
 if not exist "%DST%\CesiumForUnreal.uplugin" goto :install_failed
+del "%MARKER%"
+if exist "%MARKER%" goto :install_failed
+rmdir /s /q "%TMPDIR%"
 del "%TMPZIP%"
-echo Installed: %DST%
+echo Installed: "%DST%"
 exit /b 0
 
 :already
-echo Already installed: %DST%
+echo Already installed: "%DST%"
 exit /b 0
 
 :no_engine
-echo FAILED: engine not found: %UE_ROOT% (set UE_ROOT)
+echo FAILED: engine not found: "%UE_ROOT%" (set UE_ROOT)
 exit /b 1
 
 :download_failed
@@ -45,7 +66,7 @@ echo FAILED: download failed: %URL%
 exit /b 1
 
 :hash_failed
-echo FAILED: could not compute the SHA-256 of %TMPZIP%
+echo FAILED: could not compute the SHA-256 of "%TMPZIP%"
 exit /b 1
 
 :hash_mismatch
@@ -53,6 +74,14 @@ echo FAILED: SHA-256 mismatch. Expected %SHA256%, got %GOT%
 del "%TMPZIP%"
 exit /b 1
 
+:tmp_exists
+echo FAILED: temporary folder already exists, run again: "%TMPDIR%"
+exit /b 1
+
+:extract_failed
+echo FAILED: could not extract the archive or it has no CesiumForUnreal\Binaries\Win64. The download is kept: "%TMPZIP%"
+exit /b 1
+
 :install_failed
-echo FAILED: could not extract into %INSTALL_DIR% (administrator rights may be needed). The download is kept: %TMPZIP%
+echo FAILED: could not copy into "%DST%" (administrator rights may be needed). Run again to retry. The download is kept: "%TMPZIP%"
 exit /b 1
