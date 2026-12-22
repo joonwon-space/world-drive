@@ -58,6 +58,14 @@ public:
 	FString GetArrivalText() const;
 	bool IsArrivalPanelVisible() const;
 
+	/** 일시정지 화면 (WD-011): 화면을 어둡게 덮고 조작 안내를 보인다. 보이는 동안 도착 화면은 숨긴다. */
+	void SetPauseMenuVisible(bool bVisible);
+	bool IsPauseMenuVisible() const;
+	/** 지금 일시정지 화면에 넣은 문구: 제목, 키 열, 설명 열을 줄바꿈으로 이은 것 (테스트·확인용). */
+	FString GetPauseText() const;
+	/** 일시정지 화면의 조작 안내 표. 키 열과 설명 열의 줄 수가 같다. */
+	static void FormatPauseHelp(FString& OutKeys, FString& OutDescriptions);
+
 	/** 왼쪽 위 조작 안내 한 줄. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
 	static FString FormatControlsHint(EVehicleDriveDirection Direction);
 
@@ -80,6 +88,10 @@ private:
 	UPROPERTY() TObjectPtr<UWidget> ArrivalPanel;
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalTitleText;
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalBodyText;
+	UPROPERTY() TObjectPtr<UWidget> PausePanel;
+	UPROPERTY() TObjectPtr<UTextBlock> PauseTitleText;
+	UPROPERTY() TObjectPtr<UTextBlock> PauseKeysText;
+	UPROPERTY() TObjectPtr<UTextBlock> PauseDescText;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;

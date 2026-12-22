@@ -363,7 +363,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FString Dir = ResolveCaptureDir();
-	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png") };
+	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -437,10 +437,36 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	// 일시정지 화면 (WD-011): 도착 화면이 떠 있는 상태에서 멈춘다 — 두 화면이 겹치지 않는지도 함께 본다.
+	// 일시정지 중에는 월드 시간이 멈추므로 프레임 수로 기다린다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, bFailed]()
+	{
+		if (!*bFailed && C->Controller.IsValid() && !C->Controller->SetGamePaused(true))
+		{
+			*bFailed = true;
+			AddError(TEXT("일시정지를 켜지 못했습니다."));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Dir, bFailed]()
+	{
+		if (!*bFailed)
+		{
+			FScreenshotRequest::RequestScreenshot(Dir / TEXT("05_pause.png"), true, false);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 일시정지 화면"));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
-	// 다음 시험이 도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
+	// 다음 시험이 일시정지·도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm]()
 	{
+		if (C->Controller.IsValid())
+		{
+			C->Controller->SetGamePaused(false);
+		}
 		C->Keys.ReleaseAll();
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;

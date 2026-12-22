@@ -114,6 +114,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->ResetVehicle, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnResetVehicle);
 	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
 	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
+	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
 }
 
 void AWorldDrivePlayerController::PlayerTick(float DeltaTime)
@@ -190,6 +191,43 @@ void AWorldDrivePlayerController::OnToggleReverse()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleReverse"));
 	ToggleWheelDirection();
+}
+
+bool AWorldDrivePlayerController::IsGamePaused() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->IsPaused();
+}
+
+bool AWorldDrivePlayerController::SetGamePaused(bool bPaused)
+{
+	if (IsGamePaused() == bPaused)
+	{
+		return false;
+	}
+	// 엔진 일시정지: 월드 시간·물리·액터 틱이 멈춘다 (루트 시계는 월드 시간이라 함께 멈춘다).
+	// 주행 키는 엔진이 놓은 것으로 처리하고, 풀 때 아직 누르고 있으면 다시 눌린 것으로 들어온다.
+	SetPause(bPaused);
+	const bool bNow = IsGamePaused();
+	if (bNow != bPaused)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("일시정지 %s 실패 (게임 모드가 허용하지 않음)"), bPaused ? TEXT("켜기") : TEXT("끄기"));
+	}
+	else
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("일시정지: %s"), bNow ? TEXT("켬") : TEXT("끔"));
+	}
+	if (HUDWidget)
+	{
+		HUDWidget->SetPauseMenuVisible(bNow);
+	}
+	return bNow == bPaused;
+}
+
+void AWorldDrivePlayerController::OnTogglePause()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_TogglePause"));
+	SetGamePaused(!IsGamePaused());
 }
 
 void AWorldDrivePlayerController::OnRestartRoute()

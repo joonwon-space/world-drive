@@ -25,6 +25,9 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	A->ResetVehicle = MakeBoolAction(A, TEXT("IA_ResetVehicle"));
 	A->ToggleReverse = MakeBoolAction(A, TEXT("IA_ToggleReverse"));
 	A->RestartRoute = MakeBoolAction(A, TEXT("IA_RestartRoute"));
+	// 일시정지 중에도 눌려야 다시 풀 수 있다. 다른 액션은 일시정지 중 평가되지 않는다(엔진이 None 으로 만든다).
+	A->TogglePause = MakeBoolAction(A, TEXT("IA_TogglePause"));
+	A->TogglePause->bTriggerWhenPaused = true;
 
 	UInputMappingContext* Ctx = NewObject<UInputMappingContext>(A, TEXT("IMC_Keyboard"));
 	Ctx->MapKey(A->Throttle, EKeys::W);
@@ -40,6 +43,8 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->ResetVehicle, EKeys::R);
 	Ctx->MapKey(A->ToggleReverse, EKeys::F);
 	Ctx->MapKey(A->RestartRoute, EKeys::BackSpace);
+	Ctx->MapKey(A->TogglePause, EKeys::Escape);
+	Ctx->MapKey(A->TogglePause, EKeys::P);
 	A->KeyboardContext = Ctx;
 	return A;
 }

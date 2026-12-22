@@ -40,6 +40,13 @@ public:
 	 */
 	bool ToggleWheelDirection();
 
+	/**
+	 * 일시정지 (WD-011): 월드 시간·물리를 멈추고 조작 안내 화면을 띄운다. 바뀌었으면 true.
+	 * 일시정지 중에는 PlayerTick 이 돌지 않으므로 화면은 여기서 직접 바꾼다.
+	 */
+	bool SetGamePaused(bool bPaused);
+	bool IsGamePaused() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
@@ -52,6 +59,7 @@ private:
 	void OnResetVehicle();
 	void OnToggleReverse();
 	void OnRestartRoute();
+	void OnTogglePause();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldDriveInputActions> InputActions;
