@@ -190,6 +190,11 @@ bool AWorldDrivePlayerController::ToggleWheelDirection()
 void AWorldDrivePlayerController::OnToggleReverse()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleReverse"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	ToggleWheelDirection();
 }
 
@@ -245,6 +250,11 @@ void AWorldDrivePlayerController::OnTogglePause()
 void AWorldDrivePlayerController::OnRestartRoute()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_RestartRoute"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	if (!Gm || !Gm->RestartDriveRoute(Cast<AWorldDriveVehiclePawn>(GetPawn())))
 	{
@@ -255,6 +265,11 @@ void AWorldDrivePlayerController::OnRestartRoute()
 void AWorldDrivePlayerController::OnToggleCamera()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleCamera"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Vehicle->ToggleCamera();
@@ -264,6 +279,11 @@ void AWorldDrivePlayerController::OnToggleCamera()
 void AWorldDrivePlayerController::OnResetVehicle()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ResetVehicle"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		// 실제 지도 모드: 도로의 오른쪽 차로로 (도로 위면 지금 위치·방향 기준, 떨어졌으면 마지막으로 도로 위에 있던 자세 기준). 그 외: 제자리에서 바로 세우기.

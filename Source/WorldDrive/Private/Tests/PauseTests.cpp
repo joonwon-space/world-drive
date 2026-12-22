@@ -54,6 +54,7 @@ namespace
  *  - 멈춘 동안 누른 카메라(C)·리셋(R)·다시 시작(Backspace)은 듣지 않고, 누른 채 풀어도 실행되지 않는다 (CONSULT-013 P1-01).
  *    뗐다가 다시 누르면 한 번 실행된다. 멈추기 전부터 누르고 있던 키도 풀릴 때 다시 실행되지 않는다.
  *  - 풀면 계속 누르고 있던 액셀은 그대로 이어지고, 멈춘 동안 뗀 액셀은 풀린 뒤 평소처럼 0 으로 돌아간다.
+ *  - 일시정지 키와 같은 프레임에 눌린 카메라·다시 시작은 실행되지 않는다 (멈춤이 먼저다, CONSULT-013 재심 P2-05).
  *  - 컨트롤러 함수가 아닌 엔진 경로(콘솔 Pause 와 같은 SetPause)로 멈추고 풀어도 화면이 따라간다 (P1-02).
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDrivePauseTest, "WorldDrive.Functional.Pause.FreezeAndResume",
@@ -69,6 +70,8 @@ bool FWorldDrivePauseTest::RunTest(const FString& Parameters)
 	}
 	UWorld* World = C->Car()->GetWorld();
 	TWeakObjectPtr<UWorld> WeakWorld = World;
+	// 컨트롤러가 사라져도 주입을 끌 수 있게 입력 서브시스템을 따로 잡아 둔다 (주입 목록은 로컬 플레이어 쪽에 있다)
+	TWeakObjectPtr<UEnhancedInputLocalPlayerSubsystem> WeakInput = C->Drive->Keys.Subsystem();
 	C->Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
 	TActorIterator<ATestTrackActor> Track(World);
 	if (!TestTrue(TEXT("게임모드·테스트 트랙"), C->Gm.IsValid() && Track))
@@ -231,10 +234,42 @@ bool FWorldDrivePauseTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("화면: 엔진 경로로 풀려도 일시정지 화면이 사라짐"), C->Pc()->GetHUDWidget()->IsPauseMenuVisible());
 	})));
 
-	// 정리: 다음 시험이 일시정지·눌린 키·달리는 상태에서 시작하지 않게. 성공·실패·객체 소실과 무관하게 각자 할 수 있는 만큼 한다.
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, WeakWorld]()
+	// ── 5. 일시정지 키와 카메라·다시 시작 키를 같은 프레임에 누른다 → 멈추기만 한다
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Key]()
 	{
-		C->Drive->Keys.ReleaseAll();
+		C->LocationAtPause = C->Car()->GetActorLocation();
+		C->CameraAtPause = C->Car()->GetCameraMode();
+		TestTrue(TEXT("전제: 시작 위치에서 10 m 넘게 와 있음"), FVector::Dist2D(C->LocationAtPause, C->StartTransform.GetLocation()) > 1000.0);
+		Key(&UWorldDriveInputActions::TogglePause, true);
+		Key(&UWorldDriveInputActions::ToggleCamera, true);
+		Key(&UWorldDriveInputActions::RestartRoute, true);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Key]()
+	{
+		TestTrue(TEXT("같은 프레임: 멈춤"), C->Pc()->IsGamePaused());
+		TestTrue(TEXT("같은 프레임: 카메라는 바뀌지 않음"), C->Car()->GetCameraMode() == C->CameraAtPause);
+		// 키가 반영되기까지 한두 프레임은 굴러간다. 다시 시작됐다면 10 m 넘게 떨어진 시작 위치로 돌아가 있다.
+		TestTrue(TEXT("같은 프레임: 다시 시작되지 않음"), FVector::Dist2D(C->Car()->GetActorLocation(), C->LocationAtPause) < 300.0 && C->Gm->GetDriveRoute().GetState() == EDriveRouteState::Driving);
+		Key(&UWorldDriveInputActions::TogglePause, false);
+		Key(&UWorldDriveInputActions::ToggleCamera, false);
+		Key(&UWorldDriveInputActions::RestartRoute, false);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+
+	// 정리: 다음 시험이 일시정지·눌린 키·달리는 상태에서 시작하지 않게. 성공·실패·객체 소실과 무관하게 각자 할 수 있는 만큼 한다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, WeakWorld, WeakInput]()
+	{
+		if (UEnhancedInputLocalPlayerSubsystem* Input = WeakInput.Get())
+		{
+			for (const TPair<TObjectPtr<const UInputAction>, bool>& Held : C->Drive->Keys.Held)
+			{
+				Input->StopContinuousInputInjectionForAction(Held.Key);
+				TestFalse(TEXT("정리 뒤 남은 키 주입 없음"), Input->HasContinuousInputInjectionForAction(Held.Key));
+			}
+		}
+		C->Drive->Keys.Held.Reset();
 		if (UWorld* W = WeakWorld.Get())
 		{
 			// 처음의 컨트롤러가 사라졌어도 지금 월드의 컨트롤러로 일시정지를 푼다

@@ -259,7 +259,11 @@ FString UWorldDriveHUDWidget::GetArrivalText() const
 }
 bool UWorldDriveHUDWidget::IsArrivalPanelVisible() const { return ArrivalPanel && ArrivalPanel->GetVisibility() != ESlateVisibility::Collapsed; }
 
-bool UWorldDriveHUDWidget::IsPauseMenuVisible() const { return bPauseMenuVisible; }
+bool UWorldDriveHUDWidget::IsPauseMenuVisible() const
+{
+	// 트리가 있으면 실제 패널 상태를 본다 (기억한 값과 어긋나면 컨트롤러의 동기화가 바로잡는다)
+	return PausePanel ? PausePanel->GetVisibility() != ESlateVisibility::Collapsed : bPauseMenuVisible;
+}
 FString UWorldDriveHUDWidget::GetPauseText() const
 {
 	return PauseTitleText ? PauseTitleText->GetText().ToString() + TEXT("\n") + PauseKeysText->GetText().ToString() + TEXT("\n") + PauseDescText->GetText().ToString() : FString();
