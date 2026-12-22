@@ -168,6 +168,9 @@ E-01의 Mac 결과만 확인했다. 도구·자동화·도로 복구·보정은 
 **APPROVED** — CTO Fable 5.2, 대상 `review/WD-006` `dd808c6`. 독립 리뷰: CONSULT-005 가 P1(정지 판정이 공중·뒤로 밀림에서도 1단을 강제)을 찾아 수정, CONSULT-006 이 승인 차단 결함 없음으로 판정하고 낸 조건 2건(정지 시간 초기화, 뒤로 밀림 시험 강화)도 반영 후 전체 재실행. [결과](DEVELOPMENT_RESULTS.md#wd-006--스로틀-연동-변속--2026-12-22).
 후속(P2): 변속 도중 리셋·구동륜 슬립 주입 시험, 키보드 정속의 2↔3단 왕복(사람 주행 평가 뒤 판단), 가짜 장치 포인터 수명(CR-12). CR-16 닫음.
 
+## WD-017 판정 · 2026-12-22
+
+**APPROVED (Windows·Shipping 미검증)** — CTO Fable 5.2, 대상 `review/WD-017` `c67def7`. 독립 리뷰 CONSULT-021(GPT Astra 6.3): 1차 CHANGES_REQUESTED(P1: 5단계가 시험 시작 줄만으로 통과 가능, P2 2건) → 반영 → 재심 **APPROVE**(P3: 토크 소수 비교 — 반영, 재실행 없이 기존 로그로 추출식만 확인). "Mac Development 패키지에서 Saved/Config 덮어쓰기 가능" 결론을 자문도 지지. 결과: [WD-017](DEVELOPMENT_RESULTS.md#wd-017--패키지-게임의-차량-설정--2026-12-22).
 ## WD-016 판정 · 2026-12-22
 
 **APPROVED (실제 지도 화면·다른 해상도·사람 확인은 미검증)** — CTO Fable 5.2, 대상 `review/WD-016` `7ff49b0`. CTO 세션 직접 구현 → 독립 코드 리뷰 CONSULT-020(GPT Astra 6.3): 1차 CHANGES_REQUESTED(P1: URL 옵션의 임의 글자가 화면·로그 문구에 그대로 들어감, P2: 코드 0 을 "HTTP 0·토큰 확인" 으로 오도 / 표시 중 교체 미검증 / 출처와의 공존 미검증) → 반영 → 재심 **APPROVE**. 출처 공존·좁은 화면은 부채(세로로 분리된 배치라 병합은 막지 않음 — 자문 동의). 결과: [WD-016](DEVELOPMENT_RESULTS.md#wd-016--화면-안내--2026-12-22).
