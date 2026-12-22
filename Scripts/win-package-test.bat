@@ -1,6 +1,6 @@
 @echo off
 REM Runs the automation tests with the PACKAGED game (not the editor). NOT VERIFIED ON WINDOWS.
-REM   Scripts\win-package-test.bat                 uses the newest Build\Win64-* folder that win-package.bat finished
+REM   Scripts\win-package-test.bat                 uses the most recently changed Build\Win64-* folder that win-package.bat finished
 REM                                                (it must hold the marker file worlddrive-package-ok.txt)
 REM   Scripts\win-package-test.bat <folder>        uses that package folder
 REM Shows that the cooked content and the game target really run and that the road data is read from the package.
@@ -17,9 +17,11 @@ set "PYTHON=%UE_ROOT%\Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
 set "PKG="
 if not "%~1"=="" set "PKG=%~f1"
 if not "%PKG%"=="" goto :have_pkg
-for /f "delims=" %%D in ('dir /b /ad /o-n "%ROOT%\Build\Win64-*" 2^>nul') do if not defined PKG if exist "%ROOT%\Build\%%D\worlddrive-package-ok.txt" set "PKG=%ROOT%\Build\%%D"
+for /f "delims=" %%D in ('dir /b /ad /o-d "%ROOT%\Build\Win64-*" 2^>nul') do if not defined PKG if exist "%ROOT%\Build\%%D\worlddrive-package-ok.txt" set "PKG=%ROOT%\Build\%%D"
 :have_pkg
 if "%PKG%"=="" goto :no_pkg
+REM Also a folder given by hand must be a package that passed win-package.bat's checks.
+if not exist "%PKG%\worlddrive-package-ok.txt" goto :no_marker
 set "GAME=%PKG%\WorldDrive\Binaries\Win64\WorldDrive.exe"
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
@@ -42,6 +44,11 @@ exit /b 1
 
 :no_pkg
 echo FAILED: no finished package folder Build\Win64-* (with worlddrive-package-ok.txt) found. Run Scripts\win-package.bat first.
+echo RESULT: FAIL
+exit /b 1
+
+:no_marker
+echo FAILED: "%PKG%" has no worlddrive-package-ok.txt - it is not a package that passed win-package.bat.
 echo RESULT: FAIL
 exit /b 1
 
