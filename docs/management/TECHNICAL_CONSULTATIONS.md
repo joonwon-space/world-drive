@@ -20,6 +20,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-009 | 2026-12-22 | WD-009 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS, 필수 4건 반영 | CODE_REVIEW |
 | CONSULT-010 | 2026-12-22 | WD-008 드라이브 루트 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS, 필수 수정 반영 | CODE_REVIEW |
 | CONSULT-011 | 2026-12-22 | WD-002 캡처·맵 도구 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS(P1: 실제 지도 캡처가 로드 실패를 성공으로 보고), 반영 | CODE_REVIEW |
+| CONSULT-012 | 2026-12-22 | WD-010 루트 화면 캡처 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS(P2: 시험 순서 의존, 기본 폴더 재사용), 반영·1건 위험 수용 | CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 

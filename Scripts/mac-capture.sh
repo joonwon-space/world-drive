@@ -36,7 +36,12 @@ else
   grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
   grep -a -q "오프라인 테스트 트랙으로 다시 엽니다" "$LOG" && fail "실행 중 오프라인으로 다시 열렸습니다."
 fi
-COUNT=$(find "$RUN" -maxdepth 1 -name '*.png' -size +0 | wc -l | tr -d ' ')
-[ "$COUNT" -ge 2 ] || fail "PNG 가 ${COUNT}개뿐입니다 (2개 필요)."
+# 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
+if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived"; else NAMES="cesium_01_chase cesium_02_driver"; fi
+COUNT=0
+for N in $NAMES; do
+  [ -s "$RUN/$N.png" ] || fail "스크린샷이 없습니다: $N.png"
+  COUNT=$((COUNT + 1))
+done
 echo "캡처 ${COUNT}개: $RUN"
 ls "$RUN"
