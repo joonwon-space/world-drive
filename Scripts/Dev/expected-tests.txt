@@ -51,6 +51,7 @@ WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth
 WorldDrive.Vehicle.ShiftScheduler
 WorldDrive.Vehicle.Tuning.Applied
+WorldDrive.Vehicle.Tuning.ChaosTorqueGraph
 WorldDrive.Vehicle.Tuning.ConfigFile
 WorldDrive.Vehicle.Tuning.Defaults
 WorldDrive.Vehicle.Tuning.Validation

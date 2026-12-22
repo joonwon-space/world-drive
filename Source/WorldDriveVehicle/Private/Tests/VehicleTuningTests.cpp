@@ -2,6 +2,7 @@
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveWheels.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "EngineSystem.h"
 #include "HAL/FileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
@@ -254,12 +255,24 @@ bool FVehicleTuningValidationTest::RunTest(const FString&)
 	{
 		V.TorqueCurve = { FVector2D(0.0, 0.0), FVector2D(100.0, 1.0), FVector2D(200.0, 0.0), FVector2D(7000.0, 0.0) };
 	});
-	ExpectRejected(TEXT("공회전에서 토크 0"), [](FValues& V) { V.TorqueCurve = { FVector2D(0.0, 0.0), FVector2D(900.0, 0.0), FVector2D(7000.0, 1.0) }; });
+	// Chaos 는 350 rpm 간격 표본만 읽는다: 공회전(900)을 감싸는 두 표본(700, 1050)이 모두 0 이면 공회전 토크가 0 이다.
+	ExpectRejected(TEXT("공회전에서 토크 0"), [](FValues& V) { V.TorqueCurve = { FVector2D(0.0, 0.0), FVector2D(1050.0, 0.0), FVector2D(7000.0, 1.0) }; });
+	// 원본 키는 900 rpm 까지 0 이어도 1050 표본이 양수면 Chaos 에서는 공회전 토크가 난다 — 받아들인다.
+	ExpectAccepted(TEXT("공회전 바로 위부터 토크"), [](FValues& V) { V.TorqueCurve = { FVector2D(0.0, 0.0), FVector2D(900.0, 0.0), FVector2D(7000.0, 1.0) }; });
 
 	// 값 하나하나는 맞지만 변속이 영영 일어나지 않는 조합 — P2-2
 	ExpectRejected(TEXT("올려 변속 불가"), [](FValues& V) { V.MinRpmAfterUpshift = 5000.0f; });
-	ExpectRejected(TEXT("내려 변속 불가(과회전 한계)"), [](FValues& V) { V.MaxRpmAfterDownshift = 1500.0f; });
-	ExpectRejected(TEXT("내려 변속 불가(여유 계수)"), [](FValues& V) { V.DownshiftHeadroom = 0.5f; });
+	// 아래는 실제 변속 판단(ChooseForwardGear)에서 가능한 조합이다 — 거르지 않는다 (CONSULT-019 재심 P2)
+	ExpectAccepted(TEXT("높은 rpm 에서만 올려 변속"), [](FValues& V) { V.MinRpmAfterUpshift = 3800.0f; });
+	ExpectAccepted(TEXT("더 느려져야 내려 변속(과회전 한계)"), [](FValues& V) { V.MaxRpmAfterDownshift = 1500.0f; });
+	ExpectAccepted(TEXT("더 느려져야 내려 변속(여유 계수)"), [](FValues& V) { V.DownshiftHeadroom = 0.5f; });
+	// 검사 구간 안에서는 양수지만 Chaos 의 350 rpm 간격 표본에서는 전부 0 이 되는 커브 (재심 P1)
+	ExpectRejected(TEXT("표본 사이에 숨은 봉우리"), [](FValues& V)
+	{
+		V.EngineIdleRPM = 3200.0f;
+		V.ChangeUpRPM = 3400.0f;
+		V.TorqueCurve = { FVector2D(3150.0, 0.0), FVector2D(3300.0, 1.0), FVector2D(3500.0, 0.0) };
+	});
 
 	// 설정 파일의 글자 — P1-3. UE 는 "abc" 를 0 으로 읽으므로 값 검증만으로는 못 거른다.
 	auto TextOk = [&](const TCHAR* What, std::initializer_list<const TCHAR*> Lines)
@@ -349,6 +362,57 @@ bool FVehicleTuningConfigFileTest::RunTest(const FString&)
 	TestTrue(TEXT("섹션을 줄로 읽는다"), GConfig->GetSection(TEXT("/Script/WorldDriveVehicle.WorldDriveVehicleTuning"), Lines, Path));
 	TestEqual(TEXT("줄 수"), Lines.Num(), 8);
 	TestTrue(TEXT("글자 검증 통과"), FWorldDriveVehicleTuningValues::ValidateConfigText(Lines, Errors));
+	return true;
+}
+
+/**
+ * 검증이 쓰는 "Chaos 가 읽을 토크" 계산이 실제 Chaos(FVehicleEngineConfig → FSimpleEngineConfig) 결과와 같은지.
+ * 엔진 버전이 바뀌어 표본 방식이 달라지면 여기서 드러난다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVehicleTuningChaosTorqueGraphTest, "WorldDrive.Vehicle.Tuning.ChaosTorqueGraph",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FVehicleTuningChaosTorqueGraphTest::RunTest(const FString&)
+{
+	auto Compare = [this](const TCHAR* What, const FWorldDriveVehicleTuningValues& V)
+	{
+		FVehicleEngineConfig Engine;
+		Engine.MaxTorque = V.MaxTorque;
+		Engine.MaxRPM = V.MaxRPM;
+		Engine.EngineIdleRPM = V.EngineIdleRPM;
+		Engine.EngineBrakeEffect = V.EngineBrakeEffect;
+		Engine.EngineRevUpMOI = V.EngineRevUpMOI;
+		Engine.EngineRevDownRate = V.EngineRevDownRate;
+		FRichCurve* Curve = Engine.TorqueCurve.GetRichCurve();
+		Curve->Reset();
+		for (const FVector2D& Key : V.TorqueCurve)
+		{
+			Curve->AddKey(static_cast<float>(Key.X), static_cast<float>(Key.Y));
+		}
+		const Chaos::FSimpleEngineConfig& Physics = Engine.GetPhysicsEngineConfig();
+		float MaxDiff = 0.0f;
+		float MaxChaos = 0.0f;
+		for (float Rpm = 0.0f; Rpm <= V.MaxRPM; Rpm += 12.5f)
+		{
+			const float Chaos = Physics.TorqueCurve.GetValue(Rpm, static_cast<float>(Physics.MaxRPM), 1.0f);
+			MaxDiff = FMath::Max(MaxDiff, FMath::Abs(Chaos - V.ChaosTorqueFactorAt(Rpm)));
+			MaxChaos = FMath::Max(MaxChaos, Chaos);
+		}
+		TestTrue(FString::Printf(TEXT("%s: Chaos 표본 그래프와 같다 (최대 차 %g)"), What, MaxDiff), MaxDiff <= 1.0e-6f);
+		return MaxChaos;
+	};
+	TestTrue(TEXT("기본 커브는 Chaos 에서 토크가 난다"), Compare(TEXT("기본값"), FWorldDriveVehicleTuningValues()) > 0.9f);
+
+	FWorldDriveVehicleTuningValues Odd;
+	Odd.MaxRPM = 6100.0f;
+	Odd.TorqueCurve = { FVector2D(500.0, 0.2), FVector2D(2750.0, 1.7), FVector2D(6100.0, 0.4) };
+	Compare(TEXT("정규화되지 않은 커브"), Odd);
+
+	// 재심 반례: 원본 키에는 봉우리가 있지만 Chaos 가 읽으면 전 구간 0.
+	FWorldDriveVehicleTuningValues Hidden;
+	Hidden.EngineIdleRPM = 3200.0f;
+	Hidden.ChangeUpRPM = 3400.0f;
+	Hidden.TorqueCurve = { FVector2D(3150.0, 0.0), FVector2D(3300.0, 1.0), FVector2D(3500.0, 0.0) };
+	TestEqual(TEXT("숨은 봉우리: 실제 Chaos 에서도 토크가 전부 0"), Compare(TEXT("숨은 봉우리"), Hidden), 0.0f);
 	return true;
 }
 

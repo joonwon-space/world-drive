@@ -168,6 +168,41 @@ namespace
 	}
 }
 
+void FWorldDriveVehicleTuningValues::BuildChaosTorqueGraph(TArray<float>& OutGraph) const
+{
+	// FVehicleEngineConfig::FillEngineSetup (UE 5.8) 과 같은 계산: float 로 더해 가며 0 ~ MaxRPM 을 20등분, 최대 키 값으로 나눈다.
+	OutGraph.Reset();
+	float MaxVal = 0.0f;
+	for (const FVector2D& Key : TorqueCurve)
+	{
+		MaxVal = FMath::Max(MaxVal, static_cast<float>(Key.Y));
+	}
+	const float NumSamples = 20.0f;
+	for (float X = 0.0f; X <= MaxRPM; X += MaxRPM / NumSamples)
+	{
+		OutGraph.Add(EvalTorqueCurve(TorqueCurve, X) / MaxVal);
+	}
+}
+
+float FWorldDriveVehicleTuningValues::ChaosTorqueFactorAt(float Rpm) const
+{
+	// Chaos::FNormalisedGraph::GetValue (UE 5.8) 와 같은 계산.
+	TArray<float> Graph;
+	BuildChaosTorqueGraph(Graph);
+	if (Graph.Num() < 2)
+	{
+		return 0.0f;
+	}
+	const float Step = MaxRPM / (Graph.Num() - 1);
+	const int32 StartIndex = static_cast<int32>(Rpm / Step);
+	if (StartIndex >= Graph.Num() - 1)
+	{
+		return Graph.Last();
+	}
+	const float Ramp = (Rpm - StartIndex * Step) / Step;
+	return Graph[StartIndex] * (1.0f - Ramp) + Graph[StartIndex + 1] * Ramp;
+}
+
 bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 {
 	const int32 ErrorsBefore = OutErrors.Num();
@@ -226,15 +261,25 @@ bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 	}
 	if (bCurveOk)
 	{
-		const int32 Samples = 40;
-		for (int32 i = 0; i <= Samples; ++i)
+		// Chaos 가 실제로 쓰는 표본 그래프(0 ~ MaxRPM 20등분, 사이는 직선)로 본다. 직선 조각이므로 구간의 양 끝과
+		// 그 사이의 표본점이 모두 0 보다 크면 구간 전체가 0 보다 크다.
+		TArray<float> Graph;
+		BuildChaosTorqueGraph(Graph);
+		const float Step = MaxRPM / (Graph.Num() - 1);
+		float ZeroRpm = -1.0f;
+		if (!(ChaosTorqueFactorAt(EngineIdleRPM) > 0.0f)) { ZeroRpm = EngineIdleRPM; }
+		else if (!(ChaosTorqueFactorAt(ChangeUpRPM) > 0.0f)) { ZeroRpm = ChangeUpRPM; }
+		for (int32 i = 0; ZeroRpm < 0.0f && i < Graph.Num(); ++i)
 		{
-			const float Rpm = FMath::Lerp(EngineIdleRPM, ChangeUpRPM, static_cast<float>(i) / Samples);
-			if (!(EvalTorqueCurve(TorqueCurve, Rpm) > 0.0f))
+			const float Rpm = i * Step;
+			if (Rpm > EngineIdleRPM && Rpm < ChangeUpRPM && !(Graph[i] > 0.0f))
 			{
-				OutErrors.Add(FString::Printf(TEXT("TorqueCurve: %g rpm 에서 토크가 0 (공회전 ~ ChangeUpRPM 구간은 0 보다 커야 함)"), Rpm));
-				break;
+				ZeroRpm = Rpm;
 			}
+		}
+		if (ZeroRpm >= 0.0f)
+		{
+			OutErrors.Add(FString::Printf(TEXT("TorqueCurve: Chaos 가 표본으로 읽은 토크가 %g rpm 에서 0 (공회전 ~ ChangeUpRPM 구간은 0 보다 커야 함. Chaos 는 0 ~ MaxRPM 을 20등분한 점만 읽는다 — 그보다 좁은 봉우리는 사라진다)"), ZeroRpm));
 		}
 	}
 
@@ -270,18 +315,13 @@ bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 		for (int32 i = 0; i + 1 < ForwardGearRatios.Num(); ++i)
 		{
 			const float Step = ForwardGearRatios[i] / ForwardGearRatios[i + 1]; // 한 단 내릴 때 rpm 이 곱해지는 비
-			// 끝까지 밟아 ChangeUpRPM 에 닿았을 때 윗단의 rpm 이 MinRpmAfterUpshift 를 못 넘으면 영영 올라가지 못한다.
-			if (ChangeUpRPM / Step < MinRpmAfterUpshift)
+			// 올려 변속(ChooseForwardGear): 지금 단 rpm ≥ 업시프트 rpm 이고 윗단 rpm ≥ MinRpmAfterUpshift.
+			// 엔진이 닿을 수 있는 가장 높은 rpm(MaxRPM)에서도 윗단이 그 값을 못 넘으면 영영 올라가지 못한다.
+			// (내려 변속은 속도가 줄수록 모든 조건이 풀리므로 막히는 조합이 없다 — 따로 보지 않는다.)
+			if (MaxRPM / Step < MinRpmAfterUpshift)
 			{
-				OutErrors.Add(FString::Printf(TEXT("%d→%d단: ChangeUpRPM 에서 올려도 윗단이 %g rpm 이라 MinRpmAfterUpshift(%g) 에 못 미침 — 올려 변속 불가"),
-					i + 1, i + 2, ChangeUpRPM / Step, MinRpmAfterUpshift));
-			}
-			// 가볍게 밟은 채 DownshiftRpmLight 아래로 떨어졌을 때 아랫단 rpm 이 조건을 넘으면 영영 내려가지 못한다.
-			const float LowerRpm = DownshiftRpmLight * Step;
-			if (LowerRpm > MaxRpmAfterDownshift || LowerRpm >= UpshiftRpmLight * DownshiftHeadroom)
-			{
-				OutErrors.Add(FString::Printf(TEXT("%d→%d단: DownshiftRpmLight 에서 내리면 아랫단이 %g rpm — MaxRpmAfterDownshift(%g) 이하이고 UpshiftRpmLight×DownshiftHeadroom(%g) 미만이어야 내려 변속 가능"),
-					i + 2, i + 1, LowerRpm, MaxRpmAfterDownshift, UpshiftRpmLight * DownshiftHeadroom));
+				OutErrors.Add(FString::Printf(TEXT("%d→%d단: MaxRPM 에서 올려도 윗단이 %g rpm 이라 MinRpmAfterUpshift(%g) 에 못 미침 — 올려 변속 불가"),
+					i + 1, i + 2, MaxRPM / Step, MinRpmAfterUpshift));
 			}
 		}
 	}

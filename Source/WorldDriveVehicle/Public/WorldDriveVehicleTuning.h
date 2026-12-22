@@ -86,7 +86,15 @@ struct WORLDDRIVEVEHICLE_API FWorldDriveVehicleTuningValues
 	bool Validate(TArray<FString>& OutErrors) const;
 
 	/**
-	 * 설정 파일 섹션의 "키=값" 줄을 글자 그대로 본다: 모르는 키(오타), 숫자가 아닌 값, 꼴이 틀린 커브 키.
+	 * Chaos 가 이 토크 커브에서 실제로 쓰게 될 값(최대값 1 로 정규화, 0 ~ MaxRPM 20등분 표본 사이를 직선으로).
+	 * 엔진 소스의 계산을 그대로 옮긴 것이다 — 시험(Tuning.ChaosTorqueGraph)이 실제 Chaos 결과와 같은지 본다.
+	 * 토크 커브와 MaxRPM 이 유효할 때만 부른다.
+	 */
+	float ChaosTorqueFactorAt(float Rpm) const;
+	void BuildChaosTorqueGraph(TArray<float>& OutGraph) const;
+
+	/**
+	 * 설정 파일 섹션의 "키=값" 줄을 글자 그대로 본다 (UE 가 읽어 합친 뒤의 줄 — "=" 이 없는 줄처럼 UE 가 이미 버린 것은 못 본다): 모르는 키(오타), 숫자가 아닌 값, 꼴이 틀린 커브 키.
 	 * UE 의 프로퍼티 읽기는 이런 것을 0 이나 앞부분 숫자로 받아들이므로 Validate 만으로는 못 거른다.
 	 */
 	static bool ValidateConfigText(const TArray<FString>& KeyValueLines, TArray<FString>& OutErrors);
