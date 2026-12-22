@@ -59,11 +59,13 @@ void ATestTrackActor::BeginPlay()
 {
 	Super::BeginPlay();
 	// 방호벽은 미끄럽게: 기본 마찰(0.7)에서는 벽에 비스듬히 붙은 차가 풀 액셀에서도 붙잡혀 속도를 잃는다
-	// (PO 첫 주행 2026-12-22 의 표시 구간, 시험 WorldDrive.Functional.TestTrack.BarrierScrape). 두 물체 중 작은 마찰을 쓴다.
+	// (PO 첫 주행 2026-12-22 의 표시 구간, 시험 WorldDrive.Functional.TestTrack.BarrierScrape). 결합 방식 Min: 지금의 차체 재질(기본값)과는
+	// 작은 쪽 마찰이 쓰인다 — 상대 재질이 Multiply·Max 를 지정하면 그쪽이 우선한다.
 	// 인스턴스마다 충돌 몸체가 이미 만들어져 있으므로 재질을 바꾼 뒤 물리 상태를 다시 만든다.
 	for (UInstancedStaticMeshComponent* Barriers : { InnerBarriers.Get(), OuterBarriers.Get() })
 	{
-		if (Barriers && BarrierPhysicalMaterial)
+		// 충돌이 꺼진 벽(실제 지도에서 숨긴 트랙)은 건드리지 않는다.
+		if (Barriers && BarrierPhysicalMaterial && Barriers->IsCollisionEnabled())
 		{
 			Barriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
 			Barriers->RecreatePhysicsState();
