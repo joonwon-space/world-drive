@@ -101,6 +101,11 @@ echo Pak content check: %PAK_CHECK%
 REM Marker for win-package-test.bat: only a package that passed every check above gets it.
 echo package checks passed > "%OUT%\worlddrive-package-ok.txt"
 if not exist "%OUT%\worlddrive-package-ok.txt" goto :no_marker
+REM What a person who only gets this folder needs (WD-027): how to play, how to quit, how to send feedback.
+copy /y "%ROOT%\Packaging\README_PLAY.txt" "%OUT%\README_PLAY.txt" >nul
+if errorlevel 1 goto :no_handout
+copy /y "%ROOT%\Packaging\collect-feedback.bat" "%OUT%\collect-feedback.bat" >nul
+if errorlevel 1 goto :no_handout
 echo Build label: %WD_LABEL%
 echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
 echo Next: Scripts\win-package-test.bat runs the automation tests with this packaged game.
@@ -108,6 +113,10 @@ exit /b 0
 
 :no_marker
 echo FAILED: could not write the marker file into "%OUT%"
+exit /b 1
+
+:no_handout
+echo FAILED: could not copy README_PLAY.txt / collect-feedback.bat from "%ROOT%\Packaging" into the package.
 exit /b 1
 
 :label_failed

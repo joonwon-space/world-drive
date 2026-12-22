@@ -1,0 +1,46 @@
+@echo off
+REM Collects what the developer needs to look at a drive: the newest drive logs, the game log, the best-time file and the
+REM build label. Writes feedback-<time>.zip next to this file. Nothing is sent anywhere - you send the zip yourself.
+REM Run it after closing the game. Messages are ASCII on purpose (a Korean console code page can break batch parsing).
+setlocal
+set "ERRORLEVEL="
+set "HERE=%~dp0"
+set "SAVED=%HERE%WorldDrive\Saved"
+if not exist "%SAVED%\" goto :no_saved
+set "STAMP="
+for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
+if "%STAMP%"=="" goto :no_stamp
+set "ZIP=%HERE%feedback-%STAMP%.zip"
+if exist "%ZIP%" goto :zip_exists
+set "WD_SAVED=%SAVED%"
+set "WD_ZIP=%ZIP%"
+set "WD_LABEL=%HERE%WorldDrive\Content\WorldData\BuildInfo\build.txt"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { $items=@(); $d=Join-Path $env:WD_SAVED 'DriveLogs'; if (Test-Path $d) { $items += @(Get-ChildItem $d -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { $_.FullName }) }; foreach ($p in @((Join-Path $env:WD_SAVED 'Logs\WorldDrive.log'), (Join-Path $env:WD_SAVED 'Records\route-best.tsv'), $env:WD_LABEL)) { if (Test-Path $p) { $items += $p } }; if ($items.Count -eq 0) { Write-Output 'NOTHING'; exit 2 }; Compress-Archive -Path $items -DestinationPath $env:WD_ZIP; Write-Output ('items: ' + $items.Count); exit 0 } catch { Write-Output $_.Exception.Message; exit 1 }"
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="2" goto :nothing
+if not "%RC%"=="0" goto :failed
+if not exist "%ZIP%" goto :failed
+echo.
+echo Created: "%ZIP%"
+echo Please send this file together with your three lines (best / most annoying / what happened when you pressed M).
+exit /b 0
+
+:nothing
+echo Nothing to collect yet: play once first (the drive log is written while you drive).
+exit /b 1
+
+:no_saved
+echo FAILED: "%SAVED%" does not exist. Run this file from the folder that holds WorldDrive.exe, after playing once.
+exit /b 1
+
+:no_stamp
+echo FAILED: could not read the current time.
+exit /b 1
+
+:zip_exists
+echo FAILED: "%ZIP%" already exists. Run again in a second.
+exit /b 1
+
+:failed
+echo FAILED: could not create "%ZIP%" (see the message above).
+exit /b 1
