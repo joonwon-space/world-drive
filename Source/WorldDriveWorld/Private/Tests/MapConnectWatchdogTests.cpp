@@ -101,6 +101,16 @@ bool FMapConnectWatchdogTest::RunTest(const FString&)
 	// 대체 안내 문구
 	const FString Timeout = WorldSourceSelection::DescribeFallbackReason(TEXT("0"), true);
 	const FString Http = WorldSourceSelection::DescribeFallbackReason(TEXT("401"), false);
+	// URL 옵션은 누구든 바꿀 수 있다: 상태 코드가 아닌 글자는 문구에 한 조각도 들어가지 않는다 (CONSULT-020 P1)
+	const FString Generic = WorldSourceSelection::DescribeFallbackReason(TEXT("0"), false);
+	TestFalse(TEXT("코드 0 은 HTTP 로 부르지 않는다"), Generic.Contains(TEXT("HTTP")));
+	TestFalse(TEXT("코드 0 은 토큰·네트워크 탓으로 단정하지 않는다"), Generic.Contains(TEXT("토큰")));
+	for (const TCHAR* Bad : { TEXT("SECRET_TOKEN_abc123"), TEXT("401 SECRET"), TEXT("4010"), TEXT("40"), TEXT("-401"), TEXT("099"), TEXT("600"),
+		TEXT("４０１"), TEXT(""), TEXT("%s%d"), TEXT("40x") })
+	{
+		TestEqual(FString::Printf(TEXT("잘못된 코드 글자 \"%s\" 는 일반 문구"), Bad), WorldSourceSelection::DescribeFallbackReason(Bad, false), Generic);
+	}
+	TestTrue(TEXT("503 은 숫자로"), WorldSourceSelection::DescribeFallbackReason(TEXT("503"), false).Contains(TEXT("(HTTP 503)")));
 	TestTrue(TEXT("시간 초과 안내: 불러오지 못함·네트워크"), Timeout.Contains(TEXT("불러오지 못해")) && Timeout.Contains(TEXT("네트워크")));
 	TestFalse(TEXT("시간 초과 안내는 서버 탓으로 단정하지 않음"), Timeout.Contains(TEXT("서버")));
 	TestFalse(TEXT("시간 초과 안내에 HTTP 0 을 쓰지 않음"), Timeout.Contains(TEXT("HTTP")));

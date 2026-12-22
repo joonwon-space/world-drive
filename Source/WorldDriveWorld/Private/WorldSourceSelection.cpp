@@ -287,5 +287,22 @@ FString WorldSourceSelection::DescribeFallbackReason(const FString& HttpStatus, 
 		// 관찰한 것만 말한다: 서버가 응답하지 않았는지, 응답은 왔는데 처리가 늦었는지는 알 수 없다.
 		return TEXT("제한 시간 안에 실제 지도를 불러오지 못해 오프라인 테스트 트랙으로 다시 열었습니다. 네트워크 연결을 확인하세요.");
 	}
-	return FString::Printf(TEXT("실제 지도 로드에 실패해(HTTP %s) 오프라인 테스트 트랙으로 다시 열었습니다. 토큰과 네트워크를 확인하세요."), *HttpStatus);
+	// HttpStatus 는 맵 URL 옵션에서 온 글자다 — 누구든 임의 문자열을 넣을 수 있으므로 화면·로그에 그대로 옮기지 않는다.
+	// 세 자리 HTTP 상태 코드(100~599)일 때만 숫자로 다시 써서 보여 준다 (CONSULT-020 P1).
+	int32 Code = 0;
+	bool bDigitsOnly = HttpStatus.Len() == 3;
+	for (const TCHAR C : HttpStatus)
+	{
+		bDigitsOnly &= C >= TEXT('0') && C <= TEXT('9');
+	}
+	if (bDigitsOnly)
+	{
+		Code = FCString::Atoi(*HttpStatus);
+	}
+	if (Code >= 100 && Code <= 599)
+	{
+		return FString::Printf(TEXT("실제 지도 로드에 실패해(HTTP %d) 오프라인 테스트 트랙으로 다시 열었습니다. 토큰과 네트워크를 확인하세요."), Code);
+	}
+	// 서버 응답이 없는 실패(코드 0: 연결 실패, 도로 데이터·주행면 준비 실패 등)는 원인을 단정하지 않는다.
+	return TEXT("실제 지도 월드를 시작하지 못해 오프라인 테스트 트랙으로 다시 열었습니다. 원인은 로그를 확인하세요.");
 }

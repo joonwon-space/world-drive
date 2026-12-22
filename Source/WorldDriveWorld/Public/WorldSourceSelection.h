@@ -154,6 +154,8 @@ namespace WorldSourceSelection
 	/**
 	 * 실제 지도에서 테스트 트랙으로 대체해 다시 열었을 때의 안내 문구 (WD-005).
 	 * 시간 초과(우리가 기다리다 포기)와 서버가 알려 온 실패(HTTP 코드)를 구분한다. 순수 함수.
+	 * HttpStatus 는 맵 URL 옵션의 글자다: 세 자리 상태 코드(100~599)가 아니면 그 글자를 버리고 일반 문구를 쓴다
+	 * (임의 문자열이 화면·로그에 나가지 않게. 코드 0 = 서버 응답 없는 실패도 일반 문구).
 	 */
 	WORLDDRIVEWORLD_API FString DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout);
 

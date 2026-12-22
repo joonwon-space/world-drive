@@ -362,7 +362,19 @@ bool FWorldDriveScreenNoticeTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen, Both]() { ExpectOnScreen(TEXT("사라지기 2초 전"), Both); })));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(3.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen]() { ExpectOnScreen(TEXT("시간이 지난 뒤"), FString()); })));
-	// 다시 띄우면 시간을 다시 세고, 빈 문자열이면 바로 지운다.
+	// 떠 있는 동안 다른 안내로 바꾸면 시간을 그때부터 다시 센다: 처음 것의 만료 시점을 지나도 남고, 새 만료 뒤에 사라진다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, Both]() { C->Gm->ShowScreenNotice(Both); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(Shown - 2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, ExpectOnScreen, Both, Fallback]()
+	{
+		ExpectOnScreen(TEXT("바꾸기 직전"), Both);
+		C->Gm->ShowScreenNotice(Fallback);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(4.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen, Fallback]() { ExpectOnScreen(TEXT("처음 것의 만료 시점을 지난 뒤"), Fallback); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(Shown - 3.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen]() { ExpectOnScreen(TEXT("바꾼 것의 만료 뒤"), FString()); })));
+	// 빈 문자열이면 바로 지운다.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, Fallback]() { C->Gm->ShowScreenNotice(Fallback); })));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, ExpectOnScreen, Fallback]()
