@@ -273,6 +273,23 @@ CTO 세션 직접 구현(`57a5cc5`), 브랜치 `review/WD-002`. 지시: [WD-002 
 - **반영 뒤에도 미검증**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 **실행해 본 적 없다** — 네트워크가 있어야 한다. 공백·괄호가 든 경로. bat 전체(Windows). bat 은 복원 때 원래 읽기 전용이 아니었어도 읽기 전용으로 둔다.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-002-판정--2026-12-22)).
 
+## WD-013 · Mac 패키징 점검 · 2026-12-22
+
+CTO 세션 직접 구현(`f1ba018`, 리뷰 반영 `9dbe190`·`f188d8b`), 브랜치 `review/WD-013`. WD-004 에서 "비밀 파일 차단은 실제 패키지로 확인되지 않았다" 로 남긴 것을 메운다. 게임 코드 변경 없음.
+
+- **구현**: `Scripts/mac-package-check.sh` — 전용 사본(`$TMPDIR/worlddrive-package`, 표식 파일로 확인, 실행 잠금)에서 `BuildCookRun -platform=Mac` 으로 패키징하고 확인한다: ① 가짜 값이 든 `Config/Secrets.ini` 가 매니페스트·낱개 파일·pak 목록·pak 에서 꺼낸 설정 파일의 글자 어디에도 없음 ② 도로 JSON 이 낱개 파일로 있음 ③ 게임 실행 파일 ④ 패키지된 게임으로 기본 자동화 전체. `WD_PKG_NO_DENY=1` 은 음성 대조(금지 규칙을 지우면 세 검사가 모두 Secrets 를 찾아야 함). `Scripts/win-package-test.bat` — 패키지된 Windows 게임으로 같은 테스트(**Windows 미실행**). `win-package.bat` 은 검사를 통과한 패키지에 성공 표식을 남긴다.
+- **찾은 것**
+  - **Mac 에서 UAT 기본 쿡은 실패한다.** `UnrealEditor-Cmd` 가 `CesiumRuntime` 모듈을 읽지 못한다 — Cesium for Unreal v2.32.0 Mac 바이너리의 rpath 가 `.app` 안 실행 파일 기준이라서다. `-unrealexe=<UnrealEditor.app/Contents/MacOS/UnrealEditor>` 로 쿡하면 된다 (KI-43).
+  - Mac 은 보관(`-archive`) 폴더에 껍데기 `.app` 만 놓인다. 내용 전체는 스테이징 폴더에 있다.
+  - 패키지된 Mac 앱은 앱 샌드박스 + 네트워크 권한으로 서명된다. `sandbox-exec` 안에서는 시작하지 못한다(`_libsecinit_appsandbox`). 네트워크 권한 없는 앱 샌드박스로 다시 서명하면 실행되고, macOS 가 외부 통신을 막는다.
+- **검증** (Mac, 증거 `Saved/Evidence/WD-013/`)
+  - 정상: 엔진 로그 `Excluding config file …/Config/Secrets.ini`, 네 검사 모두 "없음", 도로 JSON 110,057 바이트, **패키지된 게임으로 자동화 60개 Success, 기대 목록과 일치** — 쿡된 내용·게임 타깃으로 실제로 돌고, 도로 JSON 을 패키지에서 읽는다. **패키지 실행은 이번이 처음이다.**
+  - 음성 대조: 금지 규칙을 지우면 엔진 로그 `Including config file …Secrets.ini`, 매니페스트·pak 목록·가짜 값 글자 모두에서 발견 → `NEGATIVE CONTROL CONFIRMED`.
+  - 동시 실행은 잠금으로 거부.
+- **이 결과가 말해 주는 것 / 못 하는 것**: `DisallowedConfigFiles` 는 플랫폼 공통 스테이징 코드에서 동작한다 → WD-004 의 설정 수정은 실증됐다. **Windows 패키지에 비밀 파일이 없다는 것, Windows 에서 쿡·실행이 된다는 것은 여전히 미검증**(S-02).
+- **미검증**: 화면(렌더링 없는 실행), 패키지 앱을 사람이 실행해 주행, 실제 지도(토큰은 환경변수로 줘야 함), Windows 전부, `win-package-test.bat`.
+- **독립 리뷰 CONSULT-015** (GPT Astra 6.3): 1차 CHANGES_REQUESTED — **P0: `WD_PKG_DIR` 이 임의 폴더면 `rsync --delete`·`rm -rf` 가 그 안을 지울 수 있음**, P1: 검사 자체의 오류(grep·find 실패, 일부 pak 추출 실패)를 "없음" 으로 봄, 예전 산출물·예전 로그로 통과 가능. → 고정 전용 사본 + 표식, 삭제 없음, 실행마다 새 스테이징 폴더·새 로그, 검사 오류는 실패. 재심 CHANGES_REQUESTED — P0: 복사 뒤 링크 재검사 없음, P1: 실행 잠금 없음, 추출 완전성 → 반영(`f188d8b`). 실행마다 새 사본으로 하라는 권고는 받지 않았다(사본 약 7 GB, 첫 쿡 20분) — 자문도 재심에서 고정 사본에 동의.
+- **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-013-판정--2026-12-22)).
 ## WD-012 · 일시정지 중 소리 정지 탐침 · 2026-12-22
 
 CTO 세션 직접 구현(`cdb732b`), 브랜치 `review/WD-012`. WD-011 에서 "멈춘 동안 소리가 멎는지 증거 없음" 으로 남긴 것을 메운다. 게임 동작 변경 없음 — 기본 자동화에 들어가지 않는 탐침 시험과 실행 스크립트뿐이라 독립 리뷰 없이 CTO 가 승인했다.

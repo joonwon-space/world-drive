@@ -10,6 +10,7 @@
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 (`Result: Succeeded`) |
 | `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) — 커밋 `ce88832` 기준 |
+| WD-013 (2026-12-22, **Mac 패키지된 게임**, 렌더링 없음, 고정 1/60 s, 네트워크 권한 없는 앱 샌드박스) | **60개 Success, 실패 0, `RESULT: PASS`** — 에디터가 아닌 쿡된 게임 타깃으로 처음 실행. 패키지에 `Secrets.ini` 없음(가짜 값으로 확인, 음성 대조 포함), 도로 JSON 있음 |
 | WD-004 승인본 (2026-12-22, Windows 준비) — 같은 조건, 새 판정 도구 | **60개 Success, 실패 0, `RESULT: PASS`** (기대 목록 60개와 이름 일치, 본문 건너뜀 2개 = `WorldDrive.Capture.*`). 게임 타깃 Mac 빌드 성공, 유니티·PCH 없는 빌드 성공. **Windows 실행 0회** |
 | WD-011 승인본 (2026-12-22, 일시정지) — 같은 조건 | **60개 Success, 실패 0** (새 시험 2개: `Functional.Pause.FreezeAndResume`, `UI.HUD.PauseHelp`). 고정 30·120 fps 로 `WorldDrive.Functional` 16개 Success. 오프라인 캡처 5장 (+ 일시정지 화면) |
 | WD-010 승인본 (2026-12-22, 루트 화면 캡처) — 같은 조건 | **58개 Success, 실패 0** (새 캡처 시험 1개는 렌더링 없는 실행에서 건너뜀). 오프라인 캡처 4장: 대기·운전석·체크포인트 통과 알림·도착 패널을 CTO 가 PNG 로 확인. 사람 확인·실제 지도 미확인 |

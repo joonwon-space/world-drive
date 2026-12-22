@@ -23,6 +23,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-012 | 2026-12-22 | WD-010 루트 화면 캡처 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS(P2: 시험 순서 의존, 기본 폴더 재사용), 반영·1건 위험 수용 | CODE_REVIEW |
 | CONSULT-013 | 2026-12-22 | WD-011 일시정지 독립 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 누른 채 풀면 단발 명령 실행 / 화면 불일치) → 반영 → 재심 APPROVE WITH CONDITIONS(P2 3건) → 모두 반영. CTO 의 "같은 프레임" 판단이 틀렸음을 자문이 엔진 코드로 지적, 음성 확인으로 재현 | CODE_REVIEW |
 | CONSULT-014 | 2026-12-22 | WD-004 Windows 첫 실행 준비 독립 리뷰 + 재심 3회 — GPT Astra 6.3 (Codex) | **P0: 패키징 시 `Config/Secrets.ini` 가 패키지에 포함됨**(엔진 스테이징 코드로 확인) → 금지 목록 + 패키징 전후 검사. P1 다수(음수 종료 코드, 예전 산출물로 통과, 기대 목록 축소, 값 가림 누락, CTO 수정이 만든 경로 비교 오류) → 반영. 마지막 1건은 권고대로 반영 후 승인 | CODE_REVIEW |
+| CONSULT-015 | 2026-12-22 | WD-013 Mac 패키징 점검 독립 리뷰 + 재심 — GPT Astra 6.3 (Codex) | P0: 사본 경로가 임의 폴더면 `rsync --delete`·`rm -rf` 로 데이터 손실 / 복사 뒤 심볼릭 링크. P1: 검사 오류를 통과로 봄, 예전 산출물, 실행 잠금 없음. → 반영. 패키지 게임을 샌드박스 밖에서 돌리는 것에 대한 지적 → 네트워크 권한 없는 앱 샌드박스로 재서명해 해결. "실행마다 새 사본" 권고는 비용 때문에 받지 않음(재심에서 자문 동의) | CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 

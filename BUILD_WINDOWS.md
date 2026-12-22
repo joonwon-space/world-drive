@@ -74,10 +74,11 @@ Scripts\win-package.bat
 | `win-build.bat game` | `WorldDrive`(게임 타깃) 컴파일 — 패키징이 컴파일하는 것 |
 | `win-test.bat [필터]` | 자동화 테스트 (TestTrack 맵, 게임 모드). Cesium 을 설치하지 않았으면 먼저 `set WD_ALLOW_SKIPS=1` |
 | `win-package.bat` | 패키징 → `Build\Win64-<시각>` (새 폴더). 실행 파일·도로 데이터가 있고 비밀 파일이 없는지 확인하고 끝난다 |
+| `win-package-test.bat` | 방금 만든 패키지의 게임으로 자동화 테스트 전체 (렌더링 없음). 마지막 줄 `RESULT: PASS` |
 
 모든 스크립트는 실패하면 0 이 아닌 코드로 끝난다(WD-004). 테스트의 성공·실패는 Mac 과 같은 도구(`Scripts\Dev\check_automation_log.py`, 엔진에 들어 있는 Python 으로 실행)가 정한다: 완료 표식, 엔진 종료 코드, 발견 수 = 완료 수, 실패 0, 지도 접근 위반 0, 그리고 **테스트 이름이 `Scripts\Dev\expected-tests.txt` 와 정확히 같을 것**. 출력의 마지막 줄이 `RESULT: PASS` 또는 `RESULT: FAIL` 이다. "건너뜀" 으로 나오는 시험(렌더링 없음, Cesium 미설치)은 이름만 Success 이고 그 기능을 확인한 것이 아니다 — Cesium 이 없으면 도로 주행·도로 복귀·실제 도로 루트 시험이 여기에 들어간다.
 
-**비밀 값**: `Config\Secrets.ini` 는 패키지에 넣지 않는다. UE 는 프로젝트 `Config` 의 `.ini` 를 금지 목록에 없으면 패키지에 넣기 때문에 `Config/DefaultGame.ini` 의 `[Staging] DisallowedConfigFiles` 로 막아 두었고, `win-package.bat` 이 패키징 전후로 다시 확인한다. **이 차단은 실제 패키징으로 확인된 적이 없다** — 첫 패키지는 `Package OK` 가 나와도 남에게 주기 전에 폴더 안에서 `Secrets` 를 직접 찾아본다.
+**비밀 값**: `Config\Secrets.ini` 는 패키지에 넣지 않는다. UE 는 프로젝트 `Config` 의 `.ini` 를 금지 목록에 없으면 패키지에 넣기 때문에 `Config/DefaultGame.ini` 의 `[Staging] DisallowedConfigFiles` 로 막아 두었고, `win-package.bat` 이 패키징 전후로 다시 확인한다. 이 차단은 **Mac 패키지로는 확인됐다**(WD-013: 가짜 값이 든 파일이 규칙이 있으면 패키지 어디에도 없고, 규칙을 지우면 들어간다). **Windows 패키지로는 확인된 적이 없다** — 첫 패키지는 `Package OK` 가 나와도 남에게 주기 전에 폴더 안에서 `Secrets` 를 직접 찾아본다.
 
 기대 결과 (macOS 2026-12-22 결과 기준, 커밋 `ce88832`):
 - 컴파일 성공
@@ -102,7 +103,7 @@ Scripts\win-package.bat
 | 6 | 에디터에서 `WorldDrive.uproject` 열고 Play | 테스트 트랙에서 키보드 주행, 로그에 `휠 백엔드: None` | 첫 셰이더 컴파일에 시간이 걸림 |
 | 7 | `Scripts\install-cesium.bat` (또는 Fab) 후 재빌드, `WD_ALLOW_SKIPS` 없이 `win-test.bat` | `WITH_CESIUM=1`, 건너뜀이 `WorldDrive.Capture.*` 둘뿐이고 `RESULT: PASS` | 엔진 폴더 쓰기에 관리자 권한 |
 | 8 | `Config\Secrets.ini` 에 ion 토큰 → Play | Ocean Ave 타일 표시, 양쪽 출처 표시 | Google 루트 요청 1회 사용 |
-| 9 | `Scripts\win-package.bat` | `Package OK` 로 끝남, `Build\Win64-<시각>\WorldDrive.exe` 를 실행하면 테스트 트랙. 폴더 안에 `Secrets` 가 없음을 직접 확인 | 도로 JSON·비밀 파일은 스크립트가 확인한다. 보관 폴더 구조와 매니페스트 이름은 엔진 소스로만 확인했다 — 다르면 스크립트가 실패로 끝난다(기록할 것). 패키지는 `Secrets.ini` 가 없어 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN` 필요 |
+| 9 | `Scripts\win-package.bat` → `Scripts\win-package-test.bat` | `Package OK` 로 끝남, 이어서 패키지 게임 테스트 `RESULT: PASS`, `Build\Win64-<시각>\WorldDrive.exe` 를 실행하면 테스트 트랙. 폴더 안에 `Secrets` 가 없음을 직접 확인 | 도로 JSON·비밀 파일은 스크립트가 확인한다. 보관 폴더 구조와 매니페스트 이름은 엔진 소스로만 확인했다 — 다르면 스크립트가 실패로 끝난다(기록할 것). 패키지는 `Secrets.ini` 가 없어 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN` 필요 |
 | 10 | 성능 기록 | 1080p 에서 `stat unit`, `stat gpu`, VRAM — 테스트 트랙 / Ocean Ave 정지 / Ocean Ave 주행 | 렌더링 설정이 엔진 기본값(Lumen 등) 그대로다 |
 | 11 | 그래픽카드 확인 | 장치 관리자에서 정확한 모델·VRAM 을 PROJECT_STATUS.md 에 기록 | "RX 590 추정" 을 확정 |
 
@@ -133,7 +134,8 @@ SDK 는 라이선스 확인 전까지 **저장소에 커밋하지 않습니다**
 | 소스의 한글 문자열 | UBT 가 MSVC 에 `/utf-8` 을 넘긴다 (엔진의 `VCToolChain.cs` 에서 확인) | 실제 컴파일로 확인 필요 |
 | 테스트 판정 도구 | 정상·실패·중단·누락·빈 선택·접근 위반·복수 실행·예상 밖 건너뜀·UTF-16 로그로 시험 | 엔진 Python 의 Windows 경로는 엔진 소스의 참조로만 확인 |
 | 차량 에셋 복사 실패 판정 | `.sh` 로 엔진 없음·쓰기 불가·원본 누락(예전 사본이 남은 경우 포함) 시험 | `.bat` 의 `robocopy` 종료 코드 처리와 크기 대조는 미실행 |
-| 비밀 파일이 패키지에 들어가지 않게 | 엔진의 스테이징 코드로 위험을 확인하고 금지 목록을 넣음 | **차단 자체는 미확인** — Mac 패키징을 시도했으나 쿡 단계에서 Cesium 모듈 로드 실패로 끝나 확인하지 못했다 |
+| 비밀 파일이 패키지에 들어가지 않게 | 금지 목록을 넣고 **Mac 패키지로 실증** (`./Scripts/mac-package-check.sh`, 음성 대조 포함) | Windows 패키지에서의 결과 |
+| 패키지된 게임이 실제로 도는가 | Mac 패키지 게임으로 자동화 전체 통과 (쿡된 내용, 게임 타깃, 도로 JSON 읽기) | Windows 쿡·DLL 의존성·실행. Windows 에서도 Cesium 쿡이 되는지 (Mac 은 `UnrealEditor-Cmd` 로 안 됨, KI-43) |
 
 ## 문제 해결 메모
 - (Windows 첫 빌드 후 기록)

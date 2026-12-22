@@ -24,7 +24,7 @@
 | KI-12 | 🟡 | Google 직접 키를 넣어도 실제 지도가 안 뜸 | 직접 키 경로 미구현 → 테스트 트랙으로 대체하고 로그에 이유 표시 | Cesium ion 토큰 사용 |
 | KI-13 | ⚪ | 실제 지도 화면에 공중에 뜬 녹색 조각 | Google 사진측량 데이터의 야자수로 추정 | 로드 완료 뒤에도 같음 |
 | KI-15 | 🔴 | 네트워크가 끊긴 채 정상 토큰으로 시작하면 테스트 트랙으로 대체되지 않고 타일 없는 화면에 머묾(코드·차단 시험 기반 추정, 게임 실행으로는 미확인) | 연결 실패 때 Cesium 이 로드 실패 이벤트를 주지 않고 로그만 남김 (2026-12-22, 네트워크 차단 상태의 통합 시험에서 30초 동안 이벤트 없음) | 없음. 인증 거부(401)는 정상 대체됨. 타임아웃·진행률 감시가 필요 — WD-001 결과의 잔여 문제 1 |
-| KI-14 | 🔴 | 패키지 실행 파일은 그냥 실행하면 테스트 트랙으로 뜸(추정) | 패키지에는 토큰이 없다. **2026-12-22 정정**: 예전 기록("`Secrets.ini` 는 패키지에 자동으로 들어가지 않음")은 틀렸다 — UE 는 프로젝트 `Config` 의 `.ini` 를 금지 목록에 없으면 패키지에 넣는다. WD-004 에서 `[Staging] DisallowedConfigFiles` 로 막았다 | 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN` 을 준다. 패키지 `Config` 에 `Secrets.ini` 를 넣는 방법은 쓰지 않는다(배포 시 유출). **패키징과 차단 모두 실제로는 미검증** (TD-08) |
+| KI-14 | 🟡 | 패키지 실행 파일은 그냥 실행하면 테스트 트랙으로 뜸 | 패키지에는 토큰이 없다(의도). UE 는 프로젝트 `Config` 의 `.ini` 를 금지 목록에 없으면 패키지에 넣으므로 `[Staging] DisallowedConfigFiles` 로 `Secrets.ini` 를 막았다 — **Mac 패키지로 실증(WD-013)**: 규칙이 있으면 없음, 지우면 들어감. Mac 패키지 게임으로 자동화 전체 통과 | 실제 지도는 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN` 으로. 패키지 `Config` 에 `Secrets.ini` 를 넣지 않는다(배포 시 유출). **Windows 패키지, 사람이 패키지를 실행해 주행하는 것은 미검증** (TD-08) |
 
 ## 빌드·테스트
 
@@ -56,6 +56,8 @@
 | KI-40 | ⚪ | 잘못된 토큰일 때 Cesium 자체 로그(`LogCesium`)에 `access_token=` 원문이 남음 | 플러그인 동작 | 우리 로그·화면은 `RedactSecrets` 로 가림. **`Saved/Logs` 를 공유할 때 주의** |
 | KI-41 | 🟡 | 프로젝트 루트에 `cesium-request-cache.sqlite` (약 55 MB) | Cesium 기본 캐시 | ignore 처리. 만료 항목 처리 방식 미확인 (TD-19) |
 | KI-42 | 🔴 | Google 약관 §3.2.3(e) 해석 미해결 | 공식 해석 없음 | 외부 공개 전 서면 확인 (TD-17) |
+| KI-43 | 🟡 | Mac 에서 기본 `BuildCookRun` 이 쿡 단계에서 실패 (`CesiumRuntime` 모듈 로드 실패) | Cesium for Unreal v2.32.0 Mac 바이너리의 rpath 가 `.app` 안 실행 파일 기준이라 `UnrealEditor-Cmd` 에서 의존 라이브러리(SunPosition, Niagara)를 찾지 못한다 | `-unrealexe="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"` 로 쿡 (`Scripts/mac-package-check.sh` 가 그렇게 한다). Windows 에서는 미확인 |
+| KI-44 | ⚪ | 패키지된 Mac 앱은 `sandbox-exec` 안에서 시작하지 못함 (`_libsecinit_appsandbox` 에서 종료) | UE 가 Mac 패키지를 앱 샌드박스 + 네트워크 권한으로 서명한다. 샌드박스 안의 샌드박스는 안 된다 | 점검할 때는 네트워크 권한 없는 앱 샌드박스로 다시 서명해 실행 (`mac-package-check.sh`) |
 
 ## 해결된 것 (이력)
 
