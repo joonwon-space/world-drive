@@ -22,15 +22,16 @@ bool FMapConnectWatchdog::Advance(double RealDeltaSeconds, bool bConnectionEvide
 	{
 		return false;
 	}
-	// 증거가 먼저다: 제한 시간을 넘긴 바로 그 호출에서 도착했어도 연결된 것으로 본다.
+	// 시간은 먼저 더한다 (연결됐을 때의 경과 시간이 실제 기다린 시간을 말하게).
+	if (FMath::IsFinite(RealDeltaSeconds) && RealDeltaSeconds > 0.0)
+	{
+		ElapsedSeconds += FMath::Min(RealDeltaSeconds, MaxStepSeconds);
+	}
+	// 그래도 증거가 이긴다: 제한 시간을 넘긴 바로 그 호출에서 도착했어도 연결된 것으로 본다.
 	if (bConnectionEvidence)
 	{
 		State = EMapConnectState::Connected;
 		return false;
-	}
-	if (FMath::IsFinite(RealDeltaSeconds) && RealDeltaSeconds > 0.0)
-	{
-		ElapsedSeconds += FMath::Min(RealDeltaSeconds, MaxStepSeconds);
 	}
 	if (ElapsedSeconds >= TimeoutSeconds)
 	{

@@ -63,7 +63,8 @@ public:
 	 */
 	void StartConnectWatch(double TimeoutSeconds);
 	/**
-	 * 감시의 시간을 진행한다. Tick 이 실제 경과 시간으로 부른다(일시정지 중에는 Tick 이 돌지 않아 그 시간은 세지 않는다).
+	 * 감시의 시간을 진행한다. Tick 이 실제 경과 시간으로 부른다. 일시정지 중과 일시정지에서 돌아온 첫 틱은 시각 기준만
+	 * 새로 잡고 이 함수를 부르지 않는다 — 멈춘 시간은 제한 시간에 들어가지 않는다.
 	 * 이 호출에서 시간 초과를 보고했으면 true.
 	 */
 	bool AdvanceConnectWatch(double RealDeltaSeconds);
@@ -75,6 +76,10 @@ public:
 	 * → 없으면 0(끔). 음수·NaN 은 0, 상한 600.
 	 */
 	static double ReadConnectTimeoutSeconds();
+	/** 위 규칙의 순수한 부분: 명령줄 문자열에 인자가 있으면 그 값(0 이면 끔), 없으면 설정 값. 테스트 가능. */
+	static double ResolveConnectTimeoutSeconds(const TCHAR* CommandLine, double ConfigSeconds);
+	/** 프로젝트 설정 파일의 값만 읽는다 (명령줄 무시). 없으면 0. */
+	static double ReadConfiguredConnectTimeoutSeconds();
 #if WITH_DEV_AUTOMATION_TESTS
 	/** 테스트 전용: "루트 타일셋 도착 여부" 를 타일셋 대신 이 함수로 묻는다 (네트워크·타일셋 없이 감시를 시험). */
 	void SetConnectProbeForTest(TFunction<bool()> Probe) { ConnectProbeForTest = MoveTemp(Probe); }
@@ -124,6 +129,8 @@ private:
 	bool bStartupTimedOut = false;
 	FMapConnectWatchdog ConnectWatchdog;
 	double LastWatchRealSeconds = 0.0;
+	/** 직전 틱이 일시정지 중이었다 → 이번 틱은 시각 기준만 새로 잡는다. */
+	bool bWatchWasPaused = false;
 #if WITH_DEV_AUTOMATION_TESTS
 	TFunction<bool()> ConnectProbeForTest;
 #endif

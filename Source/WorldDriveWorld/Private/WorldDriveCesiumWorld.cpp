@@ -16,10 +16,14 @@
 
 AWorldDriveCesiumWorld::AWorldDriveCesiumWorld()
 {
-	// 시작 감시(WD-005)가 기다리는 동안에만 틱한다. 일시정지 중에는 돌지 않는다(그 시간은 제한 시간에서 빠진다).
+	// 시작 감시(WD-005)가 기다리는 동안에만 틱한다.
+	//  - 일시정지 중에도 틱한다: 멈춘 동안 시각 기준을 계속 새로 잡아야 그 시간이 제한 시간에 들어가지 않는다.
+	//  - Cesium 이 그 프레임의 응답을 반영한 뒤(TG_PostUpdateWork)에 본다. 타일셋 액터를 선행 조건으로 건다(SpawnGoogleTiles).
+	//    먼저 보면 이미 도착한 루트를 못 보고 시간 초과를 확정할 수 있다.
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
-	PrimaryActorTick.bTickEvenWhenPaused = false;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
+	PrimaryActorTick.TickGroup = TG_PostUpdateWork;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -79,7 +83,7 @@ FString AWorldDriveCesiumWorld::DescribeLoadFailure(int32 HttpStatusCode)
 
 FString AWorldDriveCesiumWorld::DescribeStartupTimeout(double TimeoutSeconds)
 {
-	return FString::Printf(TEXT("Google 3D Tiles 로드 실패: %.0f초 안에 지도 서버에서 타일셋을 받지 못했습니다. 네트워크 연결을 확인하세요."), TimeoutSeconds);
+	return FString::Printf(TEXT("Google 3D Tiles 로드 실패: %.0f초 안에 타일셋을 불러오지 못했습니다. 네트워크 연결을 확인하세요."), TimeoutSeconds);
 }
 
 bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FString& RawMessage)
@@ -103,19 +107,29 @@ bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FStri
 	return true;
 }
 
-double AWorldDriveCesiumWorld::ReadConnectTimeoutSeconds()
+double AWorldDriveCesiumWorld::ResolveConnectTimeoutSeconds(const TCHAR* CommandLine, double ConfigSeconds)
+{
+	FString FromCommandLine;
+	if (CommandLine && FParse::Value(CommandLine, TEXT("-WDMapConnectTimeout="), FromCommandLine))
+	{
+		return FMapConnectWatchdog::SanitizeTimeout(FCString::Atod(*FromCommandLine));
+	}
+	return FMapConnectWatchdog::SanitizeTimeout(ConfigSeconds);
+}
+
+double AWorldDriveCesiumWorld::ReadConfiguredConnectTimeoutSeconds()
 {
 	double Seconds = 0.0;
-	FString FromCommandLine;
-	if (FParse::Value(FCommandLine::Get(), TEXT("-WDMapConnectTimeout="), FromCommandLine))
-	{
-		Seconds = FCString::Atod(*FromCommandLine);
-	}
-	else if (GConfig)
+	if (GConfig)
 	{
 		GConfig->GetDouble(TEXT("WorldDrive.World"), TEXT("MapConnectTimeoutSeconds"), Seconds, GGameIni);
 	}
 	return FMapConnectWatchdog::SanitizeTimeout(Seconds);
+}
+
+double AWorldDriveCesiumWorld::ReadConnectTimeoutSeconds()
+{
+	return ResolveConnectTimeoutSeconds(FCommandLine::Get(), ReadConfiguredConnectTimeoutSeconds());
 }
 
 bool AWorldDriveCesiumWorld::IsRootTilesetAvailable() const
@@ -148,6 +162,7 @@ void AWorldDriveCesiumWorld::StartConnectWatch(double TimeoutSeconds)
 	}
 	ConnectWatchdog.Start(TimeoutSeconds);
 	LastWatchRealSeconds = FPlatformTime::Seconds();
+	bWatchWasPaused = false;
 	SetActorTickEnabled(ConnectWatchdog.IsWaiting());
 	if (ConnectWatchdog.IsWaiting())
 	{
@@ -155,7 +170,7 @@ void AWorldDriveCesiumWorld::StartConnectWatch(double TimeoutSeconds)
 	}
 	else
 	{
-		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: 꺼짐 (MapConnectTimeoutSeconds = 0)"));
+		UE_LOG(LogWorldDrive, Verbose, TEXT("지도 서버 시작 감시: 꺼짐 (MapConnectTimeoutSeconds = 0)"));
 	}
 }
 
@@ -168,7 +183,7 @@ bool AWorldDriveCesiumWorld::AdvanceConnectWatch(double RealDeltaSeconds)
 	const bool bTimedOut = ConnectWatchdog.Advance(RealDeltaSeconds, IsRootTilesetAvailable());
 	if (ConnectWatchdog.GetState() == EMapConnectState::Connected)
 	{
-		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: 루트 타일셋 도착 (%.1f초)"), ConnectWatchdog.GetElapsedSeconds());
+		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: 루트 타일셋 도착 (감시 시간 %.1f초 — 멈춘 시간과 1초를 넘는 프레임 지연은 빠진 값)"), ConnectWatchdog.GetElapsedSeconds());
 		SetActorTickEnabled(false);
 	}
 	if (!bTimedOut)
@@ -192,6 +207,18 @@ void AWorldDriveCesiumWorld::Tick(float DeltaSeconds)
 	const double Now = FPlatformTime::Seconds();
 	const double RealDelta = Now - LastWatchRealSeconds;
 	LastWatchRealSeconds = Now;
+	// 멈춘 동안과 멈췄다 돌아온 첫 틱은 세지 않는다: 멈춘 동안에는 Cesium 도 일하지 않았다.
+	const UWorld* World = GetWorld();
+	if (World && World->IsPaused())
+	{
+		bWatchWasPaused = true;
+		return;
+	}
+	if (bWatchWasPaused)
+	{
+		bWatchWasPaused = false;
+		return;
+	}
 	AdvanceConnectWatch(RealDelta);
 }
 
@@ -292,6 +319,8 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 		});
 
 	Tiles->FinishSpawning(FTransform::Identity);
+	// 감시는 타일셋이 그 프레임의 일을 마친 뒤에 본다 (같은 틱 그룹이어도 순서를 보장하려면 선행 조건이 필요하다).
+	AddTickPrerequisiteActor(Tiles);
 	UE_LOG(LogWorldDrive, Display, TEXT("Google Photorealistic 3D Tiles 요청 시작 (Cesium ion 자산 %lld, 물리 메시 생성 안 함)"),
 		WorldDriveGoogleTilesIonAssetId);
 	StartConnectWatch(ReadConnectTimeoutSeconds());

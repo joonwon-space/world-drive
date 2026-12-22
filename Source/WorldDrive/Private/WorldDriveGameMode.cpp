@@ -34,7 +34,7 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
 	if (bForceOffline && !FallbackHttp.IsEmpty())
 	{
-		const bool bTimeout = !UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")).IsEmpty();
+		const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
 	}
 

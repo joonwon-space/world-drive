@@ -38,6 +38,7 @@ bool FMapConnectWatchdogTest::RunTest(const FString&)
 		TestFalse(TEXT("2초"), W.Advance(1.0, false));
 		TestFalse(TEXT("증거 도착"), W.Advance(1.0, true));
 		TestTrue(TEXT("Connected"), W.GetState() == EState::Connected);
+		TestEqual(TEXT("연결됐을 때의 경과 시간은 그 호출의 시간까지 포함"), W.GetElapsedSeconds(), 3.0);
 		TestFalse(TEXT("연결된 뒤에는 아무리 지나도 시간 초과 없음"), W.Advance(1.0, false) || W.Advance(1.0, false) || W.Advance(1.0, false) || W.Advance(1.0, false));
 		TestTrue(TEXT("Connected 유지"), W.GetState() == EState::Connected);
 	}
@@ -100,7 +101,8 @@ bool FMapConnectWatchdogTest::RunTest(const FString&)
 	// 대체 안내 문구
 	const FString Timeout = WorldSourceSelection::DescribeFallbackReason(TEXT("0"), true);
 	const FString Http = WorldSourceSelection::DescribeFallbackReason(TEXT("401"), false);
-	TestTrue(TEXT("시간 초과 안내: 응답 없음·네트워크"), Timeout.Contains(TEXT("응답하지 않아")) && Timeout.Contains(TEXT("네트워크")));
+	TestTrue(TEXT("시간 초과 안내: 불러오지 못함·네트워크"), Timeout.Contains(TEXT("불러오지 못해")) && Timeout.Contains(TEXT("네트워크")));
+	TestFalse(TEXT("시간 초과 안내는 서버 탓으로 단정하지 않음"), Timeout.Contains(TEXT("서버")));
 	TestFalse(TEXT("시간 초과 안내에 HTTP 0 을 쓰지 않음"), Timeout.Contains(TEXT("HTTP")));
 	TestTrue(TEXT("서버 실패 안내에는 코드"), Http.Contains(TEXT("HTTP 401")));
 	return true;
