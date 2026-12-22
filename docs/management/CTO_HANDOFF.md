@@ -4,9 +4,15 @@
 
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
+### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
+- **WD-013 Mac 패키징 점검** · 브랜치 `review/WD-013` (main 에 병합 전). 구현 커밋 `f1ba018`: `Scripts/mac-package-check.sh`(신규), `Scripts/win-package-test.bat`(신규, Windows 미실행).
+- **이미 확인된 것** (증거 `Saved/Evidence/WD-013/`): Mac 에서 실제 패키징 성공. `[Staging] DisallowedConfigFiles` 가 있으면 `Secrets.ini` 가 패키지 어디에도 없고, 규칙을 빼면(`WD_PKG_NO_DENY=1`) 매니페스트·pak·내용까지 들어간다. 도로 JSON 은 낱개 파일로 들어간다. **패키지된 게임으로 자동화 60개 Success** (첫 패키지 실행). 쿡은 `-unrealexe=<UnrealEditor.app 안 실행 파일>` 이어야 한다(`UnrealEditor-Cmd` 는 Cesium 모듈을 못 읽음).
+- **남은 일**: 독립 리뷰 CONSULT-015(Codex) 가 CHANGES_REQUESTED — `Saved/Evidence/CONSULT-015/codex-answer.md`. 고칠 것: ① P0 `WD_PKG_DIR` 이 임의 폴더면 `rsync --delete`·`rm -rf` 가 그 안을 지울 수 있음 → 실행마다 `mktemp -d` 전용 사본, 삭제 없음 ② P1 비밀 파일 검사 네 가지가 검사 자체의 오류(grep·find 실패, 일부 pak 추출 실패)를 통과로 봄 ③ P1 `win-package-test.bat` 이 예전 성공 로그로 통과 가능 → 실행마다 새 로그 경로 ④ P2 들. 고친 뒤 `./Scripts/mac-package-check.sh` 와 `WD_PKG_NO_DENY=1 ./Scripts/mac-package-check.sh` 재실행(각 약 5분, 새 사본이면 첫 쿡은 더 걸림) → Codex 재심 → 문서(`DEVELOPMENT_ORDERS`·`RESULTS`·`CODE_REVIEW`·`TECHNICAL_CONSULTATIONS` CONSULT-015, `KNOWN_ISSUES` 에 "Mac 에서 `UnrealEditor-Cmd` 로는 Cesium 쿡 불가"·KI-14 갱신, `BUILD_WINDOWS` 에 `win-package-test.bat`, `TASKS`·`CHANGELOG`·이 절) → main 병합·푸시.
+- 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22). 진행 중인 작업이 없으면 "없음" 으로 둔다.
+
 ### 1. 상태
-- **Git**: `main` = `origin/main`. 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
-- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004 는 Codex).
+- **Git**: `main` = `origin/main` (WD-012 까지 병합). 진행 중인 브랜치는 위 0절 참고. 그 밖의 미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
+- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004 는 Codex).
 - **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 60개 Success).
 - **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
 

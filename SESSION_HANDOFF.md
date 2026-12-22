@@ -7,7 +7,7 @@
 
 - **역할**: 이 Claude Code 세션(Fable 5.2)이 **CTO** 다. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). 규칙은 `CLAUDE.md` "역할과 운영 체계", Codex 쪽 규칙은 `AGENTS.md`. (같은 날 오전에는 Codex 가 CTO 였다 — 그 기록은 `docs/management/` 에 보존.)
 - **자율 개발 중.** 최신 상태·다음 실행은 [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) 맨 위 "지금 상태" 가 원본이다 (여기에 중복해 적지 않는다).
-- 끝난 것: WD-001(지도 접근 격리), WD-006(스로틀 연동 변속), WD-007(차량 소리), WD-009(도로 이탈 자동 복귀), WD-008(드라이브 루트), WD-002(캡처·맵 도구), WD-010(루트 화면 캡처), WD-011(Esc/P 일시정지·조작 안내), WD-004(Windows 첫 실행 준비 — Mac 에서 가능한 부분) — main 병합·푸시. **2026-12-22 PO 지시로 WD-008 뒤 멈춤**(진행 중인 작업 없음). 다음 후보: `WDAudioProbe` 로 일시정지 중 소리 확인 / Mac 패키징 쿡 실패 원인 / 주행 카메라 최소 개선(PO 주행 뒤 권장). PO 가 Windows PC 에서 할 일은 `Scripts\win-first-run.bat` 하나. PO 가 직접 볼 것: 드라이브 루트 화면(HUD 줄·기둥·도착 패널 — 아직 아무도 눈으로 보지 않음), 자동 복귀 위치·방향, 소리. Codex 가 한도 초과면 Fable 5.2 서브에이전트로 대체 검토(CLAUDE.md).
+- 끝난 것: WD-001(지도 접근 격리), WD-006(스로틀 연동 변속), WD-007(차량 소리), WD-009(도로 이탈 자동 복귀), WD-008(드라이브 루트), WD-002(캡처·맵 도구), WD-010(루트 화면 캡처), WD-011(Esc/P 일시정지·조작 안내), WD-004(Windows 첫 실행 준비 — Mac 에서 가능한 부분), WD-012(일시정지 중 소리 정지 탐침) — main 병합·푸시. **진행 중: WD-013 Mac 패키징 점검 (브랜치 `review/WD-013`, 리뷰 반영 남음 — CTO_HANDOFF 0절).** **2026-12-22 PO 지시로 WD-008 뒤 멈춤**(진행 중인 작업 없음). 다음 후보: `WDAudioProbe` 로 일시정지 중 소리 확인 / Mac 패키징 쿡 실패 원인 / 주행 카메라 최소 개선(PO 주행 뒤 권장). PO 가 Windows PC 에서 할 일은 `Scripts\win-first-run.bat` 하나. PO 가 직접 볼 것: 드라이브 루트 화면(HUD 줄·기둥·도착 패널 — 아직 아무도 눈으로 보지 않음), 자동 복귀 위치·방향, 소리. Codex 가 한도 초과면 Fable 5.2 서브에이전트로 대체 검토(CLAUDE.md).
 - **CTO 인계 상세**: [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) — 미해결 기술 결정, 다음 세션 실행 계획, Codex 호출 방법.
 - 캡처·맵 생성 스크립트는 WD-002 로 기존 결과를 지우지 않게 됐다(CR-01 해결). 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` 과 PO 승인이 필요하다. 지시서 검증은 격리 사본에서. 외부 통신 차단 확인에 외부 도메인을 쓰지 않는다.
 
