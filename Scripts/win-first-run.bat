@@ -77,10 +77,7 @@ set "STEP=3 vehicle assets"
 echo [3/6] Vehicle assets
 echo. >> "%REPORT%"
 echo == 3. import-engine-vehicle.bat >> "%REPORT%"
-echo -- step 3 output > "%REPORT%.step3.log"
-call "%~dp0import-engine-vehicle.bat" >> "%REPORT%.step3.log" 2>&1
-set "RC=%ERRORLEVEL%"
-call :append_step 3
+call :run_step 3 import-engine-vehicle.bat
 if defined APPEND_FAIL goto :append_failed
 if not "%RC%"=="0" goto :step_failed
 
@@ -88,10 +85,7 @@ set "STEP=4 editor build"
 echo [4/6] Editor build (this can take a long time)
 echo. >> "%REPORT%"
 echo == 4. win-build.bat >> "%REPORT%"
-echo -- step 4 output > "%REPORT%.step4.log"
-call "%~dp0win-build.bat" >> "%REPORT%.step4.log" 2>&1
-set "RC=%ERRORLEVEL%"
-call :append_step 4
+call :run_step 4 win-build.bat
 if defined APPEND_FAIL goto :append_failed
 if not "%RC%"=="0" goto :step_failed
 
@@ -99,10 +93,7 @@ set "STEP=5 automation tests"
 echo [5/6] Automation tests
 echo. >> "%REPORT%"
 echo == 5. win-test.bat (WD_ALLOW_SKIPS=1: tests that need Cesium are listed as skipped) >> "%REPORT%"
-echo -- step 5 output > "%REPORT%.step5.log"
-call "%~dp0win-test.bat" >> "%REPORT%.step5.log" 2>&1
-set "RC=%ERRORLEVEL%"
-call :append_step 5
+call :run_step 5 win-test.bat
 if defined APPEND_FAIL goto :append_failed
 if not "%RC%"=="0" goto :step_failed
 
@@ -110,10 +101,7 @@ set "STEP=6 game target build"
 echo [6/6] Game target build
 echo. >> "%REPORT%"
 echo == 6. win-build.bat game >> "%REPORT%"
-echo -- step 6 output > "%REPORT%.step6.log"
-call "%~dp0win-build.bat" game >> "%REPORT%.step6.log" 2>&1
-set "RC=%ERRORLEVEL%"
-call :append_step 6
+call :run_step 6 win-build.bat game
 if defined APPEND_FAIL goto :append_failed
 if not "%RC%"=="0" goto :step_failed
 
@@ -129,20 +117,33 @@ echo ALL STEPS PASSED. Please send this file back: "%REPORT%"
 echo Next (by hand): open WorldDrive.uproject and press Play, then Scripts\win-package.bat. See BUILD_WINDOWS.md.
 exit /b 0
 
-REM :append_step <n> - adds the output file of step n to the report. A missing file or a failed append is remembered
-REM in APPEND_FAIL: a report without the output of a step must never end with "ALL STEPS PASSED" (CONSULT-023).
-:append_step
+REM :run_step <n> <script> [argument] - runs one step script with its output in "<report>.step<n>.log" and adds that
+REM file to the report. APPEND_FAIL is set when the step did not really run or its output is not in the report: a report
+REM without the output of a step must never end with "ALL STEPS PASSED" (CONSULT-023).
+REM Facts from the first real run that shaped this:
+REM   - a helper process started by the engine keeps the redirection handle open after the step, so the step file is
+REM     written through ONE redirection only and is never opened for writing again
+REM   - a failed redirection skips the command and does not reliably set an exit code, so "the step ran" is proven by
+REM     STEP_DONE, which only the inner routine sets
+REM   - the copy into the report is done by PowerShell, which reports a failed read or a failed write with an exit code
+:run_step
 set "APPEND_FAIL="
-REM The first line of the step file is written by this script. If it is not there, the file could not be written
-REM (a failed redirection skips the command without a reliable exit code).
-findstr /B /C:"-- step %~1 output" "%REPORT%.step%~1.log" >nul 2>&1
-if errorlevel 1 set "APPEND_FAIL=the output file of step %~1 could not be written"
+set "STEP_DONE="
+set "RC=1"
+call :run_step_inner %* > "%REPORT%.step%~1.log" 2>&1
+if not defined STEP_DONE set "APPEND_FAIL=step %~1 did not run (its output file could not be written)"
 if defined APPEND_FAIL exit /b 0
-REM The marker goes through the same redirection as the output, and is then looked up: a failed redirection does not
-REM reliably set an exit code (seen on the first real run), the missing marker does show it.
-(type "%REPORT%.step%~1.log" & echo -- end of step %~1 output) >> "%REPORT%"
-findstr /C:"-- end of step %~1 output" "%REPORT%" >nul 2>&1
-if errorlevel 1 set "APPEND_FAIL=the output of step %~1 could not be added to the report"
+set "WD_STEP_FILE=%REPORT%.step%~1.log"
+set "WD_REPORT_FILE=%REPORT%"
+powershell -NoProfile -Command "try { $i=[IO.File]::Open($env:WD_STEP_FILE,'Open','Read','ReadWrite'); $o=[IO.File]::Open($env:WD_REPORT_FILE,'Append','Write','Read'); $i.CopyTo($o); $o.Close(); $i.Close(); exit 0 } catch { Write-Output $_.Exception.Message; exit 1 }"
+if not "%ERRORLEVEL%"=="0" set "APPEND_FAIL=the output of step %~1 could not be added to the report"
+exit /b 0
+
+:run_step_inner
+echo -- step %~1 output
+call "%~dp0%~2" %~3
+set "RC=%ERRORLEVEL%"
+set "STEP_DONE=1"
 exit /b 0
 
 :append_failed
