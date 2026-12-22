@@ -7,8 +7,8 @@
 | ID | 작업 | 상태 | 우선 | 비고 |
 |---|---|---|---|---|
 | WD-001 | 기본 자동화에서 지도 요청·자격 접근 분리 | **DONE** (2026-12-22 승인, `b79c983`, main 병합) | P1 | [판정](CODE_REVIEW.md#wd-001-최종-판정--2026-12-22) |
-| WD-006 | 스로틀 연동 변속 (정속 시 낮은 rpm) | IN_PROGRESS | P2 | Game Director 1순위. 설계 [CONSULT-002](TECHNICAL_CONSULTATIONS.md) |
-| WD-007 | 엔진·타이어·바람 소리 (절차 합성) | BACKLOG | P2 | Game Director 2순위. WD-006 뒤 |
+| WD-006 | 스로틀 연동 변속 (정속 시 낮은 rpm) | **DONE** (2026-12-22 승인, `dd808c6`, main 병합) | P2 | [판정](CODE_REVIEW.md#wd-006-판정--2026-12-22) |
+| WD-007 | 엔진·타이어·바람 소리 (절차 합성) | READY — **다음 작업** | P2 | Game Director 2순위. 최소 범위: 엔진 1레이어(rpm→피치, 스로틀→음량), 속도 비례 바람·노면, 슬립 시 스키드. 에셋 없이 코드로. 청취 평가는 PO |
 | WD-008 | 목적지 한 곳까지의 드라이브 루트 (체크포인트) | BACKLOG | P3 | Game Director 4순위 |
 | WD-003 | 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) | BACKLOG — 조사 완료, 차로 보정은 VALIDATION_REQUIRED | P1 | 원인: 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없음. 중심선 가정에 따라 최대 2 m 차이(CONSULT-002) → PO 주행 뒤 확정. 이탈 자동 복귀는 독립적으로 진행 가능 |
 | WD-004 | Windows 첫 실행 준비 (CR-04, CR-05, S-03) | BACKLOG | P1 | Mac 에서 가능한 부분만. 실제 Windows 실행은 S-02 |

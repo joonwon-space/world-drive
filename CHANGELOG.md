@@ -10,6 +10,13 @@
 - 첫 기술 협의 CONSULT-001 (`docs/management/TECHNICAL_CONSULTATIONS.md` 신설): WD-001 재제출을 접근 정책 방식(B+)으로, CR-01 을 P1 로, 우선순위를 제품 병목(사람 주행·시작 차로·Windows 준비)으로
 - WD-001 은 반려 상태 유지 — 재제출 지시를 CTO 개정판으로 교체. WD-002 축소, WD-003·WD-004 추가
 
+### 추가 — WD-006 스로틀 연동 변속 (2026-12-22, `dd808c6`)
+- 전진 단수를 차속·스로틀로 정하는 `ShiftScheduler` (Chaos 는 수동 변속 모드). 50 km/h 정속이 1단 약 3800 rpm → 3단 1515 rpm
+- 끝까지 밟으면 킥다운, 정지하면 1단, 공중·슬립·뒤로 밀림에서는 변속 보류
+- 0→100 km/h 9.15 → 9.32 s. 키보드 정속 시 2↔3단 왕복이 남음 (알려진 한계)
+- HUD 조작 안내를 입력 장치에 맞게 (휠이면 F 키 안내)
+- 기획: Game Director 에이전트 1순위, 설계·리뷰: GPT Astra 6.3 (CONSULT-002, 005, 006)
+
 ### 변경 — WD-001 승인 (2026-12-22, `b79c983`)
 - 지도 서비스 접근 정책 `MapServiceAccess`: 테스트 스크립트는 격리 자동화(`-WDIsolatedAutomation`)로 돌고 자격 읽기·타일 요청을 실제 I/O 전에 막는다. 위반은 `WD_MAP_SERVICE_ACCESS_VIOLATION` 표식으로 실행 실패
 - 외부 서비스에 요청하는 시험은 `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration` 로만 (PO 승인 뒤). 일부러 실패하는 음성 대조는 `WDNegative.*`

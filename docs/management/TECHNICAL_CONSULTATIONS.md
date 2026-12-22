@@ -12,6 +12,9 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-003 | 2026-12-22 | WD-001 2차 제출 독립 리뷰 | CONSULTATION_COMPLETED → CHANGES REQUESTED, 반영함 | CODE_REVIEW |
 | CONSULT-004 | 2026-12-22 | WD-001 3차 제출 재심 | CONSULTATION_COMPLETED → APPROVE | CODE_REVIEW |
 
+| CONSULT-005 | 2026-12-22 | WD-006 변속 독립 리뷰 | CHANGES REQUESTED(P1: 정지 판정이 공중·뒤로 밀림에서 1단 강제), 반영함 | CODE_REVIEW |
+| CONSULT-006 | 2026-12-22 | WD-006 재심 | APPROVE WITH CONDITIONS, 조건 반영 | CODE_REVIEW |
+
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 
 **CONSULT-002 요약.** (변속) CTO 초안 "수동 모드 + 게임 스레드 스케줄러" 를 수정 채택. 자문이 찾은 것: 변속 중 현재 단이 0 이고 목표를 다시 보내면 변속 시간이 다시 시작됨 → 변속 완료를 관측한 뒤에만 판단. 급제동 뒤 높은 단 출발 → 정지 시 1단 복귀. 직접 단 지정은 Chaos 의 공중·슬립 변속 억제를 건너뜀 → 바퀴 접지·슬립 확인. 리셋 시 변속 상태 초기화. 초안의 제곱 보간은 스로틀 0.2 에서 50 km/h 가 2단에 머무는 반례 → 가벼운 구간을 평평하게. 기준선 테스트가 자동 모드를 강제로 되돌리던 것 수정. 모두 반영. (차로) 단면에 자전거 차로를 넣는 방향은 채택하되 **충돌 폭 변경과 분리**하라는 권고, "placement 없음 = 차도 중앙" 은 보증이 아니며 가정에 따라 오프셋이 +7.0 / +6.6 / +5.85 / +4.95 m 로 갈림, 3.3 m·1.5 m 는 출처 없는 추정값, "무조건 한 칸 안쪽" 은 좌회전 전용 차로에 놓일 수 있어 기각. → CTO 결정: 차로 보정은 PO 주행(S-01) 전까지 VALIDATION_REQUIRED 로 두고, 변속·소리·이탈 복귀를 먼저 한다.

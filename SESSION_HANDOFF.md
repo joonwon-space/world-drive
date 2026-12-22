@@ -6,17 +6,15 @@
 ## 0. 지금 상태 (2026-12-22 저녁 갱신 — 아래 1~12장보다 우선)
 
 - **역할**: 이 Claude Code 세션(Fable 5.2)이 **CTO** 다. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). 규칙은 `CLAUDE.md` "역할과 운영 체계", Codex 쪽 규칙은 `AGENTS.md`. (같은 날 오전에는 Codex 가 CTO 였다 — 그 기록은 `docs/management/` 에 보존.)
-- **Git**: 체크아웃은 로컬 브랜치 `review/WD-001`, HEAD `9f0f111` (WD-001 구현 `bf6676d` + 문서). `main` = `origin/main` = `7cce722`. **미커밋 변경이 있다**: `AGENTS.md`, `CLAUDE.md`, `SESSION_HANDOFF.md`, `TASKS.md`, `CHANGELOG.md`, `HANDOFF.md`, `docs/management/` 9개(신규 `TECHNICAL_CONSULTATIONS.md` 포함). 게임 소스는 `bf6676d` 이후 변경 없음. 커밋·푸시는 PO 가 요청할 때 한다.
-- **진행 중**: WD-001 은 CHANGES_REQUESTED. 다음 작업은 [CTO 개정 재제출 지시](docs/management/DEVELOPMENT_ORDERS.md) (B+ 설계, 1세션 한도) → 격리 검증 → GPT Astra 6.3 독립 리뷰 → CTO 판정.
-- **우선순위** (D-12): ① PO 직접 주행 S-01 ② WD-001 재제출 ③ WD-003 시작 차로·이탈 복구 ④ WD-004 Windows 첫 실행 준비 ⑤ WD-002 캡처·맵 도구.
+- **자율 개발 중.** 최신 상태·다음 실행은 [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) 맨 위 "지금 상태" 가 원본이다 (여기에 중복해 적지 않는다).
+- 끝난 것: WD-001(지도 접근 격리), WD-006(스로틀 연동 변속) — main 병합·푸시. 다음: WD-007 소리.
 - **CTO 인계 상세**: [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) — 미해결 기술 결정, 다음 세션 실행 계획, Codex 호출 방법.
 - 캡처·맵 생성 스크립트는 공유 체크아웃에서 실행하지 않는다(CR-01). 지시서 검증은 격리 사본에서. 외부 통신 차단 확인에 외부 도메인을 쓰지 않는다.
 
 ### 다음 세션에 바로 쓸 프롬프트 (12장의 프롬프트보다 이것을 쓴다)
 
 ```text
-SESSION_HANDOFF.md, CLAUDE.md, docs/management/CTO_HANDOFF.md 를 읽고 CTO 로서 이어서 진행해줘.
-먼저 git 상태를 확인하고, WD-001 재제출(CTO 개정 지시, B+ 설계)을 구현·격리 검증한 뒤 GPT Astra 6.3 독립 리뷰를 받아 판정해줘.
+docs/management/CTO_HANDOFF.md 맨 위 "지금 상태" 와 CLAUDE.md 를 읽고 CTO 로서 자율 개발을 이어가줘.
 (직접 주행 결과가 있으면) 내가 운전해 본 결과: <테스트 트랙 / Ocean Ave 에서 느낀 점>
 ```
 
