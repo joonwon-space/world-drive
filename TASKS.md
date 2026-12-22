@@ -9,10 +9,11 @@
 신규 기능보다 **현실 확인**이 먼저다. 위에서부터 한다.
 
 ### CTO 지시서 (원본: docs/management/DEVELOPMENT_ORDERS.md — CTO 는 Fable 5.2, 2026-12-22 이관)
-- [ ] **WD-001** 기본 자동화에서 지도 요청·자격 접근 분리 — 1차 제출 반려(CHANGES_REQUESTED). **CTO 개정 재제출 지시(B+ 설계)** 대기, 1세션 한도. 브랜치 `review/WD-001`
-- [ ] **WD-003** 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) — BACKLOG, 설계 전 GPT Astra 6.3 협의
-- [ ] **WD-004** Windows 첫 실행 준비 (CR-04, CR-05, S-03) — BACKLOG, Mac 에서 가능한 부분
-- [ ] **WD-002** 캡처·맵 생성 도구의 기존 결과 보존 (CR-01, P1) — BACKLOG. 그때까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다
+- [x] **WD-001** 기본 자동화에서 지도 요청·자격 접근 분리 — 승인·main 병합 (`b79c983`). GPT Astra 6.3 독립 리뷰 2회. 실제 네트워크 401·Windows 는 미검증
+- [ ] **WD-006** 스로틀 연동 변속 — 진행 중 (브랜치 `review/WD-006`)
+- [ ] **WD-007** 엔진·타이어·바람 소리 — WD-006 뒤
+- [ ] **WD-003** 시작 차로·도로 이탈 복구 — 조사 완료(원인: 자전거 차로 미반영). 차로 보정은 PO 주행 뒤 확정, 이탈 자동 복귀는 진행 가능
+- [ ] **WD-008** 목적지까지의 드라이브 루트 · **WD-004** Windows 첫 실행 준비 · **WD-002** 캡처·맵 도구(그때까지 `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 공유 체크아웃에서 실행하지 않는다)
 - 우선순위 결정과 근거: `docs/management/DECISION_LOG.md` D-12. 첫 기술 협의: `docs/management/TECHNICAL_CONSULTATIONS.md` CONSULT-001
 
 ### 사용자가 직접 해야 하는 것 🔒

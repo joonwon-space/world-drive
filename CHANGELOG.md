@@ -10,7 +10,13 @@
 - 첫 기술 협의 CONSULT-001 (`docs/management/TECHNICAL_CONSULTATIONS.md` 신설): WD-001 재제출을 접근 정책 방식(B+)으로, CR-01 을 P1 로, 우선순위를 제품 병목(사람 주행·시작 차로·Windows 준비)으로
 - WD-001 은 반려 상태 유지 — 재제출 지시를 CTO 개정판으로 교체. WD-002 축소, WD-003·WD-004 추가
 
-### 변경 — WD-001 기본 자동화에서 지도 요청·자격 접근 분리 (2026-12-22, 리뷰 대기 — 브랜치 `review/WD-001`, main 미반영)
+### 변경 — WD-001 승인 (2026-12-22, `b79c983`)
+- 지도 서비스 접근 정책 `MapServiceAccess`: 테스트 스크립트는 격리 자동화(`-WDIsolatedAutomation`)로 돌고 자격 읽기·타일 요청을 실제 I/O 전에 막는다. 위반은 `WD_MAP_SERVICE_ACCESS_VIOLATION` 표식으로 실행 실패
+- 외부 서비스에 요청하는 시험은 `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration` 로만 (PO 승인 뒤). 일부러 실패하는 음성 대조는 `WDNegative.*`
+- `win-test.bat`: 고정 시간 간격, 격리 인자, 위반 검사 추가 (Windows 미검증)
+- GPT Astra 6.3 독립 리뷰 2회(수정 요청 → 승인)
+
+### 변경 — WD-001 1차 제출 (2026-12-22, 반려됨 — 이력)
 - 개발 체계 변경: Codex GPT 가 CTO(지시·독립 리뷰), Claude Code 가 구현 담당 (`AGENTS.md`, `docs/management/`)
 - 강제 오프라인(`?WorldSource=Offline`)이면 자격을 읽기 전에 분기 (`WorldSourceSelection::DecideAtStartup`), 로그에 자격 조각 없음
 - 로드 실패 처리 일원화 `AWorldDriveCesiumWorld::ReportLoadFailure` (첫 실패만 방송), 인증 거부·연결 실패·기타 구분

@@ -45,6 +45,7 @@
 | KI-33 | 🟡 | Overpass API 502/504, "at capacity" | 공용 서버 부하 | `build_roads.py` 가 미러 3곳 시도. 1분 뒤 재시도 |
 | KI-35 | 🟡 | `AddExpectedMessage` 에 넣은 문구가 로그에 있는데도 "0회 발견" 으로 실패 | 패턴이 정규식으로 해석됨 — 괄호가 그룹이 됨 | 패턴에 괄호 등 정규식 문자를 넣지 않는다 |
 | KI-36 | 🟡 | 테스트 이름을 바꿔도 기본 실행에 계속 포함됨 | UE 자동화 필터는 부분 문자열 일치. 이름 어디에든 `WorldDrive` 가 있으면 `RunTests WorldDrive` 에 걸림 | 기본 실행에서 뺄 시험은 이름에 `WorldDrive` 를 넣지 않는다 (예: `WDIntegration.*`) |
+| KI-37 | 🟡 | `sandbox-exec` 로 외부 통신을 막아도 이 Mac 의 LAN 주소에는 연결됨 | 프로파일의 localhost 허용이 자기 인터페이스 주소를 포함하는 것으로 보임 | 차단 근거로 쓰지 않는다. 외부 차단은 차단 상태 요청의 "Operation not permitted" 로그로 확인 |
 | KI-34 | 🟡 | Codex CLI(`codex exec`)가 멈춤 | 표준입력 대기 | `< /dev/null` |
 
 ## 데이터·보안

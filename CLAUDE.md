@@ -98,7 +98,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
 - `mac-capture.sh` 는 `Saved/Screenshots/WorldDrive` 를 비우고 다시 만든다. 남길 스크린샷은 먼저 옮긴다.
-- 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게). 맵 옵션만으로는 부족하다 — **테스트 본문이 직접 요청을 만들 수 있으므로 테스트 내부까지 확인한다.** 네트워크를 쓰는 시험은 이름에 `WorldDrive` 를 넣지 않는다(UE 필터는 부분 문자열 일치, 예: `WDIntegration.*`) — 기본 실행에 섞이지 않게. 실행은 PO 승인 뒤 `./Scripts/mac-test.sh WDIntegration`.
+- 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게). 맵 옵션만으로는 부족하다 — **테스트 본문이 직접 요청을 만들 수 있으므로 테스트 내부까지 확인한다.** 네트워크를 쓰는 시험은 이름에 `WorldDrive` 를 넣지 않는다(UE 필터는 부분 문자열 일치, 예: `WDIntegration.*`) — 기본 실행에 섞이지 않게. 실행은 PO 승인 뒤 `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration`. 기본 실행은 격리 자동화(`-WDIsolatedAutomation`)라 자격 읽기·타일 요청이 막히고, 시도하면 `WD_MAP_SERVICE_ACCESS_VIOLATION` 표식으로 실패한다. `WDNegative.*` 는 일부러 실패하는 검증용 시험이다. `Automation RunAll` 은 쓰지 않는다(Cesium 플러그인 자체 테스트가 네트워크를 쓴다).
 
 ## 코드 구조 규칙
 - 시스템별 모듈 분리: 상세는 ARCHITECTURE.md.
