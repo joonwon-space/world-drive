@@ -10,6 +10,7 @@
 #include "TestTrackActor.h"
 #include "Tests/AutomationCommon.h"
 #include "WorldDriveCesiumWorld.h"
+#include "WorldDriveGameMode.h"
 
 using namespace WorldDriveTest;
 
@@ -124,7 +125,7 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			return WayDir;
 		};
 
-		int32 Checked = 0, OnewayChecked = 0, Rerouted = 0, KnownLanes = 0;
+		int32 Checked = 0, OnewayChecked = 0, Rerouted = 0, KnownLanes = 0, DeadEndRedirects = 0;
 		for (int32 r = 0; r < Road->GetRoadCount(); ++r)
 		{
 			const TArray<FVector>& L = Road->GetCenterline(r);
@@ -135,9 +136,40 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			{
 				FTransform T;
 				int32 Chosen = INDEX_NONE;
-				if (!Road->FindRightLaneResetPoint(Mid, Pref, T, &Chosen))
+				bool bRedirected = false;
+				ARoadSurfaceActor::FResetOptions ResetOpt;
+				ResetOpt.OutRedirected = &bRedirected;
+				if (!Road->FindRightLaneResetPoint(Mid, Pref, T, &Chosen, ResetOpt))
 				{
 					AddError(TEXT("리셋 위치 없음"));
+					continue;
+				}
+				const bool bBackward = !Road->IsOneway(r) && Pref.Equals(-Dir);
+				const FRoadPolyline& Data = Road->GetRoadData(r);
+				const float Expected = RoadLane::ResetLaneOffsetCm(Road->GetRoadWidthCm(r), Road->GetLaneCount(r),
+					bBackward ? Data.LanesBackward : Data.LanesForward, bBackward ? Data.TurnLanesBackward : Data.TurnLanesForward);
+				// 데이터로 직접 아는 구간은 숫자로 고정 (구현 함수와 독립적인 기대값)
+				const int64 Way = Road->GetOsmWayId(r);
+				if (Way == 13463299 && Pref.Equals(Dir)) { TestEqual(TEXT("13463299 (through|right): 왼쪽 직진 차로 −1.75 m"), Expected, -175.0f, 0.5f); ++KnownLanes; }
+				if (Way == 397470298 && Pref.Equals(Dir)) { TestEqual(TEXT("397470298 정방향 (left|through|right): 가운데 직진 차로 +1.75 m"), Expected, 175.0f, 0.5f); ++KnownLanes; }
+				if (Way == 384964552 && bBackward) { TestEqual(TEXT("384964552 역방향 (left|||right): 오른쪽에서 두 번째 +5.25 m"), Expected, 525.0f, 0.5f); ++KnownLanes; }
+				if (Way == 42901367 && bBackward) { TestEqual(TEXT("42901367 역방향 (left|): 가장 오른쪽 +5.25 m"), Expected, 525.0f, 0.5f); ++KnownLanes; }
+				if (bRedirected)
+				{
+					// 막다른 끝 회피(WD-009): 요청 방향 앞 20 m 안에 그 도로의 막다른 끝이 있을 때만 방향·도로를 바꾼다.
+					// 양방향은 같은 도로에서 반대 방향으로, 일방통행은 방향을 뒤집지 않는다. 자세한 검사는 OffRoadRecovery 테스트.
+					const bool bTowardEnd = Road->IsOneway(r) || Pref.Equals(Dir);
+					TestTrue(*FString::Printf(TEXT("way %lld: 방향·도로 변경은 요청 방향에 막다른 끝이 있을 때만"), Way), Road->IsDeadEnd(r, bTowardEnd));
+					TestTrue(*FString::Printf(TEXT("way %lld: 중간점이 그 막다른 끝에서 중심선 길이 20 m 안"), Way), [&]() { double Len = 0.0; for (int32 k = bTowardEnd ? i : 0; k + 1 < (bTowardEnd ? L.Num() : i + 2); ++k) { Len += FVector::Dist(L[k], L[k + 1]); } return Len - FVector::Dist(L[i], L[i + 1]) * 0.5 < 2000.0; }());
+					const FVector RFwd = T.GetRotation().GetForwardVector().GetSafeNormal2D();
+					if (!Road->IsOneway(r))
+					{
+						TestTrue(*FString::Printf(TEXT("way %lld: 양방향 막다른 끝 → 같은 도로에서 반대 방향"), Way), Chosen == r && FVector::DotProduct(RFwd, Pref) < -0.99f);
+					}
+					FHitResult RHit;
+					TestTrue(*FString::Printf(TEXT("way %lld 막다른 끝 회피 위치가 주행면 위"), Way),
+						Surface->LineTraceComponent(RHit, T.GetLocation() + FVector(0, 0, 300), T.GetLocation() - FVector(0, 0, 300), FCollisionQueryParams(NAME_None, true)));
+					++DeadEndRedirects;
 					continue;
 				}
 				CheckChosen(Mid, T, Chosen, TEXT("중간점"));
@@ -152,16 +184,6 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 				}
 				const FVector Fwd = T.GetRotation().GetForwardVector().GetSafeNormal2D();
 				const FVector Delta = T.GetLocation() - Mid;
-				const bool bBackward = !Road->IsOneway(r) && Pref.Equals(-Dir);
-				const FRoadPolyline& Data = Road->GetRoadData(r);
-				const float Expected = RoadLane::ResetLaneOffsetCm(Road->GetRoadWidthCm(r), Road->GetLaneCount(r),
-					bBackward ? Data.LanesBackward : Data.LanesForward, bBackward ? Data.TurnLanesBackward : Data.TurnLanesForward);
-				// 데이터로 직접 아는 구간은 숫자로 고정 (구현 함수와 독립적인 기대값)
-				const int64 Way = Road->GetOsmWayId(r);
-				if (Way == 13463299 && Pref.Equals(Dir)) { TestEqual(TEXT("13463299 (through|right): 왼쪽 직진 차로 −1.75 m"), Expected, -175.0f, 0.5f); ++KnownLanes; }
-				if (Way == 397470298 && Pref.Equals(Dir)) { TestEqual(TEXT("397470298 정방향 (left|through|right): 가운데 직진 차로 +1.75 m"), Expected, 175.0f, 0.5f); ++KnownLanes; }
-				if (Way == 384964552 && bBackward) { TestEqual(TEXT("384964552 역방향 (left|||right): 오른쪽에서 두 번째 +5.25 m"), Expected, 525.0f, 0.5f); ++KnownLanes; }
-				if (Way == 42901367 && bBackward) { TestEqual(TEXT("42901367 역방향 (left|): 가장 오른쪽 +5.25 m"), Expected, 525.0f, 0.5f); ++KnownLanes; }
 				const bool bShouldFlip = !Road->IsOneway(r) && Pref.Equals(-Dir);
 				TestTrue(*FString::Printf(TEXT("way %lld 방향 (반대 요청, 일방 %d)"), Road->GetOsmWayId(r), Road->IsOneway(r)),
 					FVector::DotProduct(Fwd, bShouldFlip ? -Dir : Dir) > 0.99f);
@@ -212,9 +234,11 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 		Log(*this, FString::Printf(TEXT("분기점 검사 %d건"), Junctions));
 		TestTrue(TEXT("분기점 검사 있음 (way 384964939 등)"), Junctions > 0);
 
-		Log(*this, FString::Printf(TEXT("오른쪽 차로 리셋: 남북 방향 지리 확인 %d건, 일방통행 확인 %d건, 역방향 요청 시 다른 도로 %d건"), Checked, OnewayChecked, Rerouted));
+		Log(*this, FString::Printf(TEXT("오른쪽 차로 리셋: 남북 방향 지리 확인 %d건, 일방통행 확인 %d건, 역방향 요청 시 다른 도로 %d건, 막다른 끝 회피 %d건"), Checked, OnewayChecked, Rerouted, DeadEndRedirects));
 		TestTrue(TEXT("남북 방향 지리 확인 10건 이상"), Checked >= 10);
 		TestTrue(TEXT("일방통행 확인 있음"), OnewayChecked > 0);
+		// 막다른 끝 회피로 기존 차로·방향 검사를 건너뛰는 건수는 적어야 한다 (중간점이 막다른 끝 20 m 안인 짧은 도로뿐, 현재 데이터 3건).
+		TestTrue(TEXT("막다른 끝 회피 1~5건"), DeadEndRedirects >= 1 && DeadEndRedirects <= 5);
 		TestEqual(TEXT("숫자로 고정한 회전 차로 구간 4건 모두 검사"), KnownLanes, 4);
 	}
 
@@ -401,6 +425,10 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 	Log(*this, FString::Printf(TEXT("주행 구간: OSM way %lld, 폭 %.1f m, 점 %d개"), Road->GetOsmWayId(Longest), HalfWidthCm * 2.0f / 100.0f, Line.Num()));
 	const FVector StartDir = (Line[3] - Line[2]).GetSafeNormal2D();
 	PlaceVehicle(Ctx->Vehicle.Get(), Line[2] + FVector(0, 0, 80), StartDir.Rotation().Yaw);
+	// 이탈 자동 복귀(WD-009)를 켠 채로 달린다: 정상 주행에서 복귀가 한 번도 일어나지 않아야 한다.
+	TWeakObjectPtr<AWorldDriveGameMode> Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
+	if (Gm.IsValid()) { Gm->SetRoadSurface(Road.Get()); }
+	const int32 RecoveriesBefore = Gm.IsValid() ? Gm->GetOffRoadRecovery().GetRecoveryCount() : 0;
 
 	TSharedRef<float> MaxLateral = MakeShared<float>(0.0f);
 	TSharedRef<bool> bEverFlipped = MakeShared<bool>(false);
@@ -409,7 +437,7 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 	const double RealStart = FPlatformTime::Seconds();
 	Ctx->WaypointIndex = 4;
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, Line, HalfWidthCm, MaxLateral, bEverFlipped, MinAboveRoad, Start, RealStart]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, Line, HalfWidthCm, MaxLateral, bEverFlipped, MinAboveRoad, Start, RealStart, Gm, RecoveriesBefore]()
 	{
 		AWorldDriveVehiclePawn* V = Ctx->Vehicle.Get();
 		if (!V)
@@ -447,6 +475,7 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("도로 폭 안에서 주행 (중심선 이탈 < 반폭)"), *MaxLateral < HalfWidthCm);
 			TestTrue(TEXT("노면 아래로 빠지지 않음"), *MinAboveRoad > 0.0f);
 			TestFalse(TEXT("전복 없음"), *bEverFlipped);
+			TestTrue(TEXT("정상 주행 중 자동 복귀 0회, 도로 위 자세 기억"), Gm.IsValid() && Gm->GetOffRoadRecovery().GetRecoveryCount() == RecoveriesBefore && Gm->GetOffRoadRecovery().HasLastOnRoad());
 			return true;
 		}
 		DriveTowards(*Ctx, Target, 40.0f);
@@ -454,8 +483,9 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 	}));
 
 	// 정리
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, Road, Geo]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Ctx, Road, Geo, Gm]()
 	{
+		if (Gm.IsValid()) { Gm->SetRoadSurface(nullptr); }
 		if (Road.IsValid()) { Road->Destroy(); }
 		if (Geo.IsValid()) { Geo->Destroy(); }
 		if (Ctx->Vehicle.IsValid())
