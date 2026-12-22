@@ -42,19 +42,33 @@ ATestTrackActor::ATestTrackActor()
 
 	InnerBarriers = MakeIsm(TEXT("InnerBarriers"));
 	OuterBarriers = MakeIsm(TEXT("OuterBarriers"));
-	// 방호벽은 미끄럽게: 기본 마찰(0.7)에서는 벽에 비스듬히 붙은 차가 풀 액셀에서도 붙잡혀 속도를 잃는다
-	// (PO 첫 주행 2026-12-22 의 표시 구간, 시험 WorldDrive.Functional.TestTrack.BarrierScrape). 두 물체 중 작은 마찰을 쓴다.
+	// 방호벽용 낮은 마찰 재질. 여기서는 만들기만 한다 — 생성자에서 SetPhysMaterialOverride 를 부르면 쿠킹 때
+	// "GEngine not initialized ... during native CDO construction" 오류로 패키징이 실패한다. 적용은 BeginPlay.
 	BarrierPhysicalMaterial = CreateDefaultSubobject<UPhysicalMaterial>(TEXT("BarrierPhysicalMaterial"));
 	BarrierPhysicalMaterial->Friction = BarrierFriction;
 	BarrierPhysicalMaterial->StaticFriction = BarrierFriction;
 	BarrierPhysicalMaterial->bOverrideFrictionCombineMode = true;
 	BarrierPhysicalMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
-	InnerBarriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
-	OuterBarriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
 	RampPieces = MakeIsm(TEXT("RampPieces"));
 	RampPieces->SetMaterial(0, Grid.Object);
 	CenterLine = MakeIsm(TEXT("CenterLine"));
 	CenterLine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void ATestTrackActor::BeginPlay()
+{
+	Super::BeginPlay();
+	// 방호벽은 미끄럽게: 기본 마찰(0.7)에서는 벽에 비스듬히 붙은 차가 풀 액셀에서도 붙잡혀 속도를 잃는다
+	// (PO 첫 주행 2026-12-22 의 표시 구간, 시험 WorldDrive.Functional.TestTrack.BarrierScrape). 두 물체 중 작은 마찰을 쓴다.
+	// 인스턴스마다 충돌 몸체가 이미 만들어져 있으므로 재질을 바꾼 뒤 물리 상태를 다시 만든다.
+	for (UInstancedStaticMeshComponent* Barriers : { InnerBarriers.Get(), OuterBarriers.Get() })
+	{
+		if (Barriers && BarrierPhysicalMaterial)
+		{
+			Barriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
+			Barriers->RecreatePhysicsState();
+		}
+	}
 }
 
 void ATestTrackActor::OnConstruction(const FTransform& Transform)

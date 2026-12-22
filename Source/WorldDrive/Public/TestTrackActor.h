@@ -25,6 +25,8 @@ public:
 
 	virtual void OnConstruction(const FTransform& Transform) override;
 
+	virtual void BeginPlay() override;
+
 	/** 차량 시작 위치(액터 로컬): 아래쪽 직선 위, +X 방향. */
 	UFUNCTION(BlueprintPure, Category = "TestTrack")
 	FTransform GetStartTransform() const;
