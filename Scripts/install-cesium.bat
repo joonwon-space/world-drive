@@ -1,6 +1,6 @@
 @echo off
 REM Downloads Cesium for Unreal v2.32.0 (UE 5.8, about 1.2 GB), checks its SHA-256 and installs it into the engine's
-REM Engine\Plugins\Marketplace\CesiumForUnreal (the same place Fab / the launcher uses). NOT VERIFIED ON WINDOWS.
+REM Engine\Plugins\Marketplace\CesiumForUnreal (the same place Fab / the launcher uses). First run on a real Windows PC: 2026-12-22 (WD-021).
 REM An engine under Program Files may need an administrator command prompt. Installing through Fab works too.
 REM Uses curl, tar and certutil, which ship with Windows 10 and later.
 REM The archive is extracted into a temporary folder first and copied only when complete. While the copy runs a marker

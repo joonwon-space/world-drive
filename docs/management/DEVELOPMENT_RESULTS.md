@@ -273,6 +273,19 @@ CTO 세션 직접 구현(`57a5cc5`), 브랜치 `review/WD-002`. 지시: [WD-002 
 - **반영 뒤에도 미검증**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 **실행해 본 적 없다** — 네트워크가 있어야 한다. 공백·괄호가 든 경로. bat 전체(Windows). bat 은 복원 때 원래 읽기 전용이 아니었어도 읽기 전용으로 둔다.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-002-판정--2026-12-22)).
 
+## WD-021 · Windows 에 Cesium 을 넣고 건너뜀 없는 테스트·패키지 · 2026-12-22
+
+CTO 세션 직접 수행(원격 SSH), 브랜치 `review/WD-021`. PO 가 설치를 지시했다. **게임 코드·스크립트 로직 변경 없음**(스크립트 머리말 한 줄과 문서뿐) — 독립 리뷰 없이 CTO 승인.
+
+- **설치**: `Scripts\install-cesium.bat` 이 수정 없이 첫 실행에 통과 — Cesium for Unreal v2.32.0 을 공식 GitHub 릴리스에서 받아 SHA-256 대조 후 `Engine\Plugins\Marketplace\CesiumForUnreal` 에 설치(관리자 SSH 세션). `.uplugin` 의 버전 2.32.0, 미완료 표식 없음.
+- **결과** (증거 `Saved/Evidence/WD-021/`, 소스 `dcf7ef7` = main 의 게임 코드와 같음)
+  - 에디터 재빌드 성공(`WorldDriveCesiumWorld.cpp`, `CesiumWorldTests.cpp` 가 Windows 에서 처음 컴파일됨, 80초).
+  - `win-test.bat` **`WD_ALLOW_SKIPS` 없이** `RESULT: PASS`: 전부 Success(개수는 PROJECT_STATUS), 본문 건너뜀은 캡처 2개뿐. WD-020 에서 건너뛴 `Road.OceanAveSurfaceAndDrive`, `Road.OffRoadRecovery`, `Route.RealRoadRoute`, `World.Cesium.GeoreferenceOrigin` 이 실제로 실행돼 Success.
+  - `win-package.bat` 성공(약 6분, 패키지 약 1.15 GB, Secrets 없음 확인) → `win-package-test.bat` **허용 없이** `RESULT: PASS`: 패키지 게임으로 전부 Success, 건너뜀 2.
+  - 모두 오프라인(`?WorldSource=Offline`, 격리 자동화). 지도 서비스 접근 위반 0. Google·ion 요청 없음.
+- **미검증**: 실제 지도(토큰·네트워크)를 Windows 에서 띄우기, 화면 렌더링, 사람 주행, 성능, G29. 패키지 실행 파일을 창으로 띄워 본 적 없음.
+- **상태**: APPROVED (CTO, 코드 변경 없음).
+
 ## WD-020 · Windows 첫 빌드·테스트·패키지 (S-02) · 2026-12-22
 
 CTO 세션 직접 수행(마지막 `dcf7ef7`), 브랜치 `review/WD-020`. PO 가 같은 네트워크의 Windows PC 를 SSH 로 열어 줬고("여기서 테스트해", "알아서 테스트 진행해") Visual Studio 원격 설치를 승인했다. **이 프로젝트가 Windows 에서 빌드·실행된 첫 기록이다.**

@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 확인 — WD-021 Windows + Cesium (2026-12-22)
+- Windows PC 에 Cesium for Unreal v2.32.0 을 설치하고(`install-cesium.bat` 첫 실행) 건너뜀 허용 없이 에디터·패키지 게임 테스트가 통과했다. 코드 변경 없음
+
 ### 추가 — WD-020 Windows 첫 빌드·테스트·패키지 (2026-12-22, `dcf7ef7`)
 - 실제 Windows PC(Windows 10, VS 2022 17.14, UE 5.8.4, RX 590)에서 처음으로 빌드·자동화 테스트·패키징·패키지 게임 테스트를 돌렸다 (원격 SSH, Cesium 없음, 화면 없음)
 - `win-package-test.bat`: `WD_ALLOW_SKIPS=1` (Cesium 없이 만든 패키지)

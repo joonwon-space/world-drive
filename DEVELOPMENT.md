@@ -45,7 +45,7 @@
 
 ## Cesium for Unreal 설치 방식
 
-- 설치: `./Scripts/install-cesium.sh` (Windows: `Scripts\install-cesium.bat`, **Windows 미검증**) — 공식 릴리스 다운로드 → SHA-256 확인 → 압축 해제.
+- 설치: `./Scripts/install-cesium.sh` (Windows: `Scripts\install-cesium.bat` — 2026-12-22 실제 PC 에서 통과, WD-021) — 공식 릴리스 다운로드 → SHA-256 확인 → 압축 해제.
 - 저장소에는 넣지 않는다(5.6 GB). `.uproject` 에는 `"Optional": true` 로 등록해 플러그인이 없어도 프로젝트가 열린다.
 - `WorldDriveWorld.Build.cs` 가 플러그인을 찾으면 `CesiumRuntime` 의존 + `WITH_CESIUM=1`, 못 찾으면 `WITH_CESIUM=0` 으로 빌드한다. 찾는 위치: `<프로젝트>/Plugins/`, `<엔진>/Engine/Plugins/Marketplace/`.
 - **macOS 에서는 엔진 쪽(`Engine/Plugins/Marketplace/CesiumForUnreal`)에 설치해야 한다.** 프로젝트 `Plugins/` 에 두면 UBT 가 플러그인 소스를 다시 컴파일하는데, Xcode 27.3 의 clang 이 `CesiumEditor/Private/IonQuickAddPanel.cpp:194` 를 `-Wuninitialized` 오류로 처리해 빌드가 실패한다(2026-12-21 확인). 엔진 쪽에 두면 미리 빌드된 바이너리를 그대로 쓴다. Fab/런처 설치도 같은 위치다. 스크립트 기본값은 엔진 쪽이다.
