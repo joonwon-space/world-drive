@@ -248,14 +248,14 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Key](AWorldDrivePlayerController* P)
 	{
 		TestEqual(TEXT("일시정지 중에는 프레임 줄이 늘지 않는다"), P->GetDriveLog().GetSampleCount(), C->SamplesAtPause);
-		TestEqual(TEXT("일시정지 중 표시는 듣지 않는다"), P->GetDriveLogMarkCount(), 3);
+		TestEqual(TEXT("일시정지 중 표시는 듣지 않는다"), P->GetDriveLogMarkCount(), 4);
 		// M 을 누른 채로 푼다: 풀린 뒤에도 실행되지 않아야 한다 (Pressed 트리거)
 		P->SetGamePaused(false);
 	})));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Key](AWorldDrivePlayerController* P)
 	{
-		TestEqual(TEXT("누른 채 풀어도 표시는 그대로 3개"), P->GetDriveLogMarkCount(), 3);
+		TestEqual(TEXT("누른 채 풀어도 표시는 그대로 4개"), P->GetDriveLogMarkCount(), 4);
 		Key(&UWorldDriveInputActions::MarkMoment, false);
 	})));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
@@ -269,7 +269,7 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Key](AWorldDrivePlayerController* P)
 	{
 		TestTrue(TEXT("같은 프레임: 일시정지가 걸렸다"), P->IsGamePaused());
-		TestEqual(TEXT("같은 프레임: 표시는 실행되지 않았다"), P->GetDriveLogMarkCount(), 3);
+		TestEqual(TEXT("같은 프레임: 표시는 실행되지 않았다"), P->GetDriveLogMarkCount(), 4);
 		Key(&UWorldDriveInputActions::MarkMoment, false);
 		Key(&UWorldDriveInputActions::TogglePause, false);
 	})));
@@ -301,7 +301,7 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Key](AWorldDrivePlayerController* P)
 	{
 		Key(&UWorldDriveInputActions::ResetVehicle, false);
-		TestEqual(TEXT("끝까지 표시는 3개"), P->GetDriveLogMarkCount(), 3);
+		TestEqual(TEXT("끝까지 표시는 4개"), P->GetDriveLogMarkCount(), 4);
 		const int32 Samples = P->GetDriveLog().GetSampleCount();
 		TestTrue(TEXT("풀린 뒤 프레임 줄이 다시 는다"), Samples > C->SamplesAtPause + 30);
 		P->StopDriveLog();
