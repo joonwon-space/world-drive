@@ -1,5 +1,6 @@
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveWheels.h"
+#include "WorldDriveVehicleAudioComponent.h"
 #include "WorldDriveCore.h"
 #include "Camera/CameraComponent.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
@@ -26,6 +27,8 @@ namespace
 	const float StandstillSpeedCmS = 140.0f;
 	/** 주행 방향(D/R) 전환을 허용하는 최대 속도: 1 km/h */
 	const float DirectionChangeMaxSpeedCmS = 100000.0f / 3600.0f;
+	/** 스키드 소리가 최대가 되는 미끄러짐 크기 (Chaos SlipMagnitude: 바퀴 속도와 지면 속도의 차. 단위 cm/s 로 추정 — 귀로 조정 필요) */
+	const float SkidFullSlipMagnitude = 1000.0f;
 	const FName WheelBoneNames[4] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 }
 
@@ -96,6 +99,9 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	DriverCamera->SetFieldOfView(80.0f);
 	DriverCamera->bAutoActivate = false;
 
+	VehicleAudio = CreateDefaultSubobject<UWorldDriveVehicleAudioComponent>(TEXT("VehicleAudio"));
+	VehicleAudio->SetupAttachment(MeshComp);
+
 	ChaosMovement = CastChecked<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement());
 	ChaosMovement->ChassisHeight = 144.0f;
 	ChaosMovement->DragCoefficient = 0.31f;
@@ -162,6 +168,10 @@ void AWorldDriveVehiclePawn::BeginPlay()
 			SportsCarMeshPath);
 	}
 	SetCameraMode(EWorldDriveCameraMode::Chase);
+
+	// 소리: 오디오 장치가 없으면(-nosound) Start 는 아무것도 하지 않는다.
+	UpdateVehicleAudio();
+	VehicleAudio->Start();
 }
 
 void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
@@ -173,6 +183,7 @@ void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
 	GetMesh()->SetAngularDamping(IsAnyWheelInContact() ? 0.0f : 3.0f);
 
 	UpdateAutoShift(DeltaSeconds);
+	UpdateVehicleAudio();
 
 	// 추적 카메라 요(yaw)를 천천히 정면으로
 	FRotator ArmRot = ChaseSpringArm->GetRelativeRotation();
@@ -219,6 +230,34 @@ void AWorldDriveVehiclePawn::ApplyControlInput(const FVehicleControlInput& Input
 	ChaosMovement->SetThrottleInput(Throttle);
 	ChaosMovement->SetBrakeInput(LastAppliedInput.Brake);
 	ChaosMovement->SetHandbrakeInput(LastAppliedInput.bHandbrake);
+}
+
+void AWorldDriveVehiclePawn::UpdateVehicleAudio()
+{
+	if (!VehicleAudio || !ChaosMovement)
+	{
+		return;
+	}
+	FVehicleAudioInput Input;
+	Input.EngineRpm = GetEngineRPM();
+	Input.Throttle = LastAppliedInput.Throttle;
+	Input.SpeedKmh = GetForwardSpeedKmh();
+	Input.IdleRpm = ChaosMovement->EngineSetup.EngineIdleRPM;
+	Input.MaxRpm = ChaosMovement->EngineSetup.MaxRPM;
+	// 구동 바퀴(뒤)가 땅에 닿은 채 미끄러질 때만 스키드
+	float Slip = 0.0f;
+	const int32 NumWheels = ChaosMovement->GetNumWheels();
+	for (int32 i = 2; i < NumWheels; ++i)
+	{
+		const FWheelStatus& Wheel = ChaosMovement->GetWheelState(i);
+		if (Wheel.bInContact && Wheel.bIsSlipping)
+		{
+			Input.bDriveWheelSlipping = true;
+			Slip = FMath::Max(Slip, FMath::Abs(Wheel.SlipMagnitude));
+		}
+	}
+	Input.SlipAmount = Slip / SkidFullSlipMagnitude;
+	VehicleAudio->UpdateFromVehicle(Input);
 }
 
 void AWorldDriveVehiclePawn::SetAutoShiftEnabled(bool bEnabled)

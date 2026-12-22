@@ -8,7 +8,7 @@ public class WorldDriveVehicle : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
-		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "ChaosVehicles", "WorldDriveCore" });
+		PublicDependencyModuleNames.AddRange(new string[] { "Core", "CoreUObject", "Engine", "ChaosVehicles", "AudioMixer", "WorldDriveCore" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "PhysicsCore" });
 	}
 }
