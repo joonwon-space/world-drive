@@ -4,7 +4,7 @@
 #include "ChaosVehicleWheel.h"
 #include "WorldDriveWheels.generated.h"
 
-/** 앞바퀴: 조향. 값은 엔진 Vehicle 템플릿(SportsCar) 기준. Phase 4 에서 데이터 에셋화. */
+/** 앞바퀴: 조향. 값은 UWorldDriveVehicleTuning 에서 온다(기본값은 엔진 Vehicle 템플릿 SportsCar 기준). */
 UCLASS()
 class WORLDDRIVEVEHICLE_API UWorldDriveWheelFront : public UChaosVehicleWheel
 {

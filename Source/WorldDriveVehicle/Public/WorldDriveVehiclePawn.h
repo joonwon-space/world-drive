@@ -139,6 +139,8 @@ private:
 	bool bDirectionChangePending = false;
 
 	FShiftSchedulerConfig ShiftConfig;
+	/** 액셀을 끝까지 밟은 채 이만큼 지나면 킥다운 의도로 본다 (초). UWorldDriveVehicleTuning 에서 온다. */
+	float KickdownHoldSeconds = 0.7f;
 	bool bAutoShift = true;
 	bool bShiftInFlight = false;
 	float SmoothedThrottle = 0.0f;

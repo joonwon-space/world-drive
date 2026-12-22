@@ -103,6 +103,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), Cesium 이 필요하면 `./Scripts/install-cesium.sh` (엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
+- 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
 - `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.

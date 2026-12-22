@@ -76,7 +76,8 @@ graph TD
 | `FKeyboardVehicleInputSource` | `WorldDriveInput/` | 키 눌림 → 서서히 오르내리는 페달·조향 값 |
 | `ISteeringWheelDevice` | `WorldDriveSteeringWheel/Public/SteeringWheelDevice.h` | 플랫폼 휠 백엔드 추상화. **입력 전용(출력 없음)** |
 | `FSteeringWheelCalibration`, `FSteeringWheelInputSource` | `WorldDriveSteeringWheel/` | 원시 값 정규화·저장, D/R 선택 보관 |
-| `AWorldDriveVehiclePawn` | `WorldDriveVehicle/` | Chaos 차량, 물리 값(하드코딩), 카메라, 리셋, D/R 기어 전환 |
+| `AWorldDriveVehiclePawn` | `WorldDriveVehicle/` | Chaos 차량, 카메라, 리셋, D/R 기어 전환. 물리 값은 `UWorldDriveVehicleTuning` 에서 읽는다 |
+| `UWorldDriveVehicleTuning` / `FWorldDriveVehicleTuningValues` | `WorldDriveVehicle/` | 차량 물리·변속 값: 코드 기본값 + `DefaultGame.ini` 덮어쓰기, 검증(틀리면 전체 기본값). Pawn·휠 생성자가 읽는다 |
 | `AWorldDrivePlayerController` | `WorldDrive/` | 매 프레임 장치 Poll → 활성 소스 선택 → 차량 적용 → HUD |
 | `AWorldDriveGameMode` | `WorldDrive/` | 월드 소스 결정, Cesium·도로 스폰, 실패 시 오프라인 재시작 |
 | `ATestTrackActor` | `WorldDrive/` | 테스트 트랙 절차 생성. 실제 지도 모드에서는 안전 바닥으로 재사용 |

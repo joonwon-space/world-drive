@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 변경 — WD-015 차량 물리·변속 값을 설정으로 (2026-12-22, `0428e74`) — 동작은 그대로
+- 질량·엔진·토크 커브·기어비·바퀴·변속 임계값을 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 재컴파일 없이 바꿀 수 있다 (다시 실행하면 적용). 적지 않으면 코드 기본값 = 이전과 같은 값
+- 값이 하나라도 틀리면(범위 밖, 글자, 오타 키, 토크가 0 인 커브, 올려 변속이 불가능한 조합) 전체를 코드 기본값으로 되돌리고 Error 로그. 쓴 값은 시작 로그 "차량 설정:" 줄
+- 시험 5개 추가(`WorldDrive.Vehicle.Tuning.*`). 패키지·Windows 에서의 덮어쓰기는 미검증
 ### 추가 — WD-005 실제 지도 시작 감시 (2026-12-22, `b3b19a4`) — 기본 꺼짐
 - 실제 지도를 시작하고 제한 시간 안에 루트 타일셋을 받지 못하면 오프라인 테스트 트랙으로 다시 연다 (네트워크가 끊긴 채 시작하면 타일 없는 화면에 머물던 문제, KI-15)
 - 켜는 법: `Config/DefaultGame.ini [WorldDrive.World] MapConnectTimeoutSeconds=30` 또는 실행 인자 `-WDMapConnectTimeout=30`. **실제 네트워크로 검증하기 전이라 기본은 0(꺼짐)**

@@ -273,6 +273,22 @@ CTO 세션 직접 구현(`57a5cc5`), 브랜치 `review/WD-002`. 지시: [WD-002 
 - **반영 뒤에도 미검증**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 **실행해 본 적 없다** — 네트워크가 있어야 한다. 공백·괄호가 든 경로. bat 전체(Windows). bat 은 복원 때 원래 읽기 전용이 아니었어도 읽기 전용으로 둔다.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-002-판정--2026-12-22)).
 
+## WD-015 · 차량 값을 설정으로 (TD-09) · 2026-12-22
+
+CTO 세션 직접 구현(`466c776`, 리뷰 반영 `6758d9b`·`39f9b64`·`0428e74`), 브랜치 `review/WD-015`. 설계 협의 CONSULT-018, 코드 리뷰 CONSULT-019(1차·재심·2차 재심), 모두 GPT Astra 6.3.
+
+- **구현**: `FWorldDriveVehicleTuningValues`(값 한 벌, 코드 기본값 = 옮기기 전 하드코딩 값) + `UWorldDriveVehicleTuning`(Config=Game). Pawn·휠 클래스 생성자가 `UWorldDriveVehicleTuning::Get()` 으로 읽는다. `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 에 적은 항목만 덮는다(지금은 주석 안내뿐, 값 없음). 다시 실행해야 적용된다. 시작할 때 쓴 값을 로그 "차량 설정:" 한 줄로 남긴다.
+- **범위**: 프로젝트가 직접 정하던 값만 — 질량·차체·엔진·토크 커브·변속기·조향 비·앞뒤 바퀴·스로틀 연동 변속 임계값·킥다운 시간. 서스펜션, 뒷바퀴 브레이크 토크 등 엔진 기본값 그대로인 것과 방향 전환·정지 판정 상수, 소리는 옮기지 않았다.
+- **검증 규칙**: 하나라도 틀리면 **전체를** 코드 기본값으로 되돌리고 Error 로그. 항목별 허용 범위, Chaos 가 정수로 쓰는 항목(rpm, 조향각)은 정수만, 설정 파일 글자 검사(모르는 키·숫자 아님·커브 꼴), 토크 커브는 Chaos 표본 그래프(0~MaxRPM 20등분)로 공회전~업시프트 구간 > 0, 기어비 내림차순, 올려 변속이 가능한 조합.
+- **변경 파일**: `WorldDriveVehicleTuning.h/.cpp`(신규), `Tests/VehicleTuningTests.cpp`(신규), `WorldDriveVehiclePawn.cpp/.h`, `WorldDriveWheels.cpp/.h`, `Config/DefaultGame.ini`, `Scripts/Dev/expected-tests.txt`.
+- **검증** (격리 사본, 외부 차단, 증거 `Saved/Evidence/WD-015/`):
+  - **동작 불변**: 변경 전후 `PhysicsBaseline` 텔레메트리 CSV(고정 60 fps, 데이터 1162행 — 속도·거리·기어·rpm·입력)가 실제 시간 열을 빼고 전 행 동일. 세 번 대조(1차 구현, 리뷰 반영 두 번). 0→100 km/h 9.32 s, 타력 0.05 g 그대로.
+  - 기본 전체 통과·기대 목록 일치(개수는 PROJECT_STATUS), 30·120 fps 주행 시험 통과.
+  - 새 시험 5개: 기본값 고정 / 적용 확인(Pawn·휠 CDO·변속 설정) / 검증 경계 / 임시 설정 파일 읽기 / 실제 Chaos 토크 그래프와 대조.
+  - 양성·음성 대조(새 프로세스, 격리 사본의 실제 `DefaultGame.ini`): 토크 400·뒷바퀴 반지름 36·커브 3키 → 적용되고 0→100 이 6.17 s. `EngineBrakeEffect=abc`, 오타 키, 배열에 글자 → 전체 기본값 + Error. 실행 인자 `-ini:Game:[…]:MaxTorque=400` 도 적용.
+- **리뷰에서 고친 것**: 1차 P1 3건(정수 변환 범위, 계산을 멈추게 하는 극단값, 잘못된 글자가 전체 복구를 우회) → 재심 P1(검증 표본이 Chaos 표본과 달라 토크 0 인 커브가 통과)·P2(가능한 변속 조합을 거부) → 2차 재심 APPROVE, P2 두 건 중 0 나눗셈은 반영.
+- **미검증·잔여**: 패키지된 게임과 `Saved/Config/<플랫폼>/Game.ini` 로 덮어쓰기(그 파일은 배열에 `+` 를 쓰지 않고 키를 반복), Windows. Shipping 빌드는 `-ini:` 실행 인자가 막혀 있다(엔진 제한). `DownshiftHeadroom` 이 아주 작으면 한 단씩 내려 변속이 사실상 일어나지 않는 조합이 검증을 통과한다(정지 시 1단 복귀는 동작). 적용 확인 시험은 CDO 값까지만 본다. 사람이 운전해 값을 조정한 적은 없다 — 이 작업은 값을 바꾸지 않았다.
+
 ## WD-005 · 실제 지도 시작 감시 · 2026-12-22
 
 CTO 세션 직접 구현(`6568adc`, 리뷰 반영 `3ad60aa`·`b3b19a4`), 브랜치 `review/WD-005`. 설계 협의 CONSULT-016, 코드 리뷰 CONSULT-017 (둘 다 GPT Astra 6.3).

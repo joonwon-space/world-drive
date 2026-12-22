@@ -26,6 +26,8 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-015 | 2026-12-22 | WD-013 Mac 패키징 점검 독립 리뷰 + 재심 — GPT Astra 6.3 (Codex) | P0: 사본 경로가 임의 폴더면 `rsync --delete`·`rm -rf` 로 데이터 손실 / 복사 뒤 심볼릭 링크. P1: 검사 오류를 통과로 봄, 예전 산출물, 실행 잠금 없음. → 반영. 패키지 게임을 샌드박스 밖에서 돌리는 것에 대한 지적 → 네트워크 권한 없는 앱 샌드박스로 재서명해 해결. "실행마다 새 사본" 권고는 비용 때문에 받지 않음(재심에서 자문 동의) | CODE_REVIEW |
 | CONSULT-016 | 2026-12-22 | WD-005 설계 협의 (연결 실패 시 대체, B 범주) — GPT Astra 6.3 (Codex) | 안 A(CesiumWorld 안 시작 감시) 수정 채택. 자문: 루트 도착만으로 끝내지 말고 첫 타일 표시까지 감시하라 → **CTO 기각**(오프라인 검증 불가, 오대체 위험), 잔여 위험으로 CR-24 유지. 실제 시간·일시정지 제외·별도 실패 종류는 채택. **DECIDED + VALIDATION_REQUIRED** | DEVELOPMENT_RESULTS WD-005 |
 | CONSULT-017 | 2026-12-22 | WD-005 독립 코드 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 일시정지 시간 합산 / 감시가 Cesium 보다 먼저 틱) → 반영 → 재심 APPROVE(WD-005 한정). 기본 꺼짐·CR-24 유지에 동의 | CODE_REVIEW |
+| CONSULT-018 | 2026-12-22 | WD-015 설계 협의 (차량 값 데이터화, B 범주) — GPT Astra 6.3 (Codex) | 안 B(Config UObject) 조건부 권고. CTO 초안에서 바꾼 것: 개별 항목 복구 → **전체 기본값 복구**, "PhysicsBaseline 통과" → **변경 전후 CSV 직접 비교**, 휠 값은 CDO 생성자에서. 전부 채택 | DEVELOPMENT_RESULTS WD-015 |
+| CONSULT-019 | 2026-12-22 | WD-015 독립 코드 리뷰 + 재심 2회 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: Chaos 정수 변환 범위 / 계산을 멈추는 극단값 / 잘못된 글자가 전체 복구 우회) → 재심 CHANGES_REQUESTED(P1: 검증 표본이 Chaos 표본과 달라 토크 0 커브 통과) → 2차 재심 APPROVE. 패키지·Windows 검증은 부채로 합의 | CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 
