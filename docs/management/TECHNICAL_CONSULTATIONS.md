@@ -28,6 +28,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-017 | 2026-12-22 | WD-005 독립 코드 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 일시정지 시간 합산 / 감시가 Cesium 보다 먼저 틱) → 반영 → 재심 APPROVE(WD-005 한정). 기본 꺼짐·CR-24 유지에 동의 | CODE_REVIEW |
 | CONSULT-018 | 2026-12-22 | WD-015 설계 협의 (차량 값 데이터화, B 범주) — GPT Astra 6.3 (Codex) | 안 B(Config UObject) 조건부 권고. CTO 초안에서 바꾼 것: 개별 항목 복구 → **전체 기본값 복구**, "PhysicsBaseline 통과" → **변경 전후 CSV 직접 비교**, 휠 값은 CDO 생성자에서. 전부 채택 | DEVELOPMENT_RESULTS WD-015 |
 | CONSULT-019 | 2026-12-22 | WD-015 독립 코드 리뷰 + 재심 2회 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: Chaos 정수 변환 범위 / 계산을 멈추는 극단값 / 잘못된 글자가 전체 복구 우회) → 재심 CHANGES_REQUESTED(P1: 검증 표본이 Chaos 표본과 달라 토크 0 커브 통과) → 2차 재심 APPROVE. 패키지·Windows 검증은 부채로 합의 | CODE_REVIEW |
+| CONSULT-020 | 2026-12-22 | WD-016 독립 코드 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: URL 옵션 글자가 안내 문구로 노출) → 세 자리 상태 코드만 다시 써서 넣도록 수정 → 재심 APPROVE | CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 

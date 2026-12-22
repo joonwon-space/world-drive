@@ -106,7 +106,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
-- `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.
+- `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 이 체크아웃의 실행 파일을 쓰므로 코드를 바꿨으면 `mac-build.sh` 를 먼저 돌린다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.
 - 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게). 맵 옵션만으로는 부족하다 — **테스트 본문이 직접 요청을 만들 수 있으므로 테스트 내부까지 확인한다.** 네트워크를 쓰는 시험은 이름에 `WorldDrive` 를 넣지 않는다(UE 필터는 부분 문자열 일치, 예: `WDIntegration.*`) — 기본 실행에 섞이지 않게. 실행은 PO 승인 뒤 `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration`. 기본 실행은 격리 자동화(`-WDIsolatedAutomation`)라 자격 읽기·타일 요청이 막히고, 시도하면 `WD_MAP_SERVICE_ACCESS_VIOLATION` 표식으로 실패한다. `WDNegative.*` 는 일부러 실패하는 검증용 시험이다. `Automation RunAll` 은 쓰지 않는다(Cesium 플러그인 자체 테스트가 네트워크를 쓴다).
 
 ## 코드 구조 규칙

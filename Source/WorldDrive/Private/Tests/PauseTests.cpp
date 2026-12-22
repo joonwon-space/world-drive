@@ -296,4 +296,102 @@ bool FWorldDrivePauseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * 화면 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 열린 이유 같은 것을 로그가 아니라 화면에 띄운다.
+ *  - 띄우면 게임모드 → 컨트롤러 → HUD 로 전달되고, ScreenNoticeSeconds(월드 시간) 뒤 사라진다.
+ *  - 일시정지 중에는 시간이 흐르지 않아 사라지지 않는다. 다시 띄우면 시간을 다시 센다. 빈 문자열이면 바로 지운다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveScreenNoticeTest, "WorldDrive.Functional.ScreenNotice",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveScreenNoticeTest::RunTest(const FString& Parameters)
+{
+	// 문구 조합 (순수 함수)
+	const FString Fallback = WorldSourceSelection::DescribeFallbackReason(TEXT("401"), false);
+	TestTrue(TEXT("해당 없으면 안내 없음"), AWorldDriveGameMode::ComposeStartupNotice(FString(), false).IsEmpty());
+	TestEqual(TEXT("대체 사유만"), AWorldDriveGameMode::ComposeStartupNotice(Fallback, false), Fallback);
+	TestTrue(TEXT("차량 설정 거부만"), AWorldDriveGameMode::ComposeStartupNotice(FString(), true).StartsWith(TEXT("차량 설정 파일")));
+	const FString Both = AWorldDriveGameMode::ComposeStartupNotice(Fallback, true);
+	TestTrue(TEXT("둘 다: 두 줄"), Both.StartsWith(Fallback + TEXT("\n")) && Both.Contains(TEXT("차량 설정 파일")));
+	TestTrue(TEXT("시간 초과 문구는 HTTP 코드를 말하지 않는다"),
+		!WorldSourceSelection::DescribeFallbackReason(TEXT("0"), true).Contains(TEXT("HTTP")));
+
+	TSharedPtr<FPauseCtx> C = MakeShared<FPauseCtx>();
+	C->Drive = Setup(*this);
+	if (!C->Drive)
+	{
+		return false;
+	}
+	C->Gm = C->Car()->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (!TestTrue(TEXT("게임모드"), C->Gm.IsValid()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("오프라인으로 바로 시작한 실행에는 안내가 없다"), C->Gm->GetScreenNotice().IsEmpty());
+	auto Step = [this, C](TFunction<void()> Body)
+	{
+		return [this, C, Body]()
+		{
+			if (C->Alive(*this)) { Body(); }
+			return true;
+		};
+	};
+	auto ExpectOnScreen = [this, C](const TCHAR* What, const FString& Expected)
+	{
+		TestEqual(FString::Printf(TEXT("%s: 게임모드"), What), C->Gm->GetScreenNotice(), Expected);
+		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
+		{
+			TestEqual(FString::Printf(TEXT("%s: 화면 글자"), What), Hud->GetSystemNoticeText(), Expected);
+			TestEqual(FString::Printf(TEXT("%s: 상자 보임"), What), Hud->IsSystemNoticeVisible(), !Expected.IsEmpty());
+		}
+	};
+	const float Shown = static_cast<float>(AWorldDriveGameMode::ScreenNoticeSeconds);
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, Both]() { C->Gm->ShowScreenNotice(Both); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen, Both]() { ExpectOnScreen(TEXT("띄운 뒤 1초"), Both); })));
+	// 일시정지 중에는 시간이 흐르지 않는다: 실제로는 한참 지나도 남아 있어야 한다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C]() { TestTrue(TEXT("일시정지"), C->Pc()->SetGamePaused(true)); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(120));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Both]()
+	{
+		TestEqual(TEXT("일시정지 중에도 남아 있다"), C->Gm->GetScreenNotice(), Both);
+		C->Pc()->SetGamePaused(false);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(Shown - 3.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen, Both]() { ExpectOnScreen(TEXT("사라지기 2초 전"), Both); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(3.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen]() { ExpectOnScreen(TEXT("시간이 지난 뒤"), FString()); })));
+	// 떠 있는 동안 다른 안내로 바꾸면 시간을 그때부터 다시 센다: 처음 것의 만료 시점을 지나도 남고, 새 만료 뒤에 사라진다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, Both]() { C->Gm->ShowScreenNotice(Both); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(Shown - 2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, ExpectOnScreen, Both, Fallback]()
+	{
+		ExpectOnScreen(TEXT("바꾸기 직전"), Both);
+		C->Gm->ShowScreenNotice(Fallback);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(4.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen, Fallback]() { ExpectOnScreen(TEXT("처음 것의 만료 시점을 지난 뒤"), Fallback); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(Shown - 3.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen]() { ExpectOnScreen(TEXT("바꾼 것의 만료 뒤"), FString()); })));
+	// 빈 문자열이면 바로 지운다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, Fallback]() { C->Gm->ShowScreenNotice(Fallback); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([C, ExpectOnScreen, Fallback]()
+	{
+		ExpectOnScreen(TEXT("다시 띄움"), Fallback);
+		C->Gm->ShowScreenNotice(FString());
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([ExpectOnScreen]() { ExpectOnScreen(TEXT("지운 뒤"), FString()); })));
+	// 정리: 앞 단계가 어떻게 끝났든 일시정지와 안내를 남기지 않는다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
+	{
+		if (C->Drive.IsValid() && C->Drive->Controller.IsValid()) { C->Drive->Controller->SetGamePaused(false); }
+		if (C->Gm.IsValid()) { C->Gm->ShowScreenNotice(FString()); }
+		return true;
+	}));
+	return true;
+}
+
 #endif

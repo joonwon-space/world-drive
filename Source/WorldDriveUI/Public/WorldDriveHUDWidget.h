@@ -30,6 +30,8 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) FString RouteLine;
 	UPROPERTY(BlueprintReadOnly) FString RouteNotice;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> RouteArrivalLines;
+	/** 시스템 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 열린 이유 등. 위 가운데 묶음의 맨 아래. 비어 있으면 표시 안 함. */
+	UPROPERTY(BlueprintReadOnly) FString SystemNotice;
 };
 
 /**
@@ -56,6 +58,8 @@ public:
 	FString GetRouteText() const;
 	FString GetRouteNoticeText() const;
 	FString GetArrivalText() const;
+	FString GetSystemNoticeText() const;
+	bool IsSystemNoticeVisible() const;
 	bool IsArrivalPanelVisible() const;
 
 	/**
@@ -86,6 +90,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
 	UPROPERTY() TObjectPtr<UTextBlock> InfoText;
 	UPROPERTY() TObjectPtr<UTextBlock> WarningText;
+	UPROPERTY() TObjectPtr<UTextBlock> SystemNoticeText;
+	UPROPERTY() TObjectPtr<UWidget> SystemNoticeBox;
 	UPROPERTY() TObjectPtr<UTextBlock> AttributionText;
 	UPROPERTY() TObjectPtr<UTextBlock> RouteText;
 	UPROPERTY() TObjectPtr<UTextBlock> RouteNoticeText;

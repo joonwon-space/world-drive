@@ -31,6 +31,18 @@ public:
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+
+	/**
+	 * 화면 위쪽에 잠깐 보여 줄 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 다시 열린 이유, 차량 설정이 거부된 것 등
+	 * 로그를 보지 않는 사람도 알아야 하는 것. 보여 줄 것이 없거나 ScreenNoticeSeconds(월드 시간)가 지났으면 빈 문자열.
+	 */
+	FString GetScreenNotice() const;
+	/** 안내를 (다시) 띄운다. 빈 문자열이면 지운다. 시간은 지금부터 다시 센다. */
+	void ShowScreenNotice(const FString& Text);
+	/** 시작할 때 띄울 안내를 만든다. 둘 다 해당 없으면 빈 문자열. 순수 함수. */
+	static FString ComposeStartupNotice(const FString& FallbackReason, bool bVehicleTuningRejected);
+	/** 안내가 떠 있는 시간 (초, 월드 시간 — 일시정지 중에는 흐르지 않는다). */
+	static constexpr double ScreenNoticeSeconds = 15.0;
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
 
 	/**
@@ -106,6 +118,10 @@ private:
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
+	/** 이 월드가 실제 지도 실패로 다시 열린 것이면 그 이유 (InitGame 에서 채운다). */
+	FString StartupFallbackReason;
+	FString ScreenNotice;
+	double ScreenNoticeStartWorldTime = 0.0;
 	FOffRoadRecovery OffRoadRecovery;
 	TWeakObjectPtr<AWorldDriveVehiclePawn> TrackedVehicle;
 	uint64 LastRecoveryFrame = 0;

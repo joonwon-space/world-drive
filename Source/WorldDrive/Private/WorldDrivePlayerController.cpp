@@ -156,6 +156,7 @@ void AWorldDrivePlayerController::UpdateHUD()
 	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
 	{
 		Data.DataAttribution = Gm->GetDataAttribution();
+		Data.SystemNotice = Gm->GetScreenNotice();
 		FDriveRouteHudText Route = DriveRouteText::Describe(Gm->GetDriveRoute(), GetWorld()->GetTimeSeconds());
 		Data.RouteLine = MoveTemp(Route.Line);
 		Data.RouteNotice = MoveTemp(Route.Notice);
