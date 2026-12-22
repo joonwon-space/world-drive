@@ -28,7 +28,7 @@
 
 ```bash
 ./Scripts/import-engine-vehicle.sh   # 최초 1회: 엔진 템플릿 차량 에셋 복사 (저장소에 없음)
-./Scripts/install-cesium.sh          # 최초 1회(선택): Cesium for Unreal v2.32.0 (약 1.2 GB 다운로드, 엔진 폴더에 설치)
+./Scripts/install-cesium.sh          # 최초 1회(필수 — 없으면 빌드 실패): Cesium for Unreal v2.32.0 (약 1.2 GB 다운로드, 엔진 폴더에 설치)
 ./Scripts/mac-build.sh               # 에디터 타깃 컴파일
 ./Scripts/mac-test.sh                # 자동화 테스트 (헤드리스, 실제 맵 주행 포함)
 ./Scripts/mac-capture.sh             # 렌더링 스크린샷 (Saved/Screenshots/WorldDrive)

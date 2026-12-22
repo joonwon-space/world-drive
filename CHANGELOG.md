@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 수정 — WD-023 패키지된 게임의 Cesium (2026-12-23, `a87b1fc`)
+- 패키지된 Development 게임에서 Cesium 플러그인이 꺼져 실제 지도가 시작될 수 없던 것. Cesium for Unreal 은 이제 **필수 플러그인**이다(없으면 빌드 실패)
+- 새 시험 `WorldDrive.World.Cesium.PluginRegistration`: 실행 중인 게임에서 플러그인이 실제로 켜졌는지 확인 (패키지 테스트에 포함)
+
 ### 추가 — WD-022 Windows 화면 캡처 (2026-12-22)
 - `Scripts\win-capture.bat`: 창 없이 GPU 로 그려 테스트 트랙 스크린샷 6장을 남긴다 (SSH 세션에서도 동작). RX 590 에서 첫 렌더링 확인
 

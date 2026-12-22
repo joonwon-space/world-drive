@@ -16,7 +16,7 @@
 
 ```
 world-drive/
-├─ WorldDrive.uproject          모듈 8개, 플러그인 6개(Cesium 은 Optional)
+├─ WorldDrive.uproject          모듈 8개, 플러그인 6개(Cesium 은 필수 — WD-023)
 ├─ Source/
 │  ├─ WorldDriveCore/           입력 규약, 인터페이스 2개, 정규화 수학 (외부 의존 없음)
 │  ├─ WorldDriveInput/          키보드 입력 소스, Enhanced Input 액션(C++ 생성)

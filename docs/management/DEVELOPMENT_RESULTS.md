@@ -273,6 +273,23 @@ CTO 세션 직접 구현(`57a5cc5`), 브랜치 `review/WD-002`. 지시: [WD-002 
 - **반영 뒤에도 미검증**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 **실행해 본 적 없다** — 네트워크가 있어야 한다. 공백·괄호가 든 경로. bat 전체(Windows). bat 은 복원 때 원래 읽기 전용이 아니었어도 읽기 전용으로 둔다.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-002-판정--2026-12-22)).
 
+## WD-023 · 패키지된 게임에서 Cesium 플러그인이 꺼지던 것 · 2026-12-23
+
+CTO 세션 직접 구현(`201b713` 시험 → `a87b1fc` 수정), 브랜치 `review/WD-023`. 협의·리뷰 CONSULT-024.
+
+- **발견**: PO 가 Windows 패키지(Cesium 포함)를 처음 직접 실행한 로그(`Saved/Evidence/S-01-windows/20261222-233841/WorldDrive.log`)가 `월드 소스=OfflineTestTrack (Cesium for Unreal 플러그인이 없어 ...)`. 자동화는 항상 `?WorldSource=Offline` 을 강제하고 Cesium 클래스는 실행 파일에 링크돼 있어(지오레퍼런스 시험 통과) **72개가 통과하는 동안 제품의 실제 지도는 패키지에서 시작될 수 없는 상태였다.**
+- **원인** (엔진 소스·로그로 확인): 런처로 설치한 엔진의 Development 게임은 선택적(`"Optional": true`) 플러그인 참조를 엔진에 미리 컴파일된 허용 목록으로 걸러 낸다(`PluginManager.cpp` 2543~2548행, `Ignored optional reference to 'CesiumForUnreal' plugin; plugin was not built by target`). 에디터 실행은 타깃 영수증을 읽어 정상이라 드러나지 않았다. Shipping 은 이 검사가 없다(실행 미검증).
+- **수정**: `.uproject` 에서 `Optional` 제거(필수 플러그인), `WorldDriveWorld.Build.cs` 는 `CesiumRuntime` 무조건 의존·`WITH_CESIUM=1` 고정(자체 플러그인 탐색 제거), `win-first-run.bat` 은 Cesium 설치를 먼저 확인하고 건너뜀 허용을 켜지 않는다. **Cesium 없는 PC 에서는 이제 빌드되지 않는다**(WD-020 의 무설치 빌드는 당시 기록).
+- **새 시험** `WorldDrive.World.Cesium.PluginRegistration`: 플러그인 발견·켜짐·마운트·`CesiumRuntime` 모듈 로드·콘텐츠 경로, 제품과 같은 가용성 판정, 합성 자격으로 실제 지도를 고르는지, 자격이 없을 때 사유가 "플러그인 없음" 이 아닌지. 건너뛰지 않고 모듈을 스스로 올리지 않는다. 네트워크·타일셋 없음.
+- **검증** (증거 `Saved/Evidence/WD-023/`, PoC·진단 로그 `Saved/Evidence/CONSULT-024/`)
+  - 수정 전(`201b713`) Windows 패키지: 새 시험 **Fail**(켜짐·마운트·모듈·제품 판정), 나머지 Success — 같은 시험으로 결함을 재현.
+  - 수정 후(`a87b1fc`) Windows: 첫 실행 6단계 통과(에디터·게임 타깃은 "최신 상태" 판정 포함), 패키지 게임 전부 Success·허용 없이 PASS. 패키지를 **월드 소스 지정·플러그인 인자 없이** 띄우면(창 없는 렌더링·로그 인자는 줌) `Mounting Engine plugin CesiumForUnreal`, 사유는 "Cesium ion 토큰과 Google API 키가 모두 없어".
+  - 수정 후 Mac: 격리 전체 통과, `mac-package-check.sh` 패키지 게임 전부 Success(새 시험 포함). 개수는 PROJECT_STATUS.
+  - Windows 검증 체크아웃은 번들로 맞춘 것이라 문서 차이·맵 M 표시·미추적 `Content/CesiumSettings/` 가 있었다(깨끗한 클론 재현이 아니다).
+- **미검증**: 실제 지도 접속·표시(패키지에서 토큰으로 — PO 승인 필요), Mac 패키지의 수정 전 실패 재현, Shipping, Cesium 없는 PC 에서의 실패 안내, 에디터 GUI 로 열기.
+- **독립 리뷰** (GPT Astra 6.3): 협의에서 필수화(A) 권고 — CTO 판단과 같음, Target.cs 로 푸는 안(D)은 엔진 소스 근거로 기각. 코드 리뷰 **APPROVE**, P1 없음, P2 3건·P3 2건 → P3-02(콘솔 안내) 반영, 나머지는 TD-27.
+- **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-023-판정--2026-12-23)).
+
 ## WD-022 · Windows 에서 화면을 그려 캡처 · 2026-12-22
 
 CTO 세션 직접 수행(원격 SSH), 브랜치 `review/WD-022`. PO 질문 "화면까지 띄워서 테스트할 수는 없어?". 게임 코드 변경 없음(새 스크립트 `Scripts/win-capture.bat` 와 문서) — CTO 승인.

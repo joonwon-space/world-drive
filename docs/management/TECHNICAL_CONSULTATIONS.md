@@ -32,6 +32,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-021 | 2026-12-22 | WD-017 독립 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 패키징 점검 5단계가 시험 미완료를 통과로 봄) → 공용 판정 도구로 교체 → 재심 APPROVE | CODE_REVIEW |
 | CONSULT-022 | 2026-12-22 | WD-019 독립 코드 리뷰 + 재심 — GPT Astra 6.3 (Codex) | 1차 CHANGES_REQUESTED(P1: 쓰기 실패 뒤 널 참조 / 월드 재진입 시 기록 유실 / 바퀴 상태 배열 범위) → 반영 → 재심 APPROVE. 기록이 Google 타일 추출에 해당하지 않는다는 판단 | CODE_REVIEW |
 | CONSULT-023 | 2026-12-22 | WD-020 독립 코드 리뷰 + 재심 3회 — GPT Astra 6.3 (Codex). 증거 `Saved/Evidence/CONSULT-023/` | 1차 CHANGES_REQUESTED(P1: 단계 출력 병합 실패를 무시해도 PASS 가능) → 재심 CHANGES_REQUESTED(P1: 표식이 있어도 하위 배치 실행·병합을 보장 못 함) → 2차 재심 CHANGES_REQUESTED(P1: 사라진 보고서가 다시 만들어져 PASS 가능) → 3차 재심 **APPROVE**. 모두 반영. CTO 가 받아들인 것: 리디렉션 종료 코드를 믿지 않는 설계(실제 Windows 에서 확인됨), fast-math 게임 타깃에서의 무한대 시험 보강. 남긴 것 P2-06·P3-04 | DECIDED · CODE_REVIEW |
+| CONSULT-024 | 2026-12-23 | 패키지된 게임에서 Cesium 플러그인이 꺼지는 원인과 해법 + WD-023 코드 리뷰 — GPT Astra 6.3 (Codex). 증거 `Saved/Evidence/CONSULT-024/` | 협의: 원인 확인(installed 엔진의 미리 컴파일된 Projects 모듈 허용 목록 — Mac 링크 산출물로도 뒷받침), **A 필수화 권고**(CTO 초기 판단과 같음), D(Target.cs)는 UBT 가 거부하므로 기각, 패키지 등록 시험을 필수 조건으로. PoC 로 A 가 동작함을 먼저 확인. 리뷰: **APPROVE**, P2 3·P3 2 | DECIDED — Cesium 은 필수 플러그인 · CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 

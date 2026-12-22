@@ -65,6 +65,7 @@ dir /b "%ProgramFiles(x86)%\Windows Kits\10\Include" >> "%REPORT%" 2>&1
 if not exist "%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" goto :no_engine
 if exist "%CESIUM_UPLUGIN%" findstr /C:"VersionName" "%CESIUM_UPLUGIN%" >> "%REPORT%" 2>&1
 if not exist "%CESIUM_UPLUGIN%" goto :no_cesium
+echo Cesium for Unreal is not installed. Run Scripts\install-cesium.bat first (about 1.2 GB download), then run this again.
 
 set "STEP=2 Git LFS map"
 echo [2/6] Git LFS map check
