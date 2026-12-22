@@ -180,6 +180,18 @@ void UWorldDriveHUDWidget::BuildTree()
 	RouteText = MakeText(WidgetTree, 16);
 	RouteNoticeText = MakeText(WidgetTree, 20, FLinearColor(1.0f, 0.8f, 0.2f));
 	WarningText = MakeText(WidgetTree, 18, FLinearColor(1.0f, 0.35f, 0.3f));
+	// 시스템 안내는 문장이 길다: 화면 폭을 넘지 않게 줄을 바꾼다 (왼쪽 위 조작 안내·오른쪽 위 출처 표시 아래에서 시작하므로 겹치지 않는다).
+	// 밝은 하늘 위에서도 읽히게 어두운 상자에 넣는다 (2026-12-22 캡처: 배경 없는 주황 글자는 하늘에 묻혔다).
+	SystemNoticeText = MakeText(WidgetTree, 15, FLinearColor(1.0f, 0.85f, 0.55f));
+	SystemNoticeText->SetAutoWrapText(true);
+	SystemNoticeText->SetWrapTextAt(1100.0f);
+	SystemNoticeText->SetJustification(ETextJustify::Center);
+	UBorder* NoticeBox = WidgetTree->ConstructWidget<UBorder>();
+	NoticeBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f));
+	NoticeBox->SetPadding(FMargin(14.0f, 8.0f));
+	NoticeBox->SetContent(SystemNoticeText);
+	NoticeBox->SetVisibility(ESlateVisibility::Collapsed);
+	SystemNoticeBox = NoticeBox;
 	for (UTextBlock* Text : { RouteText.Get(), RouteNoticeText.Get(), WarningText.Get() })
 	{
 		Text->SetJustification(ETextJustify::Center);
@@ -187,6 +199,9 @@ void UWorldDriveHUDWidget::BuildTree()
 		TextSlot->SetHorizontalAlignment(HAlign_Center);
 		TextSlot->SetPadding(FMargin(0, 2));
 	}
+	UVerticalBoxSlot* NoticeSlot = TopCenter->AddChildToVerticalBox(NoticeBox);
+	NoticeSlot->SetHorizontalAlignment(HAlign_Center);
+	NoticeSlot->SetPadding(FMargin(0, 6));
 	UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopCenter);
 	TopSlot->SetAnchors(FAnchors(0.5f, 0.0f));
 	TopSlot->SetAlignment(FVector2D(0.5f, 0.0f));
@@ -252,6 +267,8 @@ void UWorldDriveHUDWidget::SplitArrivalLines(const TArray<FString>& Lines, FStri
 }
 
 FString UWorldDriveHUDWidget::GetRouteText() const { return RouteText ? RouteText->GetText().ToString() : FString(); }
+bool UWorldDriveHUDWidget::IsSystemNoticeVisible() const { return SystemNoticeBox && SystemNoticeBox->GetVisibility() != ESlateVisibility::Collapsed; }
+FString UWorldDriveHUDWidget::GetSystemNoticeText() const { return SystemNoticeText ? SystemNoticeText->GetText().ToString() : FString(); }
 FString UWorldDriveHUDWidget::GetRouteNoticeText() const { return RouteNoticeText ? RouteNoticeText->GetText().ToString() : FString(); }
 FString UWorldDriveHUDWidget::GetArrivalText() const
 {
@@ -315,6 +332,10 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	ArrivalTitleText->SetText(FText::FromString(ArrivalTitle));
 	ArrivalBodyText->SetText(FText::FromString(ArrivalBody));
 	ArrivalPanel->SetVisibility(Data.RouteArrivalLines.IsEmpty() || IsPauseMenuVisible() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+
+	SystemNoticeText->SetText(FText::FromString(Data.SystemNotice));
+	// 글자가 없으면 상자째 접는다.
+	SystemNoticeBox->SetVisibility(Data.SystemNotice.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 
 	WarningText->SetText(Data.bVehicleReady
 		? FText::GetEmpty()

@@ -37,7 +37,7 @@ else
   grep -a -q "오프라인 테스트 트랙으로 다시 엽니다" "$LOG" && fail "실행 중 오프라인으로 다시 열렸습니다."
 fi
 # 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
-if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause"; else NAMES="cesium_01_chase cesium_02_driver"; fi
+if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice"; else NAMES="cesium_01_chase cesium_02_driver"; fi
 COUNT=0
 for N in $NAMES; do
   [ -s "$RUN/$N.png" ] || fail "스크린샷이 없습니다: $N.png"

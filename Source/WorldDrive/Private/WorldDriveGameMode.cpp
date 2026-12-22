@@ -7,6 +7,7 @@
 #include "WorldDriveCore.h"
 #include "WorldDrivePlayerController.h"
 #include "WorldDriveVehiclePawn.h"
+#include "WorldDriveVehicleTuning.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
@@ -36,6 +37,7 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	{
 		const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
+		StartupFallbackReason = Decision.Reason;
 	}
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
@@ -77,6 +79,7 @@ void AWorldDriveGameMode::BeginPlay()
 	Super::BeginPlay();
 	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
+	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 
 	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
 	{
@@ -463,6 +466,40 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 FString AWorldDriveGameMode::GetDataAttribution() const
 {
 	return RoadSurface ? FRoadNetwork::ShortAttribution() : FString();
+}
+
+FString AWorldDriveGameMode::ComposeStartupNotice(const FString& FallbackReason, bool bVehicleTuningRejected)
+{
+	FString Notice = FallbackReason;
+	if (bVehicleTuningRejected)
+	{
+		if (!Notice.IsEmpty())
+		{
+			Notice += TEXT("\n");
+		}
+		Notice += TEXT("차량 설정 파일에 잘못된 값이 있어 기본값으로 달립니다. 로그의 \"차량 설정 오류\" 줄을 확인하세요.");
+	}
+	return Notice;
+}
+
+void AWorldDriveGameMode::ShowScreenNotice(const FString& Text)
+{
+	ScreenNotice = Text;
+	ScreenNoticeStartWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (!Text.IsEmpty())
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("화면 안내: %s"), *Text.Replace(TEXT("\n"), TEXT(" / ")));
+	}
+}
+
+FString AWorldDriveGameMode::GetScreenNotice() const
+{
+	if (ScreenNotice.IsEmpty() || !GetWorld())
+	{
+		return FString();
+	}
+	const double Elapsed = GetWorld()->GetTimeSeconds() - ScreenNoticeStartWorldTime;
+	return Elapsed < ScreenNoticeSeconds ? ScreenNotice : FString();
 }
 
 void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout)

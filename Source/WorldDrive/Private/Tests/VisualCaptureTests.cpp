@@ -365,7 +365,8 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FString Dir = ResolveCaptureDir();
-	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png") };
+	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png"),
+		Dir / TEXT("06_notice.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -492,6 +493,31 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		}
 		return true;
 	}));
+	// 시스템 안내 (WD-016): 가장 긴 경우(대체 사유 + 차량 설정 거부 두 문장)를 도착 화면과 함께 띄워 겹치는지 본다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Gm, bFailed]()
+	{
+		if (!*bFailed && Gm.IsValid())
+		{
+			Gm->ShowScreenNotice(AWorldDriveGameMode::ComposeStartupNotice(WorldSourceSelection::DescribeFallbackReason(TEXT("401"), false), true));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Dir, bFailed, Fail]()
+	{
+		if (!*bFailed)
+		{
+			const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+			if (!Hud || !Hud->GetSystemNoticeText().Contains(TEXT("HTTP 401")) || !Hud->GetSystemNoticeText().Contains(TEXT("차량 설정")))
+			{
+				return Fail(TEXT("시스템 안내 캡처: 화면에 안내 문구가 들어가지 않았습니다."));
+			}
+			FScreenshotRequest::RequestScreenshot(Dir / TEXT("06_notice.png"), true, false);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 시스템 안내"));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
 	// 다음 시험이 일시정지·도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm]()
@@ -501,6 +527,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 			C->Controller->SetGamePaused(false);
 		}
 		C->Keys.ReleaseAll();
+		if (Gm.IsValid()) { Gm->ShowScreenNotice(FString()); }
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;
 	}));

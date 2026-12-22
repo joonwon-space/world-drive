@@ -15,6 +15,7 @@ WorldDrive.Functional.Road.OffRoadRecovery
 WorldDrive.Functional.Route.DriveToDestination
 WorldDrive.Functional.Route.LateralAndRecovery
 WorldDrive.Functional.Route.RealRoadRoute
+WorldDrive.Functional.ScreenNotice
 WorldDrive.Functional.TestTrack.AccelerateAndBrake
 WorldDrive.Functional.TestTrack.DriveOverRamp
 WorldDrive.Functional.TestTrack.HandbrakeSlowsVehicle
