@@ -2,15 +2,56 @@
 
 ## 지금 상태 (세션 시작 때 이것만 먼저 읽는다) — 2026-12-22 갱신
 
-- **역할·운영**: CTO = Fable 5.2, 자율 개발(`CLAUDE.md` "역할과 운영 체계"). 자문 = Codex `gpt-6.3-astra`(읽기 전용). 기획 = Game Director(Agent, 모델 fable).
-- **Git**: `main` = `origin/main`, 마지막 병합 WD-007 (`32e9588`). 진행 중인 브랜치·미커밋 변경 없음(세션 종료 시점 기준 — 시작할 때 `git status` 로 확인).
-- **끝난 지시서**: WD-001(지도 접근 격리), WD-006(스로틀 연동 변속), WD-007(차량 소리). 모두 GPT Astra 6.3 독립 리뷰 통과.
-- **다음 실행**: **WD-009 도로 이탈 자동 복귀**(P1, 타일 없이 검증 가능) → WD-008 드라이브 루트 → 카메라 최소 개선 → WD-004 Windows 준비. 순서 근거: Game Director 기획 검토(2026-12-22).
-- **차단(BLOCKED, PO 필요)**: S-01 직접 주행(조작감·감속·변속·화면 평가 + **소리 청취** — 출력은 0.25배로 낮춰 둠), 시작 차로 보정 확정(중심선 가정에 따라 최대 2 m 차이 — 주행에서 화면 확인 뒤), Windows PC·G29(S-02, M-02), 실제 네트워크 통합 시험(외부 사용 승인).
-- **검증 방법**: 격리 사본에서 `sandbox-exec` 로 외부를 막고 `mac-build.sh` + `mac-test.sh` (스크립트 예: `Saved/Evidence/WD-001/r3b/wd001-r3b-verify.sh`). 프레임률 점검은 `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30"` / `120`. 공유 체크아웃에서는 빌드만.
-- **필수 테스트**: 기본 전체(개수는 `PROJECT_STATUS.md`), 차량 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 ≤ 9.45 s, 타력 0.02~0.08 g).
-- **알려진 한계**: 키보드 정속 시 2↔3단 왕복(KI-16), 연결 실패 시 테스트 트랙 대체 없음(KI-15/CR-24), 30 fps 에서 키 입력 한 프레임 지연.
+**새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
+### 1. 상태
+- **Git**: `main` = `origin/main`. 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
+- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성).
+- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 47개 Success).
+- **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
+
+### 2. 다음 실행 — WD-009 도로 이탈 자동 복귀 (P1)
+- **왜**: 실제 지도에서 도로(Ocean Ave + 교차 도로 150 m) 밖으로 나가면 충돌이 없어 떨어진다. 60 m 아래 안전 바닥은 1.2 × 1.2 km 뿐이라 그 밖에서는 끝없이 떨어지고, 지금은 R 키를 눌러야만 돌아온다. Game Director 3순위("실수해도 흐름이 끊기지 않게"), 리뷰 지적 CR-03.
+- **범위** (타일·네트워크 없이 검증 가능한 부분만):
+  1. 차량이 도로면보다 일정 높이 이상 아래로 떨어지면(또는 월드 아래로 계속 낙하하면) 자동으로 가장 가까운 도로의 차로로 복귀. 마지막으로 도로 위에 있던 위치·방향을 기억해 그쪽을 우선.
+  2. 복귀 지점은 바퀴가 지지되는 안쪽이어야 한다 (도로 끝단·모서리에 놓아 다시 떨어지지 않게). 반복 낙하 방지.
+  3. R 키 수동 리셋은 그대로. 정상 주행 중 경사·작은 점프에서 잘못 복귀하지 않을 것.
+- **관련 코드**: `Source/WorldDrive/Private/WorldDriveGameMode.cpp`(StartCesiumWorld, FindRoadResetTransform), `WorldDrivePlayerController.cpp`(OnResetVehicle), `Source/WorldDriveRoad/Private/RoadSurfaceActor.cpp`(FindRightLaneResetPoint — 낙하 높이까지 포함한 3D 거리로 찾는 문제), `Source/WorldDrive/Private/TestTrackActor.cpp`(UseAsSafetyFloor), 기존 테스트 `Source/WorldDrive/Private/Tests/RoadDrivingTests.cpp`.
+- **하지 않는 것**: 시작 차로 위치 보정(아래 4번 — PO 주행 뒤), 화면 페이드 연출(나중), 도로 데이터·충돌 폭 변경.
+- **절차**: 설계가 도로·복구 알고리즘 변경이므로 구현 전에 GPT Astra 6.3 협의 1회(압축 형식) → `review/WD-009` 브랜치 → 구현 → 격리 검증 → 독립 리뷰 → 승인 → main 병합·푸시 → 문서(지시서 표·결과·판정·TASKS·CHANGELOG·이 절).
+- **완료 기준**: 자동 테스트로 — 도로 밖으로 강제 이동시키면 2초(월드) 안에 도로 위·정지·방향 정렬, 원점에서 먼 구간(안전 바닥 밖)에서도 복귀, 끝단에서 복귀 뒤 3초 동안 재낙하 없음, 정상 경사·점프(테스트 트랙 경사로)에서 오복귀 없음. 30·120 fps 주행 테스트 통과.
+
+### 3. 그 다음 (Game Director 기획 검토 2026-12-22 순서)
+WD-008 목적지 한 곳까지의 드라이브 루트(체크포인트 5~6개, 남은 거리, 도착 시간. 미니맵·경로선은 만들지 않는다 — 도로 데이터를 지도로 그리지 않는 규칙) → 주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → ESC 일시정지와 조작 안내 한 화면 → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) → WD-002 캡처·맵 도구.
+만들지 않기로 한 것: 교통 AI, 지도 확장·미니맵·내비, 에셋 없는 운전석 실내, 장치 없는 G29·FFB 세부 구현.
+
+### 4. 차단 (PO 필요 — 이 항목들만 멈춰 두고 나머지는 계속)
+- **S-01 직접 주행·청취**: 조작감, 감속(엔진 브레이크 0.03), 변속, 소리(출력 0.25배로 낮춰 둠 — 귀로 맞추지 않은 값), 실제 지도 화면 수용 여부.
+- **시작 차로 보정**: 원인은 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없다는 것. 중심선 가정에 따라 오프셋이 +7.0 / +6.6 / +5.85 / +4.95 m 로 갈리고 OSM 만으로는 확정 불가(CONSULT-002). Google 화면을 보고 숫자를 맞추지 않는다. PO 주행에서 화면을 본 뒤 확정.
+- **Windows PC·G29**: S-02 첫 빌드, S-04 성능 측정, M-02 G29 백엔드.
+- **실제 네트워크 통합 시험**: `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration` (외부 사용 승인 필요).
+
+### 5. 일하는 방법 (이번 세션에서 검증된 것)
+- **검증**: `./Scripts/mac-isolated-test.sh [필터]` — 작업 트리를 임시 사본에 복사하고 외부 통신을 막은 채 빌드 + 테스트(3~4분). 공유 체크아웃에서는 `./Scripts/mac-build.sh` 만 돌리고 `mac-test.sh`·캡처·맵 생성 스크립트는 직접 돌리지 않는다. 프레임률 점검: `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack` (120 도).
+- **필수 테스트**: 기본 전체, 차량·주행 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 km/h ≤ 9.45 s, 타력 0.02~0.08 g).
+- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-008**.
+- **독립 리뷰**: CTO 세션이나 서브에이전트가 구현한 게임 코드 변경은 승인 전에 GPT Astra 6.3 리뷰. 이번 세션에서 리뷰가 실제 결함을 매번 찾았다(격리 우회, 공중 1단 강제 등) — 생략하지 않는다. 지적 중 싸고 실질적인 것은 고치고, 실제 네트워크·하드웨어가 있어야 하는 것은 부채로 적는다.
+- **서브에이전트**: Agent 도구. 기획은 `model: fable`(Game Director), 구현·조사는 기본 모델. 지시에는 작업 ID·목표·관련 파일·변경 범위·완료 기준·반환 형식(300 토큰 안팎)만 넣는다. 보고는 저장소와 대조한 뒤 쓴다. 독립된 구현은 맡기고 CTO 는 검증·리뷰·통합을 한다(WD-007 이 이 방식).
+- **Git**: `review/<작업 ID>` 브랜치 → 구현 커밋 / 문서 커밋 분리 → 승인 뒤 `git merge --no-ff` 로 main → `git push origin main`. 강제 푸시 금지. 커밋 메시지 끝: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (세션이 안내하는 이름을 따른다).
+- **문서**: 작업마다 `DEVELOPMENT_ORDERS.md` 표의 상태, `DEVELOPMENT_RESULTS.md` 에 짧은 결과, `CODE_REVIEW.md` 에 판정, `TASKS.md`, `CHANGELOG.md`, 수치는 `PROJECT_STATUS.md` 0장, 그리고 이 절. 그 밖의 문서는 내용이 바뀔 때만.
+
+### 6. 함정 (이번 세션에서 겪은 것)
+- UE 자동화 필터는 부분 문자열 일치 — 기본 실행에서 뺄 시험은 이름에 `WorldDrive` 를 넣지 않는다 (`WDIntegration.*` 외부 요청, `WDNegative.*` 일부러 실패, `WDAudioProbe.*` 오디오 장치 필요).
+- `AddExpectedMessage` 의 패턴은 정규식 — 괄호를 넣으면 일치하지 않는다.
+- 접지·기어·rpm 은 물리 스레드 출력이라 한두 프레임 늦다. 순간이동 직후의 접지 값을 믿지 않는다.
+- Chaos 는 스로틀을 제곱해서 쓴다(페달 0.6 = 토크 36%). 수동 변속 모드에서 변속 중 현재 단은 0 이고, 목표 단을 다시 보내면 변속 시간이 처음부터 다시 간다.
+- 키 입력 주입은 다음 프레임에 반영된다(30 fps 에서 눈에 띈다).
+- 임시 폴더 경로가 심볼릭 링크(`/var/…`)면 UE 빌드가 PCH 를 찾지 못한다 — 실제 경로(`pwd -P`)를 쓴다.
+- `sandbox-exec` 의 외부 차단은 이 Mac 의 LAN 주소까지 막지는 않는다. 차단 근거는 "Operation not permitted" 로그.
+- 오디오는 `-nosound` 에서 아예 돌지 않는다. 소리를 내지 않고 재생 경로를 보려면 `-muteaudio`.
+
+### 7. 알려진 한계 (고치지 않고 둔 것)
+키보드 정속 시 2↔3단 왕복(KI-16) · 0→100 km/h 가 변속 변경으로 9.15 → 9.32 s · 연결 실패 시 테스트 트랙 대체 없음(KI-15/CR-24) · 소리 음색·음량 미확정 · 캡처·맵 생성 스크립트가 기존 결과를 먼저 지움(CR-01, 실행 보류 중).
 
 > **2026-12-22 CTO 이관.** CTO 는 Fable 5.2(Claude Code 세션)다. Codex(GPT Astra 6.3)는 독립 기술 자문이다. 아래 "CTO 이관 인수 결과" 가 최신이며, 그 뒤의 절은 Codex 가 CTO 였을 때의 기록이다(보존).
 

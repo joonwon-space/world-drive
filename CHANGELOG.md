@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 추가 — 격리 검증 스크립트 (2026-12-22)
+- `Scripts/mac-isolated-test.sh`: 작업 트리를 임시 사본에 복사해 외부 통신을 막고 빌드 + 자동화 테스트. `Scripts/Dev/nonet.sb` (sandbox-exec 프로파일)
+
 ### 운영 — CTO 업무 이관 (2026-12-22, 게임 코드 변경 없음)
 - CTO 가 Codex GPT 에서 Fable 5.2 로 바뀜. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). `AGENTS.md`, `CLAUDE.md` "역할과 운영 체계" 개편
 - 직전 CTO 결정 D-01~D-08 과 리뷰 지적 CR-01~CR-24 재평가 (`DECISION_LOG.md` D-09~D-14, `CODE_REVIEW.md` 재평가 표)

@@ -56,7 +56,7 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 - 같은 체크아웃을 다른 세션(Codex 창구 등)이 쓰고 있는지 확인한 뒤 브랜치를 바꾼다.
 
 ### 검증 환경
-- 공유 체크아웃의 로그·캡처·맵을 덮어쓰지 않는다. `mac-test.sh` 는 `Saved/Logs/automation.log` 를 덮어쓰므로 지시서 검증은 **격리 사본**(작업 트리 복사, 실제 `Secrets.ini`·환경변수·캐시 제외)에서 한다.
+- 공유 체크아웃의 로그·캡처·맵을 덮어쓰지 않는다. `mac-test.sh` 는 `Saved/Logs/automation.log` 를 덮어쓰므로 검증은 **격리 사본**에서 한다: `./Scripts/mac-isolated-test.sh [필터]` (작업 트리 복사, 실제 `Secrets.ini`·환경변수·캐시 제외, 외부 통신 차단, 빌드 + 테스트).
 - 외부 통신 차단을 확인할 때 **외부 도메인에 접속해 보지 않는다** (2026-12-22 실수 기록: `DEVELOPMENT_RESULTS.md` WD-001). 로컬 정책 확인으로 한다.
 - `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 기존 결과를 먼저 지운다(CR-01). 고쳐질 때까지 공유 체크아웃에서 실행하지 않는다 — 아래 "빌드와 테스트" 의 캡처 규칙보다 이 보류가 우선한다.
 
