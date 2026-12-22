@@ -34,13 +34,14 @@ struct WORLDDRIVEVEHICLE_API FWorldDriveVehicleTuningValues
 	float FinalRatio = 2.81f;
 	/** Chaos 의 ChangeUpRPM 이자 끝까지 밟았을 때의 업시프트 rpm (한 값을 같이 쓴다). */
 	float ChangeUpRPM = 6000.0f;
+	/** Chaos 자동변속용 값. 지금은 자동변속을 꺼 두어(ShiftScheduler 가 맡는다) 주행에 영향이 없다. */
 	float ChangeDownRPM = 2000.0f;
 	float GearChangeTime = 0.2f;
 	float TransmissionEfficiency = 0.9f;
 	TArray<float> ForwardGearRatios = { 4.25f, 2.52f, 1.66f, 1.22f, 1.0f };
 	TArray<float> ReverseGearRatios = { 4.04f };
 
-	// 조향
+	// 조향. AngleRatio 는 지금 쓰는 Ackermann 방식에서는 쓰이지 않는다(값만 넘긴다).
 	float SteeringAngleRatio = 0.7f;
 
 	// 앞바퀴
@@ -79,9 +80,16 @@ struct WORLDDRIVEVEHICLE_API FWorldDriveVehicleTuningValues
 
 	/**
 	 * 값이 쓸 수 있는지 본다. 문제마다 OutErrors 에 한 줄씩 넣는다. 문제가 없으면 true.
-	 * (유한한 수, 양수여야 하는 것, 토크 커브 rpm 오름차순, 기어비, 변속 rpm 의 앞뒤 관계 등)
+	 * 항목별 허용 범위(승용차 한 대를 조정하는 폭), Chaos 가 정수로 쓰는 항목은 정수, 토크 커브 rpm 오름차순과
+	 * 실사용 구간의 토크 > 0, 기어비 내림차순, 변속이 실제로 일어날 수 있는 조합인지.
 	 */
 	bool Validate(TArray<FString>& OutErrors) const;
+
+	/**
+	 * 설정 파일 섹션의 "키=값" 줄을 글자 그대로 본다: 모르는 키(오타), 숫자가 아닌 값, 꼴이 틀린 커브 키.
+	 * UE 의 프로퍼티 읽기는 이런 것을 0 이나 앞부분 숫자로 받아들이므로 Validate 만으로는 못 거른다.
+	 */
+	static bool ValidateConfigText(const TArray<FString>& KeyValueLines, TArray<FString>& OutErrors);
 
 	/** 모든 값을 적은 문자열. 로그와 "기본값과 같은지" 비교에 쓴다. */
 	FString ToString() const;

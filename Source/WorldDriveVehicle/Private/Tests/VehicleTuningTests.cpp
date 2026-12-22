@@ -6,7 +6,9 @@
 #include "Misc/AutomationTest.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -187,8 +189,8 @@ bool FVehicleTuningValidationTest::RunTest(const FString&)
 		TestEqual(FString::Printf(TEXT("%s: 오류 없음"), What), Errors.Num(), 0);
 		TestTrue(FString::Printf(TEXT("%s: 그대로 쓴다"), What), Out.ToString() == V.ToString());
 	};
-	const float Inf = TNumericLimits<float>::Max() * 2.0f;
-	const float NaN = FMath::Sqrt(-1.0f);
+	const float Inf = std::numeric_limits<float>::infinity();
+	const float NaN = std::numeric_limits<float>::quiet_NaN();
 
 	ExpectAccepted(TEXT("기본값"), [](FValues&) {});
 	ExpectAccepted(TEXT("토크만 변경"), [](FValues& V) { V.MaxTorque = 320.0f; });
@@ -225,6 +227,67 @@ bool FVehicleTuningValidationTest::RunTest(const FString&)
 	ExpectRejected(TEXT("변속 간격 음수"), [](FValues& V) { V.MinShiftIntervalSeconds = -1.0f; });
 	ExpectRejected(TEXT("과회전 한계가 MaxRPM 초과"), [](FValues& V) { V.MaxRpmAfterDownshift = 9000.0f; });
 	ExpectRejected(TEXT("킥다운 시간 음수"), [](FValues& V) { V.KickdownHoldSeconds = -0.1f; });
+
+	// Chaos 가 정수로 바꿔 쓰는 항목 (MaxRPM·EngineIdleRPM 은 uint16, 조향각은 int) — CONSULT-019 P1-1
+	ExpectAccepted(TEXT("MaxRPM 20000"), [](FValues& V) { V.MaxRPM = 20000.0f; });
+	ExpectRejected(TEXT("MaxRPM 65535"), [](FValues& V) { V.MaxRPM = 65535.0f; });
+	ExpectRejected(TEXT("MaxRPM 65536"), [](FValues& V) { V.MaxRPM = 65536.0f; });
+	ExpectRejected(TEXT("MaxRPM 70000"), [](FValues& V) { V.MaxRPM = 70000.0f; });
+	ExpectRejected(TEXT("MaxRPM 소수"), [](FValues& V) { V.MaxRPM = 7000.5f; });
+	ExpectRejected(TEXT("공회전 0.5"), [](FValues& V) { V.EngineIdleRPM = 0.5f; });
+	ExpectRejected(TEXT("공회전 소수"), [](FValues& V) { V.EngineIdleRPM = 900.5f; });
+	ExpectRejected(TEXT("조향각 0.5"), [](FValues& V) { V.FrontMaxSteerAngle = 0.5f; });
+	ExpectRejected(TEXT("조향각 소수"), [](FValues& V) { V.FrontMaxSteerAngle = 35.5f; });
+	ExpectAccepted(TEXT("조향각 35"), [](FValues& V) { V.FrontMaxSteerAngle = 35.0f; });
+	ExpectAccepted(TEXT("ChangeDownRPM 0 (자동변속이 꺼져 있어 쓰이지 않는다)"), [](FValues& V) { V.ChangeDownRPM = 0.0f; });
+
+	// 유한한 양수지만 계산을 넘치게·멈추게 하는 값 — P1-2
+	ExpectRejected(TEXT("변속 시간이 float 로 줄지 않는 크기"), [](FValues& V) { V.GearChangeTime = 100000000.0f; });
+	ExpectRejected(TEXT("아주 작은 바퀴"), [](FValues& V) { V.RearWheelRadius = 1.0e-20f; });
+	ExpectRejected(TEXT("아주 작은 엔진 관성"), [](FValues& V) { V.EngineRevUpMOI = 1.0e-30f; });
+	ExpectRejected(TEXT("아주 큰 토크"), [](FValues& V) { V.MaxTorque = 1.0e30f; });
+	ExpectRejected(TEXT("아주 큰 기어비"), [](FValues& V) { V.ForwardGearRatios = { 1.0e20f, 1.0f }; });
+	ExpectRejected(TEXT("아주 큰 질량"), [](FValues& V) { V.Mass = 1.0e12f; });
+
+	// 원본 키에는 양수가 있어도 실제 쓰는 구간의 토크가 0 인 커브 — P2-1
+	ExpectRejected(TEXT("좁은 봉우리뿐인 커브"), [](FValues& V)
+	{
+		V.TorqueCurve = { FVector2D(0.0, 0.0), FVector2D(100.0, 1.0), FVector2D(200.0, 0.0), FVector2D(7000.0, 0.0) };
+	});
+	ExpectRejected(TEXT("공회전에서 토크 0"), [](FValues& V) { V.TorqueCurve = { FVector2D(0.0, 0.0), FVector2D(900.0, 0.0), FVector2D(7000.0, 1.0) }; });
+
+	// 값 하나하나는 맞지만 변속이 영영 일어나지 않는 조합 — P2-2
+	ExpectRejected(TEXT("올려 변속 불가"), [](FValues& V) { V.MinRpmAfterUpshift = 5000.0f; });
+	ExpectRejected(TEXT("내려 변속 불가(과회전 한계)"), [](FValues& V) { V.MaxRpmAfterDownshift = 1500.0f; });
+	ExpectRejected(TEXT("내려 변속 불가(여유 계수)"), [](FValues& V) { V.DownshiftHeadroom = 0.5f; });
+
+	// 설정 파일의 글자 — P1-3. UE 는 "abc" 를 0 으로 읽으므로 값 검증만으로는 못 거른다.
+	auto TextOk = [&](const TCHAR* What, std::initializer_list<const TCHAR*> Lines)
+	{
+		TArray<FString> In, Errors;
+		for (const TCHAR* L : Lines) { In.Add(L); }
+		TestTrue(FString::Printf(TEXT("글자 검증 통과: %s"), What), FValues::ValidateConfigText(In, Errors) && Errors.IsEmpty());
+	};
+	auto TextBad = [&](const TCHAR* What, std::initializer_list<const TCHAR*> Lines)
+	{
+		TArray<FString> In, Errors;
+		for (const TCHAR* L : Lines) { In.Add(L); }
+		TestTrue(FString::Printf(TEXT("글자 검증 거부: %s"), What), !FValues::ValidateConfigText(In, Errors) && Errors.Num() == 1);
+	};
+	TextOk(TEXT("빈 섹션"), {});
+	TextOk(TEXT("정상"), { TEXT("MaxTorque=400"), TEXT("EngineBrakeEffect=0"), TEXT("Mass= 1500.5 "), TEXT("DragCoefficient=.31"),
+		TEXT("ForwardGearRatios=4.25"), TEXT("ReverseGearRatios=4.04"), TEXT("TorqueCurve=(X=0,Y=0.55)"), TEXT("TorqueCurve=( x=4000 , y=1 )") });
+	TextBad(TEXT("숫자가 아닌 값(0 을 허용하는 항목)"), { TEXT("MaxTorque=400"), TEXT("EngineBrakeEffect=abc") });
+	TextBad(TEXT("숫자 뒤 글자"), { TEXT("MaxTorque=400x") });
+	TextBad(TEXT("빈 값"), { TEXT("MaxTorque=") });
+	TextBad(TEXT("부호만"), { TEXT("MaxTorque=-") });
+	TextBad(TEXT("쉼표 소수점"), { TEXT("FinalRatio=2,81") });
+	TextBad(TEXT("배열 원소"), { TEXT("ForwardGearRatios=4.25"), TEXT("ForwardGearRatios=two") });
+	TextBad(TEXT("커브 Y 누락"), { TEXT("TorqueCurve=(X=4000)") });
+	TextBad(TEXT("커브 X 누락"), { TEXT("TorqueCurve=(Y=1.0)") });
+	TextBad(TEXT("커브 괄호 없음"), { TEXT("TorqueCurve=X=0,Y=1") });
+	TextBad(TEXT("커브 값이 글자"), { TEXT("TorqueCurve=(X=0,Y=high)") });
+	TextBad(TEXT("모르는 항목(오타)"), { TEXT("MaxTorqe=400") });
 	return true;
 }
 
@@ -236,14 +299,20 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FVehicleTuningConfigFileTest, "WorldDrive.Vehic
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
 bool FVehicleTuningConfigFileTest::RunTest(const FString&)
 {
-	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation/WDVehicleTuningTest.ini"));
+	const FString Path = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation")
+		/ FString::Printf(TEXT("WDVehicleTuningTest-%s.ini"), *FGuid::NewGuid().ToString(EGuidFormats::Digits)));
+	ON_SCOPE_EXIT
+	{
+		GConfig->UnloadFile(Path);
+		IFileManager::Get().Delete(*Path, false, true, true);
+	};
 	const FString Text =
 		TEXT("[/Script/WorldDriveVehicle.WorldDriveVehicleTuning]\n")
 		TEXT("MaxTorque=320\n")
 		TEXT("EngineBrakeEffect=0.05\n")
 		TEXT("ForwardGearRatios=3.9\n")
-		TEXT("ForwardGearRatios=2.1\n")
-		TEXT("ForwardGearRatios=1.3\n")
+		TEXT("ForwardGearRatios=2.4\n")
+		TEXT("ForwardGearRatios=1.6\n")
 		TEXT("TorqueCurve=(X=0,Y=0.6)\n")
 		TEXT("TorqueCurve=(X=3500,Y=1.0)\n")
 		TEXT("TorqueCurve=(X=7000,Y=0.8)\n");
@@ -266,7 +335,7 @@ bool FVehicleTuningConfigFileTest::RunTest(const FString&)
 	TestEqual(TEXT("EngineBrakeEffect"), V.EngineBrakeEffect, 0.05f);
 	TestEqual(TEXT("적지 않은 Mass 는 그대로"), V.Mass, D.Mass);
 	TestTrue(TEXT("적지 않은 후진 기어비는 그대로"), V.ReverseGearRatios == D.ReverseGearRatios);
-	TestTrue(TEXT("전진 기어비는 적은 3개로 전체가 바뀐다"), V.ForwardGearRatios == TArray<float>({ 3.9f, 2.1f, 1.3f }));
+	TestTrue(TEXT("전진 기어비는 적은 3개로 전체가 바뀐다"), V.ForwardGearRatios == TArray<float>({ 3.9f, 2.4f, 1.6f }));
 	if (TestEqual(TEXT("토크 커브 키 3개"), V.TorqueCurve.Num(), 3))
 	{
 		TestEqual(TEXT("커브[1] rpm"), static_cast<float>(V.TorqueCurve[1].X), 3500.0f);
@@ -275,8 +344,11 @@ bool FVehicleTuningConfigFileTest::RunTest(const FString&)
 	TArray<FString> Errors;
 	TestTrue(TEXT("읽은 값은 유효하다"), V.Validate(Errors));
 
-	GConfig->UnloadFile(Path);
-	IFileManager::Get().Delete(*Path);
+	// 이 파일의 섹션을 글자 그대로도 본다 (실제 시작 경로가 하는 것과 같은 함수).
+	TArray<FString> Lines;
+	TestTrue(TEXT("섹션을 줄로 읽는다"), GConfig->GetSection(TEXT("/Script/WorldDriveVehicle.WorldDriveVehicleTuning"), Lines, Path));
+	TestEqual(TEXT("줄 수"), Lines.Num(), 8);
+	TestTrue(TEXT("글자 검증 통과"), FWorldDriveVehicleTuningValues::ValidateConfigText(Lines, Errors));
 	return true;
 }
 

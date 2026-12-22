@@ -1,5 +1,6 @@
 #include "WorldDriveVehicleTuning.h"
 #include "WorldDriveCore.h"
+#include "Misc/ConfigCacheIni.h"
 
 // 스칼라(float) 항목 전체. 값 구조체와 설정 클래스가 같은 이름을 쓴다 — 복사·출력·유한성 검사가 한 목록에서 나온다.
 #define WD_TUNING_SCALARS(X) \
@@ -47,77 +48,208 @@ FShiftSchedulerConfig FWorldDriveVehicleTuningValues::MakeShiftConfig() const
 	return Shift;
 }
 
+namespace
+{
+	/** 항목별 허용 범위. 승용차 한 대를 조정하는 데 필요한 폭만 연다 — 유한한 양수라도 Chaos 계산을 넘치게·멈추게 하는 값을 막는다. */
+	struct FScalarRange
+	{
+		const TCHAR* Name;
+		float Min;
+		float Max;
+		/** Chaos 가 정수로 바꿔 쓰는 항목(rpm 은 uint16/uint32, 조향각은 int): 소수는 받지 않는다. */
+		bool bWhole;
+	};
+	const FScalarRange ScalarRanges[] = {
+		{ TEXT("Mass"), 100.0f, 100000.0f, false },
+		{ TEXT("ChassisHeight"), 10.0f, 1000.0f, false },
+		{ TEXT("DragCoefficient"), 0.0f, 5.0f, false },
+		{ TEXT("MaxTorque"), 1.0f, 10000.0f, false },
+		{ TEXT("MaxRPM"), 1000.0f, 20000.0f, true },
+		{ TEXT("EngineIdleRPM"), 100.0f, 5000.0f, true },
+		{ TEXT("EngineBrakeEffect"), 0.0f, 10.0f, false },
+		{ TEXT("EngineRevUpMOI"), 0.1f, 1000.0f, false },
+		{ TEXT("EngineRevDownRate"), 1.0f, 100000.0f, false },
+		{ TEXT("FinalRatio"), 0.1f, 20.0f, false },
+		{ TEXT("ChangeUpRPM"), 500.0f, 20000.0f, true },
+		{ TEXT("ChangeDownRPM"), 0.0f, 20000.0f, true },
+		{ TEXT("GearChangeTime"), 0.0f, 5.0f, false },
+		{ TEXT("TransmissionEfficiency"), 0.1f, 1.0f, false },
+		{ TEXT("SteeringAngleRatio"), 0.01f, 10.0f, false },
+		{ TEXT("FrontMaxSteerAngle"), 1.0f, 89.0f, true },
+		{ TEXT("FrontWheelRadius"), 10.0f, 200.0f, false },
+		{ TEXT("FrontWheelWidth"), 5.0f, 200.0f, false },
+		{ TEXT("FrontFrictionForceMultiplier"), 0.1f, 20.0f, false },
+		{ TEXT("FrontMaxBrakeTorque"), 0.0f, 1000000.0f, false },
+		{ TEXT("FrontMaxHandBrakeTorque"), 0.0f, 1000000.0f, false },
+		{ TEXT("RearWheelRadius"), 10.0f, 200.0f, false },
+		{ TEXT("RearWheelWidth"), 5.0f, 200.0f, false },
+		{ TEXT("RearFrictionForceMultiplier"), 0.1f, 20.0f, false },
+		{ TEXT("RearSlipThreshold"), 0.0f, 100000.0f, false },
+		{ TEXT("RearSkidThreshold"), 0.0f, 100000.0f, false },
+		{ TEXT("RearMaxHandBrakeTorque"), 0.0f, 1000000.0f, false },
+		{ TEXT("UpshiftRpmLight"), 100.0f, 20000.0f, false },
+		{ TEXT("DownshiftRpmLight"), 100.0f, 20000.0f, false },
+		{ TEXT("DownshiftRpmFull"), 100.0f, 20000.0f, false },
+		{ TEXT("MaxRpmAfterDownshift"), 100.0f, 20000.0f, false },
+		{ TEXT("MinRpmAfterUpshift"), 0.0f, 20000.0f, false },
+		{ TEXT("DownshiftHeadroom"), 0.01f, 1.0f, false },
+		{ TEXT("LightThrottle"), 0.0f, 1.0f, false },
+		{ TEXT("FullThrottle"), 0.0f, 1.0f, false },
+		{ TEXT("MinShiftIntervalSeconds"), 0.0f, 60.0f, false },
+		{ TEXT("KickdownHoldSeconds"), 0.0f, 60.0f, false },
+	};
+	const float MinGearRatio = 0.05f;
+	const float MaxGearRatio = 50.0f;
+	const int32 MaxGearCount = 12;
+	const int32 MaxTorqueCurveKeys = 64;
+	const float MaxTorqueCurveFactor = 10.0f;
+
+	const FScalarRange* FindRange(const TCHAR* Name)
+	{
+		for (const FScalarRange& Range : ScalarRanges)
+		{
+			if (FCString::Stricmp(Range.Name, Name) == 0)
+			{
+				return &Range;
+			}
+		}
+		return nullptr;
+	}
+
+	/** 토크 커브를 선형 보간으로 읽는다 (양 끝 밖은 끝 값 — FRichCurve 의 기본 동작과 같다). 키는 rpm 오름차순이어야 한다. */
+	float EvalTorqueCurve(const TArray<FVector2D>& Curve, float Rpm)
+	{
+		if (Rpm <= static_cast<float>(Curve[0].X))
+		{
+			return static_cast<float>(Curve[0].Y);
+		}
+		for (int32 i = 1; i < Curve.Num(); ++i)
+		{
+			const float X1 = static_cast<float>(Curve[i].X);
+			if (Rpm <= X1)
+			{
+				const float X0 = static_cast<float>(Curve[i - 1].X);
+				return FMath::Lerp(static_cast<float>(Curve[i - 1].Y), static_cast<float>(Curve[i].Y), (Rpm - X0) / (X1 - X0));
+			}
+		}
+		return static_cast<float>(Curve.Last().Y);
+	}
+
+	/** 설정 파일의 글자가 통째로 십진수인지 (UE 의 float 읽기는 "abc" 를 0 으로, "12x" 를 12 로 받아들인다). */
+	bool IsPlainNumber(const FString& Text)
+	{
+		const FString Trimmed = Text.TrimStartAndEnd();
+		bool bDigit = false;
+		for (const TCHAR C : Trimmed)
+		{
+			bDigit |= FChar::IsDigit(C);
+		}
+		return bDigit && FCString::IsNumeric(*Trimmed);
+	}
+
+	/** "(X=숫자,Y=숫자)" 꼴인지. */
+	bool IsCurveKeyText(const FString& Text)
+	{
+		FString Inner = Text.TrimStartAndEnd();
+		if (!Inner.RemoveFromStart(TEXT("(")) || !Inner.RemoveFromEnd(TEXT(")")))
+		{
+			return false;
+		}
+		TArray<FString> Parts;
+		Inner.ParseIntoArray(Parts, TEXT(","), false);
+		if (Parts.Num() != 2)
+		{
+			return false;
+		}
+		FString X = Parts[0].TrimStartAndEnd();
+		FString Y = Parts[1].TrimStartAndEnd();
+		return X.RemoveFromStart(TEXT("X="), ESearchCase::IgnoreCase) && Y.RemoveFromStart(TEXT("Y="), ESearchCase::IgnoreCase)
+			&& IsPlainNumber(X) && IsPlainNumber(Y);
+	}
+}
+
 bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 {
 	const int32 ErrorsBefore = OutErrors.Num();
 
-#define WD_CHECK_FINITE(Name) \
-	if (!FMath::IsFinite(Name)) { OutErrors.Add(FString::Printf(TEXT("%s: 유한한 수가 아님"), TEXT(#Name))); }
-	WD_TUNING_SCALARS(WD_CHECK_FINITE)
-#undef WD_CHECK_FINITE
+	// 1) 스칼라: 유한 + 항목별 범위 (+ Chaos 가 정수로 쓰는 항목은 정수)
+#define WD_CHECK_RANGE(Name) \
+	{ \
+		const FScalarRange* Range = FindRange(TEXT(#Name)); \
+		check(Range); \
+		if (!FMath::IsFinite(Name)) { OutErrors.Add(FString::Printf(TEXT("%s: 유한한 수가 아님"), TEXT(#Name))); } \
+		else if (Name < Range->Min || Name > Range->Max) \
+		{ OutErrors.Add(FString::Printf(TEXT("%s=%g: 허용 범위 %g ~ %g 밖"), TEXT(#Name), Name, Range->Min, Range->Max)); } \
+		else if (Range->bWhole && Name != FMath::RoundToFloat(Name)) \
+		{ OutErrors.Add(FString::Printf(TEXT("%s=%g: 정수여야 함 (Chaos 가 정수로 바꿔 쓴다)"), TEXT(#Name), Name)); } \
+	}
+	WD_TUNING_SCALARS(WD_CHECK_RANGE)
+#undef WD_CHECK_RANGE
 	if (OutErrors.Num() != ErrorsBefore)
 	{
-		return false; // 아래 비교는 유한한 수를 전제로 한다
+		return false; // 아래 비교는 범위 안의 유한한 수를 전제로 한다
 	}
 
 	auto Require = [&OutErrors](bool bOk, const TCHAR* Text)
 	{
 		if (!bOk) { OutErrors.Add(Text); }
 	};
-#define WD_POSITIVE(Name) Require(Name > 0.0f, TEXT(#Name ": 0 보다 커야 함"));
-#define WD_NON_NEGATIVE(Name) Require(Name >= 0.0f, TEXT(#Name ": 음수일 수 없음"));
-	WD_POSITIVE(Mass) WD_POSITIVE(ChassisHeight) WD_NON_NEGATIVE(DragCoefficient)
-	WD_POSITIVE(MaxTorque) WD_POSITIVE(MaxRPM) WD_POSITIVE(EngineIdleRPM) WD_NON_NEGATIVE(EngineBrakeEffect)
-	WD_POSITIVE(EngineRevUpMOI) WD_POSITIVE(EngineRevDownRate)
-	WD_POSITIVE(FinalRatio) WD_POSITIVE(ChangeUpRPM) WD_POSITIVE(ChangeDownRPM) WD_NON_NEGATIVE(GearChangeTime)
-	WD_POSITIVE(TransmissionEfficiency) WD_POSITIVE(SteeringAngleRatio)
-	WD_POSITIVE(FrontMaxSteerAngle) WD_POSITIVE(FrontWheelRadius) WD_POSITIVE(FrontWheelWidth)
-	WD_POSITIVE(FrontFrictionForceMultiplier) WD_NON_NEGATIVE(FrontMaxBrakeTorque) WD_NON_NEGATIVE(FrontMaxHandBrakeTorque)
-	WD_POSITIVE(RearWheelRadius) WD_POSITIVE(RearWheelWidth) WD_POSITIVE(RearFrictionForceMultiplier)
-	WD_NON_NEGATIVE(RearSlipThreshold) WD_NON_NEGATIVE(RearSkidThreshold) WD_NON_NEGATIVE(RearMaxHandBrakeTorque)
-	WD_POSITIVE(MaxRpmAfterDownshift) WD_NON_NEGATIVE(MinRpmAfterUpshift) WD_NON_NEGATIVE(KickdownHoldSeconds)
-#undef WD_POSITIVE
-#undef WD_NON_NEGATIVE
-
 	Require(MaxRPM > EngineIdleRPM, TEXT("MaxRPM 은 EngineIdleRPM 보다 커야 함"));
 	Require(ChangeUpRPM <= MaxRPM, TEXT("ChangeUpRPM 은 MaxRPM 이하여야 함"));
+	Require(ChangeUpRPM > EngineIdleRPM, TEXT("ChangeUpRPM 은 EngineIdleRPM 보다 커야 함"));
 	Require(ChangeDownRPM < ChangeUpRPM, TEXT("ChangeDownRPM 은 ChangeUpRPM 보다 작아야 함"));
-	Require(TransmissionEfficiency <= 1.0f, TEXT("TransmissionEfficiency 는 1 이하여야 함"));
-	Require(FrontMaxSteerAngle < 90.0f, TEXT("FrontMaxSteerAngle 은 90 도 미만이어야 함"));
 	Require(MaxRpmAfterDownshift <= MaxRPM, TEXT("MaxRpmAfterDownshift 는 MaxRPM 이하여야 함"));
-	Require(MinRpmAfterUpshift < ChangeUpRPM, TEXT("MinRpmAfterUpshift 는 ChangeUpRPM 보다 작아야 함"));
 
-	// 토크 커브: Chaos 는 float 로 쓰고 최대값으로 나눠 정규화한다 — float 로 바꾼 뒤에도 rpm 이 엄격히 증가하고 최대값이 양수여야 한다.
-	Require(TorqueCurve.Num() >= 2, TEXT("TorqueCurve: 키가 2개 이상이어야 함"));
-	float MaxFactor = 0.0f;
+	// 2) 토크 커브: Chaos 는 float 로 쓰고 최대값으로 나눠 정규화한 뒤 rpm 구간을 표본으로 읽는다.
+	//    float 로 바꾼 뒤에도 rpm 이 엄격히 증가해야 하고, 실제로 쓰는 구간(공회전 ~ 업시프트 rpm)에서 토크가 0 이면 안 된다
+	//    (좁은 봉우리 하나만 양수인 커브는 표본에서 전부 0 이 될 수 있다).
+	bool bCurveOk = true;
+	if (TorqueCurve.Num() < 2 || TorqueCurve.Num() > MaxTorqueCurveKeys)
+	{
+		OutErrors.Add(FString::Printf(TEXT("TorqueCurve: 키는 2 ~ %d개여야 함 (지금 %d개)"), MaxTorqueCurveKeys, TorqueCurve.Num()));
+		bCurveOk = false;
+	}
 	for (int32 i = 0; i < TorqueCurve.Num(); ++i)
 	{
 		const float Rpm = static_cast<float>(TorqueCurve[i].X);
 		const float Factor = static_cast<float>(TorqueCurve[i].Y);
-		if (!FMath::IsFinite(Rpm) || !FMath::IsFinite(Factor) || Rpm < 0.0f || Factor < 0.0f)
+		if (!FMath::IsFinite(Rpm) || !FMath::IsFinite(Factor) || Rpm < 0.0f || Rpm > 20000.0f || Factor < 0.0f || Factor > MaxTorqueCurveFactor)
 		{
-			OutErrors.Add(FString::Printf(TEXT("TorqueCurve[%d]: rpm·비율은 0 이상의 유한한 수여야 함"), i));
-			continue;
+			OutErrors.Add(FString::Printf(TEXT("TorqueCurve[%d]: rpm 은 0 ~ 20000, 비율은 0 ~ %g 이어야 함"), i, MaxTorqueCurveFactor));
+			bCurveOk = false;
 		}
-		if (i > 0 && !(Rpm > static_cast<float>(TorqueCurve[i - 1].X)))
+		else if (i > 0 && !(Rpm > static_cast<float>(TorqueCurve[i - 1].X)))
 		{
 			OutErrors.Add(FString::Printf(TEXT("TorqueCurve[%d]: rpm 이 앞의 키보다 커야 함"), i));
+			bCurveOk = false;
 		}
-		MaxFactor = FMath::Max(MaxFactor, Factor);
 	}
-	Require(TorqueCurve.Num() < 2 || MaxFactor > 0.0f, TEXT("TorqueCurve: 비율이 전부 0"));
+	if (bCurveOk)
+	{
+		const int32 Samples = 40;
+		for (int32 i = 0; i <= Samples; ++i)
+		{
+			const float Rpm = FMath::Lerp(EngineIdleRPM, ChangeUpRPM, static_cast<float>(i) / Samples);
+			if (!(EvalTorqueCurve(TorqueCurve, Rpm) > 0.0f))
+			{
+				OutErrors.Add(FString::Printf(TEXT("TorqueCurve: %g rpm 에서 토크가 0 (공회전 ~ ChangeUpRPM 구간은 0 보다 커야 함)"), Rpm));
+				break;
+			}
+		}
+	}
 
+	// 3) 기어비
 	auto CheckRatios = [&OutErrors](const TArray<float>& Ratios, const TCHAR* Name, bool bMustDescend)
 	{
-		if (Ratios.IsEmpty())
+		if (Ratios.IsEmpty() || Ratios.Num() > MaxGearCount)
 		{
-			OutErrors.Add(FString::Printf(TEXT("%s: 비어 있음"), Name));
+			OutErrors.Add(FString::Printf(TEXT("%s: 1 ~ %d개여야 함 (지금 %d개)"), Name, MaxGearCount, Ratios.Num()));
 		}
 		for (int32 i = 0; i < Ratios.Num(); ++i)
 		{
-			if (!FMath::IsFinite(Ratios[i]) || Ratios[i] <= 0.0f)
+			if (!FMath::IsFinite(Ratios[i]) || Ratios[i] < MinGearRatio || Ratios[i] > MaxGearRatio)
 			{
-				OutErrors.Add(FString::Printf(TEXT("%s[%d]: 0 보다 큰 유한한 수여야 함"), Name, i));
+				OutErrors.Add(FString::Printf(TEXT("%s[%d]: %g ~ %g 이어야 함"), Name, i, MinGearRatio, MaxGearRatio));
 			}
 			else if (bMustDescend && i > 0 && !(Ratios[i] < Ratios[i - 1]))
 			{
@@ -128,9 +260,71 @@ bool FWorldDriveVehicleTuningValues::Validate(TArray<FString>& OutErrors) const
 	CheckRatios(ForwardGearRatios, TEXT("ForwardGearRatios"), true);
 	CheckRatios(ReverseGearRatios, TEXT("ReverseGearRatios"), false);
 
-	if (OutErrors.Num() == ErrorsBefore && !MakeShiftConfig().IsValid())
+	// 4) 변속 판단: 값 하나하나가 맞아도 조합이 변속을 막을 수 있다 (ShiftScheduler::ChooseForwardGear 의 조건 그대로).
+	if (OutErrors.Num() == ErrorsBefore)
 	{
-		OutErrors.Add(TEXT("변속 설정이 서로 맞지 않음 (업시프트·다운시프트 rpm 의 앞뒤, 스로틀 구간, DownshiftHeadroom 0~1, 변속 간격)"));
+		if (!MakeShiftConfig().IsValid())
+		{
+			OutErrors.Add(TEXT("변속 설정이 서로 맞지 않음 (업시프트·다운시프트 rpm 의 앞뒤, 스로틀 구간, DownshiftHeadroom, 변속 간격)"));
+		}
+		for (int32 i = 0; i + 1 < ForwardGearRatios.Num(); ++i)
+		{
+			const float Step = ForwardGearRatios[i] / ForwardGearRatios[i + 1]; // 한 단 내릴 때 rpm 이 곱해지는 비
+			// 끝까지 밟아 ChangeUpRPM 에 닿았을 때 윗단의 rpm 이 MinRpmAfterUpshift 를 못 넘으면 영영 올라가지 못한다.
+			if (ChangeUpRPM / Step < MinRpmAfterUpshift)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%d→%d단: ChangeUpRPM 에서 올려도 윗단이 %g rpm 이라 MinRpmAfterUpshift(%g) 에 못 미침 — 올려 변속 불가"),
+					i + 1, i + 2, ChangeUpRPM / Step, MinRpmAfterUpshift));
+			}
+			// 가볍게 밟은 채 DownshiftRpmLight 아래로 떨어졌을 때 아랫단 rpm 이 조건을 넘으면 영영 내려가지 못한다.
+			const float LowerRpm = DownshiftRpmLight * Step;
+			if (LowerRpm > MaxRpmAfterDownshift || LowerRpm >= UpshiftRpmLight * DownshiftHeadroom)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%d→%d단: DownshiftRpmLight 에서 내리면 아랫단이 %g rpm — MaxRpmAfterDownshift(%g) 이하이고 UpshiftRpmLight×DownshiftHeadroom(%g) 미만이어야 내려 변속 가능"),
+					i + 2, i + 1, LowerRpm, MaxRpmAfterDownshift, UpshiftRpmLight * DownshiftHeadroom));
+			}
+		}
+	}
+	return OutErrors.Num() == ErrorsBefore;
+}
+
+bool FWorldDriveVehicleTuningValues::ValidateConfigText(const TArray<FString>& KeyValueLines, TArray<FString>& OutErrors)
+{
+	const int32 ErrorsBefore = OutErrors.Num();
+	for (const FString& Line : KeyValueLines)
+	{
+		FString Key, Value;
+		if (!Line.Split(TEXT("="), &Key, &Value))
+		{
+			OutErrors.Add(FString::Printf(TEXT("\"%s\": 키=값 꼴이 아님"), *Line));
+			continue;
+		}
+		Key.TrimStartAndEndInline();
+		if (FindRange(*Key))
+		{
+			if (!IsPlainNumber(Value))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s=%s: 숫자가 아님"), *Key, *Value));
+			}
+		}
+		else if (Key.Equals(TEXT("TorqueCurve"), ESearchCase::IgnoreCase))
+		{
+			if (!IsCurveKeyText(Value))
+			{
+				OutErrors.Add(FString::Printf(TEXT("TorqueCurve=%s: (X=rpm,Y=비율) 꼴이 아님"), *Value));
+			}
+		}
+		else if (Key.Equals(TEXT("ForwardGearRatios"), ESearchCase::IgnoreCase) || Key.Equals(TEXT("ReverseGearRatios"), ESearchCase::IgnoreCase))
+		{
+			if (!IsPlainNumber(Value))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s=%s: 숫자가 아님"), *Key, *Value));
+			}
+		}
+		else
+		{
+			OutErrors.Add(FString::Printf(TEXT("%s: 모르는 항목 (이름 오타?)"), *Key));
+		}
 	}
 	return OutErrors.Num() == ErrorsBefore;
 }
@@ -193,7 +387,14 @@ void UWorldDriveVehicleTuning::PostInitProperties()
 	Super::PostInitProperties();
 	// CDO 는 이 시점에 설정 파일이 이미 반영돼 있다 (LoadConfig 가 PostInitProperties 보다 먼저).
 	TArray<FString> Errors;
-	Resolved = FWorldDriveVehicleTuningValues::Resolve(ToValues(), Errors);
+	if (HasAnyFlags(RF_ClassDefaultObject) && GConfig)
+	{
+		// UE 는 "abc" 를 0 으로, "12x" 를 12 로 읽고 모르는 키는 말없이 버린다. 프로퍼티로 바뀐 뒤에는 알 수 없으므로 글자 그대로 본다.
+		TArray<FString> Lines;
+		GConfig->GetSection(*GetClass()->GetPathName(), Lines, GGameIni);
+		FWorldDriveVehicleTuningValues::ValidateConfigText(Lines, Errors);
+	}
+	Resolved = Errors.IsEmpty() ? FWorldDriveVehicleTuningValues::Resolve(ToValues(), Errors) : FWorldDriveVehicleTuningValues();
 	bConfigRejected = !Errors.IsEmpty();
 	if (bConfigRejected && HasAnyFlags(RF_ClassDefaultObject))
 	{
