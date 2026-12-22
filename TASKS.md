@@ -18,7 +18,7 @@
 - [x] **WD-011** Esc/P 일시정지와 조작 안내 화면 — 승인·main 병합 (`29fccb9`). 키 주입 자동 테스트와 캡처 PNG 로 확인. **실제 키보드·멈춘 동안의 소리·사람 확인 없음** → 🔒 PO 주행
 - [x] **WD-002** 캡처·맵 생성 도구가 기존 결과를 지우지 않게 (CR-01) — 승인·main 병합 (`f57a64d`). 격리 사본에서 정상·재실행·실패·중단 시험. 오프라인 캡처로 WD-008 대기 화면을 처음 확인. **실제 지도 캡처·Windows bat 미검증**
 - [ ] **WD-003** 시작 차로·도로 이탈 복구 — 조사 완료(원인: 자전거 차로 미반영). 차로 보정은 PO 주행 뒤 확정, 이탈 자동 복귀는 진행 가능
-- [ ] **WD-008** 목적지까지의 드라이브 루트 · **WD-004** Windows 첫 실행 준비
+- [x] **WD-004** Windows 첫 실행 준비 — Mac 에서 가능한 부분 승인·main 병합 (`9f9e49e`). 공통 테스트 판정, 배치 파일 실패 판정, `win-first-run.bat`, 비밀 파일 패키지 차단. **배치 파일은 실행된 적 없음, 비밀 파일 차단은 실제 패키지로 미확인** → 🔒 S-02 (Windows PC)
 - 우선순위 결정과 근거: `docs/management/DECISION_LOG.md` D-12. 첫 기술 협의: `docs/management/TECHNICAL_CONSULTATIONS.md` CONSULT-001
 
 ### 사용자가 직접 해야 하는 것 🔒
@@ -36,8 +36,8 @@
 - [ ] **M-05** 스로틀 연동 변속 + 차량 물리 값 데이터 에셋화 — S-01 결과를 본 뒤
 
 ### Windows PC 가 생기면
-- [ ] **S-02** 첫 빌드·테스트·패키지 ([BUILD_WINDOWS.md](BUILD_WINDOWS.md) 체크리스트), 툴체인 버전 기록
-- [ ] **S-03** `win-test.bat` 에 `-UseFixedTimeStep -FPS=60`
+- [ ] **S-02** 첫 빌드·테스트·패키지 — `Scripts\win-first-run.bat` 하나를 실행하고 `Saved\Logs\win-first-run-<시각>.txt` 를 돌려준다 ([BUILD_WINDOWS.md](BUILD_WINDOWS.md)). 첫 패키지는 남에게 주기 전에 `Secrets` 가 없는지 직접 확인
+- [ ] **S-03** `win-test.bat` 고정 시간 간격·공통 판정 — 스크립트는 WD-004 로 준비됨. Windows 에서 `RESULT: PASS` 와 Mac 과 같은 테스트 이름이 나오는지 확인하면 닫는다
 - [ ] **S-04** RX 590 기준선 벤치마크 (기본값, 3장면)
 - [ ] **S-05** 낮음/중간 그래픽 프리셋
 - [ ] **S-07** 고FPS(극소 dt) 보호

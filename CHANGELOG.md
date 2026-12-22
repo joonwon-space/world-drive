@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+### 보안 — 패키지에 비밀 파일이 들어가지 않게 (2026-12-22, WD-004)
+- `Config/DefaultGame.ini` `[Staging] DisallowedConfigFiles` 에 `Config/Secrets.ini` 추가. 그 전에는 패키징하면 토큰 파일이 패키지에 들어가는 설정이었다 (패키지를 만든 적은 없음). `win-package.bat` 이 패키징 전후로 확인. **실제 패키지로는 미확인**
+
+### 변경 — WD-004 Windows 첫 실행 준비 (2026-12-22, `9f9e49e`)
+- 자동화 테스트의 성공·실패를 Mac·Windows 공통 도구가 정한다 (`Scripts/Dev/check_automation_log.py`, `expected-tests.txt`): 중단·빈 선택·이름 불일치·예상 밖 건너뜀은 실패. `mac-test.sh` 는 엔진 종료 코드도 본다
+- Windows 배치 파일을 다시 씀(실패 판정, ASCII 메시지), `Scripts/win-first-run.bat` 추가 — **Windows 미검증**
+- `import-engine-vehicle`: 복사 실패·누락을 실패로
+- 유니티·PCH 없는 빌드에서 드러난 빠진 `#include` 보강
 ### 추가 — WD-011 일시정지와 조작 안내 화면 (2026-12-22, `29fccb9`)
 - Esc 또는 P 로 일시정지. 가운데 상자에 모든 조작 키(Backspace·R·F 포함)를 보인다. 왼쪽 위 조작 줄에 `Esc/P 일시정지·조작법`
 - 멈춘 동안 카메라·리셋·주행 방향·다시 시작 키는 듣지 않고, 누른 채 풀어도 실행되지 않는다 (이 다섯 명령은 "눌리는 순간" 에만 반응하도록 변경)

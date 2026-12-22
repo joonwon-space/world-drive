@@ -273,6 +273,32 @@ CTO 세션 직접 구현(`57a5cc5`), 브랜치 `review/WD-002`. 지시: [WD-002 
 - **반영 뒤에도 미검증**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 **실행해 본 적 없다** — 네트워크가 있어야 한다. 공백·괄호가 든 경로. bat 전체(Windows). bat 은 복원 때 원래 읽기 전용이 아니었어도 읽기 전용으로 둔다.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-002-판정--2026-12-22)).
 
+## WD-004 · Windows 첫 실행 준비 (Mac 에서 가능한 부분) · 2026-12-22
+
+CTO 세션 직접 구현(`91c71f8`, 리뷰 반영 `aca5ab7`·`829baa8`·`c74b22d`·`9f9e49e`), 브랜치 `review/WD-004`. 지시: [WD-004](DEVELOPMENT_ORDERS.md#wd-004--windows-첫-실행-준비--2026-12-22).
+
+- **구현**
+  - 테스트 판정을 한 도구로: `Scripts/Dev/check_automation_log.py`(엔진에 든 Python 으로 실행) + `Scripts/Dev/expected-tests.txt`. `mac-test.sh` 와 `win-test.bat` 이 같이 쓴다. 성공 조건: 완료 표식, 엔진 종료 코드 0, 발견 수 = 완료 수 > 0, 실패 0, 접근 위반 0, 한 번의 실행, 로그의 필터 일치, 미완료 없음, 기본 전체 실행이면 테스트 이름이 기대 목록과 같음, 허용 목록(`WorldDrive.Capture.*`) 밖의 "본문 건너뜀" 없음. `--allow-skips`(`WD_ALLOW_SKIPS=1`)는 Cesium 없이 건너뛰는 4개만 허용. 실패하면 오류 줄과 로그 끝을 값 가림 뒤 출력.
+  - 배치 파일: `win-test`·`win-build`(`game` 인자)·`win-package`·`import-engine-vehicle`·`install-cesium` 을 다시 쓰고 `win-first-run.bat` 을 추가. 0 이 아닌 모든 종료 코드를 실패로, 메시지는 ASCII, 괄호 블록 없이 `goto`. 패키지는 실행마다 새 폴더에 만들고 실행 파일·도로 JSON·비밀 파일 부재를 확인.
+  - `import-engine-vehicle.sh/.bat`: 필수 에셋을 엔진 폴더 기준으로 존재·크기 대조(CR-04).
+  - 소스: 유니티·PCH 없는 빌드에서 드러난 빠진 `#include` 6곳, 표준 헤더 `<limits>` 2곳. 동작 변경 없음.
+  - `Config/DefaultGame.ini` `[Staging] +DisallowedConfigFiles=WorldDrive/Config/Secrets.ini`.
+- **독립 리뷰가 찾은 것 (CONSULT-014, GPT Astra 6.3, 네 차례)**
+  - **P0 — 패키징하면 `Config/Secrets.ini`(토큰)가 패키지에 들어간다.** UE 는 프로젝트 `Config` 의 `.ini` 를 허용·금지 목록에 없으면 경고만 하고 넣는다(엔진 `CopyBuildToStagingDirectory.Automation.cs` 로 확인). 금지 목록에 넣고 `win-package.bat` 이 전후로 확인하게 했다. **지금까지 패키지를 만든 적이 없어 유출은 없었다.** `KNOWN_ISSUES` KI-14 의 "자동으로 들어가지 않음" 은 틀린 기록이었다 → 고침.
+  - P1: 음수 종료 코드가 성공으로 넘어감 / 예전 패키지로 통과 / 부분 실행 로그로 기대 목록이 줄어듦 / 보고서 하나로 원인을 볼 수 없음 / 예전 사본이 남아 있으면 원본 누락을 놓침 → 반영.
+  - 재심들: 패키지 전 검사가 `Config` 직속만 봄, 값 가림이 `Bearer`·JSON 을 놓침, **CTO 가 고친 경로 비교가 정상 `Secrets.ini` 까지 거부함**(정규화 안 된 `Scripts\..`), pak 목록 실패를 통과로 봄, 파일 이름을 못 읽은 pak 목록(`FileNamesNotLoaded`) → 모두 반영. 마지막 반영분(`9f9e49e`)은 3차 재심 권고를 그대로 넣은 것이라 다시 리뷰받지 않았다.
+- **검증** (Mac, 격리 사본, 외부 차단. 증거 `Saved/Evidence/WD-004/`)
+  - 새 판정으로 기본 전체 통과(개수는 PROJECT_STATUS), 부분 필터 통과, 없는 필터는 실패, `WDNegative` 는 실패.
+  - 판정 도구 합성 로그 시험: 실패 1개, 완료 표식 없음, 중간에 끊김, 한 개 빠짐, 빈 선택, 이름 바뀜, 접근 위반, 엔진 종료 코드 3, UTF-16, 로그 없음, 부분 로그로 기대 목록 쓰기 거부, 두 번 섞인 로그, 미완료, 알 수 없는 건너뜀, Cesium 건너뜀과 `--allow-skips`, 값 가림(Authorization·JSON·URL·긴 덩어리).
+  - `import-engine-vehicle.sh`: 정상, 재실행, 엔진 없음, 쓰기 불가 대상, 예전 사본이 있는 상태에서 원본 누락.
+  - 게임 타깃(`WorldDrive`) Mac 빌드 성공. `-DisableUnity -NoPCH` 에디터 빌드: 처음에 13개 오류(빠진 include) → 고친 뒤 성공.
+  - UBT 가 MSVC 에 `/utf-8` 을 넘기는 것(한글 소스), 엔진 Python 의 Windows 경로, 패키지 보관 폴더 구조, 매니페스트 이름은 **엔진 소스로만** 확인.
+- **미검증**
+  - **배치 파일 7개는 한 줄도 실행되지 않았다** (Windows 없음). 문법은 리뷰어가 네 번 읽었지만 실행 증거는 0 이다.
+  - **비밀 파일 차단은 실제 패키지로 확인되지 않았다.** Mac 패키징으로 확인하려 했으나 쿡 단계에서 `CesiumRuntime` 모듈 로드 실패로 끝났다(원인 미조사, `mac-package-attempt-failed.log`). 도로 JSON 이 패키지에 들어가는지도 같은 이유로 미확인.
+  - MSVC 컴파일, Windows 에서의 테스트 수치, 패키지 실행.
+- **과정의 실수**: 문서 갱신·수정 스크립트가 중간에 실패했는데 같은 명령 줄의 커밋이 그대로 실행된 일이 한 번 더 있었다(값 가림 정규식 한 줄이 빠진 채 커밋 → 다음 커밋에서 넣음). 수정 스크립트와 커밋은 `&&` 로만 잇는다.
+- **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-004-판정--2026-12-22)).
 ## WD-011 · 일시정지와 조작 안내 화면 · 2026-12-22
 
 CTO 세션 직접 구현(`11d4fa6`, 리뷰 반영 `0b4f753`·`29fccb9`), 브랜치 `review/WD-011`. 지시: [WD-011](DEVELOPMENT_ORDERS.md#wd-011-일시정지와-조작-안내-화면--2026-12-22).

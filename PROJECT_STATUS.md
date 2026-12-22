@@ -10,6 +10,7 @@
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 (`Result: Succeeded`) |
 | `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) — 커밋 `ce88832` 기준 |
+| WD-004 승인본 (2026-12-22, Windows 준비) — 같은 조건, 새 판정 도구 | **60개 Success, 실패 0, `RESULT: PASS`** (기대 목록 60개와 이름 일치, 본문 건너뜀 2개 = `WorldDrive.Capture.*`). 게임 타깃 Mac 빌드 성공, 유니티·PCH 없는 빌드 성공. **Windows 실행 0회** |
 | WD-011 승인본 (2026-12-22, 일시정지) — 같은 조건 | **60개 Success, 실패 0** (새 시험 2개: `Functional.Pause.FreezeAndResume`, `UI.HUD.PauseHelp`). 고정 30·120 fps 로 `WorldDrive.Functional` 16개 Success. 오프라인 캡처 5장 (+ 일시정지 화면) |
 | WD-010 승인본 (2026-12-22, 루트 화면 캡처) — 같은 조건 | **58개 Success, 실패 0** (새 캡처 시험 1개는 렌더링 없는 실행에서 건너뜀). 오프라인 캡처 4장: 대기·운전석·체크포인트 통과 알림·도착 패널을 CTO 가 PNG 로 확인. 사람 확인·실제 지도 미확인 |
 | WD-002 승인본 (2026-12-22, 캡처·맵 도구) — 같은 조건 | **57개 Success, 실패 0** (테스트 수 변화 없음). 격리 사본에서 다시 만든 맵으로도 57개 Success. 오프라인 캡처 2장으로 드라이브 루트 대기 화면(안내 줄·기둥 표식)을 처음 확인. 실제 지도 캡처·Windows bat 미실행 |
