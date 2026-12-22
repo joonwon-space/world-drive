@@ -93,7 +93,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ./Scripts/mac-test.sh    # TestTrack 맵 -game -nullrhi 로 WorldDrive.* 실행 (실제 주행 테스트 포함)
 ./Scripts/mac-package-check.sh # (패키징·스테이징 설정을 바꿨을 때) 전용 사본에서 Mac 패키지를 만들어 비밀 파일 없음·도로 데이터·패키지 게임 테스트 확인. 약 5분, 처음은 20분 이상
 ./Scripts/mac-audio-probe.sh # (소리·일시정지를 바꿨을 때) 음소거로 재생 경로 확인
-./Scripts/mac-play.sh    # 사람이 직접 운전 (창 모드, 로그는 Saved/PlayLogs/). --tune 이름=값 으로 차량 값을 이번 실행에만 바꾼다. 안내서 docs/FIRST_DRIVE.md
+./Scripts/mac-play.sh    # 사람이 직접 운전 (창 모드, 로그와 주행 기록 drive.csv 는 Saved/PlayLogs/<실행>/. 요약: python3 Scripts/Dev/summarize_drive_log.py <폴더>). --tune 이름=값 으로 차량 값을 이번 실행에만 바꾼다. 안내서 docs/FIRST_DRIVE.md
 ./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive/<시각>-<PID>-offline/ (화면 변경 시 눈으로 확인)
 WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D Tiles) 스크린샷. Google 루트 요청 1회 소모 — PO 승인 뒤, 필요할 때만
 ```

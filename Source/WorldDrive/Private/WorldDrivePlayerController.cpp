@@ -8,7 +8,13 @@
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveGameMode.h"
 #include "Blueprint/UserWidget.h"
+#include "DriveRoute.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/DateTime.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 
 AWorldDrivePlayerController::AWorldDrivePlayerController() = default;
 AWorldDrivePlayerController::~AWorldDrivePlayerController() = default;
@@ -48,11 +54,195 @@ void AWorldDrivePlayerController::BeginPlay()
 			HUDWidget->AddToViewport();
 		}
 		SetInputMode(FInputModeGameOnly());
+
+		// 주행 기록: 사람이 띄운 실행에서만 스스로 시작한다 (자동화·캡처는 -unattended 라 시작하지 않는다).
+		if (ShouldAutoRecordDriveLog(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation")),
+			FParse::Param(FCommandLine::Get(), TEXT("WDNoDriveLog"))))
+		{
+			FString Dir;
+			if (!FParse::Value(FCommandLine::Get(), TEXT("WDDriveLogDir="), Dir, /*bShouldStopOnSeparator*/ false) || Dir.IsEmpty())
+			{
+				Dir = FPaths::ProjectSavedDir() / TEXT("DriveLogs") / FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S"));
+			}
+			StartDriveLog(Dir);
+		}
 	}
+}
+
+bool AWorldDrivePlayerController::ShouldAutoRecordDriveLog(bool bUnattended, bool bIsolatedAutomation, bool bDisabledByFlag)
+{
+	return !bUnattended && !bIsolatedAutomation && !bDisabledByFlag;
+}
+
+double AWorldDrivePlayerController::DriveLogRealSeconds() const
+{
+	return FPlatformTime::Seconds() - DriveLogRealStart;
+}
+
+bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
+{
+	FString Error;
+	if (!DriveLog.Start(Directory, Error))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("주행 기록을 시작하지 못했습니다: %s"), *Error);
+		return false;
+	}
+	DriveLogRealStart = FPlatformTime::Seconds();
+	DriveLogMarkCount = 0;
+	DriveLogInputSource = ActiveSourceName;
+	DriveLogCamera.Reset();
+	bDriveLogPaused = IsGamePaused();
+	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
+	{
+		DriveLogPassedCount = Gm->GetDriveRoute().GetPassedCount();
+		DriveLogRecoveryCount = Gm->GetDriveRoute().GetRecoveryCount();
+		bDriveLogArrived = Gm->GetDriveRoute().GetState() == EDriveRouteState::Arrived;
+	}
+	// 실제 지도와 테스트 트랙이 같은 맵 이름을 쓰므로 월드 소스도 적는다 (자격 값은 넣지 않는다).
+	const AWorldDriveGameMode* GmForSource = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	const TCHAR* Source = !GmForSource ? TEXT("unknown")
+		: GmForSource->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack ? TEXT("offline_test_track") : TEXT("real_map");
+	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s"), *GetWorld()->GetMapName(), Source)))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("주행 기록을 시작하지 못했습니다: 파일에 쓸 수 없습니다"));
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("주행 기록: %s (M 키로 \"여기 이상함\" 표시)"), *DriveLog.GetFilePath());
+	return true;
+}
+
+void AWorldDrivePlayerController::StopDriveLog()
+{
+	if (DriveLog.IsRecording())
+	{
+		const int32 Samples = DriveLog.GetSampleCount();
+		DriveLog.Stop(GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0, DriveLogRealSeconds());
+		UE_LOG(LogWorldDrive, Display, TEXT("주행 기록 끝: 프레임 %d줄, 표시 %d개 — %s"), Samples, DriveLogMarkCount, *DriveLog.GetFilePath());
+	}
+}
+
+bool AWorldDrivePlayerController::LogDriveEvent(const TCHAR* Event, const FString& Text)
+{
+	return DriveLog.AddEvent(GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0, DriveLogRealSeconds(), Event, Text);
+}
+
+bool AWorldDrivePlayerController::MarkDriveLog()
+{
+	if (!DriveLog.IsRecording())
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("표시 무시: 주행 기록 중이 아닙니다"));
+		return false;
+	}
+	const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn());
+	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (!LogDriveEvent(TEXT("MARK"), FString::Printf(TEXT("#%d speed=%.0f gear=%d"), DriveLogMarkCount + 1,
+		Vehicle ? Vehicle->GetForwardSpeedKmh() : 0.0f, Vehicle ? Vehicle->GetCurrentGear() : 0)))
+	{
+		// 디스크에 남지 않았다: 남은 것처럼 알리지 않는다.
+		UE_LOG(LogWorldDrive, Warning, TEXT("표시를 기록하지 못했습니다 (주행 기록 파일에 쓸 수 없음)"));
+		if (Gm)
+		{
+			Gm->ShowScreenNotice(TEXT("표시를 기록하지 못했습니다 (주행 기록 파일에 쓸 수 없음)"), MarkNoticeSeconds);
+		}
+		return false;
+	}
+	++DriveLogMarkCount;
+	UE_LOG(LogWorldDrive, Display, TEXT("주행 기록 표시 #%d"), DriveLogMarkCount);
+	if (Gm)
+	{
+		// 더 중요한 안내(대체 사유 등)가 떠 있으면 덮지 않는다. 앞선 표시 안내는 바꾼다.
+		const FString Current = Gm->GetScreenNotice();
+		if (Current.IsEmpty() || Current.StartsWith(TEXT("표시 #")))
+		{
+			Gm->ShowScreenNotice(FString::Printf(TEXT("표시 #%d 기록함"), DriveLogMarkCount), MarkNoticeSeconds);
+		}
+	}
+	return true;
+}
+
+void AWorldDrivePlayerController::OnMarkMoment()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_MarkMoment"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다. 멈춘 뒤에는 실행하지 않는다 (다른 단발 명령과 같다).
+	if (IsGamePaused())
+	{
+		return;
+	}
+	MarkDriveLog();
+}
+
+void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
+{
+	if (!DriveLog.IsRecording())
+	{
+		return;
+	}
+	const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn());
+	// 사건: 지난 프레임과 달라진 것 (입력 장치, 카메라, 루트 진행)
+	if (ActiveSourceName != DriveLogInputSource)
+	{
+		DriveLogInputSource = ActiveSourceName;
+		LogDriveEvent(TEXT("INPUT"), ActiveSourceName.ToString());
+	}
+	const FString Camera = !Vehicle ? FString() : Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver ? TEXT("driver") : TEXT("chase");
+	if (Camera != DriveLogCamera)
+	{
+		if (!DriveLogCamera.IsEmpty())
+		{
+			LogDriveEvent(TEXT("CAMERA"), Camera);
+		}
+		DriveLogCamera = Camera;
+	}
+	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
+	{
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		const int32 Passed = Route.GetPassedCount();
+		if (Passed > DriveLogPassedCount)
+		{
+			LogDriveEvent(TEXT("CHECKPOINT"), FString::Printf(TEXT("%d/%d"), Passed, Route.GetCheckpointCount()));
+		}
+		DriveLogPassedCount = Passed;
+		const int32 Recoveries = Route.GetRecoveryCount();
+		if (Recoveries > DriveLogRecoveryCount)
+		{
+			LogDriveEvent(TEXT("RECOVERY"), FString::Printf(TEXT("count=%d"), Recoveries));
+		}
+		DriveLogRecoveryCount = Recoveries;
+		const bool bArrived = Route.GetState() == EDriveRouteState::Arrived;
+		if (bArrived && !bDriveLogArrived)
+		{
+			LogDriveEvent(TEXT("ARRIVED"), FString::Printf(TEXT("seconds=%.1f avg_kmh=%.0f"),
+				Route.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), Route.GetAverageSpeedKmh()));
+		}
+		bDriveLogArrived = bArrived;
+	}
+
+	FDriveLogSample Sample;
+	Sample.WorldSeconds = GetWorld()->GetTimeSeconds();
+	Sample.RealSeconds = DriveLogRealSeconds();
+	Sample.DeltaSeconds = DeltaTime;
+	Sample.InputSource = ActiveSourceName;
+	Sample.Camera = Camera;
+	if (Vehicle)
+	{
+		Sample.LocationCm = Vehicle->GetActorLocation();
+		Sample.YawDeg = Vehicle->GetActorRotation().Yaw;
+		Sample.SpeedKmh = Vehicle->GetForwardSpeedKmh();
+		Sample.Gear = Vehicle->GetCurrentGear();
+		Sample.EngineRpm = Vehicle->GetEngineRPM();
+		const FVehicleControlInput& In = Vehicle->GetLastAppliedInput();
+		Sample.Throttle = In.Throttle;
+		Sample.Brake = In.Brake;
+		Sample.Steering = In.Steering;
+		Sample.bHandbrake = In.bHandbrake;
+		Sample.WheelsInContact = Vehicle->GetWheelsInContactCount();
+	}
+	DriveLog.AddSample(Sample);
 }
 
 void AWorldDrivePlayerController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	StopDriveLog();
 	ReplaceWheelDevice(nullptr);
 	Super::EndPlay(EndPlayReason);
 }
@@ -114,6 +304,9 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->ResetVehicle, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnResetVehicle);
 	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
 	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
+	Eic->BindAction(InputActions->MarkMoment, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMarkMoment);
+	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
+	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
 	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
 }
 
@@ -138,6 +331,7 @@ void AWorldDrivePlayerController::PlayerTick(float DeltaTime)
 	{
 		Vehicle->ApplyControlInput(Active ? Active->GetControlInput() : FVehicleControlInput());
 	}
+	RecordDriveLog(DeltaTime);
 	UpdateHUD();
 }
 
@@ -240,6 +434,12 @@ void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const 
 {
 	Super::PostProcessInput(DeltaTime, bGamePaused);
 	SyncPauseScreen();
+	// 일시정지·재개는 원인(키, 콘솔 등)과 무관하게 월드 상태로 본다. 멈춘 동안에는 프레임 줄이 쌓이지 않는다(PlayerTick 이 돌지 않는다).
+	if (DriveLog.IsRecording() && bDriveLogPaused != IsGamePaused())
+	{
+		bDriveLogPaused = IsGamePaused();
+		LogDriveEvent(bDriveLogPaused ? TEXT("PAUSE") : TEXT("RESUME"));
+	}
 }
 
 void AWorldDrivePlayerController::OnTogglePause()
@@ -257,10 +457,13 @@ void AWorldDrivePlayerController::OnRestartRoute()
 		return;
 	}
 	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
-	if (!Gm || !Gm->RestartDriveRoute(Cast<AWorldDriveVehiclePawn>(GetPawn())))
+	if (Gm && Gm->RestartDriveRoute(Cast<AWorldDriveVehiclePawn>(GetPawn())))
 	{
-		UE_LOG(LogWorldDrive, Display, TEXT("다시 시작 무시: 드라이브 루트가 없습니다"));
+		// 통과 수를 지켜보는 것으로는 첫 체크포인트 전의 다시 시작(0 → 0)을 놓친다 — 성공한 자리에서 직접 남긴다.
+		LogDriveEvent(TEXT("ROUTE_RESTART"));
+		return;
 	}
+	UE_LOG(LogWorldDrive, Display, TEXT("다시 시작 무시: 드라이브 루트가 없습니다"));
 }
 
 void AWorldDrivePlayerController::OnToggleCamera()
@@ -288,6 +491,7 @@ void AWorldDrivePlayerController::OnResetVehicle()
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		// 실제 지도 모드: 도로의 오른쪽 차로로 (도로 위면 지금 위치·방향 기준, 떨어졌으면 마지막으로 도로 위에 있던 자세 기준). 그 외: 제자리에서 바로 세우기.
+		LogDriveEvent(TEXT("RESET"));
 		AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 		if (Gm && Gm->RecoverVehicleToRoad(Vehicle))
 		{

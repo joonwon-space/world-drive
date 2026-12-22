@@ -387,13 +387,24 @@ float AWorldDriveVehiclePawn::GetEngineRPM() const
 	return ChaosMovement ? ChaosMovement->GetEngineRotationSpeed() : 0.0f;
 }
 
+int32 AWorldDriveVehiclePawn::GetWheelsInContactCount() const
+{
+	// 바퀴 상태 배열은 물리 차량이 만들어진 뒤에야 채워진다 (설정 개수 WheelSetups.Num() 과 다를 수 있다).
+	int32 Count = 0;
+	for (int32 i = 0; ChaosMovement && i < ChaosMovement->GetNumWheels(); ++i)
+	{
+		Count += ChaosMovement->GetWheelState(i).bInContact ? 1 : 0;
+	}
+	return Count;
+}
+
 bool AWorldDriveVehiclePawn::AreAllWheelsInContact() const
 {
-	if (!ChaosMovement || ChaosMovement->WheelSetups.IsEmpty())
+	if (!ChaosMovement || ChaosMovement->GetNumWheels() == 0)
 	{
 		return false;
 	}
-	for (int32 i = 0; i < ChaosMovement->WheelSetups.Num(); ++i)
+	for (int32 i = 0; i < ChaosMovement->GetNumWheels(); ++i)
 	{
 		if (!ChaosMovement->GetWheelState(i).bInContact)
 		{
@@ -409,7 +420,7 @@ bool AWorldDriveVehiclePawn::IsAnyWheelInContact() const
 	{
 		return false;
 	}
-	for (int32 i = 0; i < ChaosMovement->WheelSetups.Num(); ++i)
+	for (int32 i = 0; i < ChaosMovement->GetNumWheels(); ++i)
 	{
 		if (ChaosMovement->GetWheelState(i).bInContact)
 		{
