@@ -1,4 +1,5 @@
 #include "TestTrackActor.h"
+#include "Engine/CollisionProfile.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"

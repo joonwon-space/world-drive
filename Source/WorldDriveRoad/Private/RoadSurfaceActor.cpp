@@ -1,4 +1,5 @@
 #include "RoadSurfaceActor.h"
+#include "Engine/CollisionProfile.h"
 #include "ProceduralMeshComponent.h"
 #include "WorldDriveCore.h"
 

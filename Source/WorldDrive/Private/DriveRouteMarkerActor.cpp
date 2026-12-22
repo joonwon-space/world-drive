@@ -1,4 +1,5 @@
 #include "DriveRouteMarkerActor.h"
+#include "Engine/CollisionProfile.h"
 #include "RoadNetwork.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"

@@ -1,33 +1,58 @@
 @echo off
-rem Cesium for Unreal v2.32.0 (UE 5.8, 약 1.2 GB) 을 받아 SHA-256 확인 후
-rem 엔진의 Engine\Plugins\Marketplace\CesiumForUnreal 에 설치한다 (Fab/런처 설치와 같은 위치).
-rem Program Files 아래 엔진이면 관리자 권한 명령 프롬프트가 필요할 수 있다. Fab 으로 설치해도 된다.
-rem Windows 미검증. Windows 10 이상 기본 포함된 curl, tar, certutil 사용.
-setlocal enabledelayedexpansion
-set VERSION=v2.32.0
-set ASSET=CesiumForUnreal-58-%VERSION%.zip
-set SHA256=9d87774452fa89e4a024958eb8d06a0ffcbeb31f03d66ba9dddcb208d7d58885
-set URL=https://github.com/CesiumGS/cesium-unreal/releases/download/%VERSION%/%ASSET%
-if "%UE_ROOT%"=="" set UE_ROOT=C:\Program Files\Epic Games\UE_5.8
-set INSTALL_DIR=%UE_ROOT%\Engine\Plugins\Marketplace
-set DST=%INSTALL_DIR%\CesiumForUnreal
+REM Downloads Cesium for Unreal v2.32.0 (UE 5.8, about 1.2 GB), checks its SHA-256 and installs it into the engine's
+REM Engine\Plugins\Marketplace\CesiumForUnreal (the same place Fab / the launcher uses). NOT VERIFIED ON WINDOWS.
+REM An engine under Program Files may need an administrator command prompt. Installing through Fab works too.
+REM Uses curl, tar and certutil, which ship with Windows 10 and later.
+REM Messages are ASCII on purpose (see win-test.bat).
+setlocal
+set "VERSION=v2.32.0"
+set "ASSET=CesiumForUnreal-58-%VERSION%.zip"
+set "SHA256=9d87774452fa89e4a024958eb8d06a0ffcbeb31f03d66ba9dddcb208d7d58885"
+set "URL=https://github.com/CesiumGS/cesium-unreal/releases/download/%VERSION%/%ASSET%"
+if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
+set "INSTALL_DIR=%UE_ROOT%\Engine\Plugins\Marketplace"
+set "DST=%INSTALL_DIR%\CesiumForUnreal"
+set "TMPZIP=%TEMP%\%ASSET%"
+set "GOT="
 
-if exist "%DST%\CesiumForUnreal.uplugin" (
-  echo 이미 설치됨: %DST%
-  exit /b 0
-)
-set TMPZIP=%TEMP%\%ASSET%
-curl -fL --retry 3 -o "%TMPZIP%" "%URL%" || exit /b 1
-for /f "skip=1 tokens=* delims=" %%h in ('certutil -hashfile "%TMPZIP%" SHA256') do (
-  if not defined GOT set GOT=%%h
-)
-set GOT=%GOT: =%
-if /i not "%GOT%"=="%SHA256%" (
-  echo SHA-256 불일치: %GOT%
-  del "%TMPZIP%"
-  exit /b 1
-)
-if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%" || exit /b 1
-tar -xf "%TMPZIP%" -C "%INSTALL_DIR%" || exit /b 1
+if not exist "%UE_ROOT%\Engine" goto :no_engine
+if exist "%DST%\CesiumForUnreal.uplugin" goto :already
+curl -fL --retry 3 -o "%TMPZIP%" "%URL%"
+if errorlevel 1 goto :download_failed
+for /f "skip=1 tokens=* delims=" %%h in ('certutil -hashfile "%TMPZIP%" SHA256') do if not defined GOT set "GOT=%%h"
+if not defined GOT goto :hash_failed
+set "GOT=%GOT: =%"
+if /i not "%GOT%"=="%SHA256%" goto :hash_mismatch
+if not exist "%INSTALL_DIR%" mkdir "%INSTALL_DIR%"
+if not exist "%INSTALL_DIR%" goto :install_failed
+tar -xf "%TMPZIP%" -C "%INSTALL_DIR%"
+if errorlevel 1 goto :install_failed
+if not exist "%DST%\CesiumForUnreal.uplugin" goto :install_failed
 del "%TMPZIP%"
-echo 설치 완료: %DST%
+echo Installed: %DST%
+exit /b 0
+
+:already
+echo Already installed: %DST%
+exit /b 0
+
+:no_engine
+echo FAILED: engine not found: %UE_ROOT% (set UE_ROOT)
+exit /b 1
+
+:download_failed
+echo FAILED: download failed: %URL%
+exit /b 1
+
+:hash_failed
+echo FAILED: could not compute the SHA-256 of %TMPZIP%
+exit /b 1
+
+:hash_mismatch
+echo FAILED: SHA-256 mismatch. Expected %SHA256%, got %GOT%
+del "%TMPZIP%"
+exit /b 1
+
+:install_failed
+echo FAILED: could not extract into %INSTALL_DIR% (administrator rights may be needed). The download is kept: %TMPZIP%
+exit /b 1

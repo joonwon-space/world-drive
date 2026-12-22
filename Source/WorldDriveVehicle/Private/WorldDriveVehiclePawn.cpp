@@ -1,4 +1,5 @@
 #include "WorldDriveVehiclePawn.h"
+#include "Animation/AnimInstance.h"
 #include "WorldDriveWheels.h"
 #include "WorldDriveVehicleAudioComponent.h"
 #include "WorldDriveCore.h"
