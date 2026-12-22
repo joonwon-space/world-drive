@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+### 추가 — WD-014 시험 (2026-12-22, `9c5a871`)
+- `WorldDrive.Functional.Pause.WheelDirectionKey`: 일시정지 중·풀릴 때 F 키가 잘못 실행되지 않는지 (가짜 휠)
 ### 추가 — WD-013 Mac 패키징 점검 (2026-12-22, `f188d8b`)
 - `./Scripts/mac-package-check.sh`: 전용 사본에서 Mac 패키지를 만들어 비밀 파일이 없는지(가짜 값으로), 도로 데이터가 들어갔는지 확인하고 패키지된 게임으로 자동화 테스트를 돌린다. `WD_PKG_NO_DENY=1` 은 음성 대조
 - `Scripts/win-package-test.bat`: 패키지된 Windows 게임으로 자동화 테스트 — **Windows 미검증**

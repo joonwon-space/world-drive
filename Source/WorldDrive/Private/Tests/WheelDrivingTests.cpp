@@ -353,4 +353,116 @@ bool FWorldDriveWheelDirectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * 휠 주행 방향 키(F)와 일시정지 (WD-014, CONSULT-013 재심 P3). 가짜 휠 장치로 확인한다 (실기기 아님).
+ * F 는 눌리는 순간에만 듣는다:
+ *  1) 멈춘 동안 누른 F 는 듣지 않고, 누른 채 풀어도 바뀌지 않는다 (선택 D 유지)
+ *  2) 뗐다가 다시 누르면 한 번 바뀐다 (선택 R)
+ *  3) 멈추기 전부터 누르고 있던 F 는 풀릴 때 다시 실행되지 않는다 (선택 R 유지)
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveWheelDirectionPauseTest, "WorldDrive.Functional.Pause.WheelDirectionKey",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveWheelDirectionPauseTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FContext> Ctx = Setup(*this);
+	if (!Ctx)
+	{
+		return false;
+	}
+	UWorld* World = Ctx->Vehicle->GetWorld();
+	TWeakObjectPtr<UWorld> WeakWorld = World;
+	TActorIterator<ATestTrackActor> Track(World);
+	if (!TestTrue(TEXT("테스트 트랙 존재"), static_cast<bool>(Track)))
+	{
+		return false;
+	}
+	const FTransform Start = Track->GetStartTransform();
+	PlaceVehicle(Ctx->Vehicle.Get(), Start.GetLocation(), Start.Rotator());
+	TUniquePtr<FFakeSteeringWheelDevice> FakeOwned = MakeUnique<FFakeSteeringWheelDevice>();
+	const float Released = 32767.0f; // G29 기본값 기준: 페달을 모두 뗀 상태로 서 있는다
+	FakeOwned->State.ThrottleRaw = FakeOwned->State.BrakeRaw = FakeOwned->State.ClutchRaw = Released;
+	Ctx->Controller->ReplaceWheelDevice(MoveTemp(FakeOwned));
+
+	TSharedRef<bool> bLost = MakeShared<bool>(false);
+	auto Step = [this, Ctx, bLost](TFunction<void()> Body)
+	{
+		return TFunction<bool()>([this, Ctx, bLost, Body]()
+		{
+			if (!Ctx->Vehicle.IsValid() || !Ctx->Controller.IsValid())
+			{
+				if (!*bLost) { *bLost = true; AddError(TEXT("시험 도중 차량·컨트롤러가 사라졌습니다.")); }
+				return true;
+			}
+			Body();
+			return true;
+		});
+	};
+	auto Selected = [Ctx]() { return Ctx->Controller->GetWheelSource().GetSelectedDirection(); };
+	auto KeyF = [Ctx](bool bDown) { Ctx->Keys.Set(Ctx->Keys.Actions()->ToggleReverse, bDown); };
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Ctx, Selected]()
+	{
+		TestEqual(TEXT("전제: 활성 소스 = 휠"), Ctx->Controller->GetActiveSourceName(), FName(TEXT("SteeringWheel")));
+		TestEqual(TEXT("전제: 선택 D"), Selected(), EVehicleDriveDirection::Forward);
+		TestTrue(TEXT("일시정지 켬"), Ctx->Controller->SetGamePaused(true));
+	})));
+	// 1) 멈춘 동안 F 를 누르고, 누른 채 푼다
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([KeyF]() { KeyF(true); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Ctx, Selected]()
+	{
+		TestEqual(TEXT("멈춘 동안 누른 F 는 듣지 않음 (선택 D)"), Selected(), EVehicleDriveDirection::Forward);
+		Ctx->Controller->SetGamePaused(false);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Selected, KeyF]()
+	{
+		TestEqual(TEXT("누른 채 풀어도 바뀌지 않음 (선택 D)"), Selected(), EVehicleDriveDirection::Forward);
+		KeyF(false);
+	})));
+	// 2) 뗐다가 다시 누른다. 이번에는 계속 누르고 있는다
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([KeyF]() { KeyF(true); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Ctx, Selected]()
+	{
+		TestEqual(TEXT("다시 누르면 한 번 바뀜 (선택 R, 20프레임 누르고 있어도)"), Selected(), EVehicleDriveDirection::Reverse);
+		// 3) F 를 누른 채 멈췄다가 푼다
+		Ctx->Controller->SetGamePaused(true);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([Ctx]() { Ctx->Controller->SetGamePaused(false); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Selected]()
+	{
+		TestEqual(TEXT("멈추기 전부터 누르던 F 는 풀릴 때 다시 실행되지 않음 (선택 R)"), Selected(), EVehicleDriveDirection::Reverse);
+	})));
+	// 정리: 일시정지·눌린 키·가짜 휠을 남기지 않는다 (성공·실패 모두)
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Ctx, WeakWorld, Start]()
+	{
+		Ctx->Keys.ReleaseAll();
+		if (UWorld* W = WeakWorld.Get())
+		{
+			if (APlayerController* AnyPc = W->GetFirstPlayerController())
+			{
+				AnyPc->SetPause(false);
+			}
+			TestFalse(TEXT("정리 뒤 일시정지 아님"), W->IsPaused());
+		}
+		if (Ctx->Controller.IsValid())
+		{
+			Ctx->Controller->ReplaceWheelDevice(SteeringWheel::CreatePlatformDevice());
+		}
+		if (Ctx->Vehicle.IsValid())
+		{
+			PlaceVehicle(Ctx->Vehicle.Get(), Start.GetLocation(), Start.Rotator());
+		}
+		return true;
+	}));
+	return true;
+}
+
 #endif
