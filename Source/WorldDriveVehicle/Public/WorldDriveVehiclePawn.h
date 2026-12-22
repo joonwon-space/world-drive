@@ -131,6 +131,7 @@ private:
 	bool bShiftInFlight = false;
 	float SmoothedThrottle = 0.0f;
 	float HighThrottleSeconds = 0.0f;
+	float StandstillSeconds = 0.0f;
 	double LastShiftCompleteWorldTime = -1000.0;
 	int32 LastStableForwardGear = 0;
 	int32 ForwardShiftCount = 0;

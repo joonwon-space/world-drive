@@ -68,6 +68,15 @@ bool FWorldDriveShiftSchedulerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("킥다운 3→2"), ChooseForwardGear(C, 3, Kmh(50), 1.0f, 100.0f), 2);
 	// 과회전 방지: 1단으로 내리면 5800 rpm 을 넘는 속도에서는 내리지 않는다
 	TestEqual(TEXT("75 km/h 2단에서 1단으로 내리지 않음"), ChooseForwardGear(C, 2, Kmh(75), 1.0f, 100.0f), 2);
+	// 과회전 방지 분기 (독립 경계): 허용 rpm 을 3500 으로 낮추면 3단 90 km/h 에서 끝까지 밟아도 2단(4227 rpm)으로 내리지 않는다
+	{
+		FShiftSchedulerConfig Tight = C;
+		Tight.MaxRpmAfterDownshift = 3500.0f;
+		TestTrue(TEXT("전제: 3단 90 km/h 는 다운시프트 기준 아래"), RpmInGear(Tight, 3, Kmh(90)) < DownshiftRpm(Tight, 1.0f));
+		TestTrue(TEXT("전제: 2단으로 내리면 허용 rpm 초과"), RpmInGear(Tight, 2, Kmh(90)) > Tight.MaxRpmAfterDownshift);
+		TestEqual(TEXT("과회전이면 내리지 않음"), ChooseForwardGear(Tight, 3, Kmh(90), 1.0f, 100.0f), 3);
+		TestEqual(TEXT("같은 조건에서 허용 rpm 이 충분하면 내림"), ChooseForwardGear(C, 3, Kmh(90), 1.0f, 100.0f), 2);
+	}
 	// 최소 간격
 	TestEqual(TEXT("변속 직후에는 유지"), ChooseForwardGear(C, 1, Kmh(50), 0.0f, 0.1f), 1);
 	// 감속: 5단으로 20 km/h 면 내려온다

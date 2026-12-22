@@ -226,7 +226,8 @@ bool FWorldDriveWheelDirectionTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("F 키를 길게 눌러도 한 번만 전환 (선택 R)"), Ctx->Controller->GetWheelSource().GetSelectedDirection(), EVehicleDriveDirection::Reverse);
 		TestTrue(TEXT("전환 대기 중"), Ctx->Vehicle->IsDirectionChangePending());
 		TestTrue(TEXT("달리는 중에는 전진 기어 유지"), Ctx->Vehicle->GetCurrentGear() >= 1);
-		TestTrue(TEXT("스로틀이 막혀 더 가속하지 않음"), MovingR->Max < *SpeedAtToggle + 1.0f);
+		// 키 입력이 다음 프레임에 반영되므로 그 한 프레임만큼은 더 가속한다 (30 fps 에서 약 +1.0 km/h) → 여유 2 km/h
+		TestTrue(TEXT("스로틀이 막혀 더 가속하지 않음"), MovingR->Max < *SpeedAtToggle + 2.0f);
 		TestTrue(TEXT("아직 전진 중"), Ctx->Vehicle->GetForwardSpeedKmh() > 5.0f);
 		// 브레이크로 세운다 (스로틀은 뗀다)
 		Fake->State.ThrottleRaw = Released;

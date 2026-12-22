@@ -20,6 +20,8 @@ namespace
 	const TCHAR* SportsCarWheelPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel");
 	/** 액셀을 끝까지 밟은 채 이만큼 지나면 킥다운 의도로 본다 (초) */
 	const float KickdownHoldSeconds = 0.7f;
+	/** 정지 상태가 이만큼 이어져야 1단으로 돌린다 (초) */
+	const float StandstillHoldSeconds = 0.15f;
 	/** 이 속도(약 5 km/h) 아래의 전진 상태에서는 1단으로 돌아간다 */
 	const float StandstillSpeedCmS = 140.0f;
 	/** 주행 방향(D/R) 전환을 허용하는 최대 속도: 1 km/h */
@@ -230,6 +232,7 @@ void AWorldDriveVehiclePawn::ResetShiftState()
 	bShiftInFlight = false;
 	SmoothedThrottle = 0.0f;
 	HighThrottleSeconds = 0.0f;
+	StandstillSeconds = 0.0f;
 	LastStableForwardGear = 0;
 	LastShiftCompleteWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
 }
@@ -276,26 +279,36 @@ void AWorldDriveVehiclePawn::UpdateAutoShift(float DeltaSeconds)
 		return;
 	}
 
-	const float Speed = ChaosMovement->GetForwardSpeed();
-	// 거의 멈췄으면 바로 1단: 급제동 뒤 높은 단으로 출발하지 않게 (한 단씩 내려오기를 기다리지 않는다).
-	if (Speed < StandstillSpeedCmS)
-	{
-		if (Current != 1)
-		{
-			ChaosMovement->SetTargetGear(1, true);
-		}
-		return;
-	}
-	// 구동 바퀴(뒤)가 떠 있거나 미끄러지는 동안에는 변속하지 않는다 (Chaos 자동변속이 하던 보호. 직접 지정은 그것을 건너뛴다).
+	// 구동 바퀴(뒤)가 떠 있거나 미끄러지는 동안에는 어떤 변속도 하지 않는다
+	// (Chaos 자동변속이 하던 보호. 직접 지정은 그것을 건너뛴다. 공중에서 1단으로 떨어뜨리지 않는다).
 	const int32 NumWheels = ChaosMovement->GetNumWheels();
 	for (int32 i = 2; i < NumWheels; ++i)
 	{
 		const FWheelStatus& Wheel = ChaosMovement->GetWheelState(i);
 		if (!Wheel.bInContact || Wheel.bIsSlipping)
 		{
+			StandstillSeconds = 0.0f;
 			return;
 		}
 	}
+	const float Speed = ChaosMovement->GetForwardSpeed(); // 부호 있는 종방향 속도
+	// 전진 단인데 뒤로 움직이는 중(스핀·밀림)이면 판단을 미룬다: 그 속도로 1단을 넣으면 과회전 보호를 건너뛴다.
+	if (Speed < -StandstillSpeedCmS)
+	{
+		return;
+	}
+	// 거의 멈췄으면 바로 1단: 급제동 뒤 높은 단으로 출발하지 않게 (한 단씩 내려오기를 기다리지 않는다).
+	if (FMath::Abs(Speed) < StandstillSpeedCmS)
+	{
+		// 접지 상태는 물리 스레드 출력이라 한두 프레임 늦다 (순간이동·착지 직후). 잠깐 이어진 뒤에만 1단을 넣는다.
+		StandstillSeconds += Dt;
+		if (Current != 1 && StandstillSeconds >= StandstillHoldSeconds)
+		{
+			ChaosMovement->SetTargetGear(1, true);
+		}
+		return;
+	}
+	StandstillSeconds = 0.0f;
 	const int32 Desired = ShiftScheduler::ChooseForwardGear(ShiftConfig, Current, Speed, ShiftThrottle,
 		static_cast<float>(Now - LastShiftCompleteWorldTime));
 	if (Desired != Current)
