@@ -73,6 +73,7 @@ Scripts\win-package.bat
 | `win-build.bat` | `WorldDriveEditor` Win64 Development 컴파일 |
 | `win-build.bat game` | `WorldDrive`(게임 타깃) 컴파일 — 패키징이 컴파일하는 것 |
 | `win-test.bat [필터]` | 자동화 테스트 (TestTrack 맵, 게임 모드). Cesium 을 설치하지 않았으면 먼저 `set WD_ALLOW_SKIPS=1` |
+| `win-capture.bat` | 테스트 트랙 스크린샷 6장 → `Saved\Screenshots\WorldDrive\<시각>-<난수>-offline` (새 폴더). 창을 띄우지 않고 GPU 로 그리므로 SSH 세션에서도 된다. 오프라인만 — 실제 지도는 찍지 않는다 |
 | `win-package.bat` | 패키징 → `Build\Win64-<시각>` (새 폴더). 실행 파일·도로 데이터가 있고 비밀 파일이 없는지 확인하고 끝난다 |
 | `win-package-test.bat` | 방금 만든 패키지의 게임으로 자동화 테스트 전체 (렌더링 없음). 마지막 줄 `RESULT: PASS`. Cesium 없이 만든 패키지는 도로 시험 4개가 본문을 건너뛰어 기본으로는 `RESULT: FAIL` 이다 — 그 4개를 확인하지 못한 채로 넘어가려면 `set WD_ALLOW_SKIPS=1`. **Cesium 을 넣은 패키지를 확인할 때는 이 변수를 반드시 지운다** |
 
@@ -146,4 +147,5 @@ SDK 는 라이선스 확인 전까지 **저장소에 커밋하지 않습니다**
 - **보고서**: `Saved\Logs\win-first-run-<시각>-<난수>.txt`. 보고서를 쓰지 못하거나 단계 출력을 붙이지 못하면 콘솔에 `FAILED at step ...` 이 나오고 0 이 아닌 코드로 끝난다 — 이때는 콘솔 메시지를 보존한다. 단계별 `...txt.step<N>.log` 는 그대로 남으며 이 PC 의 경로가 들어 있으니 원본을 그대로 공유하지 않는다.
 - **배치 스크립트를 고칠 때**: Windows 에서 리디렉션(`> 파일`)이 실패하면 그 명령은 실행되지 않는데 종료 코드가 남지 않을 수 있다. 엔진이 띄운 보조 프로세스가 리디렉션 핸들을 한동안 잡고 있다. 성공 판정을 종료 코드 하나에 걸지 않는다.
 - 경고: `RawInput` 플러그인은 5.8 에서 deprecated (빌드 로그).
+- **SSH 에서 화면 (WD-022)**: 원격 세션에서 게임을 그냥 띄우면 `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` 로 죽는다(데스크톱이 없어 스왑체인을 못 만든다). `-RenderOffscreen` 을 주면 창 없이 GPU 로 그린다. 이 모드에서는 `-ResX/-ResY` 가 적용되지 않은 것으로 보인다(1280×720 고정) — 성능 측정은 그 PC 의 로그인된 화면에서 한다.
 - **Cesium (WD-021)**: `install-cesium.bat` 은 관리자 명령 프롬프트(또는 관리자 SSH 세션)에서 수정 없이 통과했다. 설치 뒤 재빌드 약 80초, 패키징 약 6분, 패키지 크기 약 1.15 GB(Cesium 없이 약 0.9 GB).

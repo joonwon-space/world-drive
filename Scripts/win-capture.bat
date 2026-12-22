@@ -1,0 +1,75 @@
+@echo off
+REM Rendered screenshots of the test track on Windows (offline only): runs WorldDrive.Capture.* with the GPU and
+REM writes the PNG files and capture.log into a NEW folder Saved\Screenshots\WorldDrive\<time>-<random>-offline.
+REM First run on a real Windows PC: 2026-12-22 (WD-022).
+REM   Scripts\win-capture.bat
+REM -RenderOffscreen: no window is opened, so this also works from an SSH session (a normal window fails there with
+REM DXGI_ERROR_NOT_CURRENTLY_AVAILABLE because the session has no desktop). The pictures are what the GPU rendered.
+REM No map service is used (-WDIsolatedAutomation, ?WorldSource=Offline). The real map is NOT captured by this script.
+REM Uses the editor executable of this checkout: run Scripts\win-build.bat first after code changes.
+REM Messages are ASCII on purpose (see win-test.bat).
+setlocal
+set "ERRORLEVEL="
+if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+set "EDITOR=%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+set "STAMP="
+for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
+if "%STAMP%"=="" set "STAMP=run"
+set "RUN=%ROOT%\Saved\Screenshots\WorldDrive\%STAMP%-%RANDOM%-offline"
+if not exist "%EDITOR%" goto :no_engine
+if exist "%RUN%" goto :run_exists
+mkdir "%RUN%"
+if not exist "%RUN%\" goto :no_folder
+"%EDITOR%" "%ROOT%\WorldDrive.uproject" "/Game/Maps/TestTrack?WorldSource=Offline" -game -RenderOffscreen -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture; Quit" -unattended -nosplash -nosound -NoP4 -WDIsolatedAutomation "-WDCaptureDir=%RUN%" "-WDCaptureExpect=Offline" "-abslog=%RUN%\capture.log" >nul 2>&1
+set "RC=%ERRORLEVEL%"
+if not exist "%RUN%\capture.log" goto :no_log
+if not "%RC%"=="0" goto :engine_failed
+findstr /C:"TEST COMPLETE. EXIT CODE: 0" "%RUN%\capture.log" >nul 2>&1
+if errorlevel 1 goto :tests_failed
+set "MISSING="
+for %%N in (01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice) do call :need %%N
+if defined MISSING goto :missing
+echo Screenshots: "%RUN%"
+echo RESULT: PASS
+exit /b 0
+
+:need
+if not exist "%RUN%\%~1.png" set "MISSING=%MISSING% %~1.png"
+if exist "%RUN%\%~1.png" for %%F in ("%RUN%\%~1.png") do if "%%~zF"=="0" set "MISSING=%MISSING% %~1.png(empty)"
+exit /b 0
+
+:missing
+echo FAILED: screenshots missing:%MISSING% - see "%RUN%\capture.log"
+echo RESULT: FAIL
+exit /b 1
+
+:tests_failed
+echo FAILED: the capture tests did not finish with exit code 0 - see "%RUN%\capture.log"
+echo RESULT: FAIL
+exit /b 1
+
+:engine_failed
+echo FAILED: the engine ended with exit code %RC% - see "%RUN%\capture.log"
+echo RESULT: FAIL
+exit /b 1
+
+:no_log
+echo FAILED: the engine wrote no log (it did not start): "%RUN%\capture.log"
+echo RESULT: FAIL
+exit /b 1
+
+:no_folder
+echo FAILED: could not create "%RUN%"
+echo RESULT: FAIL
+exit /b 1
+
+:run_exists
+echo FAILED: output folder already exists: "%RUN%"
+echo RESULT: FAIL
+exit /b 1
+
+:no_engine
+echo FAILED: engine executable not found: "%EDITOR%" (set UE_ROOT)
+echo RESULT: FAIL
+exit /b 1

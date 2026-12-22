@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 추가 — WD-022 Windows 화면 캡처 (2026-12-22)
+- `Scripts\win-capture.bat`: 창 없이 GPU 로 그려 테스트 트랙 스크린샷 6장을 남긴다 (SSH 세션에서도 동작). RX 590 에서 첫 렌더링 확인
+
 ### 확인 — WD-021 Windows + Cesium (2026-12-22)
 - Windows PC 에 Cesium for Unreal v2.32.0 을 설치하고(`install-cesium.bat` 첫 실행) 건너뜀 허용 없이 에디터·패키지 게임 테스트가 통과했다. 코드 변경 없음
 
