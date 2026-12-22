@@ -61,6 +61,10 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 - 외부 통신 차단을 확인할 때 **외부 도메인에 접속해 보지 않는다** (2026-12-22 실수 기록: `DEVELOPMENT_RESULTS.md` WD-001). 로컬 정책 확인으로 한다.
 - `mac-capture.sh`, `mac-create-map.sh` 는 기존 결과를 지우지 않는다(WD-002 로 CR-01 해결: 캡처는 실행마다 새 폴더, 맵은 `Saved/Backup/Maps/` 사본 + 실패 시 복원). 오프라인 캡처는 공유 체크아웃에서 실행해도 된다. 맵 재생성은 추적 중인 `.umap` 을 바꾸므로 필요할 때만 한다. `win-create-map.bat` 은 Windows 미검증.
 
+### 핸드오프 (PO 지시 2026-12-22)
+- **작업을 끊을 때마다** `docs/management/CTO_HANDOFF.md` 맨 위 "지금 상태"(0절 진행 중인 작업 포함)와 `SESSION_HANDOFF.md` 를 그 시점 기준으로 고쳐 커밋한다: 지시서를 병합·푸시한 직후, 그리고 긴 작업의 중간 지점(리뷰를 기다릴 때, 재심 반영 전 등). PO 는 수시로 `/clear` 하고 "CTO_HANDOFF.md 이어서" 로 다시 시작한다.
+- 진행 중인 작업은 브랜치, 마지막 커밋, 이미 확인된 것, 남은 일, 다음에 실행할 명령을 적는다. 없으면 "없음".
+
 ### 세션 시작·종료
 - **시작**: `SESSION_HANDOFF.md` → 이 파일 → `docs/management/CTO_HANDOFF.md` → `PROJECT_STATUS.md` → `TASKS.md` → `docs/management/DEVELOPMENT_ORDERS.md`·`CODE_REVIEW.md`·`DECISION_LOG.md`·`TECHNICAL_CONSULTATIONS.md`. 이어서 `git status`, 브랜치, HEAD, 미커밋 변경을 확인하고 문서와 다르면 실제 상태를 우선한다.
 - **종료**: HEAD·변경 파일 재확인 → `TASKS.md`, `CHANGELOG.md`, `SESSION_HANDOFF.md`, `CTO_HANDOFF.md` 갱신 → PO 보고(완료한 것, 미검증, 결정이 필요한 것, 미커밋 여부).
@@ -87,6 +91,8 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ```bash
 ./Scripts/mac-build.sh   # WorldDriveEditor Mac Development
 ./Scripts/mac-test.sh    # TestTrack 맵 -game -nullrhi 로 WorldDrive.* 실행 (실제 주행 테스트 포함)
+./Scripts/mac-package-check.sh # (패키징·스테이징 설정을 바꿨을 때) 전용 사본에서 Mac 패키지를 만들어 비밀 파일 없음·도로 데이터·패키지 게임 테스트 확인. 약 5분, 처음은 20분 이상
+./Scripts/mac-audio-probe.sh # (소리·일시정지를 바꿨을 때) 음소거로 재생 경로 확인
 ./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive/<시각>-<PID>-offline/ (화면 변경 시 눈으로 확인)
 WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D Tiles) 스크린샷. Google 루트 요청 1회 소모 — PO 승인 뒤, 필요할 때만
 ```

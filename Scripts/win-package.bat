@@ -81,8 +81,16 @@ if not "%RC%"=="1" goto :pak_list_failed
 set "PAK_CHECK=%PAK_COUNT% pak file(s) listed, no Secrets entry"
 :pak_checked
 echo Pak content check: %PAK_CHECK%
+REM Marker for win-package-test.bat: only a package that passed every check above gets it.
+echo package checks passed > "%OUT%\worlddrive-package-ok.txt"
+if not exist "%OUT%\worlddrive-package-ok.txt" goto :no_marker
 echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
+echo Next: Scripts\win-package-test.bat runs the automation tests with this packaged game.
 exit /b 0
+
+:no_marker
+echo FAILED: could not write the marker file into "%OUT%"
+exit /b 1
 
 :failed
 echo FAILED: BuildCookRun ended with exit code %RC%
