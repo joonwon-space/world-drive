@@ -306,7 +306,13 @@ bool FVehicleTuningValidationTest::RunTest(const FString&)
 	{
 		TArray<FString> Errors;
 		FValues::ValidateConfigText({ TEXT("+ForwardGearRatios=4.25") }, Errors);
-		TestTrue(TEXT("기호가 남은 키: 고치는 법을 말한다"), Errors.Num() == 1 && Errors[0].Contains(TEXT("기호 없이")));
+		TestTrue(TEXT("기호가 남은 배열 키: 키를 반복하라고 말한다"), Errors.Num() == 1 && Errors[0].Contains(TEXT("반복")));
+		Errors.Reset();
+		FValues::ValidateConfigText({ TEXT("+MaxTorque=400") }, Errors);
+		TestTrue(TEXT("기호가 남은 스칼라 키: 기호를 빼라고만 말한다"), Errors.Num() == 1 && Errors[0].Contains(TEXT("기호 없이")) && !Errors[0].Contains(TEXT("반복")));
+		Errors.Reset();
+		FValues::ValidateConfigText({ TEXT("!Unknown=1") }, Errors);
+		TestTrue(TEXT("기호가 붙은 모르는 키: 모르는 항목"), Errors.Num() == 1 && Errors[0].Contains(TEXT("모르는 항목")));
 	}
 	return true;
 }

@@ -379,7 +379,21 @@ bool FWorldDriveVehicleTuningValues::ValidateConfigText(const TArray<FString>& K
 		else if (Key.StartsWith(TEXT("+")) || Key.StartsWith(TEXT("-")) || Key.StartsWith(TEXT(".")) || Key.StartsWith(TEXT("!")))
 		{
 			// Saved/Config/<플랫폼>/Game.ini 같은 사용자 쪽 파일은 +·-·.·! 를 명령으로 읽지 않고 키 이름의 일부로 둔다 (패키지 게임에서 확인, WD-017).
-			OutErrors.Add(FString::Printf(TEXT("%s: 이 파일에서는 앞의 기호 없이 키를 반복해 적어야 함 (+ 는 Config/DefaultGame.ini 에서만)"), *Key));
+			const FString Bare = Key.RightChop(1);
+			const bool bArray = Bare.Equals(TEXT("TorqueCurve"), ESearchCase::IgnoreCase) || Bare.Equals(TEXT("ForwardGearRatios"), ESearchCase::IgnoreCase)
+				|| Bare.Equals(TEXT("ReverseGearRatios"), ESearchCase::IgnoreCase);
+			if (bArray)
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: 이 파일에서는 앞의 기호 없이 키를 반복해 적어야 함 (+ 는 Config/DefaultGame.ini 에서만)"), *Key));
+			}
+			else if (FindRange(*Bare))
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: 앞의 기호 없이 적어야 함"), *Key));
+			}
+			else
+			{
+				OutErrors.Add(FString::Printf(TEXT("%s: 모르는 항목 (이름 오타?)"), *Key));
+			}
 		}
 		else
 		{
