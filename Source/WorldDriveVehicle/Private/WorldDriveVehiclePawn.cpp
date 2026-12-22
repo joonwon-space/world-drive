@@ -295,6 +295,7 @@ void AWorldDriveVehiclePawn::UpdateAutoShift(float DeltaSeconds)
 	// 전진 단인데 뒤로 움직이는 중(스핀·밀림)이면 판단을 미룬다: 그 속도로 1단을 넣으면 과회전 보호를 건너뛴다.
 	if (Speed < -StandstillSpeedCmS)
 	{
+		StandstillSeconds = 0.0f;
 		return;
 	}
 	// 거의 멈췄으면 바로 1단: 급제동 뒤 높은 단으로 출발하지 않게 (한 단씩 내려오기를 기다리지 않는다).

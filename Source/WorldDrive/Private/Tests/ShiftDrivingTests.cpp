@@ -204,7 +204,7 @@ bool FWorldDriveShiftDrivingTest::RunTest(const FString& Parameters)
 		AWorldDriveVehiclePawn* V = Ctx->Vehicle.Get();
 		Log(*this, FString::Printf(TEXT("[변속] 뒤로 밀림 0.3초: 속도 %.1f km/h, %d단 (직전 %d단)"), V->GetForwardSpeedKmh(), V->GetCurrentGear(), *GearBeforeSlide));
 		TestTrue(TEXT("전제: 뒤로 빠르게 이동 중 (< -20 km/h)"), V->GetForwardSpeedKmh() < -20.0f);
-		TestTrue(TEXT("뒤로 빠르게 움직일 때 1단으로 떨어뜨리지 않음"), V->GetCurrentGear() != 1);
+		TestEqual(TEXT("뒤로 빠르게 움직일 때 단을 바꾸지 않음 (1단으로 떨어뜨리지 않음)"), V->GetCurrentGear(), *GearBeforeSlide);
 		if (Ctx->Controller.IsValid())
 		{
 			Ctx->Controller->ReplaceWheelDevice(SteeringWheel::CreatePlatformDevice());
