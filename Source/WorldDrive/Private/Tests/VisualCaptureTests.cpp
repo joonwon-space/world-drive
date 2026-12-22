@@ -20,6 +20,101 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
+#include "DriveTestUtils.h"
+#include "EngineUtils.h"
+#include "TestTrackActor.h"
+
+namespace
+{
+	/** 이 실행의 출력 폴더: `-WDCaptureDir=` 가 있으면 그곳, 없으면 Saved/Screenshots/WorldDrive/run-<시각>. */
+	FString ResolveCaptureDir()
+	{
+		FString Dir;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDir="), Dir, /*bShouldStopOnSeparator*/ false) || Dir.IsEmpty())
+		{
+			static const FString DefaultDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive"))
+				/ (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
+			Dir = DefaultDir;   // 한 프로세스의 캡처 시험들이 같은 폴더를 쓴다
+		}
+		return Dir;
+	}
+
+	/** `-WDCaptureExpect=Offline|Map` 과 실제 월드 소스를 대조한다. 다르면 오류를 남기고 false (찍지 않는다). */
+	bool CheckExpectedSource(FAutomationTestBase& Test, const AWorldDriveGameMode* Gm, bool bHasMapWorld)
+	{
+		FString Expect;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureExpect="), Expect))
+		{
+			return true;
+		}
+		const bool bIsOffline = !Gm || Gm->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack;
+		const bool bWantOffline = Expect.Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+		const bool bWantMap = Expect.Equals(TEXT("Map"), ESearchCase::IgnoreCase);
+		if (!Gm || (!bWantOffline && !bWantMap) || bWantOffline != bIsOffline || (bWantMap && !bHasMapWorld))
+		{
+			Test.AddError(FString::Printf(TEXT("요청한 월드 소스(%s)와 실제(%s)가 다릅니다. 캡처하지 않습니다."), *Expect,
+				Gm ? WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source) : TEXT("?")));
+			return false;
+		}
+		return true;
+	}
+
+	/** 이미 있는 파일은 덮어쓰지 않는다. 있으면 오류를 남기고 false. */
+	bool CheckNoExistingFiles(FAutomationTestBase& Test, const TArray<FString>& Files)
+	{
+		for (const FString& File : Files)
+		{
+			if (IFileManager::Get().FileExists(*File))
+			{
+				Test.AddError(FString::Printf(TEXT("이미 있는 파일을 덮어쓰지 않습니다: %s"), *File));
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/**
+	 * 요청한 PNG 가 실제로 써졌는지 확인하는 단계 (시작 뒤 최대 20초, 크기가 연속 두 번 같아야 통과).
+	 * bSkip 이 참이면(앞에서 이미 실패) 아무것도 하지 않는다.
+	 */
+	TFunction<bool()> MakeVerifyFilesStep(FAutomationTestBase& Test, const TArray<FString>& Files, TFunction<bool()> ShouldSkip)
+	{
+		TSharedRef<double> Start = MakeShared<double>(-1.0);
+		TSharedRef<int64> LastTotal = MakeShared<int64>(-1);
+		return [&Test, Files, Start, LastTotal, ShouldSkip]()
+		{
+			if (ShouldSkip())
+			{
+				return true;   // 오류는 이미 기록됐다
+			}
+			if (*Start < 0.0)
+			{
+				*Start = FPlatformTime::Seconds();
+			}
+			int32 Written = 0;
+			int64 Total = 0;
+			for (const FString& File : Files)
+			{
+				const int64 Size = IFileManager::Get().FileSize(*File);
+				Written += Size > 0 ? 1 : 0;
+				Total += FMath::Max<int64>(Size, 0);
+			}
+			const bool bStable = Total == *LastTotal;
+			*LastTotal = Total;
+			if (Written == Files.Num() && bStable)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 파일 %d개 저장 확인"), Written);
+				return true;
+			}
+			if (FPlatformTime::Seconds() - *Start > 20.0)
+			{
+				Test.AddError(FString::Printf(TEXT("스크린샷이 저장되지 않았습니다 (%d/%d)."), Written, Files.Num()));
+				return true;
+			}
+			return false;
+		};
+	}
+}
 
 /**
  * 렌더링 확인용 스크린샷 (추적/운전석 카메라).
@@ -56,12 +151,7 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	FString Dir;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDir="), Dir, /*bShouldStopOnSeparator*/ false) || Dir.IsEmpty())
-	{
-		Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive"))
-			/ (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
-	}
+	const FString Dir = ResolveCaptureDir();
 	TWeakObjectPtr<AWorldDriveVehiclePawn> WeakVehicle = Vehicle;
 
 	// Cesium 모드면 파일 이름에 표시하고, 타일 로드가 끝날 때까지(최대 120초) 기다린다.
@@ -72,28 +162,15 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 출력 폴더 %s"), *Dir);
 
 	// 요청한 월드 소스와 실제가 다르면 찍지 않는다 (오프라인을 요청했는데 실제 지도가 뜨거나 그 반대).
-	FString Expect;
-	if (FParse::Value(FCommandLine::Get(), TEXT("WDCaptureExpect="), Expect))
+	if (!CheckExpectedSource(*this, Gm, Cesium.IsValid()))
 	{
-		const bool bIsOffline = !Gm || Gm->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack;
-		const bool bWantOffline = Expect.Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
-		const bool bWantMap = Expect.Equals(TEXT("Map"), ESearchCase::IgnoreCase);
-		if (!Gm || (!bWantOffline && !bWantMap) || bWantOffline != bIsOffline || (bWantMap && !Cesium.IsValid()))
-		{
-			AddError(FString::Printf(TEXT("요청한 월드 소스(%s)와 실제(%s)가 다릅니다. 캡처하지 않습니다."), *Expect,
-				Gm ? WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source) : TEXT("?")));
-			return false;
-		}
+		return false;
 	}
 
 	const TArray<FString> Files = { Dir / (Prefix + TEXT("01_chase.png")), Dir / (Prefix + TEXT("02_driver.png")) };
-	for (const FString& File : Files)
+	if (!CheckNoExistingFiles(*this, Files))
 	{
-		if (IFileManager::Get().FileExists(*File))
-		{
-			AddError(FString::Printf(TEXT("이미 있는 파일을 덮어쓰지 않습니다: %s"), *File));
-			return false;
-		}
+		return false;
 	}
 
 	// 찍는 도중 월드가 바뀌면(실제 지도 로드 실패 → 오프라인으로 다시 열림) 다른 월드의 화면이 이 이름으로 저장된다.
@@ -205,42 +282,120 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Shot]() { return Shot(TEXT("02_driver")); }));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
-	// 요청한 파일이 실제로 써졌는지 확인한다 (이 단계가 시작된 뒤 최대 20초). 빈 결과를 성공으로 보고하지 않는다.
-	TSharedRef<double> VerifyStart = MakeShared<double>(-1.0);
-	TSharedRef<int64> LastTotalSize = MakeShared<int64>(-1);
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Files, VerifyStart, LastTotalSize, SourceUnchanged, bAborted]()
+	// 요청한 파일이 실제로 써졌는지 확인한다. 빈 결과를 성공으로 보고하지 않는다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files,
+		[SourceUnchanged, bAborted]() { return *bAborted || !SourceUnchanged(); })));
+	return true;
+}
+
+/**
+ * 드라이브 루트 화면 (WD-010): 주행 중 줄 + 체크포인트 통과 알림, 도착 패널. 테스트 트랙(오프라인)에서만 찍는다.
+ * 실제로 키 입력으로 직선을 달려 첫 체크포인트를 넘고 결승까지 간다. 그림 내용은 자동 판정하지 않는다 — 사람이 보기 위한 도구다.
+ * 실제 지도 실행에서는 건너뛴다 (목적지까지 약 2 km 를 달려야 하고 그동안 타일 요청이 이어진다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRouteCaptureTest, "WorldDrive.Capture.TestTrackRouteScreens",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	if (!FApp::CanEverRender())
 	{
-		if (*bAborted || !SourceUnchanged())
-		{
-			return true;   // 오류는 이미 기록됐다
-		}
-		if (*VerifyStart < 0.0)
-		{
-			*VerifyStart = FPlatformTime::Seconds();
-		}
-		int32 Written = 0;
-		int64 TotalSize = 0;
-		for (const FString& File : Files)
-		{
-			const int64 Size = IFileManager::Get().FileSize(*File);
-			Written += Size > 0 ? 1 : 0;
-			TotalSize += FMath::Max<int64>(Size, 0);
-		}
-		// 쓰는 도중의 파일을 완료로 보지 않게, 크기가 연속 두 번 같을 때 통과시킨다.
-		const bool bStable = TotalSize == *LastTotalSize;
-		*LastTotalSize = TotalSize;
-		if (Written == Files.Num() && bStable)
-		{
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 파일 %d개 저장 확인"), Written);
-			return true;
-		}
-		if (FPlatformTime::Seconds() - *VerifyStart > 20.0)
-		{
-			AddError(FString::Printf(TEXT("스크린샷이 저장되지 않았습니다 (%d/%d)."), Written, Files.Num()));
-			return true;
-		}
+		AddWarning(TEXT("렌더링이 없는 실행이라 스크린샷을 건너뜁니다 (Scripts/mac-capture.sh 사용)."));
+		return true;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
 		return false;
+	}
+	UWorld* World = C->Vehicle->GetWorld();
+	TWeakObjectPtr<AWorldDriveGameMode> Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
+	TActorIterator<ATestTrackActor> Track(World);
+	if (!Gm.IsValid() || Gm->GetWorldSourceDecision().Source != EWorldSource::OfflineTestTrack || !Track)
+	{
+		AddInfo(TEXT("테스트 트랙이 아니라서 루트 화면 캡처를 건너뜁니다."));
+		return true;
+	}
+	if (!CheckExpectedSource(*this, Gm.Get(), false))
+	{
+		return false;
+	}
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	// 앞선 캡처가 진행시킨 루트·카메라가 아니라 새 루트, 추적 카메라에서 시작한다.
+	if (!TestTrue(TEXT("테스트 트랙 루트 생성"), Gm->StartDriveRouteOnTestTrack()))
+	{
+		return false;
+	}
+	const FTransform StartTransform = Track->GetStartTransform();
+	const FVector Target = Track->GetActorTransform().TransformPosition(FVector(Track->StraightHalfLength, -Track->CurveRadius, 0.0));
+	PlaceVehicle(C->Vehicle.Get(), StartTransform.GetLocation(), StartTransform.Rotator());
+	if (C->Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase)
+	{
+		C->Vehicle->ToggleCamera();
+	}
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	auto Alive = [C, Gm]() { return C->Vehicle.IsValid() && C->Controller.IsValid() && Gm.IsValid(); };
+	auto Fail = [this, C, bFailed](const TCHAR* Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
+	// 첫 체크포인트를 넘을 때까지 달린다. 넘은 직후(통과 알림이 2초 동안 뜬다) 한 장.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Target, Dir, Deadline, Alive, Fail]()
+	{
+		if (!Alive()) { return Fail(TEXT("차량 또는 게임모드가 사라졌습니다.")); }
+		DriveTowards(*C, Target, 60.0f);
+		if (Gm->GetDriveRoute().GetPassedCount() >= 1)
+		{
+			FScreenshotRequest::RequestScreenshot(Dir / TEXT("03_route_checkpoint.png"), true, false);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 루트: 체크포인트 통과 화면 (%.0f km/h)"), C->Vehicle->GetForwardSpeedKmh());
+			*Deadline = FDeadline();
+			return true;
+		}
+		return Deadline->Expired(40.0) ? Fail(TEXT("40초 안에 첫 체크포인트를 넘지 못했습니다.")) : false;
 	}));
+	// 결승까지 달린다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Target, Deadline, bFailed, Alive, Fail]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량 또는 게임모드가 사라졌습니다.")); }
+		if (Gm->GetDriveRoute().GetState() == EDriveRouteState::Arrived)
+		{
+			// 도착 뒤에는 세운다 (직선 끝의 곡선으로 들어가기 전에).
+			C->Keys.ReleaseAll();
+			if (UWorldDriveInputActions* A = C->Keys.Actions())
+			{
+				C->Keys.Set(A->Brake, true);
+			}
+			return true;
+		}
+		DriveTowards(*C, Target, 60.0f);
+		return Deadline->Expired(60.0) ? Fail(TEXT("60초 안에 도착하지 못했습니다.")) : false;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Dir, bFailed]()
+	{
+		if (!*bFailed)
+		{
+			FScreenshotRequest::RequestScreenshot(Dir / TEXT("04_route_arrived.png"), true, false);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 루트: 도착 화면"));
+		}
+		C->Keys.ReleaseAll();   // 브레이크를 계속 누르면 정지 뒤 후진한다
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
 	return true;
 }
 

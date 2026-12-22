@@ -37,6 +37,7 @@ else
   grep -a -q "오프라인 테스트 트랙으로 다시 엽니다" "$LOG" && fail "실행 중 오프라인으로 다시 열렸습니다."
 fi
 COUNT=$(find "$RUN" -maxdepth 1 -name '*.png' -size +0 | wc -l | tr -d ' ')
-[ "$COUNT" -ge 2 ] || fail "PNG 가 ${COUNT}개뿐입니다 (2개 필요)."
+NEED=2; [ "$MODE" = "offline" ] && NEED=4   # 오프라인: 카메라 2장 + 드라이브 루트 화면 2장. 실제 지도: 카메라 2장
+[ "$COUNT" -ge "$NEED" ] || fail "PNG 가 ${COUNT}개뿐입니다 (${NEED}개 필요)."
 echo "캡처 ${COUNT}개: $RUN"
 ls "$RUN"
