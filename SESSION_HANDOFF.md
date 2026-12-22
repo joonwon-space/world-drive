@@ -3,6 +3,23 @@
 이 문서 하나로 이어서 작업할 수 있게 썼다. 읽는 순서: **이 문서 → [CLAUDE.md](CLAUDE.md)(규칙) → [PROJECT_STATUS.md](PROJECT_STATUS.md)(현황) → [TASKS.md](TASKS.md)(할 일)**.
 오래 유지되는 함정 목록과 사용자 선호는 [HANDOFF.md](HANDOFF.md), 증상별 대응은 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
+## 0. 지금 상태 (2026-12-22 저녁 갱신 — 아래 1~12장보다 우선)
+
+- **역할**: 이 Claude Code 세션(Fable 5.2)이 **CTO** 다. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). 규칙은 `CLAUDE.md` "역할과 운영 체계", Codex 쪽 규칙은 `AGENTS.md`. (같은 날 오전에는 Codex 가 CTO 였다 — 그 기록은 `docs/management/` 에 보존.)
+- **Git**: 체크아웃은 로컬 브랜치 `review/WD-001`, HEAD `9f0f111` (WD-001 구현 `bf6676d` + 문서). `main` = `origin/main` = `7cce722`. **미커밋 변경이 있다**: `AGENTS.md`, `CLAUDE.md`, `SESSION_HANDOFF.md`, `TASKS.md`, `CHANGELOG.md`, `HANDOFF.md`, `docs/management/` 9개(신규 `TECHNICAL_CONSULTATIONS.md` 포함). 게임 소스는 `bf6676d` 이후 변경 없음. 커밋·푸시는 PO 가 요청할 때 한다.
+- **진행 중**: WD-001 은 CHANGES_REQUESTED. 다음 작업은 [CTO 개정 재제출 지시](docs/management/DEVELOPMENT_ORDERS.md) (B+ 설계, 1세션 한도) → 격리 검증 → GPT Astra 6.3 독립 리뷰 → CTO 판정.
+- **우선순위** (D-12): ① PO 직접 주행 S-01 ② WD-001 재제출 ③ WD-003 시작 차로·이탈 복구 ④ WD-004 Windows 첫 실행 준비 ⑤ WD-002 캡처·맵 도구.
+- **CTO 인계 상세**: [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) — 미해결 기술 결정, 다음 세션 실행 계획, Codex 호출 방법.
+- 캡처·맵 생성 스크립트는 공유 체크아웃에서 실행하지 않는다(CR-01). 지시서 검증은 격리 사본에서. 외부 통신 차단 확인에 외부 도메인을 쓰지 않는다.
+
+### 다음 세션에 바로 쓸 프롬프트 (12장의 프롬프트보다 이것을 쓴다)
+
+```text
+SESSION_HANDOFF.md, CLAUDE.md, docs/management/CTO_HANDOFF.md 를 읽고 CTO 로서 이어서 진행해줘.
+먼저 git 상태를 확인하고, WD-001 재제출(CTO 개정 지시, B+ 설계)을 구현·격리 검증한 뒤 GPT Astra 6.3 독립 리뷰를 받아 판정해줘.
+(직접 주행 결과가 있으면) 내가 운전해 본 결과: <테스트 트랙 / Ocean Ave 에서 느낀 점>
+```
+
 ## 1. 마지막 작업
 
 | 항목 | 값 |
@@ -35,7 +52,7 @@
 | 확인 | 결과 |
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 |
-| `./Scripts/mac-test.sh` | 36개 Success, 실패 0 |
+| `./Scripts/mac-test.sh` | 전부 Success (개수는 PROJECT_STATUS.md 0장) |
 | `./Scripts/mac-world-source-check.sh invalid` | 401 → 테스트 트랙 대체 동작 |
 | `./Scripts/mac-capture.sh` / `... cesium` | 테스트 트랙·실제 지도 스크린샷 각 2장 (`Saved/Screenshots/WorldDrive/`) |
 
@@ -120,7 +137,7 @@ Windows PC 가 있을 때: [BUILD_WINDOWS.md](BUILD_WINDOWS.md) "Windows 첫 실
 ```bash
 cd /Users/joonwonlee/Documents/sources-joonwon/world-drive
 ./Scripts/mac-build.sh                 # 기대: Result: Succeeded
-./Scripts/mac-test.sh                  # 기대: 36개 Success, 종료 코드 0 (2~3분, 오프라인)
+./Scripts/mac-test.sh                  # 기대: 전부 Success, 종료 코드 0 (2~3분. 개수는 PROJECT_STATUS.md). 공유 Saved/Logs/automation.log 를 덮어쓴다
 ./Scripts/mac-test.sh WorldDrive.Functional.TestTrack.PhysicsBaseline   # 테스트 하나만
 ./Scripts/mac-capture.sh               # 테스트 트랙 스크린샷 (Saved/Screenshots/WorldDrive 를 비우고 다시 만든다)
 ./Scripts/mac-capture.sh cesium        # 실제 지도 스크린샷 — Google 루트 요청 1회 사용, 필요할 때만

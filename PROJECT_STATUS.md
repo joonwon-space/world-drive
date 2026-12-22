@@ -9,7 +9,8 @@
 | 실행 | 결과 |
 |---|---|
 | `./Scripts/mac-build.sh` | 성공 (`Result: Succeeded`) |
-| `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) |
+| `./Scripts/mac-test.sh` | **36개 Success, 실패 0**, 종료 코드 0 (헤드리스, 오프라인, 고정 1/60 s) — 커밋 `ce88832` 기준 |
+| WD-001 승인본 `b79c983` (2026-12-22) — 격리 사본 + 외부 통신 차단에서 `mac-test.sh` | **42개 Success, 실패 0**. 지도 요청·자격 읽기·접근 위반 0건. 기본 실행 밖: 통합 시험 1개(`WDIntegration.*`, 실제 네트워크로는 미실행), 일부러 실패하는 음성 대조 2개(`WDNegative.*`) — [결과](docs/management/DEVELOPMENT_RESULTS.md) |
 | `./Scripts/mac-world-source-check.sh invalid` | 가짜 토큰 → HTTP 401 → 테스트 트랙으로 다시 열림. 우리 로그는 오류 URL 의 토큰을 `***` 로, 토큰 표시는 앞뒤 4자와 길이만 남김. Cesium 자체 로그에는 원문이 남음 |
 | `./Scripts/mac-capture.sh` | 테스트 트랙 스크린샷 2장 (추적·운전석) |
 | `./Scripts/mac-capture.sh cesium` | 실제 지도 스크린샷 2장. 타일 로드 100%, 출처 표시 양쪽 확인. Google 루트 요청 1회 사용 |

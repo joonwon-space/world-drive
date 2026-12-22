@@ -23,7 +23,9 @@ class WORLDDRIVE_API AWorldDriveGameMode : public AGameModeBase
 public:
 	AWorldDriveGameMode();
 
-	const FWorldSourceDecision& GetWorldSourceDecision() const { return Decision; }
+	const FWorldSourceDecision& GetWorldSourceDecision() const { return Startup.Decision; }
+	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
+	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
 
@@ -47,8 +49,7 @@ private:
 	bool StartCesiumWorld(FString& OutError);
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0);
 
-	FWorldSourceDecision Decision;
-	FMapServiceCredentials Credentials;
+	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;

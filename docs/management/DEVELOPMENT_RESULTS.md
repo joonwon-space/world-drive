@@ -24,3 +24,178 @@ Codex가 전달된 실행 증거를 대조해 기록했다. **실행자: Claude 
 [이전 결산 실행](../../PROJECT_STATUS.md#L7-L25)은 `ce88832` 기준이다. 별도 과거 산출물인 `Saved/Screenshots/WorldDrive/{cesium,offline}_0{1_chase,2_driver}.png`의 당일 07시 14분대 파일을 직접 열었다. 트랙·실제 지도, HUD·양측 크레딧, 보닛 시점, 길가 쪽 배치와 바퀴가 옆으로 돌출돼 보이는 현상을 확인했다. 정지 화면에서 실제 노면 위치나 물리축을 확정할 수 없다.
 
 Windows 빌드·실행·패키지, G29·FFB, 사람 주행, 성능·입력 지연·메모리 측정, 이번 감사의 렌더링과 정상 자격 스트리밍·실패 후 맵 재진입은 미검증이다. 신규 지시 결과는 아직 없다.
+
+## WD-001 · 1차 제출 · 2026-12-22 KST
+
+| 항목 | 내용 |
+|---|---|
+| 작업 ID | WD-001 기본 자동화에서 지도 서비스 요청 및 실제 자격 접근 분리 |
+| 제출자 | Claude Code (Senior Game Developer). 자기 승인 아님 — Codex 리뷰 요청 |
+| 기준 커밋 | 지시서 기준 `4cc6899`. 착수 시 HEAD 는 `7cce722` (차이는 `AGENTS.md` 와 `docs/management/` 문서 9개뿐, 게임 코드 동일) |
+| 결과 | 로컬 브랜치 `review/WD-001`. **구현 커밋 `bf6676d33d3d33ec0b04ae4ae7ad2ebcf24a7c93`** (게임 코드 8개, 기준 `7cce722` 대비 `git diff 7cce722 bf6676d`), 그 다음 커밋이 문서. 원격 푸시·main 병합 없음 — CTO 절차 결정(아래 "제출 뒤 절차") |
+| 지시 상태 | [DEVELOPMENT_ORDERS](DEVELOPMENT_ORDERS.md) 를 REVIEW_REQUIRED 로 변경 |
+
+### 구현 내용
+
+1. **강제 오프라인이면 자격을 읽기 전에 분기** — `WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumPluginAvailable, LoadCredentials)` 추가. 강제 오프라인이면 자격 로더를 부르지 않고 바로 테스트 트랙을 고른다. 그 외에는 로더를 한 번 부르고 기존 `Choose(Auto)` 규칙을 그대로 쓴다. `AWorldDriveGameMode::InitGame` 이 이 함수를 쓴다 (기존에는 옵션과 무관하게 `FMapServiceCredentials::Load()` 를 먼저 불렀다).
+2. **강제 오프라인 로그에 자격 조각 없음** — `WorldSourceSelection::DescribeForLog`. 자격을 읽지 않은 실행은 `… / 자격 증명: 읽지 않음` 만 남긴다. 읽은 실행은 기존 형식(가린 값) 그대로.
+3. **호출 감시** — `FMapServiceCredentials::GetLoadCallCount()` (프로세스 내 `Load()` 호출 횟수).
+4. **로드 실패 처리 경로 일원화** — `AWorldDriveCesiumWorld::ReportLoadFailure(HttpStatus, RawMessage)`. 토큰 가림 → 상태 저장 → 방송. **첫 실패만** 저장·방송한다. 실제 Cesium 콜백과 테스트의 합성 실패가 같은 함수를 탄다.
+5. **실패 종류 구분** — `EWorldDriveLoadFailureKind { AuthRejected(401·403), ConnectionFailed(0 이하), Other }`, `ClassifyLoadFailure`, `DescribeLoadFailure`(종류별 안내 문구). GameMode 의 대체 사유 문구가 이를 쓴다. 대체 옵션(`?WorldSource=Offline?WorldSourceFallbackHttp=코드`)은 그대로.
+6. **무효 자격 시험을 통합 시험으로 분리** — `WorldDrive.World.Cesium.InvalidTokenReportsFailure` → `WDIntegration.MapService.InvalidTokenIsRejected`. UE 자동화 필터는 **부분 문자열 일치**(`AutomationCommandline.cpp`)라서 이름에 `WorldDrive` 가 들어가면 기본 필터에 걸린다. 그래서 이름에 넣지 않았다. HTTP 401 과 `AuthRejected` 를 명시적으로 단정하고, 응답이 없거나 연결 실패면 **실패**로 보고한다 (기존: 401 이 아니면 경고 후 통과). Cesium 없이 빌드된 경우도 실패(기존: 경고 후 통과).
+7. **기본 검사에 합성 테스트 3개 추가**
+   - `WorldDrive.World.StartupDecision` — 강제 오프라인(로더 0회·자격 조각 없음), 자동(로더 1회·ion 우선·Google 직접), 자격 부재, 플러그인 부재.
+   - `WorldDrive.World.OfflineRunDoesNotLoadCredentials` — 실행 중인 게임 월드가 `WorldSource=Offline` 이고 `GetLoadCallCount() == 0` 인지. 오프라인 실행이 아니면 **실패**(조용히 통과하지 않음).
+   - `WorldDrive.World.Cesium.LoadFailureHandling` — 401 뒤 후속 실패 2건: 방송 1회·첫 원인 유지·토큰 가림. 응답 없음(0): 다른 종류로 전달. 분류·안내 문구. 경고 로그는 각 1회로 고정.
+
+### 변경 파일 (게임 코드 8개, +368 −33)
+
+| 파일 | 변경 |
+|---|---|
+| `Source/WorldDriveWorld/Public/WorldSourceSelection.h`, `Private/WorldSourceSelection.cpp` | `FWorldSourceStartup`, `DecideAtStartup`, `DescribeForLog`, `GetLoadCallCount` |
+| `Source/WorldDriveWorld/Public/WorldDriveCesiumWorld.h`, `Private/WorldDriveCesiumWorld.cpp` | 실패 종류·분류·안내, `ReportLoadFailure`, Cesium 콜백이 이를 호출 |
+| `Source/WorldDrive/Private/WorldDriveGameMode.cpp`, `Public/WorldDriveGameMode.h` | `DecideAtStartup` 사용, 멤버 `Decision`+`Credentials` → `Startup`, 로그 한 줄, 실패 문구 |
+| `Source/WorldDriveWorld/Private/Tests/WorldSourceSelectionTests.cpp` | 테스트 2개 추가 |
+| `Source/WorldDriveWorld/Private/Tests/CesiumWorldTests.cpp` | 합성 실패 테스트 추가, 무효 자격 시험 이름 변경·판정 강화 |
+
+문서: 이 파일, `DEVELOPMENT_ORDERS.md`(상태 칸만), `PROJECT_STATUS.md`, `TASKS.md`, `CHANGELOG.md`, `SESSION_HANDOFF.md`, `KNOWN_ISSUES.md`, `TECH_DEBT.md`, `HANDOFF.md`, `README.md`, `BUILD_WINDOWS.md`, `CLAUDE.md`. `AGENTS.md`, `CODE_REVIEW.md`, `QUALITY_GATE.md`, `DECISION_LOG.md`, `CTO_REPORT.md`, `CTO_HANDOFF.md`, `RISK_REGISTER.md` 는 건드리지 않았다.
+
+**지시와 달라진 점**: 수정 대상 목록에 없는 `Source/WorldDrive/Public/WorldDriveGameMode.h` 를 고쳤다 (GameMode.cpp 의 멤버 타입을 바꾸려면 필요). 스크립트는 고치지 않았다 — 통합 시험은 기존 필터 인자로 고른다 (`./Scripts/mac-test.sh WDIntegration`).
+
+### 빌드 결과
+
+| 환경 | 명령 | 결과 |
+|---|---|---|
+| 공유 체크아웃 (macOS, UE 5.8.4, Xcode 27.3) | `./Scripts/mac-build.sh` | `Result: Succeeded` (증분) |
+| **격리 사본 + 외부 통신 차단** | `sandbox-exec -f nonet.sb ./Scripts/mac-build.sh` | `Result: Succeeded`, 프로젝트 모듈 처음부터 컴파일 (컴파일 52단계, 링크 8개) — `wd001-build.log` |
+
+게임(비-에디터) 타깃과 Windows 는 빌드하지 않았다.
+
+### 테스트 결과
+
+**검증 환경**: 작업 트리를 `rsync` 로 복사한 격리 사본(`.git`·`Saved`·`Intermediate`·`Binaries`·Cesium 캐시·`Config/Secrets.ini` 제외). 실제 자격 대신 **표식 값**을 넣었다 — 사본의 `Config/Secrets.ini` 와 환경변수 `WORLDDRIVE_CESIUM_ION_TOKEN`·`WORLDDRIVE_GOOGLE_MAPS_KEY` 에 `CANARY…` 문자열. 프로세스는 macOS `sandbox-exec` 프로파일(`nonet.sb`: 로컬호스트·유닉스 소켓 외 네트워크 거부)로 실행했다. 같은 프로파일에서 `curl https://example.com` 이 연결 실패(종료 코드 7)하는 것을 먼저 확인했다.
+
+| 실행 | 명령 | 결과 |
+|---|---|---|
+| 테스트 목록 | `UnrealEditor … "/Game/Maps/TestTrack?WorldSource=Offline" -game -ExecCmds="Automation List; Quit" -nullrhi` | 이름에 `WorldDrive` 가 들어간 테스트 38개, `WDIntegration.*` 1개 — `wd001-list.log`, `list-default.txt`, `list-integration.txt` |
+| **기본 전체** | `sandbox-exec -f nonet.sb ./Scripts/mac-test.sh` (필터 `WorldDrive`, 고정 1/60 s, 헤드리스) | **38개 Success, 실패 0**, 종료 코드 0 — `wd001-test.log` |
+| 목록 대 실행 | `diff list-default.txt ran.txt` | 일치 (38 = 38). 실행 목록에 `WDIntegration` 0건 |
+| 통합 시험 선택 (차단 상태) | `… -ExecCmds="Automation RunTests WDIntegration; Quit"` | `Found 1 automation tests`, 그 1개가 **Fail** — "30초 안에 서버의 거부 응답을 받지 못했습니다 … 인증 거부를 검증하지 못했습니다" (`wd001-integration-blocked.log`). 연결 실패가 통과로 처리되지 않음을 확인 |
+
+**격리 실행 로그 검사** (`automation-isolated.log`, 스크립트 `wd001-check.sh`):
+
+| 검사 | 결과 |
+|---|---|
+| `Google Photorealistic 3D Tiles 요청 시작` 줄 | 0 (이전 E-01 에서는 있었음) |
+| `LogCesium`, `LogHttp`, `api.cesium.com` 줄 | 0 / 0 / 0 |
+| 시작 로그 | `월드 소스=OfflineTestTrack (설정에서 오프라인 테스트 트랙을 지정했습니다.) / 자격 증명: 읽지 않음` |
+| `ion 토큰` 표기 | 0 |
+| 표식 값(`CANARY`, `do-not-read`, 앞뒤 4자) — 로그와 사본 `Saved/` 전체 | 0 |
+| 실제 자격 읽기 호출 | 0 (`OfflineRunDoesNotLoadCredentials` Success) |
+
+**회귀**: 도로(`Functional.Road.OceanAveSurfaceAndDrive`, `Road.*` 4개), 트랙 주행 7개, 가짜 휠 2개 포함 기존 35개 그대로 Success. `PhysicsBaseline` 수치 변화 없음 (0→100 km/h 9.15 s, 페달 뗌 0.06 g, 중립 0.05 g).
+
+**건너뜀·경고**: `WorldDrive.Capture.TestTrackCameras` 는 헤드리스라 본문을 건너뛰고 경고 1건과 함께 Success (기존 동작, CR-05 범위). 그 외 경고 없음.
+
+**증거 위치**: `Saved/Evidence/WD-001/` (Git 에 없는 로컬 폴더. 새 폴더라 기존 로그를 덮어쓰지 않았다). 격리 사본은 `/private/tmp/claude-501/s/268575876783/scratchpad/wd001-iso` (임시).
+
+### 성능 영향
+주행 Tick 에 추가한 분기·할당·폴링 없음. 바뀐 것은 `InitGame` 1회(강제 오프라인이면 파일·환경변수 읽기가 줄어듦)와 로드 실패 시점뿐이다. 오프라인 기동은 서비스 응답을 기다리지 않는다 (네트워크 차단 상태에서 전체 테스트 통과). 수치 원본은 [PROJECT_STATUS](../../PROJECT_STATUS.md).
+
+### 미검증 항목
+- **실제 네트워크에서의 통합 시험** (`WDIntegration.MapService.InvalidTokenIsRejected` 가 실제로 401 을 받아 통과하는지). 지시서가 네트워크 사용을 금지해 실행하지 않았다. 판정 로직은 이전 시험과 같은 경로(HTTP 상태)를 쓰지만 새 이름·새 단정으로는 한 번도 통과시켜 보지 않았다. 외부 사용 승인 뒤 `./Scripts/mac-test.sh WDIntegration`.
+- **정상 토큰으로 실제 지도 진입** (자동 선택 경로의 실제 실행), 잘못된 토큰으로 게임을 열었을 때의 대체 흐름(`mac-world-source-check.sh invalid`). 둘 다 네트워크가 필요해 실행하지 않았다. 자동 선택 순서는 합성 테스트로만 확인했다.
+- Windows 전체, 게임 타깃·패키지, 렌더링 실행, 사람 주행.
+- Cesium 플러그인 없이 빌드한 구성(`WITH_CESIUM=0`)에서의 기본 실행. 새 합성 테스트는 플러그인 없이도 본문을 실행하도록 썼지만 그 구성으로 돌려 보지 않았다.
+- Google 사용량이 과거에 실제로 차감됐는지.
+- 새 테스트가 회귀를 잡는지에 대한 변이 검사(예: `InitGame` 을 옛 코드로 되돌렸을 때 `OfflineRunDoesNotLoadCredentials` 가 실패하는지)는 하지 않았다.
+
+### 잔여 문제
+
+1. **연결 실패는 대체 흐름을 일으키지 않는다 (새로 확인).** 네트워크를 막고 통합 시험을 돌리면 Cesium 은 `LogCesium: … An unexpected error occurred when loading tile: Request failed` 만 남기고 `OnCesium3DTilesetLoadFailure` 를 30초 안에 부르지 않았다. 즉 실제 게임에서 **네트워크가 끊긴 채 정상 토큰으로 시작하면 테스트 트랙으로 대체되지 않고 타일 없는 화면에 머문다**(코드상 추정, 게임 실행으로 확인하지 않음). `ConnectionFailed` 분류는 Cesium 이 상태 0 으로 실패를 알려 줄 때만 쓰인다. 해결은 이 지시 범위 밖(타임아웃·진행률 감시가 필요) → 후속 지시 제안. [KNOWN_ISSUES](../../KNOWN_ISSUES.md) KI-15 로 기록.
+2. `OfflineRunDoesNotLoadCredentials` 는 오프라인 실행이 아니면 실패한다. 에디터에서 PIE 로 `WorldDrive` 전체를 돌리면 이 1개가 실패로 보인다. 조용한 통과보다 낫다고 판단했으나 운영상 불편할 수 있다.
+3. `GetLoadCallCount()` 는 프로세스 전체 누적이다. 같은 프로세스에서 먼저 자동 선택으로 맵을 연 뒤 오프라인으로 다시 열면(실패 대체 흐름) 0 이 아니다 — 기본 자동화는 처음부터 오프라인이라 해당 없음.
+4. `Scripts/mac-test.sh` 는 실행 때마다 공유 `Saved/Logs/automation.log` 를 덮어쓴다 (CR-01 과 같은 종류, 지시 범위 밖). 이번 검증은 격리 사본에서만 실행해 공유 로그를 건드리지 않았다.
+5. `win-test.bat` 도 같은 오프라인 옵션을 쓰므로 같은 격리가 적용될 것으로 보이나 Windows 미검증.
+6. Cesium 플러그인 자체 로그의 토큰 노출(KI-40)은 그대로다. 기본 실행에서는 요청 자체가 없어 해당 로그가 생기지 않는다.
+
+### 지시·기존 개발 방식과의 충돌 (기록)
+
+| # | 충돌 | 근거 | 이번 처리 | 요청 |
+|---|---|---|---|---|
+| 1 | 기존: "커밋·푸시는 묻지 않고 진행"(`HANDOFF.md` 7장, 사용자 2026-12-22). 새 체계: 구현자는 승인할 수 없고 이전 Git 허가는 현재 지시와 충돌하면 적용하지 않음(`AGENTS.md`) | 리뷰 전 변경이 `main` 에 올라가면 독립 승인의 의미가 없다 | 제출 시점에는 커밋하지 않고 작업 트리에 둠 → **해결**: PO 가 CTO 에게 묻도록 지시, CTO 결정에 따라 `review/WD-001` 로컬 브랜치에 커밋 | — |
+| 2 | 기존: 작업 단위마다 Claude 가 `codex exec` 로 리뷰를 직접 호출. 새 체계: 다른 AI 의 자동 호출을 전제하지 않음, 리뷰는 CTO 의 독립 행위 | 구현자가 리뷰어를 직접 불러 프롬프트를 쓰면 독립성이 약해진다 | Codex 를 호출하지 않았다. 결과만 제출 | PO 가 CTO 세션에서 리뷰를 시작 |
+| 3 | `CLAUDE.md`: "코드를 바꾸면 `mac-build.sh` 와 `mac-test.sh` 를 실행". `AGENTS.md`·QUALITY_GATE: 공유 로그를 덮어쓰지 않음, 격리 환경 | `mac-test.sh` 가 공유 `automation.log` 를 덮어쓴다 | 빌드는 공유 체크아웃, 테스트는 격리 사본에서만 | `CLAUDE.md` 에 반영함. 스크립트 수정은 별도 지시 필요 |
+| 4 | `CLAUDE.md`: "화면이 바뀌면 `mac-capture.sh`". CR-01: 캡처·맵 도구 보류 | 도구가 기존 캡처를 지운다 | 화면 변경이 없어 실행하지 않음. CR-01 해결 전까지 보류를 따름 | — |
+| 5 | 지시서의 검증 조건 "격리 사본 + 외부 통신 차단" 은 표준 스크립트로 재현할 수 없다 | 수동 절차(rsync, 표식 자격, `sandbox-exec`)에 의존. `sandbox-exec` 는 Apple 이 사용 중단 예고한 도구 | 수동으로 수행하고 프로파일·검사 스크립트를 증거에 넣음 | 이 검증을 반복하려면 스크립트화 지시 필요 |
+| 6 | CR-01 의 P0 등급 | 캡처 손실은 재생성 가능한 산출물, 맵은 LFS 추적으로 복구 가능. QUALITY_GATE 의 P0 정의(실행 불가·데이터 손실·안전)에는 닿지만 복구 불가 손실은 아님 | 보류 지시는 따름 | 등급 재검토 의견만 남김 |
+
+**구현 중 실수 (공개)**: 처음 만든 네트워크 차단 프로파일이 실제로는 막지 못했고, 그 확인용 `curl` 이 `https://api.cesium.com/` 루트에 요청 1건을 보냈다(토큰·자격 없음, 응답 405). 지시서의 "네트워크 사용 금지" 에 어긋난다. 이후 프로파일을 고쳐 `example.com` 으로 차단을 확인했고, 빌드·테스트는 모두 고친 프로파일에서 실행했다. 차단 확인용 `curl https://example.com` 도 차단 밖에서 1회 나갔다.
+
+### 제출 뒤 절차 (2026-12-22, CTO 절차 결정 반영)
+
+PO 지시("CTO 한테 물어보고 진행")로 창구 세션을 통해 Codex CTO 에게 보관 방식을 물었고, 아래 지시를 받아 그대로 실행했다. 이 결정은 코드 리뷰 판정이 아니다.
+
+- 리뷰 전 변경은 로컬 브랜치 `review/WD-001` 에 커밋한다. 1차 커밋 = 게임 코드 8개(`bf6676d`), 2차 커밋 = 관련 문서 전체.
+- 원격 푸시와 main 병합은 하지 않는다. 체크아웃은 `review/WD-001` 에 둔다. `main` 과 `origin/main` 은 `7cce722` 그대로다.
+- `Saved/Evidence/WD-001/` 는 Git 에 넣거나 옮기지 않고 리뷰가 끝날 때까지 보존한다.
+- 이후 지시서의 기본 규칙으로 `CLAUDE.md` "협업 체계" 에 반영했다.
+- 구현 커밋 뒤에 게임 코드를 바꾸지 않았다. 검증 증거(격리 실행)는 이 커밋과 같은 소스로 얻은 것이다 (`diff -rq Source <격리 사본>/Source` 로 동일 확인 후 실행).
+
+### 리뷰 요청 사항
+
+1. 강제 오프라인 분기 위치(`DecideAtStartup`)와 "자격 조각 없음" 로그 형식이 CR-02 의 의도에 맞는지.
+2. 첫 실패만 방송하도록 한 것(`ReportLoadFailure`)이 실제 Cesium 콜백 순서에서 문제 없는지 — 이전에는 GameMode 의 `bFallingBack` 만으로 중복을 막았다.
+3. 실패 분류 기준(401·403 / 0 이하 / 그 외)과 안내 문구.
+4. 통합 시험 이름·필터 분리 방식(`WDIntegration.*`), 그리고 연결 실패·플러그인 부재를 실패로 바꾼 판정.
+5. `OfflineRunDoesNotLoadCredentials` 를 오프라인이 아닌 실행에서 실패시키는 선택(잔여 문제 2).
+6. 잔여 문제 1(연결 실패 시 대체 없음)의 우선순위와 후속 지시 여부.
+7. 충돌 표의 2·3·5 에 대한 CTO 의견 (1 은 절차 결정으로 해결).
+8. 격리·차단 검증 방법이 완료 기준의 "호출 감시 또는 테스트 대역으로 입증" 을 충족하는지.
+
+## E-02 · WD-001 독립 대조 · 2026-12-22 KST
+
+**실행자: Claude Code 창구 세션, Codex 직접 실행 아님**. 구현 세션과 구별한다. Codex는 로컬 Git, 소스, 설치 엔진, 제출 자료와 창구 산출물을 읽어 대조했다. 수치는 [PROJECT_STATUS](../../PROJECT_STATUS.md#L7-L15), 판정은 [독립 리뷰](CODE_REVIEW.md#wd-001-1차-독립-리뷰)에서 관리한다.
+
+### 구현자 자료 대조
+
+기준 경로는 `Saved/Evidence/WD-001/`이다. Git 미추적 로컬 증거이며 원문은 공유하지 않는다.
+
+| 근거 | 직접 확인한 사실과 한계 |
+|---|---|
+| `wd001-build.log:3,59-76,89`, `nonet.sb:1-7` | 격리 경로에서 변경 모듈을 컴파일·링크한 Mac Development 에디터 빌드 성공. 현재 남은 격리 사본의 Source와 검토 소스가 일치한다. 프로파일에는 외부 통신 거부와 로컬 예외가 있다. 빌드·기본 실행 각각에 실제 적용됐는지, 당시 환경변수·표식 설정과 사전 확인 순서는 제출자 진술에 의존한다 |
+| `wd001-list.log:2932-2970`, `automation-isolated.log:19,154,171-213,224-354`, `wd001-test.log:1-39` | 등록 코드와 목록 원본에서 필터별 이름을 다시 추출했다. 기본 발견·시작·성공 목록은 중복까지 포함해 서로 일치하고 `list-default.txt`, `ran.txt`와 같다. 이전 무효 자격 시험은 별도 명칭으로 이동했다. 통합 이름은 기본 실행에 없었다 |
+| `wd001-integration-blocked.log:177-198` | `list-integration.txt`와 같은 시험이 요청을 시작했다. HTTP 계층의 권한 거부와 Cesium 오류, 시간 내 실패 이벤트 미수신, 시험 실패와 비정상 완료 표식을 확인했다. HTTP 로그에 소스의 무효 시험값이 URL 형태로 남았다. 실서비스 인증 거부나 정상 자격 게임의 전환 결과는 입증하지 않는다 |
+| `wd001-check.sh:4-14`, 제출 기록 위 ‘건너뜀·경고’ | 스크립트는 로그 검색과 기존 목록 대조용이다. 요청 감시나 실행 이력 보증이 없고 경고 검색이 제한적이다. 전체 Saved 검색도 표식 일부만 대상으로 한다. `automation-isolated.log:121-123,130-150,213,355`에 초기화 오류, UI 등록 경고, 캡처 생략과 종료 경고가 있다. ‘그 외 경고 없음’은 전체 로그 기준으로 틀리다 |
+| 제출 기록 ‘구현 중 실수’ | 초기 차단 확인 중 Cesium API 루트와 example.com 외부 접속을 구현자가 신고했다. 지시 위반으로 기록한다. 해당 접속의 원본 추적 자료와 실자격 전송·과금 여부는 독립 확인하지 못했다. 이후 차단된 통합 실행과 구분한다 |
+
+### 창구 실행 대조
+
+임시 경로는 `/private/tmp/claude-501/s/003548571280/scratchpad/`다. 파일명 앞에 `wd001-indep-`가 붙는다. 외부 통신 차단을 적용하지 않은 일반 실행이라는 설명은 창구에서 받았다.
+
+| 근거 | 직접 확인한 사실과 한계 |
+|---|---|
+| `summary.txt:1-4`, `build.log:3,22-23,30` | `review/WD-001`의 `9f0f11166b70a169f321a21cf05e2a45b871a04a` 일치. 빌드·시험 스크립트 성공 종료. 에디터 증분 링크이며 독립 재컴파일은 미검증 |
+| `test.log:1-39`, `automation-full.log:25,160,179-221,232-362` | 고정 시간·헤드리스·강제 오프라인. 구현자와 필터 결과 파일이 바이트 단위로 같다. 전체 로그에서도 발견·시작·성공 이름이 일치한다. 도로·트랙·가짜 휠과 합성 회귀를 확인했다. 캡처는 생략 후 성공이다 |
+| `automation-full.log:127-129,136-156,218,221,362-363` | Cesium 메타데이터 초기화 오류는 [기존 기록](../../DEVELOPMENT.md#L159)에도 있다. UI 등록 및 종료 경고도 반복됐다. 공유 프로젝트 경로에서 실행했고 전달본은 현재 공유 로그의 시작부터 종료 경고까지와 동일하다. 뒤에 추가된 보조 프로세스 출력도 확인했다. `Scripts/mac-test.sh:14-18`은 고정 로그를 덮어쓰고 엔진 반환값을 버린다. 이전 자료의 별도 보존과 엔진 자체 종료값은 미검증 |
+
+두 기본 전체 로그에서 오프라인 선택과 ‘자격 증명 읽지 않음’을 확인했다. 요청 시작 문구, LogHttp·LogCesium, Cesium API·Google 타일 호스트, 토큰·키 표시와 쿼리, 자격 파일명·변수명, 표식과 통합 시험명을 검색해 일치 흔적을 찾지 못했다. 로그 검색으로 모든 통신 부재를 보증할 수 없다. 공유 실행은 보조 증거로만 사용한다.
+
+## WD-001 · 2차·3차 제출 · 2026-12-22 (CTO 개정 지시, B+ 설계)
+
+구현 Fable 5.2 (CTO 세션). 승인은 독립 리뷰 뒤 — [CODE_REVIEW](CODE_REVIEW.md#wd-001-최종-판정--2026-12-22). 수치 원본은 [PROJECT_STATUS](../../PROJECT_STATUS.md).
+
+| 제출 | 커밋 | 내용 | 독립 리뷰 |
+|---|---|---|---|
+| 2차 | `02130e2` | 접근 정책 `MapServiceAccess`(정상/격리 자동화/승인된 통합), 게이트 2곳(`FMapServiceCredentials::Load`, `AWorldDriveCesiumWorld::SpawnGoogleTiles`), 통합 시험 옵트인·정확한 401 판정, 자격 접근자 제거, `mac-test.sh`/`win-test.bat` 인자와 위반 표식 검사 | CONSULT-003: CHANGES REQUESTED |
+| 3차 | `77e6824`, `b79c983` | 테스트 대역은 조이기만, 정책 표 순수 함수, 인자 충돌 시 격리 우선, 음성 대조 시험 `WDNegative.*` 2개와 양성 대조, `win-test.bat` 위반 검사, 부분 생성 정리 | CONSULT-004: **APPROVE** |
+
+**검증** (격리 사본 = `git archive b79c983` 의 Source·Scripts·Config, 실자격 대신 표식 값, `sandbox-exec` 로 외부 통신 차단, 증거 `Saved/Evidence/WD-001/r3b/`):
+- 처음부터 빌드 성공. 기본 전체 Success·실패 0, 등록 목록 = 실행 목록. 변경 시험 단독 통과.
+- 기본 실행 로그: 타일 요청 0, HTTP 0, 위반 표식 0, 표식 자격 값 0.
+- 음성 대조(모두 스크립트 종료 1): 옵트인 없는 통합 선택(요청 0) / 격리 중 자격 접근(위반 표식) / 옵트인 + 차단(요청 시도, OS 거부, 판정 실패) / 합성 403(판정 실패) / 늦은 타일 요청(타일셋 0, 위반 표식) / 인자 충돌(요청 0). 음성 대조 뒤 재실행 통과.
+- 로그 경고·오류: 엔진 에디터 UI 등록 경고, 종료 경고, Cesium 메타데이터 초기화 오류(KI-28), 캡처 생략 경고. 그 외 없음.
+
+**미검증·부채**: 통합 시험이 실제 네트워크에서 401 로 통과하는지(외부 사용 승인 필요), 예상 로그 문구를 더 좁히는 것, 통합 시험의 부분 생성 실패·대기 중 파괴 주입, Windows 실행(`win-test.bat` 포함), `mac-test.sh` 의 엔진 종료값 처리(WD-004), 연결 실패 시 대체(CR-24). 외부 차단의 근거는 음성 대조의 "Operation not permitted" 로그다 — 로컬 LAN 주소 검사는 샌드박스 안에서도 연결돼 근거가 되지 못했다.
+
+**1차 제출 기록 정정**(CR-23): 위 1차 제출의 "그 외 경고 없음" 은 틀렸다 — 엔진 UI 경고와 Cesium 초기화 오류가 있었다. 기본 테스트 개수는 PROJECT_STATUS 를 따른다.

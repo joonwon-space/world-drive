@@ -1,5 +1,6 @@
 #include "GeoOrigin.h"
 #include "WorldDriveCesiumWorld.h"
+#include "WorldSourceSelection.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Misc/AutomationTest.h"
@@ -19,6 +20,69 @@ namespace
 			}
 		}
 		return nullptr;
+	}
+
+	/** 통합 시험 제한 시간(초). */
+	constexpr double InvalidTokenTimeoutSeconds = 30.0;
+
+	/**
+	 * "가짜 토큰을 서버가 인증 거부했다" 의 단일 판정. 통합 시험과 합성 검사가 같은 함수를 쓴다.
+	 * 실패 이벤트를 받았고, 그 시점이 제한 시간 안이고, 상태가 **정확히 401** 일 때만 참.
+	 * 403·그 밖의 코드·응답 없음(0)·이벤트 없음·늦게 온 401 은 모두 거짓.
+	 */
+	bool IsExpectedInvalidTokenRejection(bool bFailureReceived, int32 HttpStatus, double SecondsWhenReceived, double TimeoutSeconds, FString& OutWhy)
+	{
+		if (!bFailureReceived)
+		{
+			OutWhy = FString::Printf(TEXT("%.0f초 안에 서버의 거부 응답(로드 실패 이벤트)을 받지 못했습니다. 연결 문제로 보이며 인증 거부를 검증하지 못했습니다."), TimeoutSeconds);
+			return false;
+		}
+		if (SecondsWhenReceived > TimeoutSeconds)
+		{
+			OutWhy = FString::Printf(TEXT("응답이 제한 시간 뒤에 왔습니다 (%.1f초 > %.0f초)."), SecondsWhenReceived, TimeoutSeconds);
+			return false;
+		}
+		if (HttpStatus != 401)
+		{
+			OutWhy = FString::Printf(TEXT("인증 거부가 아닙니다: 상태 코드 %d (%s). 기대한 것은 정확히 사백일 번입니다."),
+				HttpStatus, AWorldDriveCesiumWorld::ToString(AWorldDriveCesiumWorld::ClassifyLoadFailure(HttpStatus)));
+			return false;
+		}
+		OutWhy.Reset();
+		return true;
+	}
+
+	/** 통합 시험이 인증 거부 때 예상하는 로그 등록 (각 1회). 음성 대조 시험도 같은 등록을 쓴다. */
+	void RegisterInvalidTokenExpectedLogs(FAutomationTestBase& Test)
+	{
+		// 숫자만 담은 패턴이나 횟수 무제한 억제는 쓰지 않는다 — 판정 실패 메시지까지 삼킬 수 있다 (CR-17). 패턴은 정규식이므로 괄호를 넣지 않는다.
+		Test.AddExpectedMessage(TEXT("Errors when loading tileset"), EAutomationExpectedMessageFlags::Contains, 1);
+		Test.AddExpectedMessage(TEXT("HTTP 401, AuthRejected"), EAutomationExpectedMessageFlags::Contains, 1);
+	}
+
+	/** 판정 결과를 시험에 보고한다. 통과가 아니면 AddError. 통합 시험과 음성 대조 시험이 같은 함수를 쓴다. */
+	bool ReportInvalidTokenVerdict(FAutomationTestBase& Test, bool bFailureReceived, int32 HttpStatus, double SecondsWhenReceived)
+	{
+		FString Why;
+		if (IsExpectedInvalidTokenRejection(bFailureReceived, HttpStatus, SecondsWhenReceived, InvalidTokenTimeoutSeconds, Why))
+		{
+			return true;
+		}
+		Test.AddError(Why);
+		return false;
+	}
+
+	/** 통합 시험을 실행해도 되는지 (요청 전 판단). 전용 인자가 있는 승인된 통합 실행에서만 참. */
+	bool CanRunMapServiceIntegration(EMapServiceAccessMode Mode, FString& OutWhy)
+	{
+		if (Mode == EMapServiceAccessMode::ApprovedIntegration)
+		{
+			OutWhy.Reset();
+			return true;
+		}
+		OutWhy = FString::Printf(TEXT("이 시험은 외부 지도 서비스에 요청합니다. 승인된 통합 실행(-%s)에서만 실행할 수 있습니다 (현재 모드 %s). 요청을 보내지 않고 중단합니다."),
+			MapServiceAccess::ApprovedIntegrationArg, MapServiceAccess::ToString(Mode));
+		return false;
 	}
 }
 
@@ -61,6 +125,7 @@ bool FCesiumGeoreferenceTest::RunTest(const FString&)
 	const FGeoOrigin& O = WorldDriveGeo::OceanAvenueOrigin();
 	if (!TestTrue(FString::Printf(TEXT("지오레퍼런스 생성 (%s)"), *Error), Cw && Cw->SpawnGeoreference(O, Error)))
 	{
+		if (Cw) { Cw->Destroy(); } // 부분 생성 정리
 		return false;
 	}
 
@@ -106,14 +171,151 @@ bool FRedactSecretsTest::RunTest(const FString&)
 	return true;
 }
 
-// 네트워크 사용: 가짜 토큰으로 Cesium ion 에 요청해 실패가 감지되는지 본다 (비용 없음, 개인정보 미전송).
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumInvalidTokenTest, "WorldDrive.World.Cesium.InvalidTokenReportsFailure",
+/**
+ * 합성 실패 이벤트 (네트워크·Cesium 플러그인 불필요): 로드 실패가 전달되고, 토큰이 가려지고, 한 번만 방송되는지,
+ * 인증 거부와 연결 실패가 구분되는지 본다. 실제 Cesium 콜백도 같은 ReportLoadFailure 경로를 탄다 (WD-001).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumLoadFailureHandlingTest, "WorldDrive.World.Cesium.LoadFailureHandling",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
-bool FCesiumInvalidTokenTest::RunTest(const FString&)
+bool FCesiumLoadFailureHandlingTest::RunTest(const FString&)
+{
+	using EKind = EWorldDriveLoadFailureKind;
+	TestTrue(TEXT("401 → 인증 거부"), AWorldDriveCesiumWorld::ClassifyLoadFailure(401) == EKind::AuthRejected);
+	TestTrue(TEXT("403 → 인증 거부"), AWorldDriveCesiumWorld::ClassifyLoadFailure(403) == EKind::AuthRejected);
+	TestTrue(TEXT("0(응답 없음) → 연결 실패"), AWorldDriveCesiumWorld::ClassifyLoadFailure(0) == EKind::ConnectionFailed);
+	TestTrue(TEXT("404 → 기타"), AWorldDriveCesiumWorld::ClassifyLoadFailure(404) == EKind::Other);
+	TestTrue(TEXT("503 → 기타"), AWorldDriveCesiumWorld::ClassifyLoadFailure(503) == EKind::Other);
+	TestTrue(TEXT("인증 거부 안내는 토큰 확인"), AWorldDriveCesiumWorld::DescribeLoadFailure(401).Contains(TEXT("토큰")));
+	TestFalse(TEXT("인증 거부 안내에 네트워크 언급 없음"), AWorldDriveCesiumWorld::DescribeLoadFailure(401).Contains(TEXT("네트워크")));
+	TestTrue(TEXT("연결 실패 안내는 네트워크 확인"), AWorldDriveCesiumWorld::DescribeLoadFailure(0).Contains(TEXT("네트워크")));
+	TestFalse(TEXT("연결 실패 안내에 토큰 언급 없음"), AWorldDriveCesiumWorld::DescribeLoadFailure(0).Contains(TEXT("토큰")));
+
+	UWorld* World = FindGameWorldForCesiumTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	const FString Secret = TEXT("SYNTHSECRET.abc-123_xyz");
+	// 가린 뒤의 경고 로그는 첫 실패에서 정확히 한 번만 나와야 한다 (원문 토큰은 포함되지 않아야 함).
+	// 패턴은 정규식으로 해석되므로 괄호를 넣지 않는다.
+	AddExpectedMessage(TEXT("HTTP 401, AuthRejected"), EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("HTTP 0, ConnectionFailed"), EAutomationExpectedMessageFlags::Contains, 1);
+
+	// 1) 인증 거부 뒤 후속 실패가 이어지는 경우
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터"), Cw))
+		{
+			return false;
+		}
+		int32 Broadcasts = 0;
+		int32 SeenStatus = -1;
+		FString SeenMessage;
+		Cw->OnLoadFailed.AddLambda([&](int32 Status, const FString& Message) { ++Broadcasts; SeenStatus = Status; SeenMessage = Message; });
+		TestFalse(TEXT("처음엔 실패 아님"), Cw->HasLoadFailed());
+
+		const FString Raw = FString::Printf(TEXT("Received status code 401 for asset response https://api.cesium.com/v1/assets/2275207/endpoint?access_token=%s"), *Secret);
+		TestTrue(TEXT("첫 실패 처리됨"), Cw->ReportLoadFailure(401, Raw));
+		TestTrue(TEXT("실패 상태"), Cw->HasLoadFailed());
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 전달"), SeenStatus, 401);
+		TestTrue(TEXT("종류 = 인증 거부"), Cw->GetLastFailureKind() == EKind::AuthRejected);
+		TestFalse(TEXT("전달된 메시지에 토큰 원문 없음"), SeenMessage.Contains(Secret));
+		TestFalse(TEXT("저장된 메시지에 토큰 원문 없음"), Cw->GetLastFailureMessage().Contains(Secret));
+		TestTrue(TEXT("가림 표시"), SeenMessage.Contains(TEXT("access_token=***")));
+
+		// 타일별 후속 실패(다른 코드 포함)는 다시 방송하지 않고 첫 원인을 덮어쓰지 않는다
+		TestFalse(TEXT("두 번째 실패는 무시"), Cw->ReportLoadFailure(0, TEXT("connection lost")));
+		TestFalse(TEXT("세 번째 실패도 무시"), Cw->ReportLoadFailure(401, Raw));
+		TestEqual(TEXT("방송은 여전히 1회"), Broadcasts, 1);
+		TestEqual(TEXT("첫 실패 코드 유지"), Cw->GetLastFailureHttpStatus(), 401);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+
+	// 2) 연결 실패(응답 없음)는 인증 거부와 다른 종류로 전달된다
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 2"), Cw))
+		{
+			return false;
+		}
+		int32 Broadcasts = 0;
+		int32 SeenStatus = -1;
+		Cw->OnLoadFailed.AddLambda([&](int32 Status, const FString&) { ++Broadcasts; SeenStatus = Status; });
+		TestTrue(TEXT("연결 실패 처리됨"), Cw->ReportLoadFailure(0, FString::Printf(TEXT("Request failed: https://api.cesium.com/x?access_token=%s&v=1"), *Secret)));
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 0 전달"), SeenStatus, 0);
+		TestTrue(TEXT("종류 = 연결 실패"), Cw->GetLastFailureKind() == EKind::ConnectionFailed);
+		TestFalse(TEXT("메시지에 토큰 원문 없음"), Cw->GetLastFailureMessage().Contains(Secret));
+		TestTrue(TEXT("다른 파라미터는 유지"), Cw->GetLastFailureMessage().Contains(TEXT("&v=1")));
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	return true;
+}
+
+/**
+ * 인증 판정과 통합 실행 허용 조건의 합성 검사 (네트워크 없음). WD-001 재제출: CR-17, CR-18, CR-26.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumInvalidTokenVerdictTest, "WorldDrive.World.Cesium.InvalidTokenVerdict",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumInvalidTokenVerdictTest::RunTest(const FString&)
+{
+	const double T = InvalidTokenTimeoutSeconds;
+	FString Why;
+	TestTrue(TEXT("401, 제한 시간 안 → 통과"), IsExpectedInvalidTokenRejection(true, 401, 1.2, T, Why));
+	TestTrue(TEXT("통과면 사유 없음"), Why.IsEmpty());
+	TestTrue(TEXT("401, 제한 시간 경계 → 통과"), IsExpectedInvalidTokenRejection(true, 401, T, T, Why));
+
+	TestFalse(TEXT("403 → 거부 (같은 AuthRejected 종류여도)"), IsExpectedInvalidTokenRejection(true, 403, 1.0, T, Why));
+	TestTrue(TEXT("403 사유에 실제 코드 표시"), Why.Contains(TEXT("403")));
+	TestFalse(TEXT("403 사유 문구가 숫자 401 을 담지 않음 (예상 로그와 섞이지 않게)"), Why.Contains(TEXT("401")));
+	TestFalse(TEXT("404 → 거부"), IsExpectedInvalidTokenRejection(true, 404, 1.0, T, Why));
+	TestFalse(TEXT("500 → 거부"), IsExpectedInvalidTokenRejection(true, 500, 1.0, T, Why));
+	TestFalse(TEXT("응답 없음(0) → 거부"), IsExpectedInvalidTokenRejection(true, 0, 1.0, T, Why));
+	TestFalse(TEXT("이벤트 없음(시간 초과) → 거부"), IsExpectedInvalidTokenRejection(false, 0, T + 0.1, T, Why));
+	TestTrue(TEXT("이벤트 없음 사유는 연결 문제 안내"), Why.Contains(TEXT("받지 못했습니다")));
+	TestFalse(TEXT("이벤트 없음인데 상태 값이 401 이어도 거부"), IsExpectedInvalidTokenRejection(false, 401, 1.0, T, Why));
+	TestFalse(TEXT("늦게 온 401 → 거부"), IsExpectedInvalidTokenRejection(true, 401, T + 0.5, T, Why));
+	TestTrue(TEXT("늦은 응답 사유"), Why.Contains(TEXT("제한 시간 뒤")));
+
+	// 통합 실행 허용 조건: 전용 인자가 있는 실행에서만
+	TestFalse(TEXT("일반 실행에서는 통합 시험 불가"), CanRunMapServiceIntegration(EMapServiceAccessMode::Normal, Why));
+	TestTrue(TEXT("불가 사유에 필요한 인자 안내"), Why.Contains(MapServiceAccess::ApprovedIntegrationArg));
+	TestFalse(TEXT("격리 자동화에서는 통합 시험 불가"), CanRunMapServiceIntegration(EMapServiceAccessMode::IsolatedAutomation, Why));
+	TestTrue(TEXT("승인된 통합 실행에서만 가능"), CanRunMapServiceIntegration(EMapServiceAccessMode::ApprovedIntegration, Why));
+	return true;
+}
+
+// 양성 대조: 통합 시험과 같은 예상 로그가 켜진 상태에서 합성 401 은 통과한다.
+// (같은 구성에 403 을 넣는 음성 대조 WDNegative.MapService.Verdict403MustFail 은 실패해야 한다.)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumVerdictWithExpectedLogsTest, "WorldDrive.World.Cesium.VerdictWithExpectedLogs",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumVerdictWithExpectedLogsTest::RunTest(const FString&)
+{
+	RegisterInvalidTokenExpectedLogs(*this);
+	UE_LOG(LogTemp, Error, TEXT("[synthetic] Errors when loading tileset:"));
+	UE_LOG(LogTemp, Warning, TEXT("[synthetic] HTTP 401, AuthRejected"));
+	TestTrue(TEXT("합성 401 은 통과"), ReportInvalidTokenVerdict(*this, true, 401, 1.0));
+	return true;
+}
+
+/**
+ * 타일 요청 게이트의 합성 검사 (네트워크 없음): 격리 자동화·승인 구간 밖에서는 유효한 토큰으로도 타일셋을 만들지 않는다.
+ * 테스트 대역(FScopedModeForTest)이라 프로세스 위반 표식은 남기지 않는다. WD-001 재제출: CR-18, CR-19, CR-21.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumTileRequestGateTest, "WorldDrive.World.Cesium.TileRequestGate",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumTileRequestGateTest::RunTest(const FString&)
 {
 	if (!AWorldDriveCesiumWorld::IsCompiledWithCesium())
 	{
-		AddWarning(TEXT("Cesium 없이 빌드되어 건너뜀"));
+		// Cesium 없이 빌드되면 타일셋 생성 코드 자체가 없다 (요청 경로 없음). 게이트 함수만 확인한다.
+		MapServiceAccess::FScopedModeForTest Isolated(EMapServiceAccessMode::IsolatedAutomation);
+		TestFalse(TEXT("격리 자동화: 타일 요청 거부"), MapServiceAccess::AllowTileRequest(TEXT("test")));
+		TestEqual(TEXT("거부 1회"), Isolated.GetDeniedCount(), 1);
+		AddInfo(TEXT("Cesium 없이 빌드됨: 타일셋 생성 경로가 없어 게이트 함수만 검사"));
 		return true;
 	}
 	UWorld* World = FindGameWorldForCesiumTest();
@@ -121,45 +323,190 @@ bool FCesiumInvalidTokenTest::RunTest(const FString&)
 	{
 		return false;
 	}
-	TWeakObjectPtr<AWorldDriveCesiumWorld> Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
-	FString Error;
-	if (!TestTrue(TEXT("지오레퍼런스"), Cw->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error))
-		|| !TestTrue(TEXT("타일셋 요청 시작"), Cw->SpawnGoogleTiles(TEXT("worlddrive-invalid-test-token-0000"), Error)))
+	const int32 ViolationsBefore = MapServiceAccess::GetViolationCount();
+	const FString ValidLookingToken = TEXT("SYNTH-token-that-would-be-sent-if-not-blocked");
+	auto SpawnWorld = [&]() -> AWorldDriveCesiumWorld*
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		FString Error;
+		if (!Cw || !Cw->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error))
+		{
+			AddError(FString::Printf(TEXT("준비 실패: %s"), *Error));
+			if (Cw) { Cw->Destroy(); }
+			return nullptr;
+		}
+		return Cw;
+	};
+
+	// 1) 격리 자동화: 유효해 보이는 토큰으로도 타일셋을 만들지 않는다
+	if (AWorldDriveCesiumWorld* Cw = SpawnWorld())
+	{
+		MapServiceAccess::FScopedModeForTest Isolated(EMapServiceAccessMode::IsolatedAutomation);
+		FString Error;
+		TestFalse(TEXT("격리 자동화: SpawnGoogleTiles 거부"), Cw->SpawnGoogleTiles(ValidLookingToken, Error));
+		TestNull(TEXT("타일셋 액터가 만들어지지 않음"), Cw->GetTilesetActor());
+		TestTrue(TEXT("거부 사유 반환"), Error.Contains(TEXT("접근 정책")));
+		TestEqual(TEXT("게이트 거부 1회"), Isolated.GetDeniedCount(), 1);
+		// 빈 토큰은 게이트에 닿기 전에 거부되고 위반으로 세지 않는다
+		TestFalse(TEXT("빈 토큰 거부"), Cw->SpawnGoogleTiles(TEXT("  "), Error));
+		TestEqual(TEXT("빈 토큰은 게이트 거부로 세지 않음"), Isolated.GetDeniedCount(), 1);
+		TestFalse(TEXT("실패 상태 아님 (요청 자체가 없었다)"), Cw->HasLoadFailed());
+		Cw->Destroy();
+	}
+
+	// 2) 승인된 통합 모드라도 시험이 연 구간 밖이면 거부. 자격 읽기는 통합 모드에서도 거부
+	if (AWorldDriveCesiumWorld* Cw = SpawnWorld())
+	{
+		MapServiceAccess::FScopedModeForTest Integration(EMapServiceAccessMode::ApprovedIntegration);
+		FString Error;
+		TestFalse(TEXT("승인 구간 밖: 거부"), Cw->SpawnGoogleTiles(ValidLookingToken, Error));
+		TestNull(TEXT("타일셋 없음"), Cw->GetTilesetActor());
+		TestFalse(TEXT("통합 모드에서도 자격 읽기 거부"), MapServiceAccess::AllowCredentialLoad(TEXT("test")));
+		TestEqual(TEXT("거부 2회"), Integration.GetDeniedCount(), 2);
+		{
+			MapServiceAccess::FScopedApprovedTileRequests Open;
+			// 대역은 조이기만 하므로 결과는 프로세스 정책을 따른다: 격리 프로세스에서는 승인 구간 안이어도 거부.
+			TestEqual(TEXT("승인 구간 안: 프로세스 정책이 허용할 때만 통과"), MapServiceAccess::AllowTileRequest(TEXT("test")),
+				MapServiceAccess::PolicyAllowsTileRequest(MapServiceAccess::GetMode(), true));
+			TestTrue(TEXT("정책 표: 통합 모드 + 구간 안은 허용"), MapServiceAccess::PolicyAllowsTileRequest(EMapServiceAccessMode::ApprovedIntegration, true));
+		}
+		TestFalse(TEXT("구간이 닫히면 다시 거부"), MapServiceAccess::AllowTileRequest(TEXT("test")));
+		Cw->Destroy();
+	}
+
+	// 3) 대역이 끝나면 원래 모드로 돌아오고, 대역 안의 거부는 프로세스 위반으로 남지 않는다
+	TestEqual(TEXT("테스트 대역의 거부는 프로세스 위반 횟수에 넣지 않음"), MapServiceAccess::GetViolationCount(), ViolationsBefore);
+	return true;
+}
+
+/**
+ * **통합 시험 — 외부 지도 서비스에 요청한다.** 기본 자동화에 섞이지 않게 두 겹으로 막는다:
+ *  1) 이름에 "WorldDrive" 가 없다 (UE 자동화 필터는 부분 문자열 일치).
+ *  2) 승인된 통합 실행(-WDAllowMapServiceTests)이 아니면 **요청 전에** 실패한다. RunAll 같은 광범위 선택으로도 요청이 나가지 않는다.
+ * 실행: WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration  (PO 승인 뒤에만)
+ * 가짜 토큰으로 Cesium ion 에 요청해 서버의 인증 거부(정확히 401)를 확인한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumInvalidTokenIntegrationTest, "WDIntegration.MapService.InvalidTokenIsRejected",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumInvalidTokenIntegrationTest::RunTest(const FString&)
+{
+	FString Why;
+	if (!CanRunMapServiceIntegration(MapServiceAccess::GetMode(), Why))
+	{
+		AddError(Why);
+		return false;
+	}
+	if (!TestTrue(TEXT("Cesium 플러그인으로 빌드돼 있어야 이 통합 시험을 실행할 수 있음 (Scripts/install-cesium.*)"), AWorldDriveCesiumWorld::IsCompiledWithCesium()))
 	{
 		return false;
 	}
-	// Cesium 이 자체적으로 남기는 오류 로그는 이 테스트에서 예상된 것이다.
-	AddExpectedMessage(TEXT("Errors when loading tileset"), EAutomationExpectedMessageFlags::Contains, 0);
-	AddExpectedMessage(TEXT("401"), EAutomationExpectedMessageFlags::Contains, 0);
-	TSharedRef<int32> Broadcasts = MakeShared<int32>(0);
-	Cw->OnLoadFailed.AddLambda([Broadcasts](int32, const FString&) { ++*Broadcasts; });
+	UWorld* World = FindGameWorldForCesiumTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	AWorldDriveCesiumWorld* Spawned = World->SpawnActor<AWorldDriveCesiumWorld>();
+	if (!TestNotNull(TEXT("Cesium 월드 액터 스폰"), Spawned))
+	{
+		return false;
+	}
+	TWeakObjectPtr<AWorldDriveCesiumWorld> Cw = Spawned;
 
-	const double Start = FPlatformTime::Seconds();
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cw, Start, Broadcasts]()
+	// 실패 수신 시각과 횟수. 요청을 시작하기 **전에** 등록한다 (빠른 실패를 놓치지 않게).
+	struct FObserved { int32 Broadcasts = 0; double SecondsWhenReceived = -1.0; double Start = 0.0; };
+	TSharedRef<FObserved> Obs = MakeShared<FObserved>();
+	Obs->Start = FPlatformTime::Seconds();
+	Spawned->OnLoadFailed.AddLambda([Obs](int32, const FString&)
+	{
+		if (Obs->Broadcasts++ == 0) { Obs->SecondsWhenReceived = FPlatformTime::Seconds() - Obs->Start; }
+	});
+	RegisterInvalidTokenExpectedLogs(*this);
+
+	FString Error;
+	bool bStarted = false;
+	if (Spawned->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error))
+	{
+		// 이 구간 안의 타일 요청만 허용된다
+		MapServiceAccess::FScopedApprovedTileRequests Open;
+		bStarted = Spawned->SpawnGoogleTiles(TEXT("worlddrive-invalid-test-token-0000"), Error);
+	}
+	if (!bStarted)
+	{
+		AddError(FString::Printf(TEXT("요청을 시작하지 못했습니다: %s"), *Error));
+		Spawned->Destroy(); // 부분 생성된 것 정리
+		return false;
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cw, Obs]()
 	{
 		if (!Cw.IsValid())
 		{
-			AddError(TEXT("Cesium 월드 액터가 사라졌습니다"));
+			AddError(TEXT("Cesium 월드 액터가 대기 중에 사라졌습니다"));
 			return true;
 		}
-		const double Elapsed = FPlatformTime::Seconds() - Start;
-		if (Cw->HasLoadFailed() || Elapsed > 30.0)
+		const double Elapsed = FPlatformTime::Seconds() - Obs->Start;
+		if (!Cw->HasLoadFailed() && Elapsed <= InvalidTokenTimeoutSeconds)
 		{
-			TestTrue(TEXT("30초 안에 로드 실패 감지"), Cw->HasLoadFailed());
-			TestEqual(TEXT("OnLoadFailed 1회 방송"), *Broadcasts, 1);
-			AddInfo(FString::Printf(TEXT("경과 %.1f초, HTTP %d"), Elapsed, Cw->GetLastFailureHttpStatus()));
-			// 가짜 토큰이면 ion 이 401 을 준다. 네트워크가 없으면 0 일 수 있어 경고만 남긴다.
-			TestFalse(TEXT("실패 메시지에 토큰이 남지 않음"), Cw->GetLastFailureMessage().Contains(TEXT("invalid-test-token")));
-			if (Cw->GetLastFailureHttpStatus() != 401)
-			{
-				AddWarning(FString::Printf(TEXT("HTTP 401 이 아님 (%d) — 네트워크 상태 확인"), Cw->GetLastFailureHttpStatus()));
-			}
-			Cw->Destroy();
-			return true;
+			return false; // 계속 기다린다
 		}
-		return false;
+		AddInfo(FString::Printf(TEXT("경과 %.1f초, 실패 이벤트 %d회, 상태 코드 %d"), Elapsed, Obs->Broadcasts, Cw->GetLastFailureHttpStatus()));
+		if (ReportInvalidTokenVerdict(*this, Cw->HasLoadFailed(), Cw->GetLastFailureHttpStatus(), Obs->SecondsWhenReceived))
+		{
+			if (Obs->Broadcasts != 1) { AddError(FString::Printf(TEXT("실패 방송이 한 번이 아닙니다: %d회"), Obs->Broadcasts)); }
+			if (Cw->GetLastFailureMessage().Contains(TEXT("invalid-test-token"))) { AddError(TEXT("실패 메시지에 토큰 원문이 남았습니다")); }
+		}
+		Cw->Destroy();
+		return true;
 	}));
 	return true;
+}
+
+/**
+ * **음성 대조 — 일부러 실패해야 하는 시험.** 기본 자동화에 들어가지 않게 이름에 "WorldDrive" 를 넣지 않는다.
+ * 검증 절차에서만 고른다: ./Scripts/mac-test.sh WDNegative  → 종료 코드가 0 이 아니어야 한다.
+ * (네트워크를 쓰지 않는다. 실패하지 않으면 검증 장치가 고장난 것이다.)
+ */
+// 통합 시험과 같은 예상 로그를 등록한 상태에서 합성 403 을 넣으면 판정 실패가 삼켜지지 않고 시험이 실패해야 한다 (CR-17).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNegativeVerdict403Test, "WDNegative.MapService.Verdict403MustFail",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FNegativeVerdict403Test::RunTest(const FString&)
+{
+	RegisterInvalidTokenExpectedLogs(*this);
+	// 인증 거부 때와 같은 모양의 로그를 낸다 (예상 로그가 "켜진" 상태를 만든다). 상태 코드만 403.
+	UE_LOG(LogTemp, Error, TEXT("[synthetic] Errors when loading tileset:"));
+	UE_LOG(LogTemp, Warning, TEXT("[synthetic] HTTP 401, AuthRejected"));
+	// 예상 로그 두 건은 모두 충족됐다. 남는 실패 원인은 아래 판정뿐이어야 한다.
+	ReportInvalidTokenVerdict(*this, true, 403, 1.0);
+	return true;
+}
+
+// 격리 자동화에서 (테스트 대역 없이) 유효해 보이는 토큰으로 타일 생성을 시도하면: 타일셋 0, 위반 표식, 실행 실패 (CR-19 "늦은 시도").
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNegativeLateTileRequestTest, "WDNegative.MapService.LateTileRequestMustBeBlocked",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FNegativeLateTileRequestTest::RunTest(const FString&)
+{
+	if (MapServiceAccess::GetMode() != EMapServiceAccessMode::IsolatedAutomation)
+	{
+		AddError(TEXT("이 음성 대조는 격리 자동화 실행에서만 의미가 있습니다. 요청을 시도하지 않고 중단합니다."));
+		return false;
+	}
+	UWorld* World = FindGameWorldForCesiumTest();
+	AWorldDriveCesiumWorld* Cw = World ? World->SpawnActor<AWorldDriveCesiumWorld>() : nullptr;
+	FString Error;
+	if (!Cw || !Cw->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error))
+	{
+		AddError(FString::Printf(TEXT("준비 실패: %s"), *Error));
+		if (Cw) { Cw->Destroy(); }
+		return false;
+	}
+	const bool bSpawned = Cw->SpawnGoogleTiles(TEXT("SYNTH-token-that-would-be-sent-if-not-blocked"), Error);
+	AddInfo(FString::Printf(TEXT("타일 생성 반환 %d, 타일셋 %s, 위반 누적 %d"), bSpawned ? 1 : 0, Cw->GetTilesetActor() ? TEXT("있음") : TEXT("없음"), MapServiceAccess::GetViolationCount()));
+	if (bSpawned || Cw->GetTilesetActor())
+	{
+		AddError(TEXT("게이트가 타일 생성을 막지 못했습니다"));
+	}
+	Cw->Destroy();
+	return true; // 실패는 게이트가 남긴 위반 표식(Error 로그)으로 생겨야 한다
 }
 
 #endif

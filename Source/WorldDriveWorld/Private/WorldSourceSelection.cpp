@@ -4,12 +4,18 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Modules/ModuleManager.h"
+#include "WorldDriveCore.h"
+#include <atomic>
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, WorldDriveWorld);
 
 namespace
 {
+	std::atomic<int32> GCredentialLoadCalls{ 0 };
+
 	const TCHAR* SecretsSection = TEXT("WorldDrive.Secrets");
 
 	FString ReadIniValue(const FString& IniText, const FString& Key)
@@ -62,8 +68,124 @@ FMapServiceCredentials FMapServiceCredentials::Resolve(const FString& EnvCesium,
 	return Out;
 }
 
+namespace
+{
+	std::atomic<int32> GAccessViolations{ 0 };
+	std::atomic<int32> GApprovedTileScopes{ 0 };
+	// 테스트 대역 상태 (게임 스레드에서만 쓴다)
+	bool GTestOverrideActive = false;
+	EMapServiceAccessMode GTestOverrideMode = EMapServiceAccessMode::Normal;
+	int32 GTestDenied = 0;
+
+	bool Deny(const TCHAR* What, const TCHAR* Context)
+	{
+		if (GTestOverrideActive)
+		{
+			++GTestDenied;
+			return false;
+		}
+		++GAccessViolations;
+		UE_LOG(LogWorldDrive, Error, TEXT("%s: %s 시도를 막았습니다 (모드 %s, 위치 %s). 이 실행에서는 지도 서비스에 접근하면 안 됩니다."),
+			MapServiceAccess::ViolationMarker, What, MapServiceAccess::ToString(MapServiceAccess::GetMode()), Context ? Context : TEXT("?"));
+		return false;
+	}
+}
+
+EMapServiceAccessMode MapServiceAccess::ParseMode(const TCHAR* CommandLine)
+{
+	// 두 인자가 함께 있으면 격리가 우선한다: 추가 인자로 승인 표시를 끼워 넣어 격리를 풀 수 없게.
+	if (CommandLine && FParse::Param(CommandLine, IsolatedAutomationArg))
+	{
+		return EMapServiceAccessMode::IsolatedAutomation;
+	}
+	if (CommandLine && FParse::Param(CommandLine, ApprovedIntegrationArg))
+	{
+		return EMapServiceAccessMode::ApprovedIntegration;
+	}
+	return EMapServiceAccessMode::Normal;
+}
+
+EMapServiceAccessMode MapServiceAccess::GetMode()
+{
+	// 엔진이 명령행을 준비한 뒤에만 부른다 (정적 생성자에서 부르지 말 것 — FCommandLine::Get 이 Fatal 을 낸다).
+	static const EMapServiceAccessMode Mode = ParseMode(FCommandLine::Get());
+	return Mode;
+}
+
+const TCHAR* MapServiceAccess::ToString(EMapServiceAccessMode Mode)
+{
+	switch (Mode)
+	{
+	case EMapServiceAccessMode::IsolatedAutomation: return TEXT("IsolatedAutomation");
+	case EMapServiceAccessMode::ApprovedIntegration: return TEXT("ApprovedIntegration");
+	default: return TEXT("Normal");
+	}
+}
+
+bool MapServiceAccess::PolicyAllowsCredentialLoad(EMapServiceAccessMode Mode)
+{
+	// 통합 시험도 가짜 토큰만 쓰므로 실제 자격은 읽지 않는다.
+	return Mode == EMapServiceAccessMode::Normal;
+}
+
+bool MapServiceAccess::PolicyAllowsTileRequest(EMapServiceAccessMode Mode, bool bInsideApprovedScope)
+{
+	switch (Mode)
+	{
+	case EMapServiceAccessMode::Normal: return true;
+	case EMapServiceAccessMode::ApprovedIntegration: return bInsideApprovedScope;
+	default: return false;
+	}
+}
+
+bool MapServiceAccess::AllowCredentialLoad(const TCHAR* Context)
+{
+	// 프로세스 모드가 허용해야 하고, 테스트 대역이 있으면 그것도 허용해야 한다 (대역은 조이기만 한다).
+	const bool bAllowed = PolicyAllowsCredentialLoad(GetMode())
+		&& (!GTestOverrideActive || PolicyAllowsCredentialLoad(GTestOverrideMode));
+	return bAllowed ? true : Deny(TEXT("자격 읽기"), Context);
+}
+
+bool MapServiceAccess::AllowTileRequest(const TCHAR* Context)
+{
+	const bool bInScope = GApprovedTileScopes.load() > 0;
+	const bool bAllowed = PolicyAllowsTileRequest(GetMode(), bInScope)
+		&& (!GTestOverrideActive || PolicyAllowsTileRequest(GTestOverrideMode, bInScope));
+	return bAllowed ? true : Deny(TEXT("타일 요청"), Context);
+}
+
+int32 MapServiceAccess::GetViolationCount()
+{
+	return GAccessViolations.load();
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+MapServiceAccess::FScopedApprovedTileRequests::FScopedApprovedTileRequests() { ++GApprovedTileScopes; }
+MapServiceAccess::FScopedApprovedTileRequests::~FScopedApprovedTileRequests() { --GApprovedTileScopes; }
+MapServiceAccess::FScopedModeForTest::FScopedModeForTest(EMapServiceAccessMode Mode)
+{
+	check(!GTestOverrideActive);
+	GTestOverrideActive = true;
+	GTestOverrideMode = Mode;
+	GTestDenied = 0;
+}
+MapServiceAccess::FScopedModeForTest::~FScopedModeForTest() { GTestOverrideActive = false; }
+int32 MapServiceAccess::FScopedModeForTest::GetDeniedCount() const { return GTestDenied; }
+#endif
+
+int32 FMapServiceCredentials::GetLoadCallCount()
+{
+	return GCredentialLoadCalls.load();
+}
+
 FMapServiceCredentials FMapServiceCredentials::Load()
 {
+	// 접근 정책 확인이 먼저다: 막힌 실행에서는 파일 존재 확인·환경변수 읽기조차 하지 않는다.
+	if (!MapServiceAccess::AllowCredentialLoad(TEXT("FMapServiceCredentials::Load")))
+	{
+		return FMapServiceCredentials();
+	}
+	++GCredentialLoadCalls;
 	FString IniText;
 	const FString SecretsPath = FPaths::ProjectConfigDir() / TEXT("Secrets.ini");
 	if (FPaths::FileExists(SecretsPath))
@@ -127,4 +249,33 @@ FWorldSourceDecision WorldSourceSelection::Choose(const FMapServiceCredentials& 
 	}
 	D.Reason = TEXT("Cesium ion 토큰과 Google API 키가 모두 없어 오프라인 테스트 트랙을 사용합니다.");
 	return D;
+}
+
+FWorldSourceStartup WorldSourceSelection::DecideAtStartup(bool bForceOffline, bool bCesiumPluginAvailable,
+	TFunctionRef<FMapServiceCredentials()> LoadCredentials)
+{
+	FWorldSourceStartup Out;
+	Out.bForcedOffline = bForceOffline;
+	if (bForceOffline)
+	{
+		// 자격을 읽기 전에 갈라진다: 강제 오프라인 실행(기본 자동화 테스트 포함)은 환경변수·Secrets.ini 를 건드리지 않는다.
+		Out.Decision = Choose(FMapServiceCredentials(), bCesiumPluginAvailable, EWorldSourcePreference::ForceOfflineTestTrack);
+		return Out;
+	}
+	Out.Credentials = LoadCredentials();
+	Out.bCredentialsLoaded = true;
+	Out.Decision = Choose(Out.Credentials, bCesiumPluginAvailable, EWorldSourcePreference::Auto);
+	return Out;
+}
+
+FString WorldSourceSelection::DescribeForLog(const FWorldSourceStartup& Startup)
+{
+	if (!Startup.bCredentialsLoaded)
+	{
+		return FString::Printf(TEXT("월드 소스=%s (%s) / 자격 증명: 읽지 않음"),
+			ToString(Startup.Decision.Source), *Startup.Decision.Reason);
+	}
+	return FString::Printf(TEXT("월드 소스=%s (%s) / ion 토큰 %s / Google 키 %s"),
+		ToString(Startup.Decision.Source), *Startup.Decision.Reason,
+		*FMapServiceCredentials::Mask(Startup.Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Startup.Credentials.GoogleMapsApiKey));
 }

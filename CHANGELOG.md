@@ -4,6 +4,26 @@
 
 ## [Unreleased]
 
+### 운영 — CTO 업무 이관 (2026-12-22, 게임 코드 변경 없음)
+- CTO 가 Codex GPT 에서 Fable 5.2 로 바뀜. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). `AGENTS.md`, `CLAUDE.md` "역할과 운영 체계" 개편
+- 직전 CTO 결정 D-01~D-08 과 리뷰 지적 CR-01~CR-24 재평가 (`DECISION_LOG.md` D-09~D-14, `CODE_REVIEW.md` 재평가 표)
+- 첫 기술 협의 CONSULT-001 (`docs/management/TECHNICAL_CONSULTATIONS.md` 신설): WD-001 재제출을 접근 정책 방식(B+)으로, CR-01 을 P1 로, 우선순위를 제품 병목(사람 주행·시작 차로·Windows 준비)으로
+- WD-001 은 반려 상태 유지 — 재제출 지시를 CTO 개정판으로 교체. WD-002 축소, WD-003·WD-004 추가
+
+### 변경 — WD-001 승인 (2026-12-22, `b79c983`)
+- 지도 서비스 접근 정책 `MapServiceAccess`: 테스트 스크립트는 격리 자동화(`-WDIsolatedAutomation`)로 돌고 자격 읽기·타일 요청을 실제 I/O 전에 막는다. 위반은 `WD_MAP_SERVICE_ACCESS_VIOLATION` 표식으로 실행 실패
+- 외부 서비스에 요청하는 시험은 `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration` 로만 (PO 승인 뒤). 일부러 실패하는 음성 대조는 `WDNegative.*`
+- `win-test.bat`: 고정 시간 간격, 격리 인자, 위반 검사 추가 (Windows 미검증)
+- GPT Astra 6.3 독립 리뷰 2회(수정 요청 → 승인)
+
+### 변경 — WD-001 1차 제출 (2026-12-22, 반려됨 — 이력)
+- 개발 체계 변경: Codex GPT 가 CTO(지시·독립 리뷰), Claude Code 가 구현 담당 (`AGENTS.md`, `docs/management/`)
+- 강제 오프라인(`?WorldSource=Offline`)이면 자격을 읽기 전에 분기 (`WorldSourceSelection::DecideAtStartup`), 로그에 자격 조각 없음
+- 로드 실패 처리 일원화 `AWorldDriveCesiumWorld::ReportLoadFailure` (첫 실패만 방송), 인증 거부·연결 실패·기타 구분
+- 무효 자격 시험을 통합 시험 `WDIntegration.MapService.InvalidTokenIsRejected` 로 분리 (기본 필터에서 제외, 401 을 명시적으로 단정)
+- 합성 테스트 3개 추가. 격리 사본 + 외부 통신 차단에서 기본 전체 38개 통과, 지도 요청·자격 읽기 0건
+- 발견: 연결 실패 때 Cesium 이 로드 실패 이벤트를 주지 않아 대체 흐름이 시작되지 않음 (KI-15)
+
 ### 문서 — 중간 결산과 로드맵 재수립 (2026-12-22, 코드 변경 없음)
 - 저장소 전체(소스·이력·설정·데이터·문서)를 조사하고 빌드·테스트 36개·토큰 대체 흐름·스크린샷을 다시 실행해 현황 정리
 - 새 문서: `PROJECT_STATUS.md`(진행률·기능별 상태·성능·TOP 10 문제·방향 의견), `TECH_DEBT.md`(25개, P0~P3), `KNOWN_ISSUES.md`, `SESSION_HANDOFF.md`
