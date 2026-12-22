@@ -32,6 +32,7 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 - **호출** (2026-12-22 확인: Codex CLI 0.178.0, ChatGPT 로그인, 모델 `gpt-6.3-astra` 가 `codex debug models` 목록에 있음):
   `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "<요청>" < /dev/null`
   — 항상 `-s read-only`, `< /dev/null`(없으면 멈춤). 기본 추론 강도가 낮으므로 협의에는 `high` 를 준다. 모델을 쓸 수 없으면 다른 모델로 대체해 같은 것으로 취급하지 않고 `CONSULTATION_UNAVAILABLE` 로 기록한다.
+  - **Codex 를 쓸 수 없을 때의 대체 (PO 지시 2026-12-22)**: 토큰·한도 부족 등으로 Codex 호출이 실패하면 멈추지 않고 **Fable 5.2 서브에이전트**(Agent 도구, `model: fable`, 새 컨텍스트)에게 같은 요청서로 독립 검토를 받는다. CTO 의 결론을 미리 알려 주지 않고 코드와 요청서만 준다. 기록은 `CONSULTATION_UNAVAILABLE (Codex) → Fable 5.2 대체 검토` 로 구분해 남기고, 독립 리뷰가 필요한 승인(자기 구현 코드)도 이 대체 검토로 진행할 수 있다. Codex 가 다시 되면 Codex 를 쓴다.
 - **요청 형식**: `# WORLD DRIVE — Technical Review Request` — Project Context / Issue / Constraints / **CTO 의 초기 판단** / Alternatives / Review Request(근본 원인, 현재 접근의 문제, 놓친 위험, 최적 해법, 대안별 장단점, 성능·유지보수, 권장 구현, 필수 테스트, 반대 의견, 최종 권고). "CTO 판단에 맞추지 말고 독립적으로, 코드는 수정하지 말 것" 을 명시한다. 예시: `Saved/Evidence/CONSULT-001/`.
 - **반드시 협의하는 경우**:
   - A 아키텍처: 핵심 구조·엔진·렌더링 방식 변경, 대규모 리팩터링·모듈 재작성, 외부 라이브러리 도입·교체, 확장성에 영향이 큰 설계
