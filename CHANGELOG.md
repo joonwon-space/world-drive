@@ -4,6 +4,12 @@
 
 ## [Unreleased]
 
+### 추가 — WD-019 주행 기록기와 표시 키 (2026-12-22, `216eb82`)
+- 사람이 띄운 실행은 매 프레임의 속도·기어·rpm·입력과 사건을 `drive.csv` 에 남긴다 (자동화·캡처는 남기지 않는다. 끄기: `-WDNoDriveLog`)
+- `M` 키: "여기 이상함" 표시 — 기록에 MARK 가 남고 화면에 잠깐 알린다
+- `Scripts/Dev/summarize_drive_log.py`: 표시 앞뒤 구간, 변속·왕복 변속, 프레임 시간 요약. `mac-play.sh` 가 끝날 때 보여 준다
+### 수정 — WD-019
+- 바퀴 접지 판정이 바퀴 상태 배열이 만들어지기 전에 범위를 벗어날 수 있던 것 (`AreAllWheelsInContact`, `IsAnyWheelInContact`)
 ### 추가 — WD-018 첫 주행 준비 (2026-12-22, `11c65f0`)
 - `./Scripts/mac-play.sh`: 에디터를 열지 않고 바로 운전(창 모드). `--tune 이름=값` 으로 차량 값을 이번 실행에만 바꾼다
 - `docs/FIRST_DRIVE.md`: 첫 주행에서 볼 것, 느낀 점 양식, 느낌 → 설정 값 대응표

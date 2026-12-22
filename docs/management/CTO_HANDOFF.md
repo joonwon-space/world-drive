@@ -5,13 +5,13 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **WD-019 주행 기록기 + 표시 키(M) + 요약 도구 — 독립 리뷰 대기** (2026-12-22). 브랜치 `review/WD-019`(main 에 미병합, 구현 커밋은 `git log review/WD-019` 의 "WD-019: 주행 기록기…"). 확인된 것: 격리 전체 72개 통과, 30·120 fps, 실제 창 실행에서 `drive.csv` 와 요약, 캡처의 일시정지 화면(증거 `Saved/Evidence/WD-019/`). 남은 일: `Saved/Evidence/CONSULT-022/codex-answer.md`(없으면 `request.md` 로 다시 호출) 지적 반영 → 격리 전체 재실행 → 문서(ORDERS·RESULTS·CODE_REVIEW·CONSULTATIONS·TASKS·CHANGELOG·PROJECT_STATUS·ARCHITECTURE·이 절) → `git merge --no-ff review/WD-019` → 푸시. 그 뒤로는 PO 주행을 기다린다.
+- **없음.** (2026-12-22 기준: WD-019 까지 main 병합·푸시. Game Director 기획의 네 항목을 모두 끝냈다 — **이제 PO 의 첫 주행(S-01)을 기다리는 것이 맞다.** 더 만들 것을 찾기 전에 2절을 본다.)
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
-- **Git**: `main` = `origin/main` (WD-018 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
-- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) / WD-013 Mac 패키징 점검 / WD-014 F 키 일시정지 시험(CTO 승인, 시험뿐) / WD-005 실제 지도 시작 감시(기본 꺼짐) / WD-015 차량 값을 설정으로(TD-09, Codex 리뷰) / WD-016 화면 안내(Codex 리뷰) / WD-017 패키지 게임의 차량 설정 확인(Codex 리뷰) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004·WD-013·WD-005 는 Codex).
-- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 70개 Success. 패키지된 Mac 게임으로도 70개 — WD-017).
+- **Git**: `main` = `origin/main` (WD-019 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
+- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) / WD-013 Mac 패키징 점검 / WD-014 F 키 일시정지 시험(CTO 승인, 시험뿐) / WD-005 실제 지도 시작 감시(기본 꺼짐) / WD-015 차량 값을 설정으로(TD-09, Codex 리뷰) / WD-016 화면 안내(Codex 리뷰) / WD-017 패키지 게임의 차량 설정 확인(Codex 리뷰) / WD-018 첫 주행 준비(실행 스크립트·안내서, CTO 승인) / WD-019 주행 기록기·표시 키(Codex 리뷰) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004·WD-013·WD-005 는 Codex).
+- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 72개 Success. 패키지된 Mac 게임으로는 70개 — WD-019 시험 추가 전).
 - **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
 
 ### 2. 다음 실행 — CTO 가 고른다
@@ -24,10 +24,11 @@
 - **WD-016 (2026-12-22)**: 대체 사유와 차량 설정 거부가 화면 위 가운데 상자에 15초 뜬다(`AWorldDriveGameMode::ShowScreenNotice` — 다른 안내도 이 함수로 띄우면 된다). 캡처는 6장(`06_notice.png`). **공유 체크아웃에서 캡처하기 전에 `./Scripts/mac-build.sh` 를 먼저 돌린다**(격리 사본에서만 빌드하면 공유 쪽 실행 파일이 옛것이다). 미검증: 실제 지도 화면·다른 해상도.
 - **WD-017 (2026-12-22)**: 패키지된 Mac 게임에서도 차량 설정이 읽힌다. PO 가 패키지 앱에서 값을 바꿔 보려면 저장 폴더의 `Saved/Config/<플랫폼>/Game.ini` 에 `[/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 섹션을 적는다 — **배열은 `+` 없이 키를 반복**한다(붙이면 전체가 거부되고 화면 안내가 뜬다). Mac 패키지 앱의 저장 폴더는 `~/Library/Containers/com.YourCompany.WorldDrive/Data/Library/Application Support/Epic/WorldDrive/Saved/`. Windows 경로는 미확인(첫 실행 로그에서 확인). `mac-package-check.sh` 는 이제 5단계(차량 설정 양성 대조)까지 돈다.
 - **WD-018 (2026-12-22)**: PO 첫 주행은 `./Scripts/mac-play.sh` 와 `docs/FIRST_DRIVE.md` 로 한다(S-01 을 안내할 때 이 둘을 가리킨다). PO 가 느낌을 말하면 안내서 4장의 대응표에서 값을 찾아 `--tune` 으로 바로 바꿔 보게 한다. 검증 실행은 `WD_PLAY_QUIT_AFTER=40 ./Scripts/mac-play.sh --no-build`(소리 끔, 자동 종료).
-- **다음 후보** (순서대로, Game Director 기획 2026-12-22): ① **WD-019 주행 기록기 + "여기 이상함" 표시 키**(실제 플레이 중 `Saved/DriveLogs/<시각>/drive.csv` 에 시각·위치·속도·기어·rpm·입력·접지·dt 와 사건, 표시 키 M → 표식 줄 + `ShowScreenNotice`. 자동화에서는 기록을 끈다. 게임 코드라 독립 리뷰) ② 기록 요약 도구 `Scripts/Dev/summarize_drive_log.py`(표식 전후 5초, 변속·복귀 횟수, 최소 dt) ③ 그 뒤로는 PO 주행을 기다린다(카메라 개선·KI-11 보호는 주행 뒤). **PO 만 할 수 있는 것**: S-01 직접 주행(`./Scripts/mac-play.sh`), S-02 Windows(`Scripts\\win-first-run.bat`), 실제 네트워크 시험 승인.
+- **WD-019 (2026-12-22)**: 사람이 띄운 실행은 주행 기록(`drive.csv`)을 남기고 `M` 으로 "여기 이상함" 을 표시할 수 있다. **PO 가 주행 뒤 `Saved/PlayLogs/<폴더>` 이름을 알려 주면** `python3 Scripts/Dev/summarize_drive_log.py Saved/PlayLogs/<폴더>` 로 표시 앞뒤 구간·변속·왕복 변속(KI-16)·아주 짧은 프레임(KI-11)을 본다. 새 단발 키를 넣을 때는 `SetupInputComponent` 에서 일시정지 바인딩 **위에** 넣는다(일시정지가 먼저 실행돼야 한다). 창 실행에서 시작 직후 1 ms 대 프레임이 한 번 관찰됐다(정지 상태, 영향 미확인 — KI-11 과 함께 볼 것).
+- **다음 후보**: Game Director 의 결론은 "네 가지만 만들고 멈춘다" 였고 네 가지(WD-018·019)가 끝났다. 남은 것: ① 패키지 게임 테스트를 새 시험 포함으로 다시 확인(`./Scripts/mac-package-check.sh`, 5분 — 패키징 설정은 바꾸지 않았으므로 급하지 않다) ② 주행 카메라 최소 개선·KI-11 보호는 **PO 주행 뒤**. ③ 그 밖에 새로 만들기 전에 PO 주행 결과를 기다린다. **PO 만 할 수 있는 것**: S-01 직접 주행(`./Scripts/mac-play.sh`, 안내서 `docs/FIRST_DRIVE.md`), S-02 Windows(`Scripts\\win-first-run.bat`), 실제 네트워크 시험 승인.
 - **WD-002 에서 남은 것**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 실행해 본 적 없음, 공백·괄호 경로, `win-create-map.bat` Windows 실행. 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` + PO 승인.
 - **WD-008·009 에서 남은 것**: 도착 패널이 Backspace 전까지 화면 가운데에 남음(자동 축소 여부는 PO 주행 뒤), 실제 지도·운전석 카메라에서의 루트 화면 미확인, 실제 지도 모드 실경로 미실행, Pawn 소실 시 재스폰(CR-03 잔여), 실제 주행으로 막다른 끝을 넘는 시험. 상세는 `DEVELOPMENT_RESULTS.md` WD-008·WD-009.
-- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. CONSULT-014(WD-004)도 Codex 가 네 번 응답했다. CONSULT-015(WD-013)도 Codex. CONSULT-016~021(WD-005, WD-015~017)도 Codex. 다음 번호 **CONSULT-022**.
+- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. CONSULT-014(WD-004)도 Codex 가 네 번 응답했다. CONSULT-015(WD-013)도 Codex. CONSULT-016~022(WD-005, WD-015~019)도 Codex. 다음 번호 **CONSULT-023**.
 
 ### 3. 그 다음 (Game Director 기획 검토 2026-12-22 순서)
 주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분). (WD-002 캡처·맵 도구, 일시정지·조작 안내는 끝남.)
@@ -42,7 +43,7 @@
 ### 5. 일하는 방법 (이번 세션에서 검증된 것)
 - **검증**: `./Scripts/mac-isolated-test.sh [필터]` — 작업 트리를 임시 사본에 복사하고 외부 통신을 막은 채 빌드 + 테스트(3~4분). 공유 체크아웃에서는 `./Scripts/mac-build.sh` 와 오프라인 `./Scripts/mac-capture.sh`(새 폴더에 저장)만 돌리고 `mac-test.sh`(로그 덮어씀)·맵 생성(추적 중인 맵을 바꿈)은 직접 돌리지 않는다. 프레임률 점검: `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack` (120 도).
 - **필수 테스트**: 기본 전체, 차량·주행 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 km/h ≤ 9.45 s, 타력 0.02~0.08 g).
-- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-022**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
+- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-023**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
 - **독립 리뷰**: CTO 세션이나 서브에이전트가 구현한 게임 코드 변경은 승인 전에 GPT Astra 6.3 리뷰. 이번 세션에서 리뷰가 실제 결함을 매번 찾았다(격리 우회, 공중 1단 강제 등) — 생략하지 않는다. 지적 중 싸고 실질적인 것은 고치고, 실제 네트워크·하드웨어가 있어야 하는 것은 부채로 적는다.
 - **서브에이전트**: Agent 도구. 기획은 `model: fable`(Game Director), 구현·조사는 기본 모델. 지시에는 작업 ID·목표·관련 파일·변경 범위·완료 기준·반환 형식(300 토큰 안팎)만 넣는다. 보고는 저장소와 대조한 뒤 쓴다. 독립된 구현은 맡기고 CTO 는 검증·리뷰·통합을 한다(WD-007 이 이 방식).
 - **Git**: `review/<작업 ID>` 브랜치 → 구현 커밋 / 문서 커밋 분리 → 승인 뒤 `git merge --no-ff` 로 main → `git push origin main`. 강제 푸시 금지. 커밋 메시지 끝: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (세션이 안내하는 이름을 따른다).
@@ -73,6 +74,9 @@
 - `WD_PHYSICS_ARGS` 를 주면 기본 `-UseFixedTimeStep -FPS=60` 이 빠진다 — 다른 인자만 넣으려 해도 고정 스텝을 같이 적는다.
 - 맵 URL 옵션(`?Key=값`)은 누구든 바꿀 수 있는 입력이다 — 화면·로그 문구에 `%s` 로 넣지 않는다(WD-016 리뷰 P1).
 - 로그에서 "시험이 돌았다" 를 `Path={…}` 로 찾으면 시작 줄에도 걸린다 — 판정은 `check_automation_log.py` 로 하고 완료 줄(`Test Completed. Result={Success}`)을 본다(WD-017 리뷰 P1).
+- Chaos 의 바퀴 상태는 `GetNumWheels()`(상태 배열 크기)로 순회한다. `WheelSetups.Num()`(설정 개수)은 물리 차량이 만들어지기 전에도 4 다.
+- 주행 시험의 단언은 앞선 시험이 차를 어디에 두었는지에 좌우되지 않게 쓴다(단독 실행과 전체 실행을 둘 다 돌려 본다 — WD-019 에서 체크포인트 수 단언이 전체 실행에서만 깨졌다).
+- UE 의 `FILEWRITE_NoReplaceExisting` 은 Mac 에서 기존 파일을 막아 주지 않는다. 덮어쓰지 않으려면 이름이 비어 있는지 직접 보고 고른다.
 - 오디오는 `-nosound` 에서 아예 돌지 않는다. 소리를 내지 않고 재생 경로를 보려면 `-muteaudio`.
 
 ### 7. 알려진 한계 (고치지 않고 둔 것)
