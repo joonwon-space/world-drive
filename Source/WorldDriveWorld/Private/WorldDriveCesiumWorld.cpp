@@ -2,17 +2,24 @@
 #include "WorldDriveCore.h"
 #include "WorldSourceSelection.h"
 #include "Engine/World.h"
+#include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Internationalization/Regex.h"
 
 #if WITH_CESIUM
 #include "Cesium3DTileset.h"
 #include "Cesium3DTilesetLoadFailureDetails.h"
 #include "CesiumGeoreference.h"
+#include "Cesium3DTilesSelection/Tileset.h"
 #endif
 
 AWorldDriveCesiumWorld::AWorldDriveCesiumWorld()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 시작 감시(WD-005)가 기다리는 동안에만 틱한다. 일시정지 중에는 돌지 않는다(그 시간은 제한 시간에서 빠진다).
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+	PrimaryActorTick.bTickEvenWhenPaused = false;
 	RootComponent = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 }
 
@@ -52,6 +59,7 @@ const TCHAR* AWorldDriveCesiumWorld::ToString(EWorldDriveLoadFailureKind Kind)
 	{
 	case EWorldDriveLoadFailureKind::AuthRejected: return TEXT("AuthRejected");
 	case EWorldDriveLoadFailureKind::ConnectionFailed: return TEXT("ConnectionFailed");
+	case EWorldDriveLoadFailureKind::StartupTimeout: return TEXT("StartupTimeout");
 	default: return TEXT("Other");
 	}
 }
@@ -69,6 +77,11 @@ FString AWorldDriveCesiumWorld::DescribeLoadFailure(int32 HttpStatusCode)
 	}
 }
 
+FString AWorldDriveCesiumWorld::DescribeStartupTimeout(double TimeoutSeconds)
+{
+	return FString::Printf(TEXT("Google 3D Tiles 로드 실패: %.0f초 안에 지도 서버에서 타일셋을 받지 못했습니다. 네트워크 연결을 확인하세요."), TimeoutSeconds);
+}
+
 bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FString& RawMessage)
 {
 	if (bLoadFailed)
@@ -78,13 +91,108 @@ bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FStri
 		return false;
 	}
 	bLoadFailed = true;
+	// 실패가 보고됐으니 시작 감시는 끝낸다 (나중에 시간 초과로 또 알리지 않게). 상태는 방송 전에 모두 확정한다.
+	ConnectWatchdog.Stop();
+	SetActorTickEnabled(false);
 	LastFailureHttpStatus = HttpStatusCode;
 	// Cesium 메시지 URL 에 토큰이 들어 있으므로 가린 뒤에만 저장·기록한다.
 	LastFailureMessage = RedactSecrets(RawMessage);
 	UE_LOG(LogWorldDrive, Warning, TEXT("Google 3D Tiles 로드 실패 (HTTP %d, %s): %s"),
-		HttpStatusCode, ToString(ClassifyLoadFailure(HttpStatusCode)), *LastFailureMessage);
+		HttpStatusCode, ToString(GetLastFailureKind()), *LastFailureMessage);
 	OnLoadFailed.Broadcast(HttpStatusCode, LastFailureMessage);
 	return true;
+}
+
+double AWorldDriveCesiumWorld::ReadConnectTimeoutSeconds()
+{
+	double Seconds = 0.0;
+	FString FromCommandLine;
+	if (FParse::Value(FCommandLine::Get(), TEXT("-WDMapConnectTimeout="), FromCommandLine))
+	{
+		Seconds = FCString::Atod(*FromCommandLine);
+	}
+	else if (GConfig)
+	{
+		GConfig->GetDouble(TEXT("WorldDrive.World"), TEXT("MapConnectTimeoutSeconds"), Seconds, GGameIni);
+	}
+	return FMapConnectWatchdog::SanitizeTimeout(Seconds);
+}
+
+bool AWorldDriveCesiumWorld::IsRootTilesetAvailable() const
+{
+#if WITH_DEV_AUTOMATION_TESTS
+	if (ConnectProbeForTest)
+	{
+		return ConnectProbeForTest();
+	}
+#endif
+#if WITH_CESIUM
+	// 매번 액터와 네이티브 포인터를 다시 확인하고 바로 읽는다 (프레임 사이에 포인터를 보관하지 않는다).
+	if (const ACesium3DTileset* Tiles = Cast<ACesium3DTileset>(Tileset))
+	{
+		if (IsValid(Tiles))
+		{
+			const Cesium3DTilesSelection::Tileset* Native = Tiles->GetTileset();
+			return Native != nullptr && Native->getRootTile() != nullptr;
+		}
+	}
+#endif
+	return false;
+}
+
+void AWorldDriveCesiumWorld::StartConnectWatch(double TimeoutSeconds)
+{
+	if (bLoadFailed)
+	{
+		return;   // 이미 실패를 알린 뒤에는 감시할 것이 없다
+	}
+	ConnectWatchdog.Start(TimeoutSeconds);
+	LastWatchRealSeconds = FPlatformTime::Seconds();
+	SetActorTickEnabled(ConnectWatchdog.IsWaiting());
+	if (ConnectWatchdog.IsWaiting())
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: %.0f초 안에 루트 타일셋이 오지 않으면 실패로 처리합니다."), ConnectWatchdog.GetTimeoutSeconds());
+	}
+	else
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: 꺼짐 (MapConnectTimeoutSeconds = 0)"));
+	}
+}
+
+bool AWorldDriveCesiumWorld::AdvanceConnectWatch(double RealDeltaSeconds)
+{
+	if (!ConnectWatchdog.IsWaiting())
+	{
+		return false;
+	}
+	const bool bTimedOut = ConnectWatchdog.Advance(RealDeltaSeconds, IsRootTilesetAvailable());
+	if (ConnectWatchdog.GetState() == EMapConnectState::Connected)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: 루트 타일셋 도착 (%.1f초)"), ConnectWatchdog.GetElapsedSeconds());
+		SetActorTickEnabled(false);
+	}
+	if (!bTimedOut)
+	{
+		return false;
+	}
+	// 종류를 먼저 확정한 뒤 실패 경로를 탄다 (방송을 받는 쪽이 종류를 물을 수 있게).
+	bStartupTimedOut = true;
+	const bool bReported = ReportLoadFailure(0, DescribeStartupTimeout(ConnectWatchdog.GetTimeoutSeconds()));
+	if (!bReported)
+	{
+		bStartupTimedOut = false;   // 다른 실패가 먼저였다 (여기 오지 않아야 하지만 종류를 덮어쓰지 않는다)
+	}
+	return bReported;
+}
+
+void AWorldDriveCesiumWorld::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// 월드 시간(고정 스텝·시간 배율)이 아니라 실제 시간으로 잰다.
+	const double Now = FPlatformTime::Seconds();
+	const double RealDelta = Now - LastWatchRealSeconds;
+	LastWatchRealSeconds = Now;
+	AdvanceConnectWatch(RealDelta);
 }
 
 bool AWorldDriveCesiumWorld::IsCompiledWithCesium()
@@ -186,6 +294,7 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 	Tiles->FinishSpawning(FTransform::Identity);
 	UE_LOG(LogWorldDrive, Display, TEXT("Google Photorealistic 3D Tiles 요청 시작 (Cesium ion 자산 %lld, 물리 메시 생성 안 함)"),
 		WorldDriveGoogleTilesIonAssetId);
+	StartConnectWatch(ReadConnectTimeoutSeconds());
 	return true;
 #else
 	OutError = TEXT("Cesium for Unreal 없이 빌드되었습니다 (WITH_CESIUM=0).");
@@ -218,6 +327,9 @@ bool AWorldDriveCesiumWorld::GeoToUnreal(const FVector& LongitudeLatitudeHeight,
 
 void AWorldDriveCesiumWorld::Cleanup(bool bDestroySpawnedActors)
 {
+	// 정리된 뒤에는 시간 초과를 알리지 않는다.
+	ConnectWatchdog.Stop();
+	SetActorTickEnabled(false);
 #if WITH_CESIUM
 	if (LoadFailureHandle.IsValid())
 	{

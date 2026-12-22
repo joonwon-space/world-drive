@@ -99,7 +99,7 @@ protected:
 private:
 	bool StartCesiumWorld(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
-	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0);
+	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false);
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
 	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle);
 	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform);

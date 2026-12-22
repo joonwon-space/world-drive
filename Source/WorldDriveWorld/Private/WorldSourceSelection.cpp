@@ -279,3 +279,12 @@ FString WorldSourceSelection::DescribeForLog(const FWorldSourceStartup& Startup)
 		ToString(Startup.Decision.Source), *Startup.Decision.Reason,
 		*FMapServiceCredentials::Mask(Startup.Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Startup.Credentials.GoogleMapsApiKey));
 }
+
+FString WorldSourceSelection::DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout)
+{
+	if (bStartupTimeout)
+	{
+		return TEXT("실제 지도 서버가 제한 시간 안에 응답하지 않아 오프라인 테스트 트랙으로 다시 열었습니다. 네트워크 연결을 확인하세요.");
+	}
+	return FString::Printf(TEXT("실제 지도 로드에 실패해(HTTP %s) 오프라인 테스트 트랙으로 다시 열었습니다. 토큰과 네트워크를 확인하세요."), *HttpStatus);
+}

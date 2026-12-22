@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "GeoOrigin.h"
+#include "MapConnectWatchdog.h"
 #include "WorldDriveCesiumWorld.generated.h"
 
 /** Cesium ion 의 Google Photorealistic 3D Tiles 자산 ID (Cesium for Unreal 소스 GoogleTilesTestSetup.cpp 와 동일) */
@@ -17,6 +18,11 @@ enum class EWorldDriveLoadFailureKind : uint8
 	ConnectionFailed,
 	/** 그 밖의 응답 (404, 5xx 등) */
 	Other,
+	/**
+	 * 시작 감시의 시간 초과 (WD-005): 제한 시간 안에 루트 타일셋을 받지 못했다. 서버가 실패를 알려 온 것이 아니라
+	 * 우리가 기다리다 포기한 것이다 — 네트워크가 끊긴 것으로 "보인다" 는 뜻이지 확정이 아니다.
+	 */
+	StartupTimeout,
 };
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldDriveCesiumLoadFailed, int32 /*HttpStatusCode*/, const FString& /*Message*/);
@@ -47,6 +53,32 @@ public:
 	static const TCHAR* ToString(EWorldDriveLoadFailureKind Kind);
 	/** 사용자·로그용 실패 설명 (비밀 값 미포함). 종류에 따라 확인할 것이 다르다. */
 	static FString DescribeLoadFailure(int32 HttpStatusCode);
+	/** 시작 감시의 시간 초과 설명. */
+	static FString DescribeStartupTimeout(double TimeoutSeconds);
+
+	/**
+	 * 시작 감시 (WD-005). 제한 시간(실제 시간, 초) 안에 루트 타일셋이 도착하지 않으면 실패로 보고한다
+	 * (ReportLoadFailure 와 같은 경로 → OnLoadFailed 한 번). 제한 시간이 0 이하면 감시하지 않는다.
+	 * SpawnGoogleTiles 가 설정 값으로 부른다. 테스트는 타일셋 없이 직접 부를 수 있다.
+	 */
+	void StartConnectWatch(double TimeoutSeconds);
+	/**
+	 * 감시의 시간을 진행한다. Tick 이 실제 경과 시간으로 부른다(일시정지 중에는 Tick 이 돌지 않아 그 시간은 세지 않는다).
+	 * 이 호출에서 시간 초과를 보고했으면 true.
+	 */
+	bool AdvanceConnectWatch(double RealDeltaSeconds);
+	const FMapConnectWatchdog& GetConnectWatchdog() const { return ConnectWatchdog; }
+	/** 루트 타일셋(타일 구조의 뿌리)을 받았는가. 타일셋이 없으면 false. 게임 스레드에서만 부른다. */
+	bool IsRootTilesetAvailable() const;
+	/**
+	 * 설정에서 제한 시간을 읽는다: 명령줄 -WDMapConnectTimeout=초 → DefaultGame.ini [WorldDrive.World] MapConnectTimeoutSeconds
+	 * → 없으면 0(끔). 음수·NaN 은 0, 상한 600.
+	 */
+	static double ReadConnectTimeoutSeconds();
+#if WITH_DEV_AUTOMATION_TESTS
+	/** 테스트 전용: "루트 타일셋 도착 여부" 를 타일셋 대신 이 함수로 묻는다 (네트워크·타일셋 없이 감시를 시험). */
+	void SetConnectProbeForTest(TFunction<bool()> Probe) { ConnectProbeForTest = MoveTemp(Probe); }
+#endif
 
 	/**
 	 * 타일셋 로드 실패 한 건을 처리한다: 메시지의 토큰을 가리고, 상태를 저장하고, OnLoadFailed 를 알린다.
@@ -71,10 +103,12 @@ public:
 	float GetTilesetLoadProgress() const;
 	bool HasLoadFailed() const { return bLoadFailed; }
 	int32 GetLastFailureHttpStatus() const { return LastFailureHttpStatus; }
-	EWorldDriveLoadFailureKind GetLastFailureKind() const { return ClassifyLoadFailure(LastFailureHttpStatus); }
+	EWorldDriveLoadFailureKind GetLastFailureKind() const { return bStartupTimedOut ? EWorldDriveLoadFailureKind::StartupTimeout : ClassifyLoadFailure(LastFailureHttpStatus); }
 	const FString& GetLastFailureMessage() const { return LastFailureMessage; }
 
 	FOnWorldDriveCesiumLoadFailed OnLoadFailed;
+
+	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
@@ -86,6 +120,13 @@ private:
 	UPROPERTY() TObjectPtr<AActor> Tileset;
 
 	bool bLoadFailed = false;
+	/** 첫 실패가 시작 감시의 시간 초과였다 (HTTP 0 의 연결 실패와 구분). */
+	bool bStartupTimedOut = false;
+	FMapConnectWatchdog ConnectWatchdog;
+	double LastWatchRealSeconds = 0.0;
+#if WITH_DEV_AUTOMATION_TESTS
+	TFunction<bool()> ConnectProbeForTest;
+#endif
 	int32 LastFailureHttpStatus = 0;
 	FString LastFailureMessage;
 	FDelegateHandle LoadFailureHandle;
