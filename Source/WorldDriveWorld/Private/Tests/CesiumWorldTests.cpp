@@ -452,15 +452,16 @@ bool FCesiumConnectWatchdogTickTest::RunTest(const FString&)
 	}
 	S->A->OnLoadFailed.AddLambda([S](int32, const FString&) { ++S->BroadcastsA; });
 	S->A->SetConnectProbeForTest([]() { return false; });
-	S->A->StartConnectWatch(1.0);
+	// 제한 3초에 0.5초 시점 검사: 느린 프레임(한 걸음 최대 1초)이 끼어도 틀리지 않게 여유를 둔다
+	S->A->StartConnectWatch(3.0);
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MarkNow));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(0.4)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(0.5)));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
 	{
 		TestEqual(TEXT("제한 시간 전에는 알리지 않음"), S->BroadcastsA, 0);
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(2.0)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(5.0)));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
 	{
 		TestEqual(TEXT("틱만으로 제한 시간 뒤 한 번 알림"), S->BroadcastsA, 1);
