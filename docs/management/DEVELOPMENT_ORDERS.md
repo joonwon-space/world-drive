@@ -26,6 +26,7 @@
 | WD-021 | Windows 에 Cesium 설치 후 건너뜀 없는 테스트·패키지 (S-02b 일부, PO 지시 "너가 설치해서 테스트해") | **DONE** (2026-12-22, 코드 변경 없음 — CTO 승인) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-022 | Windows 에서 화면을 그려 캡처 (`win-capture.bat`, 창 없이 GPU 렌더링) + 패키지 게임 프레임 시간 첫 기록 | **DONE** (2026-12-22, 도구·문서뿐 — CTO 승인) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-023 | 패키지된 게임에서 Cesium 플러그인이 꺼지던 것 (PO 첫 패키지 실행에서 발견) — Cesium 필수화 + 등록 확인 시험 | **DONE** (2026-12-23 승인, `a87b1fc`, main 병합. 실제 지도 접속·Shipping 은 미검증) | P1 | [판정](CODE_REVIEW.md#wd-023-판정--2026-12-23) |
+| WD-024 | 방호벽에 붙으면 풀 액셀에서도 속도를 잃던 것 (PO 첫 주행의 표시 구간) — 방호벽 마찰 낮춤 + 시험 | **DONE** (2026-12-23 승인, `c57352c`, main 병합. PO 재주행 확인 대기) | P1 | [판정](CODE_REVIEW.md#wd-024-판정--2026-12-23) |
 | WD-003 | 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) | BACKLOG — 조사 완료, 차로 보정은 VALIDATION_REQUIRED | P1 | 원인: 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없음. 중심선 가정에 따라 최대 2 m 차이(CONSULT-002) → PO 주행 뒤 확정. 이탈 자동 복귀는 독립적으로 진행 가능 |
 | WD-004 | Windows 첫 실행 준비 (CR-04, CR-05, S-03) | **DONE — Mac 에서 가능한 부분** (2026-12-22 승인, `9f9e49e`, main 병합). **배치 파일은 한 번도 실행되지 않았다** → S-02(PO, Windows PC) | P1 | [판정](CODE_REVIEW.md#wd-004-판정--2026-12-22) |
 | WD-005 | 실제 지도 시작 감시 — 루트 타일셋이 제한 시간 안에 없으면 테스트 트랙 대체 (CR-24, KI-15) | **DONE — 구현·오프라인 검증까지. 기본 꺼짐, VALIDATION_REQUIRED** (2026-12-22 승인, `b3b19a4`, main 병합). 실제 네트워크 검증 뒤 켠다 → PO 승인 필요 | P1 | [판정](CODE_REVIEW.md#wd-005-판정--2026-12-22) |

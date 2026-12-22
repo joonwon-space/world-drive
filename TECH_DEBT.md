@@ -159,6 +159,7 @@
 - **TD-25** CI 없음. GitHub 호스티드 러너에는 UE 가 없어 Windows PC 에 self-hosted 러너를 두는 방법뿐.
 - **TD-26** `win-first-run.bat` 의 보고서 완전성 검사는 헤더와 단계 시작 표식의 존재만 본다(단계 출력 일부 유실·다른 실행의 보고서로 교체·검사 직후 이동은 못 잡는다). 최종 성공 문구 기록 실패 때 메시지의 누락 항목이 빈다. 진단 도구라 그대로 둠 (CONSULT-023 P2-06·P3-04). Windows 체크아웃 갱신이 git 번들 수작업이다(그 PC 에 GitHub 접근 없음).
 - **TD-27** Cesium 필수화(WD-023) 뒤에 남은 죽은 경로: `WITH_CESIUM=0` 분기(`WorldDriveCesiumWorld.cpp` 등)와 `IsCompiledWithCesium()`, "Cesium 없이 빌드되어 건너뜀" 시험 경로, `check_automation_log.py --allow-skips`·`CESIUM_SKIPPED`, `win-test.bat`·`win-package-test.bat`·`mac-test.sh` 의 `WD_ALLOW_SKIPS`. 리뷰가 남긴 개선(CONSULT-024): `win-first-run.bat` 의 설치 검사가 `.uplugin` 존재만 본다(중단 표식·DLL·버전 미확인), 등록 시험이 콘텐츠 경로 등록만 보고 Cesium 기본 머티리얼 로드는 안 본다, 가용성 식이 게임 모드와 시험에 따로 적혀 있다(공통 함수로), 자격 없음 사유를 부정형 문자열로 검사한다.
+- **TD-28** `BarrierScrape` 시험의 한계(CONSULT-025): 벽 접촉이 이어졌는지를 직접 재지 않는다(끝 위치만), 약 50 km/h 로 벽에 진입한 뒤의 감속과 바깥 벽을 보지 않는다, 두 번째 주행이 첫 주행의 기어·변속 상태를 이어받을 수 있다(`PlaceVehicle` 은 위치·속도만 초기화), 잠재 명령이 차량·트랙 객체 유효성을 매 단계 확인하지 않는다. 방호벽 약 490개의 충돌 몸체를 시작 때 한 번 더 만든다(문제가 측정되면 `PreRegisterAllComponents` 검토). 방호벽은 3 m 블록에 1 m 틈이 있다.
 
 ## 점검했지만 문제를 찾지 못한 것
 

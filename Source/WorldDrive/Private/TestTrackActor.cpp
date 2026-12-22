@@ -1,4 +1,5 @@
 #include "TestTrackActor.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Engine/CollisionProfile.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -41,10 +42,35 @@ ATestTrackActor::ATestTrackActor()
 
 	InnerBarriers = MakeIsm(TEXT("InnerBarriers"));
 	OuterBarriers = MakeIsm(TEXT("OuterBarriers"));
+	// 방호벽용 낮은 마찰 재질. 여기서는 만들기만 한다 — 생성자에서 SetPhysMaterialOverride 를 부르면 쿠킹 때
+	// "GEngine not initialized ... during native CDO construction" 오류로 패키징이 실패한다. 적용은 BeginPlay.
+	BarrierPhysicalMaterial = CreateDefaultSubobject<UPhysicalMaterial>(TEXT("BarrierPhysicalMaterial"));
+	BarrierPhysicalMaterial->Friction = BarrierFriction;
+	BarrierPhysicalMaterial->StaticFriction = BarrierFriction;
+	BarrierPhysicalMaterial->bOverrideFrictionCombineMode = true;
+	BarrierPhysicalMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
 	RampPieces = MakeIsm(TEXT("RampPieces"));
 	RampPieces->SetMaterial(0, Grid.Object);
 	CenterLine = MakeIsm(TEXT("CenterLine"));
 	CenterLine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void ATestTrackActor::BeginPlay()
+{
+	Super::BeginPlay();
+	// 방호벽은 미끄럽게: 기본 마찰(0.7)에서는 벽에 비스듬히 붙은 차가 풀 액셀에서도 붙잡혀 속도를 잃는다
+	// (PO 첫 주행 2026-12-22 의 표시 구간, 시험 WorldDrive.Functional.TestTrack.BarrierScrape). 결합 방식 Min: 지금의 차체 재질(기본값)과는
+	// 작은 쪽 마찰이 쓰인다 — 상대 재질이 Multiply·Max 를 지정하면 그쪽이 우선한다.
+	// 인스턴스마다 충돌 몸체가 이미 만들어져 있으므로 재질을 바꾼 뒤 물리 상태를 다시 만든다.
+	for (UInstancedStaticMeshComponent* Barriers : { InnerBarriers.Get(), OuterBarriers.Get() })
+	{
+		// 충돌이 꺼진 벽(실제 지도에서 숨긴 트랙)은 건드리지 않는다.
+		if (Barriers && BarrierPhysicalMaterial && Barriers->IsCollisionEnabled())
+		{
+			Barriers->SetPhysMaterialOverride(BarrierPhysicalMaterial);
+			Barriers->RecreatePhysicsState();
+		}
+	}
 }
 
 void ATestTrackActor::OnConstruction(const FTransform& Transform)

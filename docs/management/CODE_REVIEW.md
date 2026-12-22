@@ -168,6 +168,10 @@ E-01의 Mac 결과만 확인했다. 도구·자동화·도로 복구·보정은 
 **APPROVED** — CTO Fable 5.2, 대상 `review/WD-006` `dd808c6`. 독립 리뷰: CONSULT-005 가 P1(정지 판정이 공중·뒤로 밀림에서도 1단을 강제)을 찾아 수정, CONSULT-006 이 승인 차단 결함 없음으로 판정하고 낸 조건 2건(정지 시간 초기화, 뒤로 밀림 시험 강화)도 반영 후 전체 재실행. [결과](DEVELOPMENT_RESULTS.md#wd-006--스로틀-연동-변속--2026-12-22).
 후속(P2): 변속 도중 리셋·구동륜 슬립 주입 시험, 키보드 정속의 2↔3단 왕복(사람 주행 평가 뒤 판단), 가짜 장치 포인터 수명(CR-12). CR-16 닫음.
 
+## WD-024 판정 · 2026-12-23
+
+**APPROVED (자동 시험으로 확인. PO 의 재주행 확인은 대기)** — CTO Fable 5.2, 대상 `main..c57352c`. 독립 리뷰 CONSULT-025(GPT Astra 6.3) APPROVE, P1 0건. 근거: 표시 구간의 기록, 수정 전 실패 → 수정 후 Mac·Windows 에디터와 패키지 네 곳 통과([결과](DEVELOPMENT_RESULTS.md)). 남긴 지적은 TD-28.
+
 ## WD-023 판정 · 2026-12-23
 
 **APPROVED (패키지에서의 플러그인 등록과 소스 선택까지. 실제 지도 접속·표시와 Shipping 은 미검증)** — CTO Fable 5.2, 대상 `main..a87b1fc`. 독립 리뷰 CONSULT-024(GPT Astra 6.3) APPROVE, P1 0건. 근거: 수정 전 패키지에서 새 시험 실패 → 수정 후 Windows·Mac 패키지에서 통과, 직접 실행 로그([결과](DEVELOPMENT_RESULTS.md)). 남긴 지적은 TD-27.
