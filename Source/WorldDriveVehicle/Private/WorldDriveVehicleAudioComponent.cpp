@@ -11,6 +11,8 @@ struct FWorldDriveVehicleAudioShared
 	std::atomic<float> WindVolume{ 0.0f };
 	std::atomic<float> WindCutoffHz{ 300.0f };
 	std::atomic<float> SkidVolume{ 0.0f };
+	/** 오디오 렌더 스레드가 지금까지 만든 프레임 수 (재생 경로가 실제로 도는지 확인용). */
+	std::atomic<int64> FramesGenerated{ 0 };
 };
 
 namespace
@@ -38,6 +40,7 @@ namespace
 			Params.SkidVolume = Shared->SkidVolume.load(std::memory_order_relaxed);
 
 			const int32 NumFrames = NumSamples / NumChannels;
+			Shared->FramesGenerated.fetch_add(NumFrames, std::memory_order_relaxed);
 			if (NumChannels == 1)
 			{
 				Synth.Render(OutAudio, NumFrames, Params);
@@ -95,4 +98,9 @@ ISoundGeneratorPtr UWorldDriveVehicleAudioComponent::CreateSoundGenerator(const 
 		return nullptr;
 	}
 	return MakeShared<FWorldDriveVehicleSoundGenerator, ESPMode::ThreadSafe>(Shared.ToSharedRef(), InParams.SampleRate, InParams.NumChannels);
+}
+
+int64 UWorldDriveVehicleAudioComponent::GetGeneratedFrameCount() const
+{
+	return Shared.IsValid() ? Shared->FramesGenerated.load(std::memory_order_relaxed) : 0;
 }

@@ -2,6 +2,14 @@
 
 namespace
 {
+	/** 전체 출력 배율. 귀로 맞춘 값이 아니다 — 헤드폰 사용자를 위해 낮게 시작한다 (CONSULT-007). */
+	constexpr float MasterGain = 0.25f;
+	/** 이보다 작은 슬립(정규화)은 스키드 소리를 내지 않는다. */
+	constexpr float SkidSlipDeadzone = 0.15f;
+}
+
+namespace
+{
 	float Finite(float Value, float Fallback)
 	{
 		return FMath::IsFinite(Value) ? Value : Fallback;
@@ -40,7 +48,10 @@ FVehicleAudioParams VehicleAudioModel::Compute(const FVehicleAudioInput& Input)
 	Out.WindVolume = 0.8f * FMath::Pow(SpeedN, 1.4f);
 	Out.WindCutoffHz = 250.0f + 2250.0f * SpeedN;
 
-	Out.SkidVolume = Input.bDriveWheelSlipping ? 0.25f + 0.55f * Finite01(Input.SlipAmount) : 0.0f;
+	// 슬립 플래그만으로는 소리를 내지 않는다: 정지·저속에서 플래그가 깜빡여도 새지 않게 슬립 크기에 데드존을 둔다.
+	// (SlipAmount 는 슬립 속도 cm/s 를 1000 으로 나눈 값. 0.15 = 5.4 km/h 미만의 미끄러짐은 무음)
+	const float SlipAboveDeadzone = FMath::Max(Finite01(Input.SlipAmount) - SkidSlipDeadzone, 0.0f) / (1.0f - SkidSlipDeadzone);
+	Out.SkidVolume = Input.bDriveWheelSlipping ? 0.8f * SlipAboveDeadzone : 0.0f;
 	return Out;
 }
 
@@ -167,7 +178,8 @@ void FVehicleAudioSynth::Render(float* OutMono, int32 NumFrames, const FVehicleA
 		SkidBand += SkidF * High;
 		const float Skid = SkidBand * 0.35f;
 
-		const float Mix = 0.55f * Current.EngineVolume * Engine + 0.5f * Current.WindVolume * Wind + 0.5f * Current.SkidVolume * Skid;
+		// MasterGain: 첫 청취 전이라 보수적으로 낮춘다 (약 −12 dB). 사람이 들어 본 뒤 조정한다.
+		const float Mix = MasterGain * (0.55f * Current.EngineVolume * Engine + 0.5f * Current.WindVolume * Wind + 0.5f * Current.SkidVolume * Skid);
 		OutMono[i] = FMath::IsFinite(Mix) ? FMath::Clamp(Mix, -1.0f, 1.0f) : 0.0f;
 	}
 

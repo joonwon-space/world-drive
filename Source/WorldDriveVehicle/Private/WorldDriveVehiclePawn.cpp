@@ -240,7 +240,8 @@ void AWorldDriveVehiclePawn::UpdateVehicleAudio()
 	}
 	FVehicleAudioInput Input;
 	Input.EngineRpm = GetEngineRPM();
-	Input.Throttle = LastAppliedInput.Throttle;
+	// 실제로 엔진에 들어가는 스로틀 (방향 전환 대기로 막힌 동안에는 0 — 밟아도 가속음이 나지 않게)
+	Input.Throttle = bDirectionChangePending ? 0.0f : LastAppliedInput.Throttle;
 	Input.SpeedKmh = GetForwardSpeedKmh();
 	Input.IdleRpm = ChaosMovement->EngineSetup.EngineIdleRPM;
 	Input.MaxRpm = ChaosMovement->EngineSetup.MaxRPM;

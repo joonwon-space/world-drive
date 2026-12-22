@@ -29,6 +29,9 @@ public:
 	/** 마지막으로 계산한 파라미터 (테스트·디버그 표시용). */
 	const FVehicleAudioParams& GetLastParams() const { return LastParams; }
 
+	/** 오디오 렌더 스레드가 만든 누적 프레임 수. 오디오 장치가 없으면(-nosound) 계속 0. */
+	int64 GetGeneratedFrameCount() const;
+
 protected:
 	virtual ISoundGeneratorPtr CreateSoundGenerator(const FSoundGeneratorInitParams& InParams) override;
 

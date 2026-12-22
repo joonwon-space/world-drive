@@ -116,9 +116,13 @@ bool FWorldDriveVehicleAudioModelTest::RunTest(const FString& Parameters)
 
 	// 스키드
 	TestEqual(TEXT("슬립 플래그가 없으면 크기가 있어도 0"), Compute(MakeInput(3000.0f, 1.0f, 30.0f, false, 1.0f)).SkidVolume, 0.0f);
-	const float SkidSmall = Compute(MakeInput(3000.0f, 1.0f, 30.0f, true, 0.0f)).SkidVolume;
+	// 플래그만 있고 슬립 크기가 작으면(정지·저속에서의 깜빡임) 소리를 내지 않는다
+	TestEqual(TEXT("슬립 플래그 + 크기 0 → 무음"), Compute(MakeInput(3000.0f, 1.0f, 30.0f, true, 0.0f)).SkidVolume, 0.0f);
+	TestEqual(TEXT("슬립 플래그 + 데드존 안(0.1) → 무음"), Compute(MakeInput(3000.0f, 1.0f, 30.0f, true, 0.1f)).SkidVolume, 0.0f);
+	TestEqual(TEXT("슬립 플래그 + 크기 NaN → 무음"), Compute(MakeInput(3000.0f, 1.0f, 30.0f, true, NAN)).SkidVolume, 0.0f);
+	const float SkidSmall = Compute(MakeInput(3000.0f, 1.0f, 30.0f, true, 0.4f)).SkidVolume;
 	const float SkidBig = Compute(MakeInput(3000.0f, 1.0f, 30.0f, true, 1.0f)).SkidVolume;
-	TestTrue(TEXT("슬립이면 스키드 > 0"), SkidSmall > 0.0f);
+	TestTrue(TEXT("데드존을 넘는 슬립이면 스키드 > 0"), SkidSmall > 0.0f);
 	TestTrue(TEXT("크게 미끄러지면 더 크다"), SkidBig > SkidSmall);
 
 	// 이상한 입력
