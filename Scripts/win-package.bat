@@ -68,6 +68,12 @@ if defined PAK_FAIL goto :pak_list_failed
 set "PAK_CHECK=skipped (no .pak file found)"
 if "%PAK_COUNT%"=="0" goto :pak_checked
 if not exist "%PAKLIST%" goto :pak_list_failed
+REM UnrealPak can exit with 0 although it could not read the file names; it then prints "FileNamesNotLoaded".
+set "PAK_FAIL=file names not loaded"
+findstr /I /C:"FileNamesNotLoaded" "%PAKLIST%" >nul
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="1" goto :pak_list_failed
+set "PAK_FAIL=listing unreadable"
 findstr /I /C:"Secrets" "%PAKLIST%" >nul
 set "RC=%ERRORLEVEL%"
 if "%RC%"=="0" goto :secret_in_package
