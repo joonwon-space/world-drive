@@ -168,6 +168,10 @@ E-01의 Mac 결과만 확인했다. 도구·자동화·도로 복구·보정은 
 **APPROVED** — CTO Fable 5.2, 대상 `review/WD-006` `dd808c6`. 독립 리뷰: CONSULT-005 가 P1(정지 판정이 공중·뒤로 밀림에서도 1단을 강제)을 찾아 수정, CONSULT-006 이 승인 차단 결함 없음으로 판정하고 낸 조건 2건(정지 시간 초기화, 뒤로 밀림 시험 강화)도 반영 후 전체 재실행. [결과](DEVELOPMENT_RESULTS.md#wd-006--스로틀-연동-변속--2026-12-22).
 후속(P2): 변속 도중 리셋·구동륜 슬립 주입 시험, 키보드 정속의 2↔3단 왕복(사람 주행 평가 뒤 판단), 가짜 장치 포인터 수명(CR-12). CR-16 닫음.
 
+## WD-015 판정 · 2026-12-22
+
+**APPROVED (패키지·Saved/Config·Windows 에서의 덮어쓰기는 미검증)** — CTO Fable 5.2, 대상 `review/WD-015` `0428e74`. CTO 세션 직접 구현 → 설계 협의 CONSULT-018(안 B 조건부 권고: 값 구조체 분리, 단방향 CDO 의존, 전체 복구, 변경 전후 직접 비교 — 모두 채택), 독립 코드 리뷰 CONSULT-019(GPT Astra 6.3): 1차 CHANGES_REQUESTED(P1 3건) → 재심 CHANGES_REQUESTED(P1 1건: 토크 표본 불일치, P2 1건) → 2차 재심 **APPROVE**(P2 2건: 0 나눗셈은 반영, 내려 변속 조합은 부채). 마지막 반영분(`0428e74`, 검사 한 개 추가와 주석)은 다시 리뷰받지 않았다 — 전체 시험 재통과로 확인.
+동작 불변의 근거는 프레임별 CSV 동일(자문도 직접 대조). TD-09 는 닫는다. 결과: [WD-015](DEVELOPMENT_RESULTS.md#wd-015--차량-값을-설정으로-td-09--2026-12-22).
 ## WD-005 판정 · 2026-12-22
 
 **APPROVED — 구현과 오프라인 검증까지. 기본 꺼짐, 실제 네트워크는 VALIDATION_REQUIRED** — CTO Fable 5.2, 대상 `review/WD-005` `b3b19a4`. CTO 세션 직접 구현 → 설계 협의 CONSULT-016, 독립 코드 리뷰 CONSULT-017(GPT Astra 6.3): 1차 CHANGES_REQUESTED(P1 2건: 일시정지 시간 합산, Cesium 보다 먼저 틱) → 반영 → 재심 APPROVE. 재심의 P3(시간 기반 시험의 여유)는 반영.

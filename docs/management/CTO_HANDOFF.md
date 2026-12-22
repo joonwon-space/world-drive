@@ -5,13 +5,13 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **없음.** (2026-12-22 16시대 기준: WD-005 까지 main 병합·푸시. 아래 2절 "다음 후보" 에서 골라 시작한다.)
+- **없음.** (2026-12-22 기준: WD-015 까지 main 병합·푸시. 아래 2절 "다음 후보" 에서 골라 시작한다.)
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
-- **Git**: `main` = `origin/main` (WD-005 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
-- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) / WD-013 Mac 패키징 점검 / WD-014 F 키 일시정지 시험(CTO 승인, 시험뿐) / WD-005 실제 지도 시작 감시(기본 꺼짐) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004·WD-013·WD-005 는 Codex).
-- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 64개 Success. 패키지된 Mac 게임으로는 60개 — WD-014·WD-005 시험 추가 전).
+- **Git**: `main` = `origin/main` (WD-015 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
+- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) / WD-013 Mac 패키징 점검 / WD-014 F 키 일시정지 시험(CTO 승인, 시험뿐) / WD-005 실제 지도 시작 감시(기본 꺼짐) / WD-015 차량 값을 설정으로(TD-09, Codex 리뷰) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004·WD-013·WD-005 는 Codex).
+- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 69개 Success. 패키지된 Mac 게임으로는 60개 — WD-014·WD-005·WD-015 시험 추가 전).
 - **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
 
 ### 2. 다음 실행 — CTO 가 고른다
@@ -20,10 +20,11 @@
 - **WD-004 (2026-12-22)**: 테스트의 성공·실패는 이제 `Scripts/Dev/check_automation_log.py` 가 정한다(Mac·Windows 공통). **테스트를 추가·삭제·개명하면 `Scripts/Dev/expected-tests.txt` 를 함께 고친다** — 안 고치면 기본 전체 실행이 실패한다(전체 성공 로그로 `--write-expected`). Windows 배치 파일은 전부 다시 썼고 `win-first-run.bat` 이 첫 실행을 한 번에 돈다 — **실행된 적 없음**. 패키징하면 `Config/Secrets.ini` 가 패키지에 들어가던 설정을 막았다(`DefaultGame.ini [Staging]`) — **실제 패키지로 미확인**. Mac 패키징(`RunUAT BuildCookRun -platform=Mac`, 격리 사본)은 쿡에서 `CesiumRuntime` 로드 실패로 끝났다.
 - **WD-013 (2026-12-22)**: `./Scripts/mac-package-check.sh` 가 전용 사본(`$TMPDIR/worlddrive-package`, 약 7~10 GB — 쌓이면 통째로 지워도 된다)에서 Mac 패키지를 만들어 확인한다. 실증된 것: `Secrets.ini` 금지 규칙이 동작(음성 대조 포함), 도로 JSON 스테이징, **패키지된 게임으로 자동화 전체 통과**. Mac 쿡은 `-unrealexe=` 로 앱 안 실행 파일을 써야 한다(KI-43). 패키징·스테이징 설정을 바꾸면 이 스크립트를 돌린다.
 - **WD-005 (2026-12-22)**: 실제 지도 시작 감시가 들어갔다 — **기본 꺼짐**(`Config/DefaultGame.ini [WorldDrive.World] MapConnectTimeoutSeconds=0`). 켜면 제한 시간 안에 루트 타일셋이 없을 때 테스트 트랙으로 대체한다. 실제 네트워크로 검증한 적이 없어 켜지 않았다 — PO 가 실제 네트워크 시험을 승인하면 `DEVELOPMENT_RESULTS.md` WD-005 의 최소 절차(`-WDMapConnectTimeout=30`)로 확인하고 켠다. CR-24·KI-15 는 열림(루트 이후 하위 타일 전멸은 미복구).
-- **다음 후보** (순서대로): ① TD-09 차량 물리 값을 데이터로(리팩터링 — PO 주행 뒤 값 조정을 재컴파일 없이. `PhysicsBaseline` 수치가 그대로여야 한다. B 범주라 협의) ② 대체 안내를 화면(HUD)에 한 번 표시(지금은 로그뿐 — 401 대체 포함) ③ 주행 카메라 최소 개선(조작감에 닿으므로 PO 주행 뒤 권장). **PO 만 할 수 있는 것**: S-01 직접 주행, S-02 Windows(`Scripts\win-first-run.bat`), 실제 네트워크 시험 승인(WD-005 를 켜기 위한 검증 포함).
+- **WD-015 (2026-12-22)**: 차량 물리·변속 값이 설정으로 나왔다 — `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]`(지금은 값 없음 = 코드 기본값, 동작 불변을 프레임별 CSV 로 확인). **PO 주행 뒤 값 조정은 이 섹션을 고치고 다시 실행**하면 된다(재컴파일 없음). 한 번만 바꿔 보기: `WD_PHYSICS_ARGS='-UseFixedTimeStep -FPS=60 -ini:Game:[/Script/WorldDriveVehicle.WorldDriveVehicleTuning]:MaxTorque=400' ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack.PhysicsBaseline`. 값이 하나라도 틀리면 전체가 기본값으로 돌아가고 Error 로그 — 시작 로그의 "차량 설정:" 줄로 확인한다. 값을 바꾸면 `PhysicsBaseline` 판정(0→100 ≤ 9.45 s, 타력 0.02~0.08 g)도 같이 봐야 한다. 미검증: 패키지·`Saved/Config`·Windows 에서의 덮어쓰기.
+- **다음 후보** (순서대로): ① 대체 안내를 화면(HUD)에 한 번 표시(지금은 로그뿐 — 401 대체 포함. 차량 설정이 거부됐을 때의 안내도 같은 자리에 넣을 수 있다) ② 패키지된 Mac 게임에서 차량 설정 덮어쓰기 확인(`mac-package-check.sh` 에 양성 대조 추가 — WD-015 잔여) ③ 주행 카메라 최소 개선(조작감에 닿으므로 PO 주행 뒤 권장). **PO 만 할 수 있는 것**: S-01 직접 주행, S-02 Windows(`Scripts\win-first-run.bat`), 실제 네트워크 시험 승인(WD-005 를 켜기 위한 검증 포함).
 - **WD-002 에서 남은 것**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 실행해 본 적 없음, 공백·괄호 경로, `win-create-map.bat` Windows 실행. 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` + PO 승인.
 - **WD-008·009 에서 남은 것**: 도착 패널이 Backspace 전까지 화면 가운데에 남음(자동 축소 여부는 PO 주행 뒤), 실제 지도·운전석 카메라에서의 루트 화면 미확인, 실제 지도 모드 실경로 미실행, Pawn 소실 시 재스폰(CR-03 잔여), 실제 주행으로 막다른 끝을 넘는 시험. 상세는 `DEVELOPMENT_RESULTS.md` WD-008·WD-009.
-- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. CONSULT-014(WD-004)도 Codex 가 네 번 응답했다. CONSULT-015(WD-013)도 Codex. CONSULT-016(WD-005 설계 협의)도 Codex. 다음 번호 **CONSULT-017**.
+- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. CONSULT-014(WD-004)도 Codex 가 네 번 응답했다. CONSULT-015(WD-013)도 Codex. CONSULT-016~019(WD-005, WD-015)도 Codex. 다음 번호 **CONSULT-020**.
 
 ### 3. 그 다음 (Game Director 기획 검토 2026-12-22 순서)
 주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분). (WD-002 캡처·맵 도구, 일시정지·조작 안내는 끝남.)
@@ -38,7 +39,7 @@
 ### 5. 일하는 방법 (이번 세션에서 검증된 것)
 - **검증**: `./Scripts/mac-isolated-test.sh [필터]` — 작업 트리를 임시 사본에 복사하고 외부 통신을 막은 채 빌드 + 테스트(3~4분). 공유 체크아웃에서는 `./Scripts/mac-build.sh` 와 오프라인 `./Scripts/mac-capture.sh`(새 폴더에 저장)만 돌리고 `mac-test.sh`(로그 덮어씀)·맵 생성(추적 중인 맵을 바꿈)은 직접 돌리지 않는다. 프레임률 점검: `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack` (120 도).
 - **필수 테스트**: 기본 전체, 차량·주행 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 km/h ≤ 9.45 s, 타력 0.02~0.08 g).
-- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-017**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
+- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-020**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
 - **독립 리뷰**: CTO 세션이나 서브에이전트가 구현한 게임 코드 변경은 승인 전에 GPT Astra 6.3 리뷰. 이번 세션에서 리뷰가 실제 결함을 매번 찾았다(격리 우회, 공중 1단 강제 등) — 생략하지 않는다. 지적 중 싸고 실질적인 것은 고치고, 실제 네트워크·하드웨어가 있어야 하는 것은 부채로 적는다.
 - **서브에이전트**: Agent 도구. 기획은 `model: fable`(Game Director), 구현·조사는 기본 모델. 지시에는 작업 ID·목표·관련 파일·변경 범위·완료 기준·반환 형식(300 토큰 안팎)만 넣는다. 보고는 저장소와 대조한 뒤 쓴다. 독립된 구현은 맡기고 CTO 는 검증·리뷰·통합을 한다(WD-007 이 이 방식).
 - **Git**: `review/<작업 ID>` 브랜치 → 구현 커밋 / 문서 커밋 분리 → 승인 뒤 `git merge --no-ff` 로 main → `git push origin main`. 강제 푸시 금지. 커밋 메시지 끝: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (세션이 안내하는 이름을 따른다).
@@ -65,6 +66,8 @@
 - 삭제(`rm -rf`, `rsync --delete`)가 들어가는 스크립트는 대상 폴더가 자기 것인지 표식 파일로 확인하고, 환경변수로 대상 경로를 바꿀 수 없게 한다(CONSULT-015 P0).
 - 백그라운드 작업 완료를 기다리는 반복문이 시간 초과로 끝났는지, 정말 끝났는지 구분한다(완료 표식 파일을 보고 나서 다음 단계를 돈다 — 이 세션에서 패키징이 덜 끝난 폴더로 게임을 실행했다).
 - 시간을 직접 넣는 시험만으로는 틱 순서·일시정지 결함을 못 본다(WD-005 에서 리뷰가 P1 두 건을 찾았다). 실제 틱으로 도는 시험을 하나는 둔다. 일시정지 중 시간을 세지 않으려면 `bTickEvenWhenPaused=true` 로 틱하면서 시각 기준만 갱신한다(틱을 멈추면 풀린 첫 틱에 멈춘 시간이 들어온다). Cesium 은 `TG_PostUpdateWork` 에서 응답을 반영한다 — 그 결과를 보는 코드는 같은 그룹 + 선행 조건으로 뒤에 둔다.
+- UE 의 설정 읽기는 `abc` 를 0 으로, `12x` 를 12 로 받아들이고 모르는 키는 말없이 버린다 — 프로퍼티로 바뀐 뒤에는 알 수 없으므로 `GConfig->GetSection` 으로 글자를 직접 본다(WD-015). Chaos 는 float 설정을 내부에서 정수(rpm 은 uint16)로 바꾸고, 토크 커브는 0~MaxRPM 20등분 표본만 읽는다(그보다 좁은 봉우리는 사라진다).
+- `WD_PHYSICS_ARGS` 를 주면 기본 `-UseFixedTimeStep -FPS=60` 이 빠진다 — 다른 인자만 넣으려 해도 고정 스텝을 같이 적는다.
 - 오디오는 `-nosound` 에서 아예 돌지 않는다. 소리를 내지 않고 재생 경로를 보려면 `-muteaudio`.
 
 ### 7. 알려진 한계 (고치지 않고 둔 것)
