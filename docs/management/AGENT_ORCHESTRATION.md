@@ -4,11 +4,17 @@
 
 | 역할 | 수단 | 언제 |
 |---|---|---|
-| Game Director | Agent, 모델 fable | 기획이 비었거나 방향이 모호할 때. PO 에게 묻기 전에 먼저 |
+| **CPO** | Agent, 모델 fable (새 컨텍스트) | 전문 팀의 보고를 종합해 제품 우선순위를 낸다. 팀 보고 원문과 현재 제약(MVP, 미검증 목록)을 준다. CTO 의 결론을 미리 알려 주지 않는다 |
+| CPO › 게임 디자인 팀 (이전 Game Director) | Agent, 모델 sonnet (방향이 걸린 기획은 fable) | 플레이 루프·목적·보상. 기획이 비었거나 방향이 모호할 때 |
+| CPO › UX 팀 | Agent, 모델 sonnet | 화면 가독성·조작 학습·피드백. **스크린샷을 이미지로 열어 보게 한다** |
+| CPO › 게임 운영 팀 | Agent, 모델 sonnet | 배포·온보딩·설정·피드백 수집·약관/출처/개인정보 위험 |
+| CPO › 추가 팀 (CTO 가 필요할 때 만든다) | Agent | 예: 플레이테스트 분석(주행 기록 해석), 사운드, 접근성, 성능 체감. 만들면 이 표에 한 줄 추가 |
 | Technical Advisor | Codex `gpt-6.3-astra` | `CLAUDE.md` 의 협의 조건 |
 | Architecture / Vehicle Physics / World & Map / Gameplay | Agent(기본 모델) 또는 CTO 직접 | 독립된 파일 범위로 나눌 수 있는 구현·조사 |
 | QA / Review | Agent(sonnet 이상), 주요 변경은 Codex | 구현과 분리된 검증 |
 | 단순 검색·정형 변경·문서 정리 | Agent, 모델 haiku/sonnet | 범위가 명확할 때 |
+
+제품 검토 사이클 (CEO 지시 2026-12-23): 전문 팀 2~4개를 **한 번에 병렬로** 돌린다(읽기 전용, 각자 볼 파일을 지정, 반환 400 토큰 안팎) → 보고를 `Saved/Evidence/PRODUCT-<번호>/` 에 저장 → CPO 가 종합 → CTO 가 실현 가능성·비용·검증 방법을 붙여 지시서로. 기록은 `docs/management/PRODUCT_REVIEWS.md`.
 
 규칙
 - 간단한 작업은 CTO 가 직접 한다. 에이전트 수를 생산성으로 보지 않는다. 중간 규모 1~2개, 복잡한 작업 2~4개.
