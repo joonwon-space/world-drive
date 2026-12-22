@@ -1,5 +1,5 @@
 @echo off
-REM Packages the game for Windows (BuildCookRun). NOT VERIFIED ON WINDOWS.
+REM Packages the game for Windows (BuildCookRun). First run on a real Windows PC: 2026-12-22 (WD-020).
 REM Every run archives into a new folder Build\Win64-<time>, so an older package can never make this run look good.
 REM After a successful run it checks, in that folder:
 REM   - WorldDrive.exe exists
@@ -12,6 +12,8 @@ REM A package has no token: the real map needs the environment variable WORLDDRI
 REM otherwise the game starts on the test track.
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
+REM A variable named ERRORLEVEL in the caller's environment would hide the real exit codes.
+set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 REM Normalised absolute path (no "Scripts\.."): it is compared with the paths that "for /r" yields.
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"

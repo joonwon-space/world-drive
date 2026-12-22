@@ -1,5 +1,5 @@
 @echo off
-REM Runs the automation tests with the PACKAGED game (not the editor). NOT VERIFIED ON WINDOWS.
+REM Runs the automation tests with the PACKAGED game (not the editor). First run on a real Windows PC: 2026-12-22 (WD-020).
 REM   Scripts\win-package-test.bat                 uses the most recently changed Build\Win64-* folder that win-package.bat finished
 REM                                                (it must hold the marker file worlddrive-package-ok.txt)
 REM   Scripts\win-package-test.bat <folder>        uses that package folder

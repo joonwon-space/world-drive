@@ -1,5 +1,5 @@
 @echo off
-REM Copies the engine's Vehicle template resources (SportsCar) into Content\Vehicles. NOT VERIFIED ON WINDOWS.
+REM Copies the engine's Vehicle template resources (SportsCar) into Content\Vehicles. First run on a real Windows PC: 2026-12-22 (WD-020).
 REM The assets are Epic content and are not in the repository; every PC gets them with this script.
 REM WD-004 (CR-04): a failed or partial copy ends with a non-zero exit code.
 REM   - robocopy returns 8 or more on failure (0-7 are success variants)
@@ -7,6 +7,8 @@ REM   - every asset the vehicle loads by name (WorldDriveVehiclePawn.cpp) and bo
 REM     ENGINE folder, and the copy must have the same size - a leftover file from an older run does not count
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
+REM A variable named ERRORLEVEL in the caller's environment would hide the real exit codes.
+set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 set "SRC=%UE_ROOT%\Templates\TemplateResources\Standard\Vehicles\Content"
 set "DST=%~dp0..\Content\Vehicles"

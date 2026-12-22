@@ -1,5 +1,5 @@
 @echo off
-REM Windows automation tests: opens the TestTrack map in game mode (no rendering) and runs WorldDrive.*. NOT VERIFIED ON WINDOWS.
+REM Windows automation tests: opens the TestTrack map in game mode (no rendering) and runs WorldDrive.*. First run on a real Windows PC: 2026-12-22 (WD-020).
 REM   Scripts\win-test.bat [filter]        default filter: WorldDrive (everything)
 REM Same conditions and same verdict as Scripts/mac-test.sh (WD-004, CR-05):
 REM   -UseFixedTimeStep -FPS=60   same time step as the Mac run
@@ -11,6 +11,8 @@ REM   set WD_ALLOW_SKIPS=1  : tests that skip their body (e.g. Cesium is not ins
 REM The last line printed is "RESULT: PASS" or "RESULT: FAIL".
 REM Messages are ASCII on purpose: UTF-8 Korean inside a batch file can break parsing on a CP949 console.
 setlocal
+REM A variable named ERRORLEVEL in the caller's environment would hide the real exit codes.
+set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "FILTER=%~1"

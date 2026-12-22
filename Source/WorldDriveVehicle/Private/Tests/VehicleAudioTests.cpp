@@ -130,6 +130,7 @@ bool FWorldDriveVehicleAudioModelTest::RunTest(const FString& Parameters)
 	const float NaN = FMath::Sqrt(-1.0f);
 	const float Inf = std::numeric_limits<float>::infinity(); // 상수 곱으로 만들면 MSVC 가 C4056 오류로 막는다
 	TestTrue(TEXT("NaN 이 실제로 NaN"), FMath::IsNaN(NaN));
+	TestTrue(TEXT("Inf 가 실제로 무한대 (유한하지 않고 NaN 도 아님)"), !FMath::IsFinite(Inf) && !FMath::IsNaN(Inf) && Inf > TNumericLimits<float>::Max());
 	for (float Bad : { NaN, Inf, -Inf, -1.0f, -1.0e9f, 1.0e9f })
 	{
 		FVehicleAudioInput In = MakeInput(Bad, Bad, Bad, true, Bad);
@@ -141,6 +142,8 @@ bool FWorldDriveVehicleAudioModelTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("속도만 이상해도 정상 범위"), IsSane(Compute(MakeInput(3000.0f, 0.5f, Bad))));
 	}
 	TestEqual(TEXT("NaN 속도는 바람 0"), Compute(MakeInput(3000.0f, 0.5f, NaN)).WindVolume, 0.0f);
+	TestEqual(TEXT("+Inf 속도는 바람 0 (최대로 포화되지 않는다)"), Compute(MakeInput(3000.0f, 0.5f, Inf)).WindVolume, 0.0f);
+	TestEqual(TEXT("-Inf 속도는 바람 0"), Compute(MakeInput(3000.0f, 0.5f, -Inf)).WindVolume, 0.0f);
 	return true;
 }
 
@@ -230,7 +233,12 @@ bool FWorldDriveVehicleAudioSynthTest::RunTest(const FString& Parameters)
 		Synth.Reset(Bad);
 		const FBufferStats S = RenderStats(Synth, P, 0.3f);
 		TestTrue(FString::Printf(TEXT("파라미터 %f: 유한하고 [-1,1]"), Bad), S.bFinite && S.Peak <= 1.0f);
+		TestTrue(FString::Printf(TEXT("파라미터 %f: 실제로 샘플을 만들었다"), Bad), S.Count > 0);
 	}
+	Synth.Reset(std::numeric_limits<float>::infinity());
+	TestEqual(TEXT("무한대 샘플레이트는 48000 으로 대체"), Synth.GetSampleRate(), 48000.0f);
+	Synth.Reset(NaN);
+	TestEqual(TEXT("NaN 샘플레이트는 48000 으로 대체"), Synth.GetSampleRate(), 48000.0f);
 	Synth.Reset(48000.0f);
 	Synth.Render(nullptr, 256, FVehicleAudioParams());
 	float One = 123.0f;
