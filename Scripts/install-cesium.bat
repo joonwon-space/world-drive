@@ -56,7 +56,7 @@ exit /b 0
 
 :check_existing
 REM An existing install (this script or Fab) counts only if it is the expected version and has the Win64 runtime module.
-findstr /C:"VersionName" "%DST%\CesiumForUnreal.uplugin" | findstr /C:"%VERSION:~1%" >nul
+powershell -NoProfile -Command "if ((Get-Content -Raw -LiteralPath '%DST%\CesiumForUnreal.uplugin' | ConvertFrom-Json).VersionName -eq '%VERSION:~1%') { exit 0 } else { exit 1 }"
 set "RC=%ERRORLEVEL%"
 if not "%RC%"=="0" goto :other_version
 if not exist "%DST%\Binaries\Win64\UnrealEditor-CesiumRuntime.dll" goto :existing_broken

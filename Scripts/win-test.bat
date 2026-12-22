@@ -12,7 +12,7 @@ REM The last line printed is "RESULT: PASS" or "RESULT: FAIL".
 REM Messages are ASCII on purpose: UTF-8 Korean inside a batch file can break parsing on a CP949 console.
 setlocal
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
-set "ROOT=%~dp0.."
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "FILTER=%~1"
 if "%FILTER%"=="" set "FILTER=WorldDrive"
 set "EDITOR=%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"

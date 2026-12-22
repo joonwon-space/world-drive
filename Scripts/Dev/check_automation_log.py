@@ -45,7 +45,7 @@ CESIUM_SKIPPED = (
     "WorldDrive.World.Cesium.GeoreferenceOrigin",
 )
 # 키·토큰 이름이 보이면 그 뒤는 줄 끝까지 가린다 (Authorization: Bearer xxx, "token": "xxx", key=xxx 모두).
-RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey)(.*)$")
+RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey\b)(.*)$")
 RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.+/=]{32,}")
 
 
@@ -167,8 +167,8 @@ def main():
     unfinished = sorted(set(started) - set(results))
     if unfinished:
         problems.append("시작만 하고 끝나지 않은 테스트: %s" % ", ".join(unfinished))
-    allowed = ALWAYS_SKIPPED_PREFIXES + (CESIUM_SKIPPED if args.allow_skips else ())
-    unexpected_skips = sorted(p for p in skipped if not p.startswith(allowed))
+    allowed_names = CESIUM_SKIPPED if args.allow_skips else ()
+    unexpected_skips = sorted(p for p in skipped if not p.startswith(ALWAYS_SKIPPED_PREFIXES) and p not in allowed_names)
     if unexpected_skips:
         problems.append("허용 목록 밖에서 본문을 건너뜀 %d개 (기능을 확인하지 못함%s): %s" % (
             len(unexpected_skips), "" if args.allow_skips else ". Cesium 없는 실행이면 --allow-skips", ", ".join(unexpected_skips)))

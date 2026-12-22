@@ -11,7 +11,7 @@ REM Any exit code other than 0 (including negative ones) stops the run.
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
-set "ROOT=%~dp0.."
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
 if "%STAMP%"=="" set "STAMP=run"

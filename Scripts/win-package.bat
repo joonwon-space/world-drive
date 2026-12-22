@@ -13,7 +13,8 @@ REM otherwise the game starts on the test track.
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
-set "ROOT=%~dp0.."
+REM Normalised absolute path (no "Scripts\.."): it is compared with the paths that "for /r" yields.
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "UAT=%UE_ROOT%\Engine\Build\BatchFiles\RunUAT.bat"
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
@@ -60,14 +61,18 @@ set "UNREALPAK=%UE_ROOT%\Engine\Binaries\Win64\UnrealPak.exe"
 set "PAKLIST=%OUT%\pak-contents.txt"
 set "PAK_CHECK=skipped (UnrealPak.exe not found)"
 if not exist "%UNREALPAK%" goto :pak_checked
-for /r "%OUT%" %%F in (*.pak) do "%UNREALPAK%" "%%F" -List >> "%PAKLIST%" 2>&1
-set "PAK_CHECK=skipped (no listing produced)"
-if not exist "%PAKLIST%" goto :pak_checked
+set "PAK_COUNT=0"
+set "PAK_FAIL="
+for /r "%OUT%" %%F in (*.pak) do call :list_pak "%%F"
+if defined PAK_FAIL goto :pak_list_failed
+set "PAK_CHECK=skipped (no .pak file found)"
+if "%PAK_COUNT%"=="0" goto :pak_checked
+if not exist "%PAKLIST%" goto :pak_list_failed
 findstr /I /C:"Secrets" "%PAKLIST%" >nul
 set "RC=%ERRORLEVEL%"
 if "%RC%"=="0" goto :secret_in_package
-set "PAK_CHECK=unreadable listing"
-if "%RC%"=="1" set "PAK_CHECK=no Secrets entry in %PAKLIST%"
+if not "%RC%"=="1" goto :pak_list_failed
+set "PAK_CHECK=%PAK_COUNT% pak file(s) listed, no Secrets entry"
 :pak_checked
 echo Pak content check: %PAK_CHECK%
 echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
@@ -75,6 +80,17 @@ exit /b 0
 
 :failed
 echo FAILED: BuildCookRun ended with exit code %RC%
+exit /b 1
+
+REM :list_pak <pak file>  - appends the content list of one pak; any non-zero exit code is remembered in PAK_FAIL.
+:list_pak
+set /a PAK_COUNT+=1
+"%UNREALPAK%" "%~1" -List >> "%PAKLIST%" 2>&1
+if not "%ERRORLEVEL%"=="0" set "PAK_FAIL=%~1"
+exit /b 0
+
+:pak_list_failed
+echo FAILED (UNVERIFIED): could not list the pak contents (%PAK_FAIL%) - cannot confirm that no secrets file was packaged. Do not share this package: "%OUT%"
 exit /b 1
 
 :no_exe
