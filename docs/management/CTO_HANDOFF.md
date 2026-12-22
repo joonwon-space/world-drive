@@ -5,7 +5,7 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **없음.** (2026-12-22 기준: WD-018 까지 main 병합·푸시. 다음은 WD-019 주행 기록기 — Game Director 기획 2·3번, 2절 참고. 아래 2절 "다음 후보" 에서 골라 시작한다.)
+- **WD-019 주행 기록기 + 표시 키(M) + 요약 도구 — 독립 리뷰 대기** (2026-12-22). 브랜치 `review/WD-019`(main 에 미병합, 구현 커밋은 `git log review/WD-019` 의 "WD-019: 주행 기록기…"). 확인된 것: 격리 전체 72개 통과, 30·120 fps, 실제 창 실행에서 `drive.csv` 와 요약, 캡처의 일시정지 화면(증거 `Saved/Evidence/WD-019/`). 남은 일: `Saved/Evidence/CONSULT-022/codex-answer.md`(없으면 `request.md` 로 다시 호출) 지적 반영 → 격리 전체 재실행 → 문서(ORDERS·RESULTS·CODE_REVIEW·CONSULTATIONS·TASKS·CHANGELOG·PROJECT_STATUS·ARCHITECTURE·이 절) → `git merge --no-ff review/WD-019` → 푸시. 그 뒤로는 PO 주행을 기다린다.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
