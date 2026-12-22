@@ -4,6 +4,10 @@
 
 ## [Unreleased]
 
+### 수정 — WD-024 방호벽 (2026-12-23, `c57352c`)
+- 테스트 트랙 방호벽에 비스듬히 붙으면 풀 액셀에서도 속도를 잃던 것 (PO 첫 주행에서 표시한 구간). 방호벽을 미끄럽게 했다 — 차량 값은 그대로
+- 새 시험 `WorldDrive.Functional.TestTrack.BarrierScrape`
+
 ### 수정 — WD-023 패키지된 게임의 Cesium (2026-12-23, `a87b1fc`)
 - 패키지된 Development 게임에서 Cesium 플러그인이 꺼져 실제 지도가 시작될 수 없던 것. Cesium for Unreal 은 이제 **필수 플러그인**이다(없으면 빌드 실패)
 - 새 시험 `WorldDrive.World.Cesium.PluginRegistration`: 실행 중인 게임에서 플러그인이 실제로 켜졌는지 확인 (패키지 테스트에 포함)
