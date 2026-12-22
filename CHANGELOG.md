@@ -4,6 +4,9 @@
 
 ## [Unreleased]
 
+### 추가 — WD-005 실제 지도 시작 감시 (2026-12-22, `b3b19a4`) — 기본 꺼짐
+- 실제 지도를 시작하고 제한 시간 안에 루트 타일셋을 받지 못하면 오프라인 테스트 트랙으로 다시 연다 (네트워크가 끊긴 채 시작하면 타일 없는 화면에 머물던 문제, KI-15)
+- 켜는 법: `Config/DefaultGame.ini [WorldDrive.World] MapConnectTimeoutSeconds=30` 또는 실행 인자 `-WDMapConnectTimeout=30`. **실제 네트워크로 검증하기 전이라 기본은 0(꺼짐)**
 ### 추가 — WD-014 시험 (2026-12-22, `9c5a871`)
 - `WorldDrive.Functional.Pause.WheelDirectionKey`: 일시정지 중·풀릴 때 F 키가 잘못 실행되지 않는지 (가짜 휠)
 ### 추가 — WD-013 Mac 패키징 점검 (2026-12-22, `f188d8b`)

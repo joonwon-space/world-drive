@@ -50,6 +50,8 @@ WorldDrive.UI.HUD.PauseHelp
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth
 WorldDrive.Vehicle.ShiftScheduler
+WorldDrive.World.Cesium.ConnectWatchdog
+WorldDrive.World.Cesium.ConnectWatchdogTicks
 WorldDrive.World.Cesium.GeoreferenceOrigin
 WorldDrive.World.Cesium.InvalidTokenVerdict
 WorldDrive.World.Cesium.LoadFailureHandling
@@ -59,6 +61,7 @@ WorldDrive.World.ChooseSource
 WorldDrive.World.Credentials
 WorldDrive.World.GeoOrigin
 WorldDrive.World.IsolatedRunHasNoMapServiceAccess
+WorldDrive.World.MapConnectWatchdog
 WorldDrive.World.MapServiceAccess
 WorldDrive.World.RedactSecrets
 WorldDrive.World.StartupDecision

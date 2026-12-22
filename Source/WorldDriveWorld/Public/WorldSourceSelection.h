@@ -152,6 +152,12 @@ namespace WorldSourceSelection
 	WORLDDRIVEWORLD_API FString DescribeForLog(const FWorldSourceStartup& Startup);
 
 	/**
+	 * 실제 지도에서 테스트 트랙으로 대체해 다시 열었을 때의 안내 문구 (WD-005).
+	 * 시간 초과(우리가 기다리다 포기)와 서버가 알려 온 실패(HTTP 코드)를 구분한다. 순수 함수.
+	 */
+	WORLDDRIVEWORLD_API FString DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout);
+
+	/**
 	 * 어떤 월드 소스를 쓸지 결정한다. 순수 함수 (테스트 가능).
 	 * Cesium 플러그인이 없거나 필요한 자격 증명이 없으면 항상 OfflineTestTrack 으로 떨어지며, 이유를 남긴다.
 	 */

@@ -34,7 +34,8 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
 	if (bForceOffline && !FallbackHttp.IsEmpty())
 	{
-		Decision.Reason = FString::Printf(TEXT("실제 지도 로드에 실패해(HTTP %s) 오프라인 테스트 트랙으로 다시 열었습니다. 토큰과 네트워크를 확인하세요."), *FallbackHttp);
+		const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
 	}
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
@@ -105,9 +106,11 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 		OutError = TEXT("Cesium 월드 액터 스폰 실패");
 		return false;
 	}
-	CesiumWorld->OnLoadFailed.AddWeakLambda(this, [this](int32 HttpStatus, const FString&)
+	CesiumWorld->OnLoadFailed.AddWeakLambda(this, [this](int32 HttpStatus, const FString& Message)
 	{
-		FallBackToOffline(AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus), HttpStatus);
+		// 시작 감시의 시간 초과는 서버가 알려 온 실패(HTTP 코드)와 다른 안내를 쓴다 (WD-005).
+		const bool bTimeout = CesiumWorld && CesiumWorld->GetLastFailureKind() == EWorldDriveLoadFailureKind::StartupTimeout;
+		FallBackToOffline(bTimeout ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus), HttpStatus, bTimeout);
 	});
 	if (!CesiumWorld->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), OutError)
 		|| !CesiumWorld->SpawnGoogleTiles(Startup.Credentials.CesiumIonToken, OutError))
@@ -462,7 +465,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 	return RoadSurface ? FRoadNetwork::ShortAttribution() : FString();
 }
 
-void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus)
+void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout)
 {
 	if (bFallingBack)
 	{
@@ -472,7 +475,7 @@ void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpSta
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
-	const FString Options = FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d"), OfflineOption, HttpStatus);
+	const FString Options = FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s"), OfflineOption, HttpStatus, bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""));
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, LevelName, Options]()
 	{
 		UGameplayStatics::OpenLevel(this, FName(*LevelName), true, Options);

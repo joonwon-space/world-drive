@@ -1,4 +1,5 @@
 #include "GeoOrigin.h"
+#include "GameFramework/PlayerController.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldSourceSelection.h"
 #include "Engine/Engine.h"
@@ -252,6 +253,291 @@ bool FCesiumLoadFailureHandlingTest::RunTest(const FString&)
 		Cw->OnLoadFailed.Clear();
 		Cw->Destroy();
 	}
+	return true;
+}
+
+/**
+ * 시작 감시 (WD-005, CR-24·KI-15): 제한 시간 안에 루트 타일셋이 오지 않으면 기존 실패 경로로 한 번 알린다.
+ * 타일셋·네트워크 없이, "루트 도착 여부" 를 테스트가 정해 주고 시간을 직접 넣는다. 실제 Cesium 이 정상 세션에서
+ * 루트를 주는지는 여기서 확인하지 못한다 (실제 네트워크 필요 — VALIDATION_REQUIRED).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumConnectWatchdogTest, "WorldDrive.World.Cesium.ConnectWatchdog",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumConnectWatchdogTest::RunTest(const FString&)
+{
+	using EKind = EWorldDriveLoadFailureKind;
+	UWorld* World = FindGameWorldForCesiumTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	TestTrue(TEXT("시간 초과 안내는 네트워크 확인"), AWorldDriveCesiumWorld::DescribeStartupTimeout(30.0).Contains(TEXT("30초")) && AWorldDriveCesiumWorld::DescribeStartupTimeout(30.0).Contains(TEXT("네트워크")));
+	// 이 프로젝트의 설정 파일은 감시를 꺼 둔다 (실제 네트워크로 검증하기 전). 명령줄 인자와는 따로 본다.
+	TestEqual(TEXT("프로젝트 설정 값은 꺼짐"), AWorldDriveCesiumWorld::ReadConfiguredConnectTimeoutSeconds(), 0.0);
+	TestEqual(TEXT("명령줄에 없으면 설정 값"), AWorldDriveCesiumWorld::ResolveConnectTimeoutSeconds(TEXT("-game -nullrhi"), 25.0), 25.0);
+	TestEqual(TEXT("명령줄이 설정보다 먼저"), AWorldDriveCesiumWorld::ResolveConnectTimeoutSeconds(TEXT("-game -WDMapConnectTimeout=30 -nullrhi"), 0.0), 30.0);
+	TestEqual(TEXT("명령줄 0 은 설정이 켜져 있어도 끔"), AWorldDriveCesiumWorld::ResolveConnectTimeoutSeconds(TEXT("-WDMapConnectTimeout=0"), 30.0), 0.0);
+	TestEqual(TEXT("명령줄 음수는 끔"), AWorldDriveCesiumWorld::ResolveConnectTimeoutSeconds(TEXT("-WDMapConnectTimeout=-5"), 30.0), 0.0);
+	TestEqual(TEXT("명령줄 글자는 끔"), AWorldDriveCesiumWorld::ResolveConnectTimeoutSeconds(TEXT("-WDMapConnectTimeout=abc"), 30.0), 0.0);
+	// 시간 초과 경고는 1) 과 5) 에서 한 번씩만. 패턴은 정규식이라 괄호를 넣지 않는다.
+	AddExpectedMessage(TEXT("HTTP 0, StartupTimeout"), EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessage(TEXT("HTTP 401, AuthRejected"), EAutomationExpectedMessageFlags::Contains, 1);
+
+	auto Spawn = [&](int32& Broadcasts, int32& SeenStatus) -> AWorldDriveCesiumWorld*
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (Cw)
+		{
+			Cw->OnLoadFailed.AddLambda([&Broadcasts, &SeenStatus](int32 Status, const FString&) { ++Broadcasts; SeenStatus = Status; });
+		}
+		return Cw;
+	};
+
+	// 1) 루트가 끝내 오지 않음 → 제한 시간에 한 번 알림, 종류는 시간 초과
+	{
+		int32 Broadcasts = 0, SeenStatus = -1;
+		AWorldDriveCesiumWorld* Cw = Spawn(Broadcasts, SeenStatus);
+		if (!TestNotNull(TEXT("Cesium 월드 액터 1"), Cw)) { return false; }
+		TestFalse(TEXT("타일셋이 없으면 루트도 없음"), Cw->IsRootTilesetAvailable());
+		Cw->SetConnectProbeForTest([]() { return false; });
+		Cw->StartConnectWatch(5.0);
+		TestTrue(TEXT("감시 시작"), Cw->GetConnectWatchdog().IsWaiting());
+		TestTrue(TEXT("감시 중에는 틱이 켜짐"), Cw->IsActorTickEnabled());
+		for (int32 i = 0; i < 4; ++i)
+		{
+			TestFalse(TEXT("제한 시간 전에는 알리지 않음"), Cw->AdvanceConnectWatch(1.0));
+		}
+		TestEqual(TEXT("제한 시간 전 방송 0"), Broadcasts, 0);
+		TestFalse(TEXT("제한 시간 전 실패 아님"), Cw->HasLoadFailed());
+		TestTrue(TEXT("제한 시간에 알림"), Cw->AdvanceConnectWatch(1.0));
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 0"), SeenStatus, 0);
+		TestTrue(TEXT("실패 상태"), Cw->HasLoadFailed());
+		TestTrue(TEXT("종류 = 시작 시간 초과 (연결 실패와 구분)"), Cw->GetLastFailureKind() == EKind::StartupTimeout);
+		TestTrue(TEXT("메시지에 제한 시간"), Cw->GetLastFailureMessage().Contains(TEXT("5초")));
+		TestFalse(TEXT("알린 뒤 틱은 꺼짐"), Cw->IsActorTickEnabled());
+		// 그 뒤의 시간·늦은 실패 이벤트는 다시 알리지 않고 종류를 바꾸지 않는다
+		TestFalse(TEXT("더 지나도 다시 알리지 않음"), Cw->AdvanceConnectWatch(1.0) || Cw->AdvanceConnectWatch(1.0));
+		TestFalse(TEXT("늦은 Cesium 실패는 무시"), Cw->ReportLoadFailure(401, TEXT("late")));
+		TestEqual(TEXT("방송은 여전히 1회"), Broadcasts, 1);
+		TestTrue(TEXT("종류 유지"), Cw->GetLastFailureKind() == EKind::StartupTimeout);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 2) 제한 시간 전에 루트 도착 → 실패 없음, 그 뒤로도 없음
+	{
+		int32 Broadcasts = 0, SeenStatus = -1;
+		AWorldDriveCesiumWorld* Cw = Spawn(Broadcasts, SeenStatus);
+		if (!TestNotNull(TEXT("Cesium 월드 액터 2"), Cw)) { return false; }
+		bool bRoot = false;
+		Cw->SetConnectProbeForTest([&bRoot]() { return bRoot; });
+		Cw->StartConnectWatch(5.0);
+		Cw->AdvanceConnectWatch(1.0);
+		Cw->AdvanceConnectWatch(1.0);
+		bRoot = true;
+		TestFalse(TEXT("도착한 호출"), Cw->AdvanceConnectWatch(1.0));
+		TestTrue(TEXT("Connected"), Cw->GetConnectWatchdog().GetState() == EMapConnectState::Connected);
+		TestFalse(TEXT("연결되면 틱은 꺼짐"), Cw->IsActorTickEnabled());
+		bRoot = false;   // 그 뒤 루트가 사라진 것처럼 보여도 시작 감시는 끝났다
+		for (int32 i = 0; i < 20; ++i) { Cw->AdvanceConnectWatch(1.0); }
+		TestEqual(TEXT("방송 0"), Broadcasts, 0);
+		TestFalse(TEXT("실패 아님"), Cw->HasLoadFailed());
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 3) 서버 실패(401)가 먼저 → 감시는 끝나고 시간 초과로 또 알리지 않는다
+	{
+		int32 Broadcasts = 0, SeenStatus = -1;
+		AWorldDriveCesiumWorld* Cw = Spawn(Broadcasts, SeenStatus);
+		if (!TestNotNull(TEXT("Cesium 월드 액터 3"), Cw)) { return false; }
+		Cw->SetConnectProbeForTest([]() { return false; });
+		Cw->StartConnectWatch(3.0);
+		Cw->AdvanceConnectWatch(1.0);
+		TestTrue(TEXT("401 처리"), Cw->ReportLoadFailure(401, TEXT("Received status code 401")));
+		TestTrue(TEXT("실패가 보고되면 감시는 Stopped"), Cw->GetConnectWatchdog().GetState() == EMapConnectState::Stopped);
+		for (int32 i = 0; i < 10; ++i) { TestFalse(TEXT("시간 초과로 또 알리지 않음"), Cw->AdvanceConnectWatch(1.0)); }
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 401"), SeenStatus, 401);
+		TestTrue(TEXT("종류 = 인증 거부"), Cw->GetLastFailureKind() == EKind::AuthRejected);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 4) 꺼진 감시(0) → 틱도 켜지 않고 아무것도 알리지 않는다
+	{
+		int32 Broadcasts = 0, SeenStatus = -1;
+		AWorldDriveCesiumWorld* Cw = Spawn(Broadcasts, SeenStatus);
+		if (!TestNotNull(TEXT("Cesium 월드 액터 4"), Cw)) { return false; }
+		Cw->SetConnectProbeForTest([]() { return false; });
+		Cw->StartConnectWatch(0.0);
+		TestTrue(TEXT("Idle"), Cw->GetConnectWatchdog().GetState() == EMapConnectState::Idle);
+		TestFalse(TEXT("꺼진 감시는 틱을 켜지 않음"), Cw->IsActorTickEnabled());
+		for (int32 i = 0; i < 100; ++i) { Cw->AdvanceConnectWatch(1.0); }
+		TestEqual(TEXT("방송 0"), Broadcasts, 0);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 5) 큰 프레임 지연 한 번으로는 만료되지 않는다 (한 걸음만 센다). 그리고 감시 중 액터가 정리되면 알리지 않는다
+	{
+		int32 Broadcasts = 0, SeenStatus = -1;
+		AWorldDriveCesiumWorld* Cw = Spawn(Broadcasts, SeenStatus);
+		if (!TestNotNull(TEXT("Cesium 월드 액터 5"), Cw)) { return false; }
+		Cw->SetConnectProbeForTest([]() { return false; });
+		Cw->StartConnectWatch(3.0);
+		TestFalse(TEXT("60초 멈칫"), Cw->AdvanceConnectWatch(60.0));
+		TestEqual(TEXT("방송 0"), Broadcasts, 0);
+		TestFalse(TEXT("2초"), Cw->AdvanceConnectWatch(1.0));
+		TestTrue(TEXT("3초 → 알림"), Cw->AdvanceConnectWatch(1.0));
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+
+		int32 Broadcasts2 = 0, SeenStatus2 = -1;
+		AWorldDriveCesiumWorld* Gone = Spawn(Broadcasts2, SeenStatus2);
+		if (!TestNotNull(TEXT("Cesium 월드 액터 6"), Gone)) { return false; }
+		Gone->SetConnectProbeForTest([]() { return false; });
+		Gone->StartConnectWatch(2.0);
+		Gone->AdvanceConnectWatch(1.0);
+		Gone->Destroy();   // EndPlay → Cleanup → 감시 종료
+		TestTrue(TEXT("정리되면 감시는 Stopped"), Gone->GetConnectWatchdog().GetState() == EMapConnectState::Stopped);
+		TestFalse(TEXT("정리된 뒤에는 알리지 않음"), Gone->AdvanceConnectWatch(1.0) || Gone->AdvanceConnectWatch(1.0));
+		TestEqual(TEXT("방송 0"), Broadcasts2, 0);
+		Gone->OnLoadFailed.Clear();
+	}
+	return true;
+}
+
+/**
+ * 시작 감시가 실제 월드 틱으로 도는지 (WD-005, CONSULT-017 P1). 위 시험은 시간을 직접 넣으므로 틱·일시정지 처리의 결함을 못 본다.
+ * 실제 시간으로 기다린다 (감시는 실제 시간으로 잰다).
+ *  1) 감시를 켜 두면 아무도 부르지 않아도 제한 시간 뒤 한 번 알린다.
+ *  2) 멈춘 시간은 세지 않는다: 2초 제한에서 1초 기다리고 3초 동안 멈췄다 풀면 바로 만료되지 않고, 남은 1초가 지나야 알린다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumConnectWatchdogTickTest, "WorldDrive.World.Cesium.ConnectWatchdogTicks",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumConnectWatchdogTickTest::RunTest(const FString&)
+{
+	UWorld* World = FindGameWorldForCesiumTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	AddExpectedMessage(TEXT("HTTP 0, StartupTimeout"), EAutomationExpectedMessageFlags::Contains, 2);
+	struct FState
+	{
+		TWeakObjectPtr<UWorld> World;
+		TWeakObjectPtr<AWorldDriveCesiumWorld> A, B;
+		int32 BroadcastsA = 0, BroadcastsB = 0;
+		double Mark = 0.0;
+	};
+	TSharedRef<FState> S = MakeShared<FState>();
+	S->World = World;
+	auto WaitReal = [S](double Seconds) { return [S, Seconds]() { return FPlatformTime::Seconds() - S->Mark >= Seconds; }; };
+	auto MarkNow = [S]() { S->Mark = FPlatformTime::Seconds(); return true; };
+	auto SetPaused = [S](bool bPaused)
+	{
+		if (UWorld* W = S->World.Get())
+		{
+			if (APlayerController* Pc = W->GetFirstPlayerController())
+			{
+				Pc->SetPause(bPaused);
+			}
+		}
+	};
+
+	// 1) 틱만으로 만료
+	S->A = World->SpawnActor<AWorldDriveCesiumWorld>();
+	if (!TestTrue(TEXT("Cesium 월드 액터 A"), S->A.IsValid()))
+	{
+		return false;
+	}
+	S->A->OnLoadFailed.AddLambda([S](int32, const FString&) { ++S->BroadcastsA; });
+	S->A->SetConnectProbeForTest([]() { return false; });
+	// 제한 3초에 0.5초 시점 검사: 느린 프레임(한 걸음 최대 1초)이 끼어도 틀리지 않게 여유를 둔다
+	S->A->StartConnectWatch(3.0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MarkNow));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(0.5)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
+	{
+		TestEqual(TEXT("제한 시간 전에는 알리지 않음"), S->BroadcastsA, 0);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(5.0)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
+	{
+		TestEqual(TEXT("틱만으로 제한 시간 뒤 한 번 알림"), S->BroadcastsA, 1);
+		if (S->A.IsValid())
+		{
+			TestTrue(TEXT("종류 = 시작 시간 초과"), S->A->GetLastFailureKind() == EWorldDriveLoadFailureKind::StartupTimeout);
+			S->A->OnLoadFailed.Clear();
+			S->A->Destroy();
+		}
+		// 2) 일시정지: 2초 제한, 1초 기다림
+		if (UWorld* W = S->World.Get())
+		{
+			S->B = W->SpawnActor<AWorldDriveCesiumWorld>();
+		}
+		if (TestTrue(TEXT("Cesium 월드 액터 B"), S->B.IsValid()))
+		{
+			S->B->OnLoadFailed.AddLambda([S](int32, const FString&) { ++S->BroadcastsB; });
+			S->B->SetConnectProbeForTest([]() { return false; });
+			S->B->StartConnectWatch(2.0);
+		}
+		S->Mark = FPlatformTime::Seconds();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(1.0)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, SetPaused]()
+	{
+		TestEqual(TEXT("1초: 아직 알리지 않음"), S->BroadcastsB, 0);
+		SetPaused(true);
+		S->Mark = FPlatformTime::Seconds();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(3.0)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, SetPaused]()
+	{
+		UWorld* W = S->World.Get();
+		TestTrue(TEXT("전제: 3초 동안 멈춰 있었음"), W && W->IsPaused());
+		TestEqual(TEXT("멈춘 3초 동안 알리지 않음"), S->BroadcastsB, 0);
+		SetPaused(false);
+		S->Mark = FPlatformTime::Seconds();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(0.3)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
+	{
+		// 멈춘 시간이 한 걸음(1초)이라도 들어갔다면 1 + 1 + 0.3 ≥ 2 로 이미 만료됐을 것이다
+		TestEqual(TEXT("풀린 직후(0.3초)에는 아직 알리지 않음 — 멈춘 시간은 세지 않음"), S->BroadcastsB, 0);
+		if (S->B.IsValid())
+		{
+			TestTrue(TEXT("감시 시간은 멈춘 시간을 뺀 값 (2초 미만)"), S->B->GetConnectWatchdog().GetElapsedSeconds() < 2.0);
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(WaitReal(2.0)));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S]()
+	{
+		TestEqual(TEXT("남은 시간이 지나면 한 번 알림"), S->BroadcastsB, 1);
+		return true;
+	}));
+	// 정리 (성공·실패 모두): 일시정지와 액터를 남기지 않는다
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, SetPaused]()
+	{
+		SetPaused(false);
+		for (TWeakObjectPtr<AWorldDriveCesiumWorld> Cw : { S->A, S->B })
+		{
+			if (Cw.IsValid())
+			{
+				Cw->OnLoadFailed.Clear();
+				Cw->Destroy();
+			}
+		}
+		if (UWorld* W = S->World.Get())
+		{
+			TestFalse(TEXT("정리 뒤 일시정지 아님"), W->IsPaused());
+		}
+		return true;
+	}));
 	return true;
 }
 
