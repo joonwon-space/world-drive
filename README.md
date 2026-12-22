@@ -19,7 +19,7 @@
 | 실제 지도: 산타모니카 Ocean Ave Google 3D Tiles + 보이지 않는 주행면 (3.4 km + 교차 도로 23조각) | ✅ 자동 테스트·정지 스크린샷 / ⏳ 사람 주행 미확인. 도로 밖은 충돌 없음 |
 | G29 | ⏳ 보정·키보드 폴백·주행 방향(D/R) 로직만 (가짜 장치로 테스트). **실제 휠은 아직 인식하지 않음** |
 | 포스 피드백, 사운드, 설정 화면, 운전석 실내 | ❌ 없음 |
-| Windows 빌드·패키지·실행 | ❌ 한 번도 시도하지 않음 — Windows PC 필요 |
+| Windows 빌드·패키지·실행 | 🟡 빌드·자동화 테스트·패키징은 실제 PC 에서 통과 (2026-12-22, Cesium 없이·화면 없이). 화면을 띄운 실행·사람 주행·성능은 미확인 |
 | 목표 사양(RX 590, 1080p 60 FPS) 성능 | ❌ 측정한 적 없음 |
 
 최초 기획은 Unity 6 + Cesium for Unity 였으나 저장소는 첫 커밋부터 Unreal Engine 5.8 C++ 이다. Unreal 은 Mac 에서 Windows 빌드를 만들 수 없어 Windows PC 가 따로 필요하다.
@@ -56,7 +56,7 @@ API 키 없이도 테스트 트랙 주행과 자동화 테스트 전체가 동�
 | [TECH_DEBT.md](TECH_DEBT.md) | 기술 부채 25개 (P0~P3) |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | 증상별 원인과 대응 |
 | [DEVELOPMENT.md](DEVELOPMENT.md) | 개발 환경, 버전 호환성, 라이선스·비용, 결정 근거 |
-| [BUILD_WINDOWS.md](BUILD_WINDOWS.md) | Windows 빌드 절차(미검증)와 첫 실행 체크리스트 |
+| [BUILD_WINDOWS.md](BUILD_WINDOWS.md) | Windows 빌드 절차와 첫 실행 체크리스트 (빌드·테스트·패키징까지 확인됨) |
 | [HANDOFF.md](HANDOFF.md) | 오래 유지되는 함정 목록, 작업 방식 |
 | [CHANGELOG.md](CHANGELOG.md) | 변경 이력 |
 | [CLAUDE.md](CLAUDE.md) | Claude Code 작업 규칙 |

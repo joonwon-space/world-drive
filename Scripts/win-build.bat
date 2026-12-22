@@ -1,10 +1,12 @@
 @echo off
-REM Compiles the editor target on Windows. NOT VERIFIED ON WINDOWS.
+REM Compiles the editor target on Windows. First run on a real Windows PC: 2026-12-22 (WD-020).
 REM   Scripts\win-build.bat            WorldDriveEditor Win64 Development
 REM   Scripts\win-build.bat game       WorldDrive (game target) Win64 Development - what packaging compiles
 REM Any exit code other than 0 (including negative ones from a crashed tool) is a failure.
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
+REM A variable named ERRORLEVEL in the caller's environment would hide the real exit codes.
+set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 set "PROJECT=%~dp0..\WorldDrive.uproject"
 set "BUILD=%UE_ROOT%\Engine\Build\BatchFiles\Build.bat"

@@ -5,19 +5,15 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **S-02 Windows 첫 실행 — 원격 준비 중, 설치 대기 (BLOCKED: PO).** PO 가 같은 네트워크의 Windows PC 를 열어 줬다 (2026-12-22).
-  - 접속: `ssh -o BatchMode=yes jwon3@192.168.0.2` (키 로그인, 관리자). Windows 10 22H2, Ryzen 5 3600XT, RAM 16 GB, RX 590, C: 여유 약 164 GB. 확인함.
-  - 저장소: `C:\dev\world-drive` 에 `main`(`7fa8955`)을 git 번들로 복사(그 PC 는 GitHub 접근 설정이 없다). `TestTrack.umap` 은 실제 파일을 따로 복사해 SHA-256 대조함(LFS 스머지를 건너뛰어 `git status` 에 M 으로 보인다 — 정상). 갱신할 때도 번들을 다시 보내 `git pull` 한다.
-  - **없는 것**: UE 5.8(Epic 런처도 없음), Visual Studio C++ 워크로드(VS 2022 Community 17.7 에 .NET 워크로드뿐 — MSVC·Windows SDK 없음). 이 둘이 설치돼야 다음으로 간다.
-  - 다음: 설치 확인 → `UE_ROOT` 맞춰 `Scripts\win-first-run.bat` (원격 실행) → 보고서 `Saved\Logs\win-first-run-*.txt` 회수. RAM 16 GB 이므로 메모리 부족이면 빌드 동시 작업 수를 줄인다(PO 지시). 화면 렌더링·프레임 측정은 SSH 세션에서 GPU 를 못 쓸 수 있어 방법을 따로 확인해야 한다.
-  - Mac 쪽: WD-019 까지 main 병합·푸시. PO 의 Mac 첫 주행(S-01)도 여전히 대기.
+- **없음.** (2026-12-22 기준: WD-020 까지 main 병합·푸시.) PO 차례인 것: Mac 첫 주행(S-01), Windows PC 화면에서 패키지 실행(S-02b), Cesium 설치 승인.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
-- **Git**: `main` = `origin/main` (WD-019 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
+- **Git**: `main` = `origin/main` (WD-020 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
 - **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) / WD-013 Mac 패키징 점검 / WD-014 F 키 일시정지 시험(CTO 승인, 시험뿐) / WD-005 실제 지도 시작 감시(기본 꺼짐) / WD-015 차량 값을 설정으로(TD-09, Codex 리뷰) / WD-016 화면 안내(Codex 리뷰) / WD-017 패키지 게임의 차량 설정 확인(Codex 리뷰) / WD-018 첫 주행 준비(실행 스크립트·안내서, CTO 승인) / WD-019 주행 기록기·표시 키(Codex 리뷰) (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004·WD-013·WD-005 는 Codex).
 - **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 72개 Success. 패키지된 Mac 게임으로도 72개 — WD-019 뒤 재확인).
-- **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
+- **Windows (WD-020, 2026-12-22)**: 실제 PC 에서 에디터·게임 타깃 빌드, 자동화 72개, 패키징, 패키지 게임 72개 통과. **Cesium 없이, 화면 없이(`-nullrhi`)** 돌린 것이다.
+- **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 에서의 화면 렌더링·Cesium·성능 측정, G29 실기기, 실제 네트워크 통합 시험.
 
 ### 2. 다음 실행 — CTO 가 고른다
 - **직전 작업 (2026-12-22)**: WD-002 를 앞당겨 끝냈다(WD-008 화면을 볼 방법이 없어서). 이제 `./Scripts/mac-capture.sh` 는 공유 체크아웃에서도 안전하다(실행마다 새 폴더, 지도 접근 차단). 이어서 WD-010 으로 캡처가 4장(추적·운전석·체크포인트 통과·도착)이 됐다. **드라이브 루트의 대기·주행 중·통과 알림·도착 패널을 테스트 트랙·추적 카메라에서 PNG 로 확인**했다: 모두 읽히고 다른 HUD 와 겹치지 않는다. 도착 패널은 차 위쪽에 놓여 진행 방향 지평선을 덮고, 글자에 배경이 없어 밝은 하늘에서는 대비가 낮다(PO 판단 대상). PO 가 볼 사본: `Saved/Screenshots/WorldDrive/20261222-WD-010-evidence-copy/`.
@@ -30,6 +26,8 @@
 - **WD-017 (2026-12-22)**: 패키지된 Mac 게임에서도 차량 설정이 읽힌다. PO 가 패키지 앱에서 값을 바꿔 보려면 저장 폴더의 `Saved/Config/<플랫폼>/Game.ini` 에 `[/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 섹션을 적는다 — **배열은 `+` 없이 키를 반복**한다(붙이면 전체가 거부되고 화면 안내가 뜬다). Mac 패키지 앱의 저장 폴더는 `~/Library/Containers/com.YourCompany.WorldDrive/Data/Library/Application Support/Epic/WorldDrive/Saved/`. Windows 경로는 미확인(첫 실행 로그에서 확인). `mac-package-check.sh` 는 이제 5단계(차량 설정 양성 대조)까지 돈다.
 - **WD-018 (2026-12-22)**: PO 첫 주행은 `./Scripts/mac-play.sh` 와 `docs/FIRST_DRIVE.md` 로 한다(S-01 을 안내할 때 이 둘을 가리킨다). PO 가 느낌을 말하면 안내서 4장의 대응표에서 값을 찾아 `--tune` 으로 바로 바꿔 보게 한다. 검증 실행은 `WD_PLAY_QUIT_AFTER=40 ./Scripts/mac-play.sh --no-build`(소리 끔, 자동 종료).
 - **WD-019 (2026-12-22)**: 사람이 띄운 실행은 주행 기록(`drive.csv`)을 남기고 `M` 으로 "여기 이상함" 을 표시할 수 있다. **PO 가 주행 뒤 `Saved/PlayLogs/<폴더>` 이름을 알려 주면** `python3 Scripts/Dev/summarize_drive_log.py Saved/PlayLogs/<폴더>` 로 표시 앞뒤 구간·변속·왕복 변속(KI-16)·아주 짧은 프레임(KI-11)을 본다. 새 단발 키를 넣을 때는 `SetupInputComponent` 에서 일시정지 바인딩 **위에** 넣는다(일시정지가 먼저 실행돼야 한다). 창 실행에서 시작 직후 1 ms 대 프레임이 한 번 관찰됐다(정지 상태, 영향 미확인 — KI-11 과 함께 볼 것).
+- **WD-020 (2026-12-22)**: Windows 첫 실행. **Windows PC**: `ssh -o BatchMode=yes jwon3@192.168.0.2` (PO 의 집 네트워크, 키 로그인, 관리자. Windows 10 22H2, Ryzen 5 3600XT, RAM 16 GB, RX 590 8 GB, C: 여유 약 100 GB). 체크아웃 `C:\dev\world-drive`(GitHub 접근 없음 — Mac 에서 `git bundle create <파일> main <브랜치>` → `scp` → 그 PC 에서 `git fetch <번들> <브랜치>:refs/remotes/bundle/<이름>` → `git checkout refs/remotes/bundle/<이름> -- Scripts Source ...` + `git reset --soft`. 맵 파일은 LFS 스머지를 건너뛰어 `git status` 에 M 으로 보이는 것이 정상). 실행: `ssh ... "cd /d C:\dev\world-drive && Scripts\win-first-run.bat"`(약 2분, 처음은 15분), 보고서는 `Saved\Logs\win-first-run-*.txt` 를 `scp` 로 회수. 한글 출력은 `iconv -f cp949 -t utf-8`. zsh 에서 ssh 옵션은 배열로(`O=(-o BatchMode=yes ...)`). PC 가 꺼져 있거나 주소가 바뀌었으면 PO 에게 묻는다.
+- **Windows 에서 다음에 할 것 (PO 승인·참여 필요)**: ① Cesium 설치(`Scripts\install-cesium.bat` — 인터넷 다운로드 + 엔진 폴더 쓰기, 미검증 스크립트) 후 `WD_ALLOW_SKIPS` 없이 테스트 ② 화면 렌더링·RX 590 프레임 측정(S-04) — SSH 세션은 화면이 없다. PO 가 그 PC 앞에서 패키지 `Build\Win64-*\WorldDrive.exe` 를 띄우거나, 로그인된 세션에서 예약 작업으로 띄우는 방법을 PO 와 정한다 ③ 사람 주행.
 - **다음 후보**: Game Director 의 결론은 "네 가지만 만들고 멈춘다" 였고 네 가지(WD-018·019)가 끝났다. 남은 것: ① 주행 카메라 최소 개선·KI-11 보호는 **PO 주행 뒤** ② 그 밖에 새로 만들기 전에 PO 주행 결과를 기다린다(패키지 게임 테스트는 WD-019 뒤 다시 확인했다). **PO 만 할 수 있는 것**: S-01 직접 주행(`./Scripts/mac-play.sh`, 안내서 `docs/FIRST_DRIVE.md`), S-02 Windows(`Scripts\\win-first-run.bat`), 실제 네트워크 시험 승인.
 - **WD-002 에서 남은 것**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 실행해 본 적 없음, 공백·괄호 경로, `win-create-map.bat` Windows 실행. 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` + PO 승인.
 - **WD-008·009 에서 남은 것**: 도착 패널이 Backspace 전까지 화면 가운데에 남음(자동 축소 여부는 PO 주행 뒤), 실제 지도·운전석 카메라에서의 루트 화면 미확인, 실제 지도 모드 실경로 미실행, Pawn 소실 시 재스폰(CR-03 잔여), 실제 주행으로 막다른 끝을 넘는 시험. 상세는 `DEVELOPMENT_RESULTS.md` WD-008·WD-009.

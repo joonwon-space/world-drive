@@ -74,7 +74,7 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이빙 시뮬레이터. 키보드와 Logitech G29 를 같은 차량 제어 인터페이스로 지원.
 
 ## 필수 컨텍스트 (2026-12-22 결산)
-- 개발은 macOS, 목표 실행 환경은 Windows + RX 590 추정 + G29. **Windows 에서는 아직 한 번도 빌드·실행하지 않았다.** UE 는 Mac 에서 Win64 를 만들 수 없다.
+- 개발은 macOS, 목표 실행 환경은 Windows + RX 590 추정 + G29. **Windows 는 2026-12-22 에 처음으로 빌드·자동화 테스트·패키징까지 통과했다 (WD-020, 원격 SSH, Cesium 없이·화면 없이).** Windows 에서 화면을 띄워 본 적, Cesium 을 넣어 본 적, 성능을 잰 적은 없다. UE 는 Mac 에서 Win64 를 만들 수 없다 — Windows 확인은 PO 의 Windows PC(접속 정보는 `docs/management/CTO_HANDOFF.md`)에서 한다.
 - **사람이 직접 운전해 본 적이 없다.** 모든 확인은 자동화 테스트와 정지 스크린샷이다. 사람 확인 없이 조작감·물리 값을 더 조정하지 않는다.
 - 화면(Google 3D Tiles)과 주행면(OSM + USGS 로 만든 보이지 않는 충돌)은 별개 데이터다. 주행면은 Ocean Ave 3.4 km + 교차 도로 23조각뿐이고 밖은 충돌이 없다.
 - G29 는 공통 로직(보정·폴백·주행 방향)만 있고 실제 장치 백엔드가 없다. 포스 피드백·사운드·설정 화면·운전석 실내도 없다.
@@ -106,6 +106,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.
 - 차량 설정 항목이나 기본값을 바꾸면 `python3 Scripts/Dev/check_first_drive_doc.py` 로 안내서(`docs/FIRST_DRIVE.md`)의 대응표를 대조한다.
+- MSVC 는 clang 이 통과시키는 것을 오류로 막는다(상수 넘침 C4056, 부모 멤버와 같은 이름의 람다 인자 C4458). 게임 코드를 바꾼 지시서는 병합 전에 Windows PC 에서 `Scripts\win-first-run.bat` 을 돌린다(방법: `CTO_HANDOFF.md` 5절).
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
 - `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 이 체크아웃의 실행 파일을 쓰므로 코드를 바꿨으면 `mac-build.sh` 를 먼저 돌린다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.

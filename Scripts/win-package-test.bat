@@ -1,5 +1,5 @@
 @echo off
-REM Runs the automation tests with the PACKAGED game (not the editor). NOT VERIFIED ON WINDOWS.
+REM Runs the automation tests with the PACKAGED game (not the editor). First run on a real Windows PC: 2026-12-22 (WD-020).
 REM   Scripts\win-package-test.bat                 uses the most recently changed Build\Win64-* folder that win-package.bat finished
 REM                                                (it must hold the marker file worlddrive-package-ok.txt)
 REM   Scripts\win-package-test.bat <folder>        uses that package folder
@@ -14,6 +14,9 @@ set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "PYTHON=%UE_ROOT%\Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
+REM set WD_ALLOW_SKIPS=1 : same meaning as in win-test.bat (a package built without Cesium skips four test bodies).
+set "SKIP_ARG="
+if "%WD_ALLOW_SKIPS%"=="1" set "SKIP_ARG=--allow-skips"
 set "PKG="
 if not "%~1"=="" set "PKG=%~f1"
 if not "%PKG%"=="" goto :have_pkg
@@ -37,7 +40,7 @@ start "" /wait "%GAME%" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Au
 set "GAME_EXIT=%ERRORLEVEL%"
 echo Log: "%LOG%"
 if not exist "%LOG%" goto :no_log
-"%PYTHON%" "%ROOT%\Scripts\Dev\check_automation_log.py" "%LOG%" --engine-exit %GAME_EXIT%
+"%PYTHON%" "%ROOT%\Scripts\Dev\check_automation_log.py" "%LOG%" --engine-exit %GAME_EXIT% %SKIP_ARG%
 set "VERDICT=%ERRORLEVEL%"
 if "%VERDICT%"=="0" exit /b 0
 exit /b 1

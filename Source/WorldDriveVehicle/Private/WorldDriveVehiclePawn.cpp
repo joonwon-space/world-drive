@@ -55,12 +55,12 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> GlassFinder(SportsCarGlassPath);
 	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> WheelFinder(SportsCarWheelPath);
 
-	auto MakeVisual = [&](const TCHAR* Name, UStaticMesh* Mesh, FName Socket)
+	auto MakeVisual = [&](const TCHAR* Name, UStaticMesh* VisualMesh, FName Socket) // Mesh 는 부모 클래스 멤버 이름이라 MSVC 가 C4458 오류로 막는다
 	{
 		UStaticMeshComponent* Comp = CreateDefaultSubobject<UStaticMeshComponent>(Name);
 		Comp->SetupAttachment(MeshComp, Socket);
 		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Comp->SetStaticMesh(Mesh);
+		Comp->SetStaticMesh(VisualMesh);
 		return Comp;
 	};
 	BodyMesh = MakeVisual(TEXT("BodyMesh"), BodyFinder.Get(), NAME_None);
