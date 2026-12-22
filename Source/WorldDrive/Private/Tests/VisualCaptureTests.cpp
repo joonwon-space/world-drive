@@ -57,7 +57,7 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 	}
 
 	FString Dir;
-	if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDir="), Dir) || Dir.IsEmpty())
+	if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDir="), Dir, /*bShouldStopOnSeparator*/ false) || Dir.IsEmpty())
 	{
 		Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive"))
 			/ (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")));
@@ -96,9 +96,42 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 		}
 	}
 
-	auto Shot = [Dir, Prefix](const TCHAR* Name)
+	// 찍는 도중 월드가 바뀌면(실제 지도 로드 실패 → 오프라인으로 다시 열림) 다른 월드의 화면이 이 이름으로 저장된다.
+	// 각 촬영 직전과 마지막 확인에서 지금의 게임 월드가 시작 때와 같은 소스인지 다시 본다. 다르면 실패하고 더 찍지 않는다.
+	const EWorldSource StartSource = Gm ? Gm->GetWorldSourceDecision().Source : EWorldSource::OfflineTestTrack;
+	const bool bStartedWithMap = Cesium.IsValid();
+	TSharedRef<bool> bAborted = MakeShared<bool>(false);
+	auto SourceUnchanged = [this, StartSource, bStartedWithMap, Cesium, bAborted]()
 	{
-		FScreenshotRequest::RequestScreenshot(Dir / (Prefix + Name) + TEXT(".png"), true, false);
+		if (*bAborted)
+		{
+			return false;
+		}
+		const AWorldDriveGameMode* NowGm = nullptr;
+		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+		{
+			if (Ctx.WorldType == EWorldType::Game && Ctx.World())
+			{
+				NowGm = Ctx.World()->GetAuthGameMode<AWorldDriveGameMode>();
+			}
+		}
+		const bool bSame = NowGm && NowGm->GetWorldSourceDecision().Source == StartSource
+			&& (!bStartedWithMap || (Cesium.IsValid() && !Cesium->HasLoadFailed() && NowGm->GetCesiumWorld() == Cesium.Get()));
+		if (!bSame)
+		{
+			*bAborted = true;
+			AddError(FString::Printf(TEXT("캡처 도중 월드 소스가 바뀌었습니다 (시작 %s → 지금 %s). 더 찍지 않습니다."),
+				WorldSourceSelection::ToString(StartSource),
+				NowGm ? WorldSourceSelection::ToString(NowGm->GetWorldSourceDecision().Source) : TEXT("?")));
+		}
+		return bSame;
+	};
+	auto Shot = [Dir, Prefix, SourceUnchanged](const TCHAR* Name)
+	{
+		if (SourceUnchanged())
+		{
+			FScreenshotRequest::RequestScreenshot(Dir / (Prefix + Name) + TEXT(".png"), true, false);
+		}
 		return true;
 	};
 
@@ -107,7 +140,7 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 		const double Start = FPlatformTime::Seconds();
 		TSharedRef<double> LastLog = MakeShared<double>(0.0);
 		TSharedRef<double> StableSince = MakeShared<double>(-1.0);
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cesium, Start, LastLog, StableSince]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cesium, Start, LastLog, StableSince, bAborted]()
 		{
 			const double Elapsed = FPlatformTime::Seconds() - Start;
 			const float Progress = Cesium.IsValid() ? Cesium->GetTilesetLoadProgress() : -1.0f;
@@ -132,7 +165,10 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 			}
 			if (Elapsed > 120.0 || !Cesium.IsValid() || Cesium->HasLoadFailed())
 			{
-				AddWarning(FString::Printf(TEXT("타일 로드가 끝나지 않은 상태로 캡처합니다 (%.0f%%)"), Progress));
+				// 로드 실패는 곧 오프라인으로 다시 열리고, 시간 초과는 덜 뜬 화면이다. 어느 쪽도 "실제 지도 캡처 성공" 이 아니다.
+				*bAborted = true;
+				AddError(FString::Printf(TEXT("타일 로드가 끝나지 않았습니다 (%.0f%%, %.0f초, 실패=%d). 캡처하지 않습니다."), Progress, Elapsed,
+					Cesium.IsValid() && Cesium->HasLoadFailed() ? 1 : 0));
 				return true;
 			}
 			return false;
@@ -171,18 +207,29 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
 	// 요청한 파일이 실제로 써졌는지 확인한다 (이 단계가 시작된 뒤 최대 20초). 빈 결과를 성공으로 보고하지 않는다.
 	TSharedRef<double> VerifyStart = MakeShared<double>(-1.0);
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Files, VerifyStart]()
+	TSharedRef<int64> LastTotalSize = MakeShared<int64>(-1);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Files, VerifyStart, LastTotalSize, SourceUnchanged, bAborted]()
 	{
+		if (*bAborted || !SourceUnchanged())
+		{
+			return true;   // 오류는 이미 기록됐다
+		}
 		if (*VerifyStart < 0.0)
 		{
 			*VerifyStart = FPlatformTime::Seconds();
 		}
 		int32 Written = 0;
+		int64 TotalSize = 0;
 		for (const FString& File : Files)
 		{
-			Written += IFileManager::Get().FileSize(*File) > 0 ? 1 : 0;
+			const int64 Size = IFileManager::Get().FileSize(*File);
+			Written += Size > 0 ? 1 : 0;
+			TotalSize += FMath::Max<int64>(Size, 0);
 		}
-		if (Written == Files.Num())
+		// 쓰는 도중의 파일을 완료로 보지 않게, 크기가 연속 두 번 같을 때 통과시킨다.
+		const bool bStable = TotalSize == *LastTotalSize;
+		*LastTotalSize = TotalSize;
+		if (Written == Files.Num() && bStable)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 파일 %d개 저장 확인"), Written);
 			return true;

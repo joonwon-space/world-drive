@@ -24,22 +24,37 @@ fail() {
   echo "맵 생성 실패: $1"
   if [ -n "$BACKUP" ]; then
     if cmp -s "$BACKUP" "$MAP" && chmod "$(stat -f %Lp "$BACKUP")" "$MAP"; then echo "기존 맵은 그대로입니다."
-    elif rm -f "$MAP" && cp -p "$BACKUP" "$MAP"; then echo "기존 맵을 되돌렸습니다."
+    elif cp -p "$BACKUP" "$MAP.restore.$$" && mv -f "$MAP.restore.$$" "$MAP"; then echo "기존 맵을 되돌렸습니다."
     else echo "기존 맵을 되돌리지 못했습니다. 사본: $BACKUP"; fi
   fi
   echo "로그: $LOG"
   [ -f "$LOG" ] && grep -a -E "Error|Traceback" "$LOG" | head -20
   exit 1
 }
+# Ctrl-C·종료 신호로 끊겨도 기존 맵(내용·권한)을 되돌린다. 에디터가 완전히 끝난 뒤에 되돌린다 —
+# 살아 있는 에디터가 복원 뒤에 맵을 다시 쓰지 못하게. UE 는 TERM 에 바로 끝나지 않을 수 있어 5초 뒤 강제 종료한다.
+stop_editor() {
+  [ -n "${EDITOR_PID:-}" ] || return 0
+  kill "$EDITOR_PID" 2>/dev/null
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$EDITOR_PID" 2>/dev/null || break; sleep 0.5; done
+  kill -9 "$EDITOR_PID" 2>/dev/null
+  wait "$EDITOR_PID" 2>/dev/null
+  EDITOR_PID=""
+}
+trap 'trap - INT TERM HUP; stop_editor; fail "중단됐습니다."' INT TERM HUP
 "$EDITOR" "$ROOT/WorldDrive.uproject" \
   -ExecutePythonScript="$ROOT/Scripts/Editor/create_test_track_map.py" -ExecCmds="Quit" \
-  -unattended -nullrhi -nosplash -nosound -NoP4 -stdout > "$LOG" 2>&1
+  -unattended -nullrhi -nosplash -nosound -NoP4 -stdout -WDIsolatedAutomation > "$LOG" 2>&1 &
+EDITOR_PID=$!
+wait "$EDITOR_PID"
 ENGINE_EXIT=$?
+EDITOR_PID=""
 grep -a -q "WORLDDRIVE_MAP_FAILED" "$LOG" && fail "Python 스크립트가 실패했습니다."
 grep -a -q "WORLDDRIVE_MAP_CREATED" "$LOG" || fail "완료 표식이 없습니다 (엔진 종료 코드 $ENGINE_EXIT)."
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
 [ -s "$MAP" ] || fail "맵 파일이 없거나 비어 있습니다."
 [ -n "$BACKUP" ] && cmp -s "$BACKUP" "$MAP" && fail "맵 파일이 바뀌지 않았습니다 (저장되지 않음)."
+trap - INT TERM HUP
 echo "맵 생성 완료: $MAP"
 [ -n "$BACKUP" ] && echo "이전 맵 사본: $BACKUP"
 exit 0
