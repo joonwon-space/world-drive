@@ -5,7 +5,7 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **없음.** (2026-12-22 기준: WD-015 까지 main 병합·푸시. 아래 2절 "다음 후보" 에서 골라 시작한다.)
+- **WD-016 대체 안내를 화면에 표시 — 독립 리뷰 대기** (2026-12-22). 브랜치 `review/WD-016`, 구현 커밋 `533dcf5`(main 에 미병합). 확인된 것: 격리 전체 70개 통과, 대체 URL 로 연 실제 시작 경로 로그, 캡처 `06_notice.png` 눈으로 확인(증거 `Saved/Evidence/WD-016/`). 남은 일: `Saved/Evidence/CONSULT-020/codex-answer.md`(없으면 `request.md` 로 다시 호출) 를 읽고 지적 반영 → 격리 전체 재실행 → 문서(ORDERS·RESULTS·CODE_REVIEW·CONSULTATIONS·TASKS·CHANGELOG·PROJECT_STATUS·이 절) → `git merge --no-ff review/WD-016` → 푸시.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
