@@ -105,12 +105,10 @@ namespace
 
 	void SetNeutral(AWorldDriveVehiclePawn* V, bool bNeutral)
 	{
+		// 전진 단수는 차량의 변속 스케줄러가 정한다. 중립을 유지하려면 스케줄러를 끄고 넣는다.
 		UChaosWheeledVehicleMovementComponent* M = Cast<UChaosWheeledVehicleMovementComponent>(V->GetVehicleMovementComponent());
-		M->SetUseAutomaticGears(!bNeutral);
-		if (bNeutral)
-		{
-			M->SetTargetGear(0, true);
-		}
+		V->SetAutoShiftEnabled(!bNeutral);
+		M->SetTargetGear(bNeutral ? 0 : 1, true);
 	}
 }
 
@@ -271,6 +269,8 @@ bool FWorldDrivePhysicsBaselineTest::RunTest(const FString& Parameters)
 		Log(*this, FString::Printf(TEXT("[기준선] 텔레메트리: %s"), *Path));
 		TestTrue(TEXT("0→50 km/h 도달"), S->T50World > 0.0f);
 		TestTrue(TEXT("0→100 km/h 도달 (월드 25초 안)"), S->T100World > 0.0f && S->T100World <= 25.0f);
+		// 변속 방식을 바꿔도 풀 액셀 성능이 나빠지지 않아야 한다 (변경 전 9.15 s, 여유 3%)
+		TestTrue(FString::Printf(TEXT("0→100 km/h 가 9.45초 이내 (실제 %.2f s)"), S->T100World), S->T100World > 0.0f && S->T100World <= 9.45f);
 		if (AWorldDriveVehiclePawn* V = S->Ctx->Vehicle.Get())
 		{
 			S->Ctx->Keys.ReleaseAll();

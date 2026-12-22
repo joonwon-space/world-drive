@@ -62,6 +62,14 @@ FString UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection Direction, 
 	return Out;
 }
 
+FString UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection Direction)
+{
+	// 키보드(Arcade)는 S 를 계속 누르면 후진, 휠(D/R)은 F 로 방향을 바꾼다 — 쓰는 장치에 맞는 안내만 보인다.
+	return Direction == EVehicleDriveDirection::Arcade
+		? FString(TEXT("W/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋"))
+		: FString(TEXT("액셀·브레이크 페달  F 주행 방향 D/R(멈추면 전환)  C 카메라  R 리셋"));
+}
+
 FString UWorldDriveHUDWidget::FormatGear(int32 Gear)
 {
 	if (Gear < 0)
@@ -168,9 +176,9 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	SteerRightBar->SetPercent(FMath::Max(0.0f, In.Steering));
 
 	InfoText->SetText(FText::FromString(FString::Printf(
-		TEXT("입력: %s   휠: %s   카메라: %s%s\nW/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋"),
+		TEXT("입력: %s   휠: %s   카메라: %s%s\n%s"),
 		*Data.InputSourceName.ToString(), *Data.WheelStatus, *Data.CameraName,
-		In.bHandbrake ? TEXT("   [핸드브레이크]") : TEXT(""))));
+		In.bHandbrake ? TEXT("   [핸드브레이크]") : TEXT(""), *FormatControlsHint(In.Direction))));
 
 	AttributionText->SetText(FText::FromString(Data.DataAttribution));
 
