@@ -59,7 +59,7 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 ### 검증 환경
 - 공유 체크아웃의 로그·캡처·맵을 덮어쓰지 않는다. `mac-test.sh` 는 `Saved/Logs/automation.log` 를 덮어쓰므로 검증은 **격리 사본**에서 한다: `./Scripts/mac-isolated-test.sh [필터]` (작업 트리 복사, 실제 `Secrets.ini`·환경변수·캐시 제외, 외부 통신 차단, 빌드 + 테스트).
 - 외부 통신 차단을 확인할 때 **외부 도메인에 접속해 보지 않는다** (2026-12-22 실수 기록: `DEVELOPMENT_RESULTS.md` WD-001). 로컬 정책 확인으로 한다.
-- `mac-capture.sh`, `mac-create-map.sh`, `win-create-map.bat` 는 기존 결과를 먼저 지운다(CR-01). 고쳐질 때까지 공유 체크아웃에서 실행하지 않는다 — 아래 "빌드와 테스트" 의 캡처 규칙보다 이 보류가 우선한다.
+- `mac-capture.sh`, `mac-create-map.sh` 는 기존 결과를 지우지 않는다(WD-002 로 CR-01 해결: 캡처는 실행마다 새 폴더, 맵은 `Saved/Backup/Maps/` 사본 + 실패 시 복원). 오프라인 캡처는 공유 체크아웃에서 실행해도 된다. 맵 재생성은 추적 중인 `.umap` 을 바꾸므로 필요할 때만 한다. `win-create-map.bat` 은 Windows 미검증.
 
 ### 세션 시작·종료
 - **시작**: `SESSION_HANDOFF.md` → 이 파일 → `docs/management/CTO_HANDOFF.md` → `PROJECT_STATUS.md` → `TASKS.md` → `docs/management/DEVELOPMENT_ORDERS.md`·`CODE_REVIEW.md`·`DECISION_LOG.md`·`TECHNICAL_CONSULTATIONS.md`. 이어서 `git status`, 브랜치, HEAD, 미커밋 변경을 확인하고 문서와 다르면 실제 상태를 우선한다.
@@ -87,8 +87,8 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ```bash
 ./Scripts/mac-build.sh   # WorldDriveEditor Mac Development
 ./Scripts/mac-test.sh    # TestTrack 맵 -game -nullrhi 로 WorldDrive.* 실행 (실제 주행 테스트 포함)
-./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive (화면 변경 시 눈으로 확인)
-./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D Tiles) 스크린샷. Google 루트 요청 1회 소모 — 필요할 때만
+./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive/<시각>-<PID>-offline/ (화면 변경 시 눈으로 확인)
+WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D Tiles) 스크린샷. Google 루트 요청 1회 소모 — PO 승인 뒤, 필요할 때만
 ```
 - 코드를 바꾸면 두 스크립트를 모두 실행하고 결과를 확인한 뒤 커밋한다.
 - 새 기능에는 가능한 한 `WorldDrive.*` 이름의 자동화 테스트를 추가한다.
@@ -98,7 +98,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
-- `mac-capture.sh` 는 `Saved/Screenshots/WorldDrive` 를 비우고 다시 만든다. 남길 스크린샷은 먼저 옮긴다.
+- `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.
 - 자동화 테스트는 `?WorldSource=Offline` 으로 실행한다 (토큰이 있어도 무료 한도를 쓰지 않게). 맵 옵션만으로는 부족하다 — **테스트 본문이 직접 요청을 만들 수 있으므로 테스트 내부까지 확인한다.** 네트워크를 쓰는 시험은 이름에 `WorldDrive` 를 넣지 않는다(UE 필터는 부분 문자열 일치, 예: `WDIntegration.*`) — 기본 실행에 섞이지 않게. 실행은 PO 승인 뒤 `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration`. 기본 실행은 격리 자동화(`-WDIsolatedAutomation`)라 자격 읽기·타일 요청이 막히고, 시도하면 `WD_MAP_SERVICE_ACCESS_VIOLATION` 표식으로 실패한다. `WDNegative.*` 는 일부러 실패하는 검증용 시험이다. `Automation RunAll` 은 쓰지 않는다(Cesium 플러그인 자체 테스트가 네트워크를 쓴다).
 
 ## 코드 구조 규칙

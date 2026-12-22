@@ -4,6 +4,11 @@
 
 ## [Unreleased]
 
+### 변경 — WD-002 캡처·맵 생성 도구 (2026-12-22, `f57a64d`)
+- `mac-capture.sh`: 기존 스크린샷을 지우지 않고 실행마다 `Saved/Screenshots/WorldDrive/<시각>-<PID>-<모드>/` 에 저장. 실패는 종료 코드로. 오프라인은 지도 서비스 접근 차단
+- 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium` (승인 표시 없으면 거부). 타일 로드 실패·시간 초과는 실패
+- `mac-create-map.sh`·`win-create-map.bat`: 기존 맵을 먼저 지우지 않음. `Saved/Backup/Maps/` 에 사본, 실패·중단 시 복원. bat 은 Windows 미검증
+
 ### 추가 — 격리 검증 스크립트 (2026-12-22)
 - `Scripts/mac-isolated-test.sh`: 작업 트리를 임시 사본에 복사해 외부 통신을 막고 빌드 + 자동화 테스트. `Scripts/Dev/nonet.sb` (sandbox-exec 프로파일)
 

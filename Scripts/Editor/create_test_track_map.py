@@ -1,13 +1,15 @@
 """테스트 트랙 맵(/Game/Maps/TestTrack)을 재현 가능하게 생성한다.
 
 실행: Scripts/mac-create-map.sh  (또는 Windows: Scripts\\win-create-map.bat)
-기존 맵 파일은 실행 스크립트가 먼저 지운다. 맵 내용은 이 스크립트가 원본이다.
+맵 내용은 이 스크립트가 원본이다.
+기존 맵 파일을 먼저 지우지 않는다 (WD-002, CR-01): 이름 없는 새 맵을 메모리에 만들고,
+모든 액터를 놓은 뒤 마지막 저장에서만 기존 파일을 바꾼다. 중간에 실패하면 기존 파일은 그대로다.
+(실행 스크립트는 그와 별개로 실행 전 사본을 Saved/Backup/Maps 에 남기고 실패 시 되돌린다.)
 """
 import unreal
 
 MAP_PATH = "/Game/Maps/TestTrack"
 
-LEVELS = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
 ACTORS = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
 
 def spawn(cls, location=(0, 0, 0), rotation=(0, 0, 0), label=None):
@@ -18,8 +20,9 @@ def spawn(cls, location=(0, 0, 0), rotation=(0, 0, 0), label=None):
     return actor
 
 def main():
-    if not LEVELS.new_level(MAP_PATH):
-        raise RuntimeError("맵 생성 실패: " + MAP_PATH)
+    world = unreal.EditorLoadingAndSavingUtils.new_blank_map(False)
+    if not world:
+        raise RuntimeError("새 맵 생성 실패")
 
     spawn(unreal.TestTrackActor, label="TestTrack")
 
@@ -39,8 +42,8 @@ def main():
 
     spawn(unreal.ExponentialHeightFog, label="HeightFog")
 
-    if not LEVELS.save_current_level():
-        raise RuntimeError("맵 저장 실패")
+    if not unreal.EditorLoadingAndSavingUtils.save_map(world, MAP_PATH):
+        raise RuntimeError("맵 저장 실패: " + MAP_PATH)
     unreal.log_warning("WORLDDRIVE_MAP_CREATED " + MAP_PATH)
 
 try:

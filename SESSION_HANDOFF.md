@@ -7,9 +7,9 @@
 
 - **역할**: 이 Claude Code 세션(Fable 5.2)이 **CTO** 다. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). 규칙은 `CLAUDE.md` "역할과 운영 체계", Codex 쪽 규칙은 `AGENTS.md`. (같은 날 오전에는 Codex 가 CTO 였다 — 그 기록은 `docs/management/` 에 보존.)
 - **자율 개발 중.** 최신 상태·다음 실행은 [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) 맨 위 "지금 상태" 가 원본이다 (여기에 중복해 적지 않는다).
-- 끝난 것: WD-001(지도 접근 격리), WD-006(스로틀 연동 변속), WD-007(차량 소리), WD-009(도로 이탈 자동 복귀), WD-008(드라이브 루트) — main 병합·푸시. **2026-12-22 PO 지시로 WD-008 뒤 멈춤**(진행 중인 작업 없음). 다음 후보: 주행 카메라 최소 개선 / 일시정지·조작 안내 / WD-002 캡처 도구. PO 가 직접 볼 것: 드라이브 루트 화면(HUD 줄·기둥·도착 패널 — 아직 아무도 눈으로 보지 않음), 자동 복귀 위치·방향, 소리. Codex 가 한도 초과면 Fable 5.2 서브에이전트로 대체 검토(CLAUDE.md).
+- 끝난 것: WD-001(지도 접근 격리), WD-006(스로틀 연동 변속), WD-007(차량 소리), WD-009(도로 이탈 자동 복귀), WD-008(드라이브 루트), WD-002(캡처·맵 도구) — main 병합·푸시. **2026-12-22 PO 지시로 WD-008 뒤 멈춤**(진행 중인 작업 없음). 다음 후보: 주행 카메라 최소 개선 / 일시정지·조작 안내 / WD-002 캡처 도구. PO 가 직접 볼 것: 드라이브 루트 화면(HUD 줄·기둥·도착 패널 — 아직 아무도 눈으로 보지 않음), 자동 복귀 위치·방향, 소리. Codex 가 한도 초과면 Fable 5.2 서브에이전트로 대체 검토(CLAUDE.md).
 - **CTO 인계 상세**: [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) — 미해결 기술 결정, 다음 세션 실행 계획, Codex 호출 방법.
-- 캡처·맵 생성 스크립트는 공유 체크아웃에서 실행하지 않는다(CR-01). 지시서 검증은 격리 사본에서. 외부 통신 차단 확인에 외부 도메인을 쓰지 않는다.
+- 캡처·맵 생성 스크립트는 WD-002 로 기존 결과를 지우지 않게 됐다(CR-01 해결). 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` 과 PO 승인이 필요하다. 지시서 검증은 격리 사본에서. 외부 통신 차단 확인에 외부 도메인을 쓰지 않는다.
 
 ### 다음 세션에 바로 쓸 프롬프트 (12장의 프롬프트보다 이것을 쓴다)
 
@@ -137,8 +137,8 @@ cd /Users/joonwonlee/Documents/sources-joonwon/world-drive
 ./Scripts/mac-build.sh                 # 기대: Result: Succeeded
 ./Scripts/mac-test.sh                  # 기대: 전부 Success, 종료 코드 0 (2~3분. 개수는 PROJECT_STATUS.md). 공유 Saved/Logs/automation.log 를 덮어쓴다
 ./Scripts/mac-test.sh WorldDrive.Functional.TestTrack.PhysicsBaseline   # 테스트 하나만
-./Scripts/mac-capture.sh               # 테스트 트랙 스크린샷 (Saved/Screenshots/WorldDrive 를 비우고 다시 만든다)
-./Scripts/mac-capture.sh cesium        # 실제 지도 스크린샷 — Google 루트 요청 1회 사용, 필요할 때만
+./Scripts/mac-capture.sh               # 테스트 트랙 스크린샷 (실행마다 Saved/Screenshots/WorldDrive/ 아래 새 폴더)
+WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium   # 실제 지도 스크린샷 — Google 루트 요청 1회 사용, 필요할 때만
 ./Scripts/mac-world-source-check.sh invalid   # 잘못된 토큰 → 테스트 트랙 대체 확인 (Google 요청 없음)
 python3 Scripts/Data/build_roads.py    # 도로 데이터 다시 만들기 (Overpass·USGS 호출)
 ```

@@ -66,4 +66,4 @@ Google 지도 데이터를 추출·저장·트레이싱하지 않습니다. 주�
 
 ## 스크린샷 (macOS)
 
-`./Scripts/mac-capture.sh` (테스트 트랙), `./Scripts/mac-capture.sh cesium` (실제 지도, Google 루트 요청 1회 사용) 로 생성합니다. 저장소에는 포함하지 않습니다 (`Saved/Screenshots/WorldDrive/`).
+`./Scripts/mac-capture.sh` (테스트 트랙), `WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium` (실제 지도, Google 루트 요청 1회 사용) 로 생성합니다. 저장소에는 포함하지 않습니다 (`Saved/Screenshots/WorldDrive/`).
