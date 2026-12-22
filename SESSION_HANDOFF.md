@@ -43,7 +43,7 @@ docs/management/CTO_HANDOFF.md 맨 위 "지금 상태" 와 CLAUDE.md 를 읽고 
 | 그 이전 (12-21) | 프로젝트 골격, 테스트 트랙·차량·키보드·HUD, Cesium 실제 지도, 휠 보정·폴백, Ocean Ave 도로면 |
 
 ## 3. 현재 작업 중인 내용
-**진행 중인 코드 작업은 없다.** 마지막 커밋에서 깨끗하게 끝났다. 결산 문서만 미커밋.
+**진행 중인 코드 작업은 없다.** S-02 Windows 첫 실행을 원격(SSH)으로 준비하다 UE 5.8·Visual Studio C++ 워크로드 설치를 기다리는 중이다 — 상세는 `docs/management/CTO_HANDOFF.md` 0절.
 
 ## 4. 마지막으로 정상 동작을 확인한 상태 (2026-12-22, macOS, `ce88832`)
 

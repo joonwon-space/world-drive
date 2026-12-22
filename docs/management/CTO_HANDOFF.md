@@ -5,7 +5,12 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **없음.** (2026-12-22 기준: WD-019 까지 main 병합·푸시. Game Director 기획의 네 항목을 모두 끝냈다 — **이제 PO 의 첫 주행(S-01)을 기다리는 것이 맞다.** 더 만들 것을 찾기 전에 2절을 본다.)
+- **S-02 Windows 첫 실행 — 원격 준비 중, 설치 대기 (BLOCKED: PO).** PO 가 같은 네트워크의 Windows PC 를 열어 줬다 (2026-12-22).
+  - 접속: `ssh -o BatchMode=yes jwon3@192.168.0.2` (키 로그인, 관리자). Windows 10 22H2, Ryzen 5 3600XT, RAM 16 GB, RX 590, C: 여유 약 164 GB. 확인함.
+  - 저장소: `C:\dev\world-drive` 에 `main`(`7fa8955`)을 git 번들로 복사(그 PC 는 GitHub 접근 설정이 없다). `TestTrack.umap` 은 실제 파일을 따로 복사해 SHA-256 대조함(LFS 스머지를 건너뛰어 `git status` 에 M 으로 보인다 — 정상). 갱신할 때도 번들을 다시 보내 `git pull` 한다.
+  - **없는 것**: UE 5.8(Epic 런처도 없음), Visual Studio C++ 워크로드(VS 2022 Community 17.7 에 .NET 워크로드뿐 — MSVC·Windows SDK 없음). 이 둘이 설치돼야 다음으로 간다.
+  - 다음: 설치 확인 → `UE_ROOT` 맞춰 `Scripts\win-first-run.bat` (원격 실행) → 보고서 `Saved\Logs\win-first-run-*.txt` 회수. RAM 16 GB 이므로 메모리 부족이면 빌드 동시 작업 수를 줄인다(PO 지시). 화면 렌더링·프레임 측정은 SSH 세션에서 GPU 를 못 쓸 수 있어 방법을 따로 확인해야 한다.
+  - Mac 쪽: WD-019 까지 main 병합·푸시. PO 의 Mac 첫 주행(S-01)도 여전히 대기.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
