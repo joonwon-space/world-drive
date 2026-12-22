@@ -18,6 +18,9 @@ if "%STAMP%"=="" set "STAMP=run"
 if not exist "%ROOT%\Saved\Logs" mkdir "%ROOT%\Saved\Logs"
 set "REPORT=%ROOT%\Saved\Logs\win-first-run-%STAMP%-%RANDOM%.txt"
 set "STEP=0 start"
+REM Each step writes to its own file and the file is appended afterwards: on the first real run a helper process
+REM started by the engine kept the report handle open, and the next step could no longer write into the report.
+REM One file per step, because the same helper would keep a shared step file open as well.
 set "WD_ALLOW_SKIPS=1"
 
 if exist "%REPORT%" goto :no_report
@@ -44,8 +47,8 @@ echo -- Visual Studio installations, MSVC toolsets, Windows SDKs >> "%REPORT%"
 set "VSWHERE=%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe"
 if not exist "%VSWHERE%" goto :no_vswhere
 "%VSWHERE%" -all -prerelease -products * -property catalog_productDisplayVersion >> "%REPORT%" 2>&1
-REM The doubled quotes are needed: cmd strips the outer pair when the command line holds parentheses (Program Files (x86)).
-for /f "tokens=*" %%P in ('""%VSWHERE%" -all -prerelease -products * -property installationPath"') do dir /b "%%P\VC\Tools\MSVC" >> "%REPORT%" 2>&1
+REM vswhere lists the toolset folders itself. A "for /f" over a quoted path with (x86) broke the parser on the first real run.
+"%VSWHERE%" -all -prerelease -products * -find "VC\Tools\MSVC\*" >> "%REPORT%" 2>&1
 goto :after_vswhere
 :no_vswhere
 echo vswhere.exe not found >> "%REPORT%"
@@ -68,32 +71,36 @@ set "STEP=3 vehicle assets"
 echo [3/6] Vehicle assets
 echo. >> "%REPORT%"
 echo == 3. import-engine-vehicle.bat >> "%REPORT%"
-call "%~dp0import-engine-vehicle.bat" >> "%REPORT%" 2>&1
+call "%~dp0import-engine-vehicle.bat" > "%REPORT%.step3.log" 2>&1
 set "RC=%ERRORLEVEL%"
+type "%REPORT%.step3.log" >> "%REPORT%"
 if not "%RC%"=="0" goto :step_failed
 
 set "STEP=4 editor build"
 echo [4/6] Editor build (this can take a long time)
 echo. >> "%REPORT%"
 echo == 4. win-build.bat >> "%REPORT%"
-call "%~dp0win-build.bat" >> "%REPORT%" 2>&1
+call "%~dp0win-build.bat" > "%REPORT%.step4.log" 2>&1
 set "RC=%ERRORLEVEL%"
+type "%REPORT%.step4.log" >> "%REPORT%"
 if not "%RC%"=="0" goto :step_failed
 
 set "STEP=5 automation tests"
 echo [5/6] Automation tests
 echo. >> "%REPORT%"
 echo == 5. win-test.bat (WD_ALLOW_SKIPS=1: tests that need Cesium are listed as skipped) >> "%REPORT%"
-call "%~dp0win-test.bat" >> "%REPORT%" 2>&1
+call "%~dp0win-test.bat" > "%REPORT%.step5.log" 2>&1
 set "RC=%ERRORLEVEL%"
+type "%REPORT%.step5.log" >> "%REPORT%"
 if not "%RC%"=="0" goto :step_failed
 
 set "STEP=6 game target build"
 echo [6/6] Game target build
 echo. >> "%REPORT%"
 echo == 6. win-build.bat game >> "%REPORT%"
-call "%~dp0win-build.bat" game >> "%REPORT%" 2>&1
+call "%~dp0win-build.bat" game > "%REPORT%.step6.log" 2>&1
 set "RC=%ERRORLEVEL%"
+type "%REPORT%.step6.log" >> "%REPORT%"
 if not "%RC%"=="0" goto :step_failed
 
 echo. >> "%REPORT%"

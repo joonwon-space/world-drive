@@ -1,5 +1,6 @@
 #include "VehicleAudioModel.h"
 #include "Misc/AutomationTest.h"
+#include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -127,7 +128,7 @@ bool FWorldDriveVehicleAudioModelTest::RunTest(const FString& Parameters)
 
 	// 이상한 입력
 	const float NaN = FMath::Sqrt(-1.0f);
-	const float Inf = TNumericLimits<float>::Max() * 10.0f;
+	const float Inf = std::numeric_limits<float>::infinity(); // 상수 곱으로 만들면 MSVC 가 C4056 오류로 막는다
 	TestTrue(TEXT("NaN 이 실제로 NaN"), FMath::IsNaN(NaN));
 	for (float Bad : { NaN, Inf, -Inf, -1.0f, -1.0e9f, 1.0e9f })
 	{
@@ -222,7 +223,7 @@ bool FWorldDriveVehicleAudioSynthTest::RunTest(const FString& Parameters)
 
 	// 이상한 파라미터·샘플레이트·인자
 	const float NaN = FMath::Sqrt(-1.0f);
-	for (float Bad : { NaN, TNumericLimits<float>::Max() * 10.0f, -5.0f, 1.0e9f })
+	for (float Bad : { NaN, std::numeric_limits<float>::infinity(), -5.0f, 1.0e9f })
 	{
 		FVehicleAudioParams P;
 		P.EngineHz = Bad; P.EngineVolume = Bad; P.Roughness = Bad; P.WindVolume = Bad; P.WindCutoffHz = Bad; P.SkidVolume = Bad;
