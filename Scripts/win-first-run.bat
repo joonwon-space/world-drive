@@ -105,6 +105,13 @@ call :run_step 6 win-build.bat game
 if defined APPEND_FAIL goto :append_failed
 if not "%RC%"=="0" goto :step_failed
 
+REM Completeness before the verdict: the first line of this run and the output of every step must still be in the
+REM report (a report that was moved, emptied or recreated during the run must not end with a pass).
+set "MISSING="
+findstr /B /C:"WORLD DRIVE - Windows first run report" "%REPORT%" >nul 2>&1
+if errorlevel 1 set "MISSING=header"
+for %%N in (3 4 5 6) do call :need_step %%N
+if defined MISSING goto :report_incomplete
 echo. >> "%REPORT%"
 echo RESULT: ALL STEPS PASSED >> "%REPORT%"
 echo Finished: %DATE% %TIME% >> "%REPORT%"
@@ -125,17 +132,19 @@ REM   - a helper process started by the engine keeps the redirection handle open
 REM     written through ONE redirection only and is never opened for writing again
 REM   - a failed redirection skips the command and does not reliably set an exit code, so "the step ran" is proven by
 REM     STEP_DONE, which only the inner routine sets
-REM   - the copy into the report is done by PowerShell, which reports a failed read or a failed write with an exit code
+REM   - the copy into the report is done by PowerShell, which reports a failed read or a failed write with an exit code.
+REM     The report is opened as an EXISTING file: a report that vanished must not be recreated with one step in it
 :run_step
 set "APPEND_FAIL="
 set "STEP_DONE="
 set "RC=1"
 call :run_step_inner %* > "%REPORT%.step%~1.log" 2>&1
+if not defined STEP_DONE set "RC=not executed"
 if not defined STEP_DONE set "APPEND_FAIL=step %~1 did not run (its output file could not be written)"
 if defined APPEND_FAIL exit /b 0
 set "WD_STEP_FILE=%REPORT%.step%~1.log"
 set "WD_REPORT_FILE=%REPORT%"
-powershell -NoProfile -Command "try { $i=[IO.File]::Open($env:WD_STEP_FILE,'Open','Read','ReadWrite'); $o=[IO.File]::Open($env:WD_REPORT_FILE,'Append','Write','Read'); $i.CopyTo($o); $o.Close(); $i.Close(); exit 0 } catch { Write-Output $_.Exception.Message; exit 1 }"
+powershell -NoProfile -Command "try { $i=[IO.File]::Open($env:WD_STEP_FILE,'Open','Read','ReadWrite'); $o=[IO.File]::Open($env:WD_REPORT_FILE,'Open','Write','Read'); [void]$o.Seek(0,'End'); $i.CopyTo($o); $o.Close(); $i.Close(); exit 0 } catch { Write-Output $_.Exception.Message; exit 1 }"
 if not "%ERRORLEVEL%"=="0" set "APPEND_FAIL=the output of step %~1 could not be added to the report"
 exit /b 0
 
@@ -146,11 +155,16 @@ set "RC=%ERRORLEVEL%"
 set "STEP_DONE=1"
 exit /b 0
 
+:need_step
+findstr /B /C:"-- step %~1 output" "%REPORT%" >nul 2>&1
+if errorlevel 1 set "MISSING=%MISSING% step%~1"
+exit /b 0
+
 :append_failed
 echo.
-echo FAILED at step %STEP%: %APPEND_FAIL% (the step itself returned exit code %RC%).
+echo FAILED at step %STEP%: %APPEND_FAIL% (exit code of the step itself: %RC%).
 echo The step output files "%REPORT%.step*.log" are kept. Report: "%REPORT%"
-echo FAILED: step "%STEP%": %APPEND_FAIL% (step exit code %RC%) >> "%REPORT%" 2>nul
+echo FAILED: step "%STEP%": %APPEND_FAIL% (exit code of the step itself: %RC%) >> "%REPORT%" 2>nul
 echo RESULT: FAILED AT STEP %STEP% >> "%REPORT%" 2>nul
 exit /b 1
 
@@ -159,7 +173,7 @@ echo FAILED: cannot write the report file: "%REPORT%"
 exit /b 1
 
 :report_incomplete
-echo FAILED: all steps ran, but the report file is incomplete (disk full?): "%REPORT%"
+echo FAILED: all steps ran, but the report file is incomplete (missing:%MISSING%; disk full, or the file was changed during the run?): "%REPORT%"
 exit /b 1
 
 :no_engine

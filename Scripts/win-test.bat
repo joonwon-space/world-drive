@@ -27,6 +27,8 @@ if not exist "%EDITOR%" goto :no_engine
 if not exist "%PYTHON%" goto :no_python
 if not exist "%ROOT%\Saved\Logs" mkdir "%ROOT%\Saved\Logs"
 REM An older log must never be judged as this run (a failed redirection can skip the engine without an exit code).
+REM A folder of that name is never deleted ("del" would empty it): fail instead.
+if exist "%LOG%\" goto :stale_log
 if exist "%LOG%" del "%LOG%" >nul 2>&1
 if exist "%LOG%" goto :stale_log
 
