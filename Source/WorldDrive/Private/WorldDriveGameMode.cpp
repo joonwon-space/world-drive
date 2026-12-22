@@ -1,4 +1,5 @@
 #include "WorldDriveGameMode.h"
+#include "DriveRouteMarkerActor.h"
 #include "GeoOrigin.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
@@ -84,6 +85,10 @@ void AWorldDriveGameMode::BeginPlay()
 			FallBackToOffline(Error);
 		}
 	}
+	else
+	{
+		StartDriveRouteOnTestTrack();
+	}
 }
 
 bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
@@ -136,6 +141,13 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 			OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
 		}
 	}
+	// 드라이브 루트: 차를 놓은 자리(원점에서 가장 가까운 도로, 시작 방위)에서 Ocean Avenue 북쪽 끝까지.
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	FTransform RouteStart;
+	if (!FindRoadResetTransform(FVector::ZeroVector, SpawnForward, RouteStart) || !StartDriveRouteOnRoadSurface(RouteStart))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("드라이브 루트를 만들지 못했습니다 (루트 없이 주행)."));
+	}
 	return true;
 }
 
@@ -155,6 +167,12 @@ void AWorldDriveGameMode::SetRoadSurface(ARoadSurfaceActor* InRoadSurface)
 	OffRoadRecovery.Reset();
 	LastAutoRecoveryTime = -1.0e9;
 	LastRecoveryRoadIndex = INDEX_NONE;
+	// 루트는 예전 주행면의 좌표로 만든 것이다. 주행면이 없어졌으면 테스트 트랙 루트로 돌아간다.
+	ClearDriveRoute();
+	if (!IsValid(RoadSurface))
+	{
+		StartDriveRouteOnTestTrack();
+	}
 }
 
 bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const
@@ -243,6 +261,7 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, 
 		bRedirected ? TEXT(", 막다른 끝을 피해 방향·도로를 바꿈") : TEXT(""), bEscalated ? TEXT(", 같은 자리 반복이라 양방향 도로로 바꿈") : TEXT(""), bSupported ? TEXT("") : TEXT(", 바퀴 지지 미확인"));
 	Vehicle->ResetVehicleTo(Target);
 	OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
+	DriveRoute.NotifyRecovered(); // 시계·통과 기록은 그대로, 복귀 횟수만
 	LastRecoveryFrame = GFrameCounter;
 	return true;
 }
@@ -250,12 +269,18 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, 
 void AWorldDriveGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
-	if (!bAutoRecoveryEnabled)
-	{
-		return;
-	}
 	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
 	AWorldDriveVehiclePawn* Vehicle = Pc ? Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) : nullptr;
+	if (bAutoRecoveryEnabled)
+	{
+		UpdateAutoRecovery(Vehicle);
+	}
+	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다.
+	UpdateDriveRoute(Vehicle);
+}
+
+void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
+{
 	if (TrackedVehicle.Get() != Vehicle)
 	{
 		// 차량이 바뀌었으면(재스폰 등) 예전 차의 기억을 쓰지 않는다.
@@ -283,7 +308,141 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("테스트 트랙 아래로 낙하 — 시작 지점으로 복귀"));
 			Vehicle->ResetVehicleTo(It->GetStartTransform());
+			DriveRoute.NotifyRecovered();
 		}
+	}
+}
+
+bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform)
+{
+	ClearDriveRoute();
+	if (!DriveRoute.Build(Path, DestinationName))
+	{
+		return false;
+	}
+	RouteStartTransform = StartTransform;
+	if (!RouteMarkers)
+	{
+		RouteMarkers = GetWorld()->SpawnActor<ADriveRouteMarkerActor>();
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트: 목적지 %s, 결승까지 %.0f m, 체크포인트 %d개"), *DestinationName, DriveRoute.GetFinishS() / 100.0, DriveRoute.GetCheckpointCount());
+	UpdateDriveRoute(nullptr); // 첫 체크포인트 표식
+	return true;
+}
+
+bool AWorldDriveGameMode::StartDriveRouteOnTestTrack()
+{
+	TActorIterator<ATestTrackActor> It(GetWorld());
+	if (!It || It->IsHidden())
+	{
+		return false; // 실제 지도 모드에서는 트랙이 숨겨진 안전 바닥이다
+	}
+	// 시작 위치에서 아래쪽 직선의 끝(+X)까지. 높이는 트랙 바닥.
+	const FTransform Start = It->GetStartTransform();
+	const FTransform TrackTransform = It->GetActorTransform();
+	FVector StartLocal = TrackTransform.InverseTransformPosition(Start.GetLocation());
+	StartLocal.Z = 0.0;
+	FDriveRoutePath Path;
+	Path.Points = { TrackTransform.TransformPosition(StartLocal), TrackTransform.TransformPosition(FVector(It->StraightHalfLength, -It->CurveRadius, 0.0)) };
+	Path.HalfWidthCm = { It->TrackWidth * 0.5f, It->TrackWidth * 0.5f };
+	return BeginDriveRoute(Path, TEXT("테스트 트랙 직선 끝"), Start);
+}
+
+bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTransform)
+{
+	if (!IsValid(RoadSurface))
+	{
+		return false;
+	}
+	TArray<DriveRoutePath::FSourceLine> Lines;
+	FString Name;
+	for (int32 r = 0; r < RoadSurface->GetRoadCount(); ++r)
+	{
+		const FRoadPolyline& Data = RoadSurface->GetRoadData(r);
+		if (!Data.Role.IsEmpty() && Data.Role != TEXT("main"))
+		{
+			continue;
+		}
+		DriveRoutePath::FSourceLine& Line = Lines.AddDefaulted_GetRef();
+		Line.Points = RoadSurface->GetCenterline(r);
+		Line.HalfWidthCm = RoadSurface->GetRoadWidthCm(r) * 0.5f;
+		Line.bOneway = RoadSurface->IsOneway(r);
+		if (Name.IsEmpty())
+		{
+			Name = Data.Name;
+		}
+	}
+	// Cesium 지오레퍼런스의 Unreal 좌표: +X 동쪽, +Y 남쪽 → 북쪽은 -Y. 끝점이 같은 OSM 노드면 좌표가 같으므로 이음 허용 오차는 작게.
+	FDriveRoutePath Path;
+	if (!DriveRoutePath::Chain(Lines, StartTransform.GetLocation(), FVector(0.0, -1.0, 0.0), 200.0, Path))
+	{
+		return false;
+	}
+	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform);
+}
+
+void AWorldDriveGameMode::ClearDriveRoute()
+{
+	DriveRoute.Clear();
+	MarkedCheckpoint = INDEX_NONE;
+	if (IsValid(RouteMarkers))
+	{
+		RouteMarkers->HideMarkers();
+	}
+}
+
+bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
+{
+	if (!DriveRoute.IsValid() || !Vehicle)
+	{
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 다시 시작"));
+	Vehicle->ResetVehicleTo(RouteStartTransform);
+	DriveRoute.Restart();
+	OffRoadRecovery.Reset(); // 예전 위치의 "마지막 도로 위 자세" 로 복귀하지 않게 (복귀 횟수는 유지된다)
+	UpdateDriveRoute(Vehicle);
+	return true;
+}
+
+void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle)
+{
+	if (!DriveRoute.IsValid())
+	{
+		return;
+	}
+	if (Vehicle)
+	{
+		FDriveRouteSample Sample;
+		Sample.Location = Vehicle->GetActorLocation();
+		Sample.Forward = Vehicle->GetActorForwardVector();
+		// 속도는 차체의 실제 속도에서 구한다. 차량 컴포넌트의 속도 값은 물리 결과를 한두 프레임 늦게 받아,
+		// 달리던 차를 시작 자세로 세운 직후(다시 시작)에도 예전 속도가 남아 시계가 바로 시작돼 버린다.
+		Sample.ForwardSpeedKmh = static_cast<float>(FVector::DotProduct(Vehicle->GetVelocity(), Sample.Forward) * 0.036);
+		const EDriveRouteState Before = DriveRoute.GetState();
+		DriveRoute.Update(Sample, GetWorld()->GetTimeSeconds());
+		if (Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
+				DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
+		}
+	}
+	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다.
+	const int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
+	if (Next == MarkedCheckpoint || !IsValid(RouteMarkers))
+	{
+		return;
+	}
+	MarkedCheckpoint = Next;
+	FVector Point, Direction;
+	float HalfWidth = 0.0f;
+	if (Next != INDEX_NONE && DriveRoute.PointAtS(DriveRoute.GetCheckpointS(Next), Point, Direction, HalfWidth))
+	{
+		RouteMarkers->ShowAt(Point, Direction, HalfWidth, Next == DriveRoute.GetCheckpointCount() - 1);
+	}
+	else
+	{
+		RouteMarkers->HideMarkers();
 	}
 }
 

@@ -13,6 +13,7 @@ class UInputMappingContext;
  *
  * 키 배치
  *  W/↑ 액셀 · S/↓ 브레이크(정지 시 후진) · A/← D/→ 조향 · Space 핸드브레이크 · C 카메라 · R 차량 리셋
+ *  Backspace 드라이브 루트 다시 시작 (시작 위치로)
  *  F 휠 주행 방향 D↔R 전환 (휠을 쓸 때만. 휠 버튼 매핑은 Windows 미검증이라 아직 없음)
  */
 UCLASS()
@@ -31,6 +32,7 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> ToggleCamera;
 	UPROPERTY() TObjectPtr<UInputAction> ResetVehicle;
 	UPROPERTY() TObjectPtr<UInputAction> ToggleReverse;
+	UPROPERTY() TObjectPtr<UInputAction> RestartRoute;
 
 	UPROPERTY() TObjectPtr<UInputMappingContext> KeyboardContext;
 };

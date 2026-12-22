@@ -28,6 +28,7 @@ public:
 	FName GetActiveSourceName() const { return ActiveSourceName; }
 
 	UWorldDriveInputActions* GetInputActions() const { return InputActions; }
+	UWorldDriveHUDWidget* GetHUDWidget() const { return HUDWidget; }
 
 	/** 휠 장치를 교체한다(핫플러그 백엔드 교체, 자동화 테스트의 가짜 장치). 기존 장치는 Shutdown. */
 	void ReplaceWheelDevice(TUniquePtr<ISteeringWheelDevice> NewDevice);
@@ -50,6 +51,7 @@ private:
 	void OnToggleCamera();
 	void OnResetVehicle();
 	void OnToggleReverse();
+	void OnRestartRoute();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldDriveInputActions> InputActions;

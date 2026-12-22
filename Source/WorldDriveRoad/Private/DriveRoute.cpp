@@ -1,0 +1,392 @@
+#include "DriveRoute.h"
+
+namespace
+{
+	/** 수평(XY)으로 P 를 선분 A-B 에 투영한 비율 0~1 과 수평 거리. */
+	double ProjectOnSegment2D(const FVector& P, const FVector& A, const FVector& B, double& OutDistance)
+	{
+		const FVector2D A2(A), B2(B), P2(P);
+		const FVector2D AB = B2 - A2;
+		const double LenSq = AB.SizeSquared();
+		const double T = LenSq > UE_DOUBLE_SMALL_NUMBER ? FMath::Clamp(FVector2D::DotProduct(P2 - A2, AB) / LenSq, 0.0, 1.0) : 0.0;
+		OutDistance = FVector2D::Distance(P2, A2 + AB * T);
+		return T;
+	}
+}
+
+bool DriveRoutePath::Chain(const TArray<FSourceLine>& Lines, const FVector& Start, const FVector& Toward, double JoinToleranceCm, FDriveRoutePath& Out)
+{
+	Out = FDriveRoutePath();
+	const FVector Toward2D = Toward.GetSafeNormal2D();
+
+	// 1) 시작 줄: 수평으로 가장 가까운 구간
+	int32 First = INDEX_NONE, FirstSeg = 0;
+	double FirstT = 0.0, Best = TNumericLimits<double>::Max();
+	for (int32 i = 0; i < Lines.Num(); ++i)
+	{
+		const TArray<FVector>& L = Lines[i].Points;
+		for (int32 k = 0; k + 1 < L.Num(); ++k)
+		{
+			double D = 0.0;
+			const double T = ProjectOnSegment2D(Start, L[k], L[k + 1], D);
+			if (D < Best)
+			{
+				Best = D;
+				First = i;
+				FirstSeg = k;
+				FirstT = T;
+			}
+		}
+	}
+	if (First == INDEX_NONE)
+	{
+		return false;
+	}
+
+	TArray<bool> Used;
+	Used.Init(false, Lines.Num());
+	auto Append = [&Out](const FVector& P, float HalfWidth)
+	{
+		// 이음매의 겹친 점은 한 번만
+		if (Out.Points.Num() > 0 && FVector::DistSquared(Out.Points.Last(), P) < 1.0)
+		{
+			Out.HalfWidthCm.Last() = HalfWidth;
+			return;
+		}
+		Out.Points.Add(P);
+		Out.HalfWidthCm.Add(HalfWidth);
+	};
+
+	{
+		const FSourceLine& Line = Lines[First];
+		const TArray<FVector>& L = Line.Points;
+		const FVector SegDir = (L[FirstSeg + 1] - L[FirstSeg]).GetSafeNormal2D();
+		// 일방통행은 그 방향으로만. 양방향은 Toward 쪽으로.
+		const bool bAlongPoints = Line.bOneway || FVector::DotProduct(SegDir, Toward2D) >= 0.0;
+		Append(FMath::Lerp(L[FirstSeg], L[FirstSeg + 1], FirstT), Line.HalfWidthCm);
+		if (bAlongPoints)
+		{
+			for (int32 k = FirstSeg + 1; k < L.Num(); ++k) { Append(L[k], Line.HalfWidthCm); }
+		}
+		else
+		{
+			for (int32 k = FirstSeg; k >= 0; --k) { Append(L[k], Line.HalfWidthCm); }
+		}
+		Used[First] = true;
+	}
+
+	// 2) 끝점이 이어지는 줄을 계속 붙인다
+	while (Out.Points.Num() >= 2)
+	{
+		const FVector End = Out.Points.Last();
+		const FVector EndDir = (End - Out.Points[Out.Points.Num() - 2]).GetSafeNormal2D();
+		int32 Next = INDEX_NONE;
+		bool bNextReversed = false;
+		double BestStraight = -2.0;
+		for (int32 i = 0; i < Lines.Num(); ++i)
+		{
+			const TArray<FVector>& L = Lines[i].Points;
+			if (Used[i] || L.Num() < 2)
+			{
+				continue;
+			}
+			for (const bool bReversed : { false, true })
+			{
+				if (bReversed && Lines[i].bOneway)
+				{
+					continue;
+				}
+				const FVector& Near = bReversed ? L.Last() : L[0];
+				const FVector& Far = bReversed ? L[0] : L.Last();
+				if (FVector::Dist(Near, End) > JoinToleranceCm || FVector::DotProduct(Far - Near, Toward2D) <= 0.0)
+				{
+					continue;
+				}
+				const FVector Dir = ((bReversed ? L[L.Num() - 2] : L[1]) - Near).GetSafeNormal2D();
+				const double Straight = FVector::DotProduct(Dir, EndDir);
+				if (Straight > BestStraight)
+				{
+					BestStraight = Straight;
+					Next = i;
+					bNextReversed = bReversed;
+				}
+			}
+		}
+		if (Next == INDEX_NONE)
+		{
+			break;
+		}
+		const FSourceLine& Line = Lines[Next];
+		const int32 Num = Line.Points.Num();
+		for (int32 k = 0; k < Num; ++k)
+		{
+			Append(Line.Points[bNextReversed ? Num - 1 - k : k], Line.HalfWidthCm);
+		}
+		Used[Next] = true;
+	}
+	return Out.Points.Num() >= 2;
+}
+
+bool FDriveRoute::Build(const FDriveRoutePath& Path, const FString& InDestinationName)
+{
+	Clear();
+	if (Path.Points.Num() < 2 || Path.HalfWidthCm.Num() != Path.Points.Num() || Config.CheckpointCount < 1)
+	{
+		return false;
+	}
+	TArray<double> Cum;
+	Cum.Add(0.0);
+	for (int32 i = 0; i + 1 < Path.Points.Num(); ++i)
+	{
+		Cum.Add(Cum.Last() + FVector::Dist(Path.Points[i], Path.Points[i + 1]));
+	}
+	const double FinishS = Cum.Last() - Config.FinishInsetCm;
+	if (FinishS < Config.CheckpointCount * 500.0)
+	{
+		return false;
+	}
+	Points = Path.Points;
+	HalfWidths = Path.HalfWidthCm;
+	Cumulative = MoveTemp(Cum);
+	for (int32 k = 1; k <= Config.CheckpointCount; ++k)
+	{
+		CheckpointS.Add(FinishS * k / Config.CheckpointCount);
+	}
+	DestinationName = InDestinationName;
+	return true;
+}
+
+void FDriveRoute::Clear()
+{
+	const FDriveRouteConfig Saved = Config;
+	*this = FDriveRoute();
+	Config = Saved;
+}
+
+void FDriveRoute::Restart()
+{
+	State = EDriveRouteState::Waiting;
+	PassedCount = 0;
+	ProgressS = 0.0;
+	LateralCm = 0.0;
+	bHasProgress = false;
+	bReprojectAll = true;
+	ClockStart = ClockStop = ClockStartS = 0.0;
+	LastPassTime = -1.0e9;
+	WrongWaySince = -1.0;
+	bWrongWay = false;
+	RecoveryCount = 0;
+}
+
+void FDriveRoute::NotifyRecovered()
+{
+	bReprojectAll = true;
+	if (State == EDriveRouteState::Driving)
+	{
+		++RecoveryCount;
+	}
+}
+
+bool FDriveRoute::Project(const FVector& Location, double MinS, double MaxS, double& OutS, double& OutLateralCm) const
+{
+	if (!IsValid())
+	{
+		return false;
+	}
+	double Best = TNumericLimits<double>::Max();
+	for (int32 i = 0; i + 1 < Points.Num(); ++i)
+	{
+		const double Len = Cumulative[i + 1] - Cumulative[i];
+		if (Cumulative[i + 1] < MinS || Cumulative[i] > MaxS || Len <= UE_DOUBLE_SMALL_NUMBER)
+		{
+			continue;
+		}
+		// 창 밖으로 나가는 부분은 잘라 낸다
+		const double T0 = FMath::Clamp((MinS - Cumulative[i]) / Len, 0.0, 1.0);
+		const double T1 = FMath::Clamp((MaxS - Cumulative[i]) / Len, 0.0, 1.0);
+		double Distance = 0.0;
+		const double T = ProjectOnSegment2D(Location, FMath::Lerp(Points[i], Points[i + 1], T0), FMath::Lerp(Points[i], Points[i + 1], T1), Distance);
+		if (Distance < Best)
+		{
+			Best = Distance;
+			OutS = Cumulative[i] + Len * FMath::Lerp(T0, T1, T);
+			OutLateralCm = Distance;
+		}
+	}
+	return Best < TNumericLimits<double>::Max();
+}
+
+bool FDriveRoute::PointAtS(double S, FVector& OutPoint, FVector& OutDirection, float& OutHalfWidthCm) const
+{
+	if (!IsValid())
+	{
+		return false;
+	}
+	S = FMath::Clamp(S, 0.0, Cumulative.Last());
+	int32 i = 0;
+	while (i + 2 < Points.Num() && Cumulative[i + 1] < S)
+	{
+		++i;
+	}
+	const double Len = Cumulative[i + 1] - Cumulative[i];
+	OutPoint = FMath::Lerp(Points[i], Points[i + 1], Len > UE_DOUBLE_SMALL_NUMBER ? (S - Cumulative[i]) / Len : 0.0);
+	OutDirection = (Points[i + 1] - Points[i]).GetSafeNormal2D();
+	OutHalfWidthCm = HalfWidths[i];
+	return true;
+}
+
+void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
+{
+	if (!IsValid())
+	{
+		return;
+	}
+	// 진행거리: 직전 값 주변 창에만 투영한다 (나란한 구간·되돌아오는 선형에서 엉뚱한 곳으로 튀지 않게).
+	// 처음, 복귀 직후, 한 틱에 너무 멀리 움직인 경우(순간이동)는 루트 전체.
+	const bool bJumped = bHasProgress && FVector::Dist(Sample.Location, LastLocation) > Config.TeleportJumpCm;
+	const bool bAll = bReprojectAll || !bHasProgress || bJumped;
+	const double MinS = bAll ? 0.0 : ProgressS - Config.ProjectionWindowCm;
+	const double MaxS = bAll ? Cumulative.Last() : ProgressS + Config.ProjectionWindowCm;
+	Project(Sample.Location, MinS, MaxS, ProgressS, LateralCm);
+	bHasProgress = true;
+	bReprojectAll = false;
+	LastLocation = Sample.Location;
+
+	if (State == EDriveRouteState::Waiting && FMath::Abs(Sample.ForwardSpeedKmh) > Config.StartSpeedKmh)
+	{
+		State = EDriveRouteState::Driving;
+		ClockStart = WorldSeconds;
+		ClockStartS = ProgressS;
+	}
+	if (State != EDriveRouteState::Driving)
+	{
+		WrongWaySince = -1.0;
+		bWrongWay = false;
+		return;
+	}
+
+	// 통과: 진행거리가 체크포인트를 넘었고 도로 폭 안. 한 번 통과한 것은 취소되지 않는다.
+	FVector At, Direction;
+	float HalfWidth = 0.0f;
+	PointAtS(ProgressS, At, Direction, HalfWidth);
+	if (LateralCm <= HalfWidth + Config.LateralMarginCm)
+	{
+		while (PassedCount < CheckpointS.Num() && ProgressS >= CheckpointS[PassedCount])
+		{
+			++PassedCount;
+			LastPassTime = WorldSeconds;
+		}
+	}
+	if (PassedCount >= CheckpointS.Num())
+	{
+		State = EDriveRouteState::Arrived;
+		ClockStop = WorldSeconds;
+		WrongWaySince = -1.0;
+		bWrongWay = false;
+		return;
+	}
+
+	// 반대 방향: 루트 진행 방향 성분이 -WrongWaySpeedKmh 이하인 상태가 WrongWaySeconds 이어질 때
+	const float AlongKmh = Sample.ForwardSpeedKmh * static_cast<float>(FVector::DotProduct(Sample.Forward.GetSafeNormal2D(), Direction));
+	if (AlongKmh <= -Config.WrongWaySpeedKmh)
+	{
+		if (WrongWaySince < 0.0)
+		{
+			WrongWaySince = WorldSeconds;
+		}
+		bWrongWay = WorldSeconds - WrongWaySince >= Config.WrongWaySeconds;
+	}
+	else
+	{
+		WrongWaySince = -1.0;
+		bWrongWay = false;
+	}
+}
+
+double FDriveRoute::GetRemainingCm() const
+{
+	if (!IsValid() || State == EDriveRouteState::Arrived)
+	{
+		return 0.0;
+	}
+	return FMath::Max(0.0, GetFinishS() - ProgressS);
+}
+
+double FDriveRoute::GetElapsedSeconds(double WorldSeconds) const
+{
+	switch (State)
+	{
+	case EDriveRouteState::Driving: return FMath::Max(0.0, WorldSeconds - ClockStart);
+	case EDriveRouteState::Arrived: return ClockStop - ClockStart;
+	default: return 0.0;
+	}
+}
+
+float FDriveRoute::GetAverageSpeedKmh() const
+{
+	const double Seconds = ClockStop - ClockStart;
+	if (State != EDriveRouteState::Arrived || Seconds <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return 0.0f;
+	}
+	return static_cast<float>(FMath::Max(0.0, GetFinishS() - ClockStartS) / 100.0 / Seconds * 3.6);
+}
+
+bool FDriveRoute::IsPassedNoticeActive(double WorldSeconds) const
+{
+	return State == EDriveRouteState::Driving && PassedCount > 0 && WorldSeconds - LastPassTime < Config.PassedNoticeSeconds;
+}
+
+FString DriveRouteText::FormatDistance(double Meters)
+{
+	Meters = FMath::Max(0.0, Meters);
+	const int32 Tens = FMath::RoundToInt32(Meters / 10.0) * 10;
+	if (Tens < 1000)
+	{
+		return FString::Printf(TEXT("%d m"), Tens);
+	}
+	const int32 Tenths = FMath::RoundToInt32(Meters / 100.0);
+	return FString::Printf(TEXT("%d.%d km"), Tenths / 10, Tenths % 10);
+}
+
+FString DriveRouteText::FormatClock(double Seconds)
+{
+	const int32 Total = FMath::FloorToInt32(FMath::Max(0.0, Seconds));
+	return FString::Printf(TEXT("%02d:%02d"), Total / 60, Total % 60);
+}
+
+FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double WorldSeconds)
+{
+	FDriveRouteHudText Out;
+	if (!Route.IsValid())
+	{
+		return Out;
+	}
+	const FString Remaining = FormatDistance(Route.GetRemainingCm() / 100.0);
+	switch (Route.GetState())
+	{
+	case EDriveRouteState::Waiting:
+		Out.Line = FString::Printf(TEXT("목적지: %s · %s — 출발하면 시간이 시작됩니다"), *Route.GetDestinationName(), *Remaining);
+		break;
+	case EDriveRouteState::Driving:
+		Out.Line = FString::Printf(TEXT("목적지 %s · 남은 거리 %s · 체크포인트 %d/%d · %s"), *Route.GetDestinationName(), *Remaining,
+			Route.GetPassedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
+		if (Route.IsWrongWay())
+		{
+			Out.Notice = TEXT("목적지는 반대 방향입니다");
+		}
+		else if (Route.IsPassedNoticeActive(WorldSeconds))
+		{
+			Out.Notice = FString::Printf(TEXT("체크포인트 %d/%d 통과"), Route.GetPassedCount(), Route.GetCheckpointCount());
+		}
+		break;
+	case EDriveRouteState::Arrived:
+		Out.ArrivalLines.Add(TEXT("도착"));
+		Out.ArrivalLines.Add(Route.GetDestinationName());
+		Out.ArrivalLines.Add(FString::Printf(TEXT("걸린 시간 %s"), *FormatClock(Route.GetElapsedSeconds(WorldSeconds))));
+		Out.ArrivalLines.Add(FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::RoundToInt32(Route.GetAverageSpeedKmh()), Route.GetRecoveryCount()));
+		Out.ArrivalLines.Add(TEXT("다시 시작: Backspace"));
+		break;
+	}
+	return Out;
+}

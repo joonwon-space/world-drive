@@ -113,6 +113,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->ToggleCamera, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleCamera);
 	Eic->BindAction(InputActions->ResetVehicle, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnResetVehicle);
 	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
+	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
 }
 
 void AWorldDrivePlayerController::PlayerTick(float DeltaTime)
@@ -154,6 +155,10 @@ void AWorldDrivePlayerController::UpdateHUD()
 	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
 	{
 		Data.DataAttribution = Gm->GetDataAttribution();
+		FDriveRouteHudText Route = DriveRouteText::Describe(Gm->GetDriveRoute(), GetWorld()->GetTimeSeconds());
+		Data.RouteLine = MoveTemp(Route.Line);
+		Data.RouteNotice = MoveTemp(Route.Notice);
+		Data.RouteArrivalLines = MoveTemp(Route.ArrivalLines);
 	}
 	if (const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
@@ -185,6 +190,16 @@ void AWorldDrivePlayerController::OnToggleReverse()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleReverse"));
 	ToggleWheelDirection();
+}
+
+void AWorldDrivePlayerController::OnRestartRoute()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_RestartRoute"));
+	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (!Gm || !Gm->RestartDriveRoute(Cast<AWorldDriveVehiclePawn>(GetPawn())))
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("다시 시작 무시: 드라이브 루트가 없습니다"));
+	}
 }
 
 void AWorldDrivePlayerController::OnToggleCamera()

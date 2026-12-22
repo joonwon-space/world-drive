@@ -149,14 +149,59 @@ void UWorldDriveHUDWidget::BuildTree()
 	AttrSlot->SetPosition(FVector2D(-24.0f, 24.0f));
 	AttrSlot->SetAutoSize(true);
 
-	// 화면 중앙 위: 오류 경고 (차량 에셋 없음 등)
+	// 위 가운데: 드라이브 루트 한 줄 → 안내 → 오류 경고 (차량 에셋 없음 등). 한 상자에 쌓아 서로 겹치지 않게 하고,
+	// 왼쪽 위 두 줄(입력·조작 안내)과 오른쪽 위 출처 표시보다 아래에서 시작한다.
+	UVerticalBox* TopCenter = WidgetTree->ConstructWidget<UVerticalBox>();
+	RouteText = MakeText(WidgetTree, 16);
+	RouteNoticeText = MakeText(WidgetTree, 20, FLinearColor(1.0f, 0.8f, 0.2f));
 	WarningText = MakeText(WidgetTree, 18, FLinearColor(1.0f, 0.35f, 0.3f));
-	UCanvasPanelSlot* WarnSlot = Root->AddChildToCanvas(WarningText);
-	WarnSlot->SetAnchors(FAnchors(0.5f, 0.0f));
-	WarnSlot->SetAlignment(FVector2D(0.5f, 0.0f));
-	WarnSlot->SetPosition(FVector2D(0.0f, 80.0f));
-	WarnSlot->SetAutoSize(true);
+	for (UTextBlock* Text : { RouteText.Get(), RouteNoticeText.Get(), WarningText.Get() })
+	{
+		Text->SetJustification(ETextJustify::Center);
+		UVerticalBoxSlot* TextSlot = TopCenter->AddChildToVerticalBox(Text);
+		TextSlot->SetHorizontalAlignment(HAlign_Center);
+		TextSlot->SetPadding(FMargin(0, 2));
+	}
+	UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopCenter);
+	TopSlot->SetAnchors(FAnchors(0.5f, 0.0f));
+	TopSlot->SetAlignment(FVector2D(0.5f, 0.0f));
+	TopSlot->SetPosition(FVector2D(0.0f, 72.0f));
+	TopSlot->SetAutoSize(true);
+
+	// 화면 가운데: 도착 화면 (도착했을 때만 보인다)
+	UVerticalBox* Arrival = WidgetTree->ConstructWidget<UVerticalBox>();
+	ArrivalTitleText = MakeText(WidgetTree, 44, FLinearColor(0.3f, 1.0f, 0.45f));
+	ArrivalBodyText = MakeText(WidgetTree, 20);
+	for (UTextBlock* Text : { ArrivalTitleText.Get(), ArrivalBodyText.Get() })
+	{
+		Text->SetJustification(ETextJustify::Center);
+		Arrival->AddChildToVerticalBox(Text)->SetHorizontalAlignment(HAlign_Center);
+	}
+	UCanvasPanelSlot* ArrivalSlot = Root->AddChildToCanvas(Arrival);
+	ArrivalSlot->SetAnchors(FAnchors(0.5f, 0.4f));
+	ArrivalSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+	ArrivalSlot->SetAutoSize(true);
+	Arrival->SetVisibility(ESlateVisibility::Collapsed);
+	ArrivalPanel = Arrival;
 }
+
+void UWorldDriveHUDWidget::SplitArrivalLines(const TArray<FString>& Lines, FString& OutTitle, FString& OutBody)
+{
+	OutTitle = Lines.Num() > 0 ? Lines[0] : FString();
+	OutBody.Reset();
+	for (int32 i = 1; i < Lines.Num(); ++i)
+	{
+		OutBody += (i > 1 ? TEXT("\n") : TEXT("")) + Lines[i];
+	}
+}
+
+FString UWorldDriveHUDWidget::GetRouteText() const { return RouteText ? RouteText->GetText().ToString() : FString(); }
+FString UWorldDriveHUDWidget::GetRouteNoticeText() const { return RouteNoticeText ? RouteNoticeText->GetText().ToString() : FString(); }
+FString UWorldDriveHUDWidget::GetArrivalText() const
+{
+	return ArrivalTitleText ? ArrivalTitleText->GetText().ToString() + TEXT("\n") + ArrivalBodyText->GetText().ToString() : FString();
+}
+bool UWorldDriveHUDWidget::IsArrivalPanelVisible() const { return ArrivalPanel && ArrivalPanel->GetVisibility() != ESlateVisibility::Collapsed; }
 
 void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 {
@@ -181,6 +226,14 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 		In.bHandbrake ? TEXT("   [핸드브레이크]") : TEXT(""), *FormatControlsHint(In.Direction))));
 
 	AttributionText->SetText(FText::FromString(Data.DataAttribution));
+
+	RouteText->SetText(FText::FromString(Data.RouteLine));
+	RouteNoticeText->SetText(FText::FromString(Data.RouteNotice));
+	FString ArrivalTitle, ArrivalBody;
+	SplitArrivalLines(Data.RouteArrivalLines, ArrivalTitle, ArrivalBody);
+	ArrivalTitleText->SetText(FText::FromString(ArrivalTitle));
+	ArrivalBodyText->SetText(FText::FromString(ArrivalBody));
+	ArrivalPanel->SetVisibility(Data.RouteArrivalLines.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 
 	WarningText->SetText(Data.bVehicleReady
 		? FText::GetEmpty()
