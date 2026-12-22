@@ -18,6 +18,12 @@ namespace
 	const TCHAR* SportsCarBodyPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar");
 	const TCHAR* SportsCarGlassPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Glass.SM_SportsCar_Glass");
 	const TCHAR* SportsCarWheelPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel");
+	/** 액셀을 끝까지 밟은 채 이만큼 지나면 킥다운 의도로 본다 (초) */
+	const float KickdownHoldSeconds = 0.7f;
+	/** 정지 상태가 이만큼 이어져야 1단으로 돌린다 (초) */
+	const float StandstillHoldSeconds = 0.15f;
+	/** 이 속도(약 5 km/h) 아래의 전진 상태에서는 1단으로 돌아간다 */
+	const float StandstillSpeedCmS = 140.0f;
 	/** 주행 방향(D/R) 전환을 허용하는 최대 속도: 1 km/h */
 	const float DirectionChangeMaxSpeedCmS = 100000.0f / 3600.0f;
 	const FName WheelBoneNames[4] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
@@ -125,7 +131,9 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	Torque->AddKey(6000.0f, 0.95f);
 	Torque->AddKey(7000.0f, 0.7f);
 
-	ChaosMovement->TransmissionSetup.bUseAutomaticGears = true;
+	// Chaos 자동변속은 업시프트 rpm 이 하나뿐(스로틀 무관)이라 정속에서도 낮은 단에 머문다.
+	// 그래서 Chaos 는 수동 변속으로 두고 전진 단수는 UpdateAutoShift(ShiftScheduler)가 정한다.
+	ChaosMovement->TransmissionSetup.bUseAutomaticGears = false;
 	ChaosMovement->TransmissionSetup.bUseAutoReverse = true;
 	ChaosMovement->TransmissionSetup.FinalRatio = 2.81f;
 	ChaosMovement->TransmissionSetup.ChangeUpRPM = 6000.0f;
@@ -134,6 +142,11 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	ChaosMovement->TransmissionSetup.TransmissionEfficiency = 0.9f;
 	ChaosMovement->TransmissionSetup.ForwardGearRatios = { 4.25f, 2.52f, 1.66f, 1.22f, 1.0f };
 	ChaosMovement->TransmissionSetup.ReverseGearRatios = { 4.04f };
+
+	ShiftConfig.ForwardRatios = ChaosMovement->TransmissionSetup.ForwardGearRatios;
+	ShiftConfig.FinalRatio = ChaosMovement->TransmissionSetup.FinalRatio;
+	ShiftConfig.WheelRadiusCm = GetDefault<UWorldDriveWheelRear>()->WheelRadius;
+	ShiftConfig.UpshiftRpmFull = ChaosMovement->TransmissionSetup.ChangeUpRPM; // 끝까지 밟으면 기존과 같은 6000 rpm
 
 	ChaosMovement->SteeringSetup.SteeringType = ESteeringType::Ackermann;
 	ChaosMovement->SteeringSetup.AngleRatio = 0.7f;
@@ -158,6 +171,8 @@ void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
 	// 공중에 떴을 때만 회전 감쇠 (템플릿과 동일한 안정화)
 	// (IsMovingOnGround() 는 Chaos 차량에서 항상 false 를 반환해 휠 접촉 상태로 판단한다)
 	GetMesh()->SetAngularDamping(IsAnyWheelInContact() ? 0.0f : 3.0f);
+
+	UpdateAutoShift(DeltaSeconds);
 
 	// 추적 카메라 요(yaw)를 천천히 정면으로
 	FRotator ArmRot = ChaseSpringArm->GetRelativeRotation();
@@ -204,6 +219,104 @@ void AWorldDriveVehiclePawn::ApplyControlInput(const FVehicleControlInput& Input
 	ChaosMovement->SetThrottleInput(Throttle);
 	ChaosMovement->SetBrakeInput(LastAppliedInput.Brake);
 	ChaosMovement->SetHandbrakeInput(LastAppliedInput.bHandbrake);
+}
+
+void AWorldDriveVehiclePawn::SetAutoShiftEnabled(bool bEnabled)
+{
+	bAutoShift = bEnabled;
+	ResetShiftState();
+}
+
+void AWorldDriveVehiclePawn::ResetShiftState()
+{
+	bShiftInFlight = false;
+	SmoothedThrottle = 0.0f;
+	HighThrottleSeconds = 0.0f;
+	StandstillSeconds = 0.0f;
+	LastStableForwardGear = 0;
+	LastShiftCompleteWorldTime = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+}
+
+void AWorldDriveVehiclePawn::UpdateAutoShift(float DeltaSeconds)
+{
+	if (!ChaosMovement)
+	{
+		return;
+	}
+	// 키보드는 0/1 로만 들어오므로 짧은 탭에 변속이 끌려가지 않게 걸러서 쓴다 (약 0.7초 시정수).
+	// 깊게 밟은 상태가 잠깐 이어지면(킥다운 의도) 거르지 않은 값을 쓴다 — 반응이 늦지 않게.
+	const float Dt = FMath::Max(DeltaSeconds, 0.0f);
+	const float RawThrottle = LastAppliedInput.Throttle;
+	SmoothedThrottle = FMath::FInterpTo(SmoothedThrottle, RawThrottle, Dt, 1.5f);
+	HighThrottleSeconds = RawThrottle >= ShiftConfig.FullThrottle ? HighThrottleSeconds + Dt : 0.0f;
+	const float ShiftThrottle = HighThrottleSeconds >= KickdownHoldSeconds ? FMath::Max(SmoothedThrottle, RawThrottle) : SmoothedThrottle;
+
+	const int32 Target = ChaosMovement->GetTargetGear();
+	const int32 Current = ChaosMovement->GetCurrentGear(); // 물리 스레드 출력(조금 늦다). 변속 중에는 0.
+	if (Target != Current)
+	{
+		bShiftInFlight = true; // 변속이 끝날 때까지 새 판단을 하지 않는다 (목표를 다시 보내면 변속 시간이 처음부터 다시 간다)
+		return;
+	}
+	const double Now = GetWorld()->GetTimeSeconds();
+	if (bShiftInFlight)
+	{
+		bShiftInFlight = false;
+		LastShiftCompleteWorldTime = Now;
+	}
+	if (Current >= 1 && Current != LastStableForwardGear)
+	{
+		if (LastStableForwardGear >= 1)
+		{
+			++ForwardShiftCount;
+		}
+		LastStableForwardGear = Current;
+	}
+	// 전진 단이 아닐 때(중립·후진)와 방향 전환 대기 중에는 손대지 않는다: 그쪽은 Arcade(Chaos)·휠 D/R 로직이 맡는다.
+	if (!bAutoShift || bDirectionChangePending || Current < 1)
+	{
+		if (Current < 1) { LastStableForwardGear = 0; }
+		return;
+	}
+
+	// 구동 바퀴(뒤)가 떠 있거나 미끄러지는 동안에는 어떤 변속도 하지 않는다
+	// (Chaos 자동변속이 하던 보호. 직접 지정은 그것을 건너뛴다. 공중에서 1단으로 떨어뜨리지 않는다).
+	const int32 NumWheels = ChaosMovement->GetNumWheels();
+	for (int32 i = 2; i < NumWheels; ++i)
+	{
+		const FWheelStatus& Wheel = ChaosMovement->GetWheelState(i);
+		if (!Wheel.bInContact || Wheel.bIsSlipping)
+		{
+			StandstillSeconds = 0.0f;
+			return;
+		}
+	}
+	const float Speed = ChaosMovement->GetForwardSpeed(); // 부호 있는 종방향 속도
+	// 전진 단인데 뒤로 움직이는 중(스핀·밀림)이면 판단을 미룬다: 그 속도로 1단을 넣으면 과회전 보호를 건너뛴다.
+	if (Speed < -StandstillSpeedCmS)
+	{
+		StandstillSeconds = 0.0f;
+		return;
+	}
+	// 거의 멈췄으면 바로 1단: 급제동 뒤 높은 단으로 출발하지 않게 (한 단씩 내려오기를 기다리지 않는다).
+	if (FMath::Abs(Speed) < StandstillSpeedCmS)
+	{
+		// 접지 상태는 물리 스레드 출력이라 한두 프레임 늦다 (순간이동·착지 직후). 잠깐 이어진 뒤에만 1단을 넣는다.
+		StandstillSeconds += Dt;
+		if (Current != 1 && StandstillSeconds >= StandstillHoldSeconds)
+		{
+			ChaosMovement->SetTargetGear(1, true);
+		}
+		return;
+	}
+	StandstillSeconds = 0.0f;
+	const int32 Desired = ShiftScheduler::ChooseForwardGear(ShiftConfig, Current, Speed, ShiftThrottle,
+		static_cast<float>(Now - LastShiftCompleteWorldTime));
+	if (Desired != Current)
+	{
+		ChaosMovement->SetTargetGear(Desired, false);
+		bShiftInFlight = true;
+	}
 }
 
 float AWorldDriveVehiclePawn::GetForwardSpeedKmh() const
@@ -263,6 +376,12 @@ void AWorldDriveVehiclePawn::ResetVehicleTo(const FTransform& Target)
 	SetActorTransform(FTransform(Rotation, Target.GetLocation()), false, nullptr, ETeleportType::TeleportPhysics);
 	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	// 세워 놓았으니 전진 중이었다면 1단에서 다시 시작한다 (후진·중립 선택은 그대로 둔다)
+	if (ChaosMovement && ChaosMovement->GetTargetGear() > 1)
+	{
+		ChaosMovement->SetTargetGear(1, true);
+	}
+	ResetShiftState();
 }
 
 void AWorldDriveVehiclePawn::ResetVehicle()
@@ -273,4 +392,10 @@ void AWorldDriveVehiclePawn::ResetVehicle()
 	SetActorTransform(FTransform(Rotation, Location), false, nullptr, ETeleportType::TeleportPhysics);
 	GetMesh()->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	GetMesh()->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+	// 세워 놓았으니 전진 중이었다면 1단에서 다시 시작한다 (후진·중립 선택은 그대로 둔다)
+	if (ChaosMovement && ChaosMovement->GetTargetGear() > 1)
+	{
+		ChaosMovement->SetTargetGear(1, true);
+	}
+	ResetShiftState();
 }

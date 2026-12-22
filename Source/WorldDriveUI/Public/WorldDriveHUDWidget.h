@@ -43,6 +43,9 @@ public:
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
 	static FString FormatGear(int32 Gear);
 
+	/** 왼쪽 위 조작 안내 한 줄. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
+	static FString FormatControlsHint(EVehicleDriveDirection Direction);
+
 	/** 주행 방향 선택 표시. Arcade(키보드)는 빈 문자열, 휠은 "선택 D" / "선택 R", 전환 대기 중이면 뒤에 안내를 붙인다. */
 	static FString FormatDirection(EVehicleDriveDirection Direction, bool bPending);
 

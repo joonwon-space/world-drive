@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "WheeledVehiclePawn.h"
 #include "VehicleInputSource.h"
+#include "ShiftScheduler.h"
 #include "WorldDriveVehiclePawn.generated.h"
 
 class UCameraComponent;
@@ -22,6 +23,8 @@ enum class EWorldDriveCameraMode : uint8
  * - 메시: 엔진 Vehicle 템플릿의 SportsCar (Scripts/import-engine-vehicle.* 로 복사)
  * - 제어: IVehicleControllable::ApplyControlInput 만 사용. 입력 장치를 모른다.
  * - Clutch 값은 받지만 현재 자동변속이라 물리에 반영하지 않는다(Phase 4 수동변속에서 사용).
+ * - 변속: Chaos 는 수동 변속 모드로 두고, 전진 단수는 스로틀 연동 스케줄러(ShiftScheduler)가 정한다.
+ *   후진·중립·방향 전환은 기존 로직(Arcade 는 Chaos, 휠은 D/R)이 그대로 맡는다.
  */
 UCLASS()
 class WORLDDRIVEVEHICLE_API AWorldDriveVehiclePawn : public AWheeledVehiclePawn, public IVehicleControllable
@@ -43,6 +46,13 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	bool IsDirectionChangePending() const { return bDirectionChangePending; }
+
+	/** 전진 단수 자동 선택을 켜고 끈다. 끄면 누군가 정한 단(중립 포함)을 그대로 둔다 — 측정·수동 변속용. */
+	void SetAutoShiftEnabled(bool bEnabled);
+	bool IsAutoShiftEnabled() const { return bAutoShift; }
+	const FShiftSchedulerConfig& GetShiftConfig() const { return ShiftConfig; }
+	/** 전진 단수가 바뀐(변속이 완료된) 누적 횟수. 변속 헌팅 검사용. */
+	int32 GetForwardShiftCount() const { return ForwardShiftCount; }
 
 	/** 차량 진행 방향 속도 (km/h, 후진은 음수). */
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
@@ -110,6 +120,19 @@ private:
 
 	EWorldDriveCameraMode CameraMode = EWorldDriveCameraMode::Chase;
 
+	void UpdateAutoShift(float DeltaSeconds);
+	void ResetShiftState();
+
 	FVehicleControlInput LastAppliedInput;
 	bool bDirectionChangePending = false;
+
+	FShiftSchedulerConfig ShiftConfig;
+	bool bAutoShift = true;
+	bool bShiftInFlight = false;
+	float SmoothedThrottle = 0.0f;
+	float HighThrottleSeconds = 0.0f;
+	float StandstillSeconds = 0.0f;
+	double LastShiftCompleteWorldTime = -1000.0;
+	int32 LastStableForwardGear = 0;
+	int32 ForwardShiftCount = 0;
 };

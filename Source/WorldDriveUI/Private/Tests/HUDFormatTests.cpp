@@ -24,6 +24,10 @@ bool FWorldDriveHUDDirectionFormatTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("D"), UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection::Forward, false), FString(TEXT("선택 D")));
 	TestEqual(TEXT("R"), UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection::Reverse, false), FString(TEXT("선택 R")));
 	TestTrue(TEXT("대기 중 안내"), UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection::Reverse, true).StartsWith(TEXT("선택 R (")));
+	TestTrue(TEXT("키보드 안내에 S 후진"), UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection::Arcade).Contains(TEXT("정지 시 후진")));
+	TestFalse(TEXT("키보드 안내에 F 없음"), UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection::Arcade).Contains(TEXT("F 주행 방향")));
+	TestTrue(TEXT("휠 안내에 F 키 (D)"), UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection::Forward).Contains(TEXT("F 주행 방향")));
+	TestTrue(TEXT("휠 안내에 F 키 (R)"), UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection::Reverse).Contains(TEXT("F 주행 방향")));
 	return true;
 }
 
