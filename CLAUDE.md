@@ -93,6 +93,7 @@ UE 5.8 C++ 기반 실제 도시(LA 산타모니카부터) 오픈월드 드라이
 ./Scripts/mac-test.sh    # TestTrack 맵 -game -nullrhi 로 WorldDrive.* 실행 (실제 주행 테스트 포함)
 ./Scripts/mac-package-check.sh # (패키징·스테이징 설정을 바꿨을 때) 전용 사본에서 Mac 패키지를 만들어 비밀 파일 없음·도로 데이터·패키지 게임 테스트 확인. 약 5분, 처음은 20분 이상
 ./Scripts/mac-audio-probe.sh # (소리·일시정지를 바꿨을 때) 음소거로 재생 경로 확인
+./Scripts/mac-play.sh    # 사람이 직접 운전 (창 모드, 로그는 Saved/PlayLogs/). --tune 이름=값 으로 차량 값을 이번 실행에만 바꾼다. 안내서 docs/FIRST_DRIVE.md
 ./Scripts/mac-capture.sh # 렌더링 스크린샷 → Saved/Screenshots/WorldDrive/<시각>-<PID>-offline/ (화면 변경 시 눈으로 확인)
 WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D Tiles) 스크린샷. Google 루트 요청 1회 소모 — PO 승인 뒤, 필요할 때만
 ```
@@ -104,6 +105,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.
+- 차량 설정 항목이나 기본값을 바꾸면 `python3 Scripts/Dev/check_first_drive_doc.py` 로 안내서(`docs/FIRST_DRIVE.md`)의 대응표를 대조한다.
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
 - `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 이 체크아웃의 실행 파일을 쓰므로 코드를 바꿨으면 `mac-build.sh` 를 먼저 돌린다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.
