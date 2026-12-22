@@ -10,6 +10,7 @@ class UCameraComponent;
 class USpringArmComponent;
 class UChaosWheeledVehicleMovementComponent;
 class UStaticMeshComponent;
+class UWorldDriveVehicleAudioComponent;
 
 UENUM(BlueprintType)
 enum class EWorldDriveCameraMode : uint8
@@ -88,6 +89,9 @@ public:
 
 	UChaosWheeledVehicleMovementComponent* GetChaosMovement() const { return ChaosMovement; }
 
+	/** 차량 소리(절차 합성). 오디오 장치가 없으면 소리 없이 파라미터만 갱신한다. */
+	UWorldDriveVehicleAudioComponent* GetVehicleAudio() const { return VehicleAudio; }
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
@@ -115,12 +119,16 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Camera")
 	TObjectPtr<UCameraComponent> DriverCamera;
 
+	UPROPERTY(VisibleAnywhere, Category = "Audio")
+	TObjectPtr<UWorldDriveVehicleAudioComponent> VehicleAudio;
+
 	UPROPERTY(Transient)
 	TObjectPtr<UChaosWheeledVehicleMovementComponent> ChaosMovement;
 
 	EWorldDriveCameraMode CameraMode = EWorldDriveCameraMode::Chase;
 
 	void UpdateAutoShift(float DeltaSeconds);
+	void UpdateVehicleAudio();
 	void ResetShiftState();
 
 	FVehicleControlInput LastAppliedInput;
