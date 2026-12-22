@@ -52,7 +52,7 @@ Mac (코드)  ──push──►  GitHub joonwon-space/world-drive (main + LFS)
 Scripts\win-first-run.bat
 ```
 
-환경 기록 → LFS 맵 확인 → 차량 에셋 → 에디터 빌드 → 자동화 테스트 → 게임 타깃 빌드 순서다. 끝나면 `Saved\Logs\win-first-run-<시각>.txt` **한 파일**에 전부 남는다. 성공이든 실패든 그 파일을 그대로 돌려준다 (테스트가 실패하면 로그의 오류 줄과 마지막 부분이 그 파일에 들어간다. 다른 로그는 보내지 않아도 된다). 배치 파일의 메시지는 일부러 영어(ASCII)다 — 한글이 든 배치 파일은 CP949 콘솔에서 깨지거나 잘못 해석될 수 있다.
+**먼저 `Scripts\install-cesium.bat`** (없으면 첫 단계에서 안내하고 멈춘다). 환경 기록 → LFS 맵 확인 → 차량 에셋 → 에디터 빌드 → 자동화 테스트 → 게임 타깃 빌드 순서다. 끝나면 `Saved\Logs\win-first-run-<시각>.txt` **한 파일**에 전부 남는다. 성공이든 실패든 그 파일을 그대로 돌려준다 (테스트가 실패하면 로그의 오류 줄과 마지막 부분이 그 파일에 들어간다. 다른 로그는 보내지 않아도 된다). 배치 파일의 메시지는 일부러 영어(ASCII)다 — 한글이 든 배치 파일은 CP949 콘솔에서 깨지거나 잘못 해석될 수 있다.
 
 단계를 따로 돌릴 때 (한 줄에 명령 하나. `REM` 을 명령 뒤에 붙이면 인자로 넘어가므로 설명은 표에 적는다):
 
@@ -69,13 +69,13 @@ Scripts\win-package.bat
 | 명령 | 하는 일 |
 |---|---|
 | `import-engine-vehicle.bat` | 최초 1회. 엔진 템플릿 차량 에셋을 `Content\Vehicles` 로 복사하고 필수 파일을 엔진 폴더와 크기로 대조 |
-| `install-cesium.bat` | 최초 1회(선택). Cesium for Unreal v2.32.0 → 엔진 Marketplace 폴더 (관리자 권한이 필요할 수 있음, Fab 설치로 대체 가능) |
+| `install-cesium.bat` | 최초 1회(**필수** — WD-023 부터 Cesium 없이는 빌드되지 않는다). Cesium for Unreal v2.32.0 → 엔진 Marketplace 폴더 (관리자 권한이 필요할 수 있음, Fab 설치로 대체 가능) |
 | `win-build.bat` | `WorldDriveEditor` Win64 Development 컴파일 |
 | `win-build.bat game` | `WorldDrive`(게임 타깃) 컴파일 — 패키징이 컴파일하는 것 |
-| `win-test.bat [필터]` | 자동화 테스트 (TestTrack 맵, 게임 모드). Cesium 을 설치하지 않았으면 먼저 `set WD_ALLOW_SKIPS=1` |
+| `win-test.bat [필터]` | 자동화 테스트 (TestTrack 맵, 게임 모드). `WD_ALLOW_SKIPS` 는 Cesium 없이 빌드하던 때의 것으로 이제 쓰지 않는다 |
 | `win-capture.bat` | 테스트 트랙 스크린샷 6장 → `Saved\Screenshots\WorldDrive\<시각>-<난수>-offline` (새 폴더). 창을 띄우지 않고 GPU 로 그리므로 SSH 세션에서도 된다. 오프라인만 — 실제 지도는 찍지 않는다 |
 | `win-package.bat` | 패키징 → `Build\Win64-<시각>` (새 폴더). 실행 파일·도로 데이터가 있고 비밀 파일이 없는지 확인하고 끝난다 |
-| `win-package-test.bat` | 방금 만든 패키지의 게임으로 자동화 테스트 전체 (렌더링 없음). 마지막 줄 `RESULT: PASS`. Cesium 없이 만든 패키지는 도로 시험 4개가 본문을 건너뛰어 기본으로는 `RESULT: FAIL` 이다 — 그 4개를 확인하지 못한 채로 넘어가려면 `set WD_ALLOW_SKIPS=1`. **Cesium 을 넣은 패키지를 확인할 때는 이 변수를 반드시 지운다** |
+| `win-package-test.bat` | 방금 만든 패키지의 게임으로 자동화 테스트 전체 (렌더링 없음). 마지막 줄 `RESULT: PASS`. 패키지에서 Cesium 플러그인이 실제로 켜졌는지도 여기서 본다(`WorldDrive.World.Cesium.PluginRegistration`) |
 
 모든 스크립트는 실패하면 0 이 아닌 코드로 끝난다(WD-004). 테스트의 성공·실패는 Mac 과 같은 도구(`Scripts\Dev\check_automation_log.py`, 엔진에 들어 있는 Python 으로 실행)가 정한다: 완료 표식, 엔진 종료 코드, 발견 수 = 완료 수, 실패 0, 지도 접근 위반 0, 그리고 **테스트 이름이 `Scripts\Dev\expected-tests.txt` 와 정확히 같을 것**. 출력의 마지막 줄이 `RESULT: PASS` 또는 `RESULT: FAIL` 이다. "건너뜀" 으로 나오는 시험(렌더링 없음, Cesium 미설치)은 이름만 Success 이고 그 기능을 확인한 것이 아니다 — Cesium 이 없으면 도로 주행·도로 복귀·실제 도로 루트 시험이 여기에 들어간다.
 
@@ -99,8 +99,8 @@ Scripts\win-package.bat
 | 1 | 툴체인 설치 | VS 버전, MSVC 버전, Windows SDK 버전을 DEVELOPMENT.md 에 기록 | — |
 | 2 | clone + `git lfs pull` | `Content/Maps/TestTrack.umap` 이 포인터 파일이 아닌 실제 파일(약 90 KB) | LFS 미설치 시 맵이 안 열림 |
 | 3 | `Scripts\import-engine-vehicle.bat` | `Content\Vehicles\SportsCar` 생성 | 엔진 경로가 다르면 `UE_ROOT` |
-| 4 | `Scripts\win-build.bat` (Cesium 없이 먼저) | `WITH_CESIUM=0` 으로 컴파일 성공 | **MSVC 는 clang 과 오류 기준이 다르다** — 첫 빌드에서 컴파일 오류가 나올 수 있음. 오류 전문을 기록하고 고친다 |
-| 5 | `Scripts\win-test.bat` (Cesium 전이면 `set WD_ALLOW_SKIPS=1`) | 마지막 줄 `RESULT: PASS`, 테스트 이름이 Mac 과 같음. Cesium 없이는 도로 관련 시험이 "건너뜀" 으로 표시 | Mac 과 같은 고정 시간 간격(`-UseFixedTimeStep -FPS=60`)으로 돈다. 물리 수치(0→100 km/h 등)는 플랫폼에 따라 다를 수 있다 — 다르면 기록 |
+| 4 | `Scripts\install-cesium.bat` 뒤 `Scripts\win-build.bat` | 컴파일 성공 (WD-020 때는 Cesium 없이 먼저 빌드했다 — 그 구성은 WD-023 부터 지원하지 않는다) | **MSVC 는 clang 과 오류 기준이 다르다** — 오류 전문을 기록하고 고친다 |
+| 5 | `Scripts\win-test.bat` | 마지막 줄 `RESULT: PASS`, 테스트 이름이 Mac 과 같음. 건너뜀은 `WorldDrive.Capture.*` 둘뿐 | Mac 과 같은 고정 시간 간격(`-UseFixedTimeStep -FPS=60`)으로 돈다 |
 | 6 | 에디터에서 `WorldDrive.uproject` 열고 Play | 테스트 트랙에서 키보드 주행, 로그에 `휠 백엔드: None` | 첫 셰이더 컴파일에 시간이 걸림 |
 | 7 | `Scripts\install-cesium.bat` (또는 Fab) 후 재빌드, `WD_ALLOW_SKIPS` 없이 `win-test.bat` | `WITH_CESIUM=1`, 건너뜀이 `WorldDrive.Capture.*` 둘뿐이고 `RESULT: PASS` | 엔진 폴더 쓰기에 관리자 권한 |
 | 8 | `Config\Secrets.ini` 에 ion 토큰 → Play | Ocean Ave 타일 표시, 양쪽 출처 표시 | Google 루트 요청 1회 사용 |
@@ -148,4 +148,5 @@ SDK 는 라이선스 확인 전까지 **저장소에 커밋하지 않습니다**
 - **배치 스크립트를 고칠 때**: Windows 에서 리디렉션(`> 파일`)이 실패하면 그 명령은 실행되지 않는데 종료 코드가 남지 않을 수 있다. 엔진이 띄운 보조 프로세스가 리디렉션 핸들을 한동안 잡고 있다. 성공 판정을 종료 코드 하나에 걸지 않는다.
 - 경고: `RawInput` 플러그인은 5.8 에서 deprecated (빌드 로그).
 - **SSH 에서 화면 (WD-022)**: 원격 세션에서 게임을 그냥 띄우면 `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` 로 죽는다(데스크톱이 없어 스왑체인을 못 만든다). `-RenderOffscreen` 을 주면 창 없이 GPU 로 그린다. 이 모드에서는 `-ResX/-ResY` 가 적용되지 않은 것으로 보인다(1280×720 고정) — 성능 측정은 그 PC 의 로그인된 화면에서 한다.
+- **패키지에서만 Cesium 이 꺼지던 문제 (WD-023)**: PO 의 첫 패키지 실행 로그가 "Cesium for Unreal 플러그인이 없어" 였다. 진단법: 패키지 실행 파일에 `-LogCmds="LogPluginManager VeryVerbose"` → `Ignored optional reference to 'CesiumForUnreal' plugin; plugin was not built by target`. 해결은 `.uproject` 의 `"Optional": true` 제거(필수화). 확인은 패키지를 월드 소스 지정 없이 띄워 `Mounting Engine plugin CesiumForUnreal` 과 "월드 소스=" 줄의 사유가 토큰 없음인지 보는 것.
 - **Cesium (WD-021)**: `install-cesium.bat` 은 관리자 명령 프롬프트(또는 관리자 SSH 세션)에서 수정 없이 통과했다. 설치 뒤 재빌드 약 80초, 패키징 약 6분, 패키지 크기 약 1.15 GB(Cesium 없이 약 0.9 GB).

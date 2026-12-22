@@ -3,8 +3,9 @@ REM First run on a Windows PC (ROADMAP S-02): runs the offline steps in order, s
 REM everything into ONE report file to send back. First run on a real Windows PC: 2026-12-22 (WD-020).
 REM   Scripts\win-first-run.bat
 REM Steps: 1 environment facts  2 Git LFS map check  3 vehicle assets  4 editor build  5 automation tests  6 game target build
-REM It does NOT install Cesium, does NOT use any map service or token, and does NOT package (run win-package.bat afterwards).
-REM Tests that need Cesium skip their body in this run; the report lists them (WD_ALLOW_SKIPS=1).
+REM Cesium for Unreal must be installed first (Scripts\install-cesium.bat): it is a required plugin since WD-023, the
+REM build fails without it. This script does NOT download it, does NOT use any map service or token, and does NOT
+REM package (run win-package.bat afterwards).
 REM The report contains tool versions, paths on this PC and build/test output. It contains no token: the test run is
 REM isolated from credentials, and error lines copied from the log are redacted by check_automation_log.py.
 REM Any exit code other than 0 (including negative ones) stops the run.
@@ -23,7 +24,8 @@ set "STEP=0 start"
 REM Each step writes to its own file and the file is appended afterwards: on the first real run a helper process
 REM started by the engine kept the report handle open, and the next step could no longer write into the report.
 REM One file per step, because the same helper would keep a shared step file open as well.
-set "WD_ALLOW_SKIPS=1"
+set "WD_ALLOW_SKIPS="
+set "CESIUM_UPLUGIN=%UE_ROOT%\Engine\Plugins\Marketplace\CesiumForUnreal\CesiumForUnreal.uplugin"
 
 if exist "%REPORT%" goto :no_report
 echo WORLD DRIVE - Windows first run report > "%REPORT%"
@@ -61,6 +63,9 @@ echo vswhere.exe not found >> "%REPORT%"
 :after_vswhere
 dir /b "%ProgramFiles(x86)%\Windows Kits\10\Include" >> "%REPORT%" 2>&1
 if not exist "%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" goto :no_engine
+if exist "%CESIUM_UPLUGIN%" findstr /C:"VersionName" "%CESIUM_UPLUGIN%" >> "%REPORT%" 2>&1
+if not exist "%CESIUM_UPLUGIN%" goto :no_cesium
+echo Cesium for Unreal is not installed. Run Scripts\install-cesium.bat first (about 1.2 GB download), then run this again.
 
 set "STEP=2 Git LFS map"
 echo [2/6] Git LFS map check
@@ -92,7 +97,7 @@ if not "%RC%"=="0" goto :step_failed
 set "STEP=5 automation tests"
 echo [5/6] Automation tests
 echo. >> "%REPORT%"
-echo == 5. win-test.bat (WD_ALLOW_SKIPS=1: tests that need Cesium are listed as skipped) >> "%REPORT%"
+echo == 5. win-test.bat >> "%REPORT%"
 call :run_step 5 win-test.bat
 if defined APPEND_FAIL goto :append_failed
 if not "%RC%"=="0" goto :step_failed
@@ -178,6 +183,10 @@ exit /b 1
 
 :no_engine
 echo FAILED: engine not found under "%UE_ROOT%" (set UE_ROOT) >> "%REPORT%"
+goto :failed
+
+:no_cesium
+echo FAILED: Cesium for Unreal is not installed ("%CESIUM_UPLUGIN%"). Run Scripts\install-cesium.bat first (about 1.2 GB, administrator prompt). >> "%REPORT%"
 goto :failed
 
 :no_map

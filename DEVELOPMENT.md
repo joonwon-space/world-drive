@@ -46,8 +46,9 @@
 ## Cesium for Unreal 설치 방식
 
 - 설치: `./Scripts/install-cesium.sh` (Windows: `Scripts\install-cesium.bat` — 2026-12-22 실제 PC 에서 통과, WD-021) — 공식 릴리스 다운로드 → SHA-256 확인 → 압축 해제.
-- 저장소에는 넣지 않는다(5.6 GB). `.uproject` 에는 `"Optional": true` 로 등록해 플러그인이 없어도 프로젝트가 열린다.
-- `WorldDriveWorld.Build.cs` 가 플러그인을 찾으면 `CesiumRuntime` 의존 + `WITH_CESIUM=1`, 못 찾으면 `WITH_CESIUM=0` 으로 빌드한다. 찾는 위치: `<프로젝트>/Plugins/`, `<엔진>/Engine/Plugins/Marketplace/`.
+- 저장소에는 넣지 않는다(5.6 GB). **필수 플러그인이다 (WD-023, 2026-12-23)** — 엔진 폴더에 없으면 빌드가 실패하고, 에디터가 "플러그인을 끌까요" 라고 물으면 끄지 않는다. 이전에는 `"Optional": true` 였는데, 런처로 설치한 엔진에서 만든 Development 패키지는 선택적 플러그인 참조를 무시한다(엔진에 미리 컴파일된 허용 목록에 없어서 — `PluginManager.cpp` "plugin was not built by target"). 그래서 Cesium 코드는 링크됐는데 플러그인은 꺼진 채였고 패키지에서 실제 지도가 시작되지 않았다. 에디터 실행에서는 드러나지 않는다.
+- Cesium 플러그인은 **빌드에 필수**, Cesium ion 토큰은 **실제 지도를 쓸 때만** 필요하다(없으면 테스트 트랙).
+- `WorldDriveWorld.Build.cs` 는 `CesiumRuntime` 에 무조건 의존하고 `WITH_CESIUM=1` 로 고정한다. `WITH_CESIUM=0` 분기는 코드에 남아 있지만 더는 빌드되지 않는다(TD-27).
 - **macOS 에서는 엔진 쪽(`Engine/Plugins/Marketplace/CesiumForUnreal`)에 설치해야 한다.** 프로젝트 `Plugins/` 에 두면 UBT 가 플러그인 소스를 다시 컴파일하는데, Xcode 27.3 의 clang 이 `CesiumEditor/Private/IonQuickAddPanel.cpp:194` 를 `-Wuninitialized` 오류로 처리해 빌드가 실패한다(2026-12-21 확인). 엔진 쪽에 두면 미리 빌드된 바이너리를 그대로 쓴다. Fab/런처 설치도 같은 위치다. 스크립트 기본값은 엔진 쪽이다.
 
 ## 원점 좌표 (Ocean Avenue)

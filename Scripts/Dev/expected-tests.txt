@@ -63,6 +63,7 @@ WorldDrive.World.Cesium.ConnectWatchdogTicks
 WorldDrive.World.Cesium.GeoreferenceOrigin
 WorldDrive.World.Cesium.InvalidTokenVerdict
 WorldDrive.World.Cesium.LoadFailureHandling
+WorldDrive.World.Cesium.PluginRegistration
 WorldDrive.World.Cesium.TileRequestGate
 WorldDrive.World.Cesium.VerdictWithExpectedLogs
 WorldDrive.World.ChooseSource

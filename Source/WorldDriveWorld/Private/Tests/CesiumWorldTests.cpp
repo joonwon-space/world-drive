@@ -4,6 +4,9 @@
 #include "WorldSourceSelection.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/PackageName.h"
+#include "Modules/ModuleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
 
@@ -103,6 +106,39 @@ bool FGeoOriginTest::RunTest(const FString&)
 	TestEqual(TEXT("동 → 0"), WorldDriveGeo::BearingToUnrealYaw(90.0), 0.0, 1e-9);
 	TestEqual(TEXT("남 → 90"), WorldDriveGeo::BearingToUnrealYaw(180.0), 90.0, 1e-9);
 	TestEqual(TEXT("북서 315 → -135"), WorldDriveGeo::BearingToUnrealYaw(315.0), -135.0, 1e-9);
+	return true;
+}
+
+// 네트워크를 쓰지 않는다. **이 실행에서 Cesium 플러그인이 실제로 등록·초기화됐는지** 확인한다 (CONSULT-024).
+// Cesium 클래스가 실행 파일에 링크돼 있는 것과 플러그인이 켜진 것은 다르다: 패키지된 Development 게임은 선택적(Optional)
+// 플러그인 참조를 무시해서, 지오레퍼런스 시험이 통과하는데도 제품은 "플러그인 없음" 으로 실제 지도를 시작하지 못했다.
+// 이 시험은 건너뛰지 않고, 스스로 모듈을 올리지도 않는다(결함을 가리지 않게).
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumPluginRegistrationTest, "WorldDrive.World.Cesium.PluginRegistration",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumPluginRegistrationTest::RunTest(const FString&)
+{
+	TestTrue(TEXT("Cesium 과 함께 컴파일됨"), AWorldDriveCesiumWorld::IsCompiledWithCesium());
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("CesiumForUnreal"));
+	if (!TestTrue(TEXT("Cesium 플러그인 발견"), Plugin.IsValid()))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Cesium 플러그인 켜짐"), Plugin->IsEnabled());
+	TestTrue(TEXT("Cesium 플러그인 마운트됨"), Plugin->IsMounted());
+	TestTrue(TEXT("CesiumRuntime 모듈이 올라와 있음"), FModuleManager::Get().IsModuleLoaded(TEXT("CesiumRuntime")));
+	TestTrue(TEXT("Cesium 콘텐츠 경로 등록됨"), FPackageName::MountPointExists(Plugin->GetMountedAssetPath()));
+
+	// 제품이 쓰는 판정 그대로: 게임 모드와 같은 식으로 "쓸 수 있음" 을 구하고, 합성 자격으로 선택까지 본다.
+	// 합성 자격은 선택 함수 안에서만 쓰인다 — 타일셋을 만들거나 요청을 보내지 않는다.
+	const bool bAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
+	TestTrue(TEXT("제품 코드의 Cesium 사용 가능 판정"), bAvailable);
+	const FWorldSourceStartup WithToken = WorldSourceSelection::DecideAtStartup(false, bAvailable,
+		[]() { FMapServiceCredentials C; C.CesiumIonToken = TEXT("synthetic-offline-test-token"); return C; });
+	TestTrue(TEXT("등록된 Cesium + 합성 ion 자격이면 실제 지도를 고른다"), WithToken.Decision.Source == EWorldSource::CesiumIonGoogleTiles);
+	const FWorldSourceStartup NoToken = WorldSourceSelection::DecideAtStartup(false, bAvailable,
+		[]() { return FMapServiceCredentials(); });
+	TestTrue(TEXT("자격이 없으면 오프라인"), NoToken.Decision.Source == EWorldSource::OfflineTestTrack);
+	TestFalse(TEXT("자격이 없을 때의 사유가 '플러그인 없음' 이 아니다"), NoToken.Decision.Reason.Contains(TEXT("플러그인이 없어")));
 	return true;
 }
 

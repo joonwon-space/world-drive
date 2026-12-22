@@ -101,11 +101,12 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 새 기능에는 가능한 한 `WorldDrive.*` 이름의 자동화 테스트를 추가한다.
 - 테스트를 추가·삭제·개명하면 `Scripts/Dev/expected-tests.txt` 를 함께 고친다 (기본 전체 실행은 이름이 이 목록과 정확히 같아야 성공. Mac·Windows 공통 판정 `Scripts/Dev/check_automation_log.py`, 다시 쓰기는 `--write-expected`).
 - 엔진 경로는 `UE_ROOT` 환경변수로 바꿀 수 있다(기본 `/Users/Shared/Epic Games/UE_5.8`).
-- 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), Cesium 이 필요하면 `./Scripts/install-cesium.sh` (엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
+- 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), 그리고 `./Scripts/install-cesium.sh` (**필수 플러그인 — 없으면 빌드 실패**, WD-023. 엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.
 - 차량 설정 항목이나 기본값을 바꾸면 `python3 Scripts/Dev/check_first_drive_doc.py` 로 안내서(`docs/FIRST_DRIVE.md`)의 대응표를 대조한다.
+- **패키지된 게임은 에디터 실행과 다르게 동작할 수 있다** (WD-023: 선택적 플러그인이 패키지에서만 꺼졌고, 오프라인을 강제하는 자동화가 이를 못 봤다). 플러그인·모듈·스테이징·시작 흐름을 바꾸면 `mac-package-check.sh` 와 Windows `win-package.bat` → `win-package-test.bat` 까지 돌리고, 패키지를 **월드 소스 지정 없이** 한 번 띄워 시작 로그의 "월드 소스=" 줄을 본다.
 - MSVC 는 clang 이 통과시키는 것을 오류로 막는다(상수 넘침 C4056, 부모 멤버와 같은 이름의 람다 인자 C4458). 게임 코드를 바꾼 지시서는 병합 전에 Windows PC 에서 `Scripts\win-first-run.bat` 을 돌린다(방법: `CTO_HANDOFF.md` 5절).
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
