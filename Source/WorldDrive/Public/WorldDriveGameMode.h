@@ -85,6 +85,9 @@ public:
 	/** 리셋 때 노면 위로 띄우는 높이 (cm). */
 	static constexpr double ResetHeightCm = 80.0;
 
+	/** 실제 도로 루트의 최소 길이 (cm). 이보다 짧으면 시작점이 잘못 잡힌 것으로 보고 루트를 만들지 않는다. */
+	static constexpr double MinRoadRouteLengthCm = 50000.0;
+
 	static constexpr const TCHAR* OfflineOption = TEXT("WorldSource=Offline");
 
 protected:

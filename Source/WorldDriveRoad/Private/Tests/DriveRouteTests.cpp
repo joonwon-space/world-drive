@@ -313,13 +313,18 @@ bool FDriveRouteChainTest::RunTest(const FString&)
 		TestEqual(TEXT("둘째 조각 반폭 (이음매부터)"), Path.HalfWidthCm[2], 500.0f);
 		TestEqual(TEXT("셋째 조각 반폭"), Path.HalfWidthCm[3], 600.0f);
 	}
-	// 시작 줄이 일방통행이면 그 방향으로만 (Toward 와 반대여도 거스르지 않는다)
+	// Toward 를 거스르는 일방통행에서는 시작하지 않는다: 그것뿐이면 실패, 더 먼 양방향이 있으면 그쪽에서 Toward 로.
 	TArray<FSourceLine> One;
 	One.AddDefaulted_GetRef().Points = { FVector(0, -10000, 0), FVector(0, 10000, 0) };
 	One[0].HalfWidthCm = 300.0f;
 	One[0].bOneway = true;
-	TestTrue(TEXT("일방통행 시작 줄"), DriveRoutePath::Chain(One, FVector(0, 0, 0), FVector(0, -1, 0), 200.0, Path));
-	TestTrue(TEXT("일방통행 방향(남쪽)으로"), Path.Points.Num() == 2 && Path.Points.Last().Equals(FVector(0, 10000, 0), 0.1));
+	TestFalse(TEXT("목적지 반대쪽 일방통행뿐이면 루트 없음"), DriveRoutePath::Chain(One, FVector(0, 0, 0), FVector(0, -1, 0), 200.0, Path));
+	TestTrue(TEXT("같은 일방통행도 목적지 쪽이면 시작 가능"), DriveRoutePath::Chain(One, FVector(0, 0, 0), FVector(0, 1, 0), 200.0, Path)
+		&& Path.Points.Num() == 2 && Path.Points.Last().Equals(FVector(0, 10000, 0), 0.1));
+	One.AddDefaulted_GetRef().Points = { FVector(3000, 10000, 0), FVector(3000, -10000, 0) }; // 30 m 옆 양방향
+	One[1].HalfWidthCm = 300.0f;
+	TestTrue(TEXT("가까운 역방향 일방통행 대신 양방향에서 북쪽으로"), DriveRoutePath::Chain(One, FVector(0, 0, 0), FVector(0, -1, 0), 200.0, Path)
+		&& Path.Points.Num() == 2 && Path.Points[0].Equals(FVector(3000, 0, 0), 0.1) && Path.Points.Last().Equals(FVector(3000, -10000, 0), 0.1));
 	TestFalse(TEXT("재료가 없으면 실패"), DriveRoutePath::Chain({}, FVector::ZeroVector, FVector(0, -1, 0), 200.0, Path));
 	return true;
 }

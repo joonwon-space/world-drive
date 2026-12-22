@@ -27,6 +27,11 @@ bool DriveRoutePath::Chain(const TArray<FSourceLine>& Lines, const FVector& Star
 		const TArray<FVector>& L = Lines[i].Points;
 		for (int32 k = 0; k + 1 < L.Num(); ++k)
 		{
+			// Toward 를 거스르는 일방통행 구간에서는 시작하지 않는다 (목적지 반대쪽으로 가는 루트가 만들어진다, CONSULT-010 P2-1).
+			if (Lines[i].bOneway && FVector::DotProduct((L[k + 1] - L[k]).GetSafeNormal2D(), Toward2D) < 0.0)
+			{
+				continue;
+			}
 			double D = 0.0;
 			const double T = ProjectOnSegment2D(Start, L[k], L[k + 1], D);
 			if (D < Best)
@@ -82,7 +87,7 @@ bool DriveRoutePath::Chain(const TArray<FSourceLine>& Lines, const FVector& Star
 		const FVector EndDir = (End - Out.Points[Out.Points.Num() - 2]).GetSafeNormal2D();
 		int32 Next = INDEX_NONE;
 		bool bNextReversed = false;
-		double BestStraight = -2.0;
+		double BestStraight = 0.0; // 되돌아가는(90° 넘게 꺾이는) 연결은 잇지 않는다
 		for (int32 i = 0; i < Lines.Num(); ++i)
 		{
 			const TArray<FVector>& L = Lines[i].Points;

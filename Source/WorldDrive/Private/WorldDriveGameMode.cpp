@@ -321,7 +321,7 @@ bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FSt
 		return false;
 	}
 	RouteStartTransform = StartTransform;
-	if (!RouteMarkers)
+	if (!IsValid(RouteMarkers))
 	{
 		RouteMarkers = GetWorld()->SpawnActor<ADriveRouteMarkerActor>();
 	}
@@ -376,6 +376,17 @@ bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTr
 	FDriveRoutePath Path;
 	if (!DriveRoutePath::Chain(Lines, StartTransform.GetLocation(), FVector(0.0, -1.0, 0.0), 200.0, Path))
 	{
+		return false;
+	}
+	// 목적지가 "북쪽 끝" 이므로 루트는 시작점보다 북쪽에서 끝나고 충분히 길어야 한다. 아니면 틀린 루트를 보여 주지 않고 루트 없이 간다.
+	double Length = 0.0;
+	for (int32 i = 0; i + 1 < Path.Points.Num(); ++i)
+	{
+		Length += FVector::Dist(Path.Points[i], Path.Points[i + 1]);
+	}
+	if (Path.Points.Num() < 2 || Path.Points.Last().Y >= Path.Points[0].Y || Length < MinRoadRouteLengthCm)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("드라이브 루트 후보가 북쪽으로 충분히 이어지지 않습니다 (길이 %.0f m). 루트를 만들지 않습니다."), Length / 100.0);
 		return false;
 	}
 	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform);
