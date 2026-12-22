@@ -1,0 +1,77 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/** 도로 이탈 자동 복귀 판정 값. 사람 주행 전의 초기값이다 (WD-009, CONSULT-008). */
+struct WORLDDRIVEROAD_API FOffRoadRecoveryConfig
+{
+	/** 기준 노면보다 이만큼 넘게 아래로 내려가면 복귀한다 (cm). 위쪽(점프)은 발동하지 않는다. */
+	float DropTriggerCm = 300.0f;
+	/** 복귀 직후 다시 판정·기억하지 않는 시간 (월드 초). 순간이동 뒤 물리 값이 한두 프레임 늦는 것을 넘긴다. */
+	float CooldownSeconds = 1.0f;
+	/** "도로 위" 로 기억하려면 차 중심이 주행면 가장자리(갓길 포함)에서 이만큼 안쪽이어야 한다 (cm). 차 반폭 + 여유. */
+	float OnRoadEdgeMarginCm = 150.0f;
+	/** 노면과의 높이 차가 이 안이면 그 노면 위에 있다고 본다 (cm). */
+	float OnRoadMaxHeightCm = 150.0f;
+	/** "도로 위" 로 기억하려면 같은 도로에서 이 시간 동안 계속 조건을 만족해야 한다 (월드 초). */
+	float OnRoadStableSeconds = 0.25f;
+};
+
+/** 한 틱의 관측값. 도로 질의는 호출자가 한다 (이 구조체는 엔진 액터를 모른다). */
+struct WORLDDRIVEROAD_API FOffRoadSample
+{
+	FVector Location = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+	/** 모든 바퀴가 접지했는지 (한 바퀴만 닿은 가장자리 자세를 기억하지 않기 위함). */
+	bool bAllWheelsContact = false;
+	bool bUpright = true;
+	/** 도로 질의가 성공했는지. false 면 아래 값은 쓰지 않는다. */
+	bool bHasRoad = false;
+	/** 주행면 기준으로 가장 가까운 도로의 중심선 위 점 (면은 횡단 경사가 없어 이 높이가 노면 높이). */
+	FVector NearestRoadPoint = FVector::ZeroVector;
+	int32 RoadIndex = INDEX_NONE;
+	/** 그 도로 주행면의 반폭 (갓길 포함, cm). */
+	float RoadReachCm = 0.0f;
+};
+
+/**
+ * 도로 이탈 판정과 "마지막으로 도로 위에 있던 자세" 기억 (순수 로직).
+ * 매 틱 Update 를 부르고, true 가 나오면 호출자가 차량을 옮긴 뒤 NotifyRecovered 를 부른다.
+ *
+ * 발동: 차가 주행면 위쪽(수평으로 면 안, 노면보다 OnRoadMaxHeightCm 넘게 아래가 아님)에 있지 않고,
+ *       가장 가까운 노면 또는 마지막으로 기억한 노면 높이보다 DropTriggerCm 넘게 아래일 때.
+ *       접지 여부는 보지 않는다 (안전 바닥에 내려앉은 차도 복귀시켜야 한다).
+ */
+class WORLDDRIVEROAD_API FOffRoadRecovery
+{
+public:
+	FOffRoadRecoveryConfig Config;
+
+	/** 복귀가 필요하면 true. */
+	bool Update(const FOffRoadSample& Sample, double WorldSeconds);
+	void NotifyRecovered(double WorldSeconds);
+	/** 기억을 지운다 (도로·차량이 바뀔 때). Config 는 유지. */
+	void Reset();
+
+	/** 차가 주행면 위쪽에 있는지: 수평으로 면 안이고 노면보다 많이 아래가 아니다 (공중에 떠 있어도 true). */
+	static bool IsOverRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
+	/** 기억해도 되는 안정된 도로 위 자세인지. */
+	static bool IsStableOnRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
+	/** 가장 가까운 노면보다 아래로 내려간 깊이 (cm, 위에 있으면 음수). 도로가 없으면 0. */
+	static float DropBelowRoadCm(const FOffRoadSample& Sample);
+
+	bool HasLastOnRoad() const { return bHasLastOnRoad; }
+	const FVector& GetLastOnRoadLocation() const { return LastOnRoadLocation; }
+	const FVector& GetLastOnRoadForward() const { return LastOnRoadForward; }
+	int32 GetRecoveryCount() const { return RecoveryCount; }
+	double GetLastRecoveryTime() const { return LastRecoveryTime; }
+
+private:
+	bool bHasLastOnRoad = false;
+	FVector LastOnRoadLocation = FVector::ZeroVector;
+	FVector LastOnRoadForward = FVector::ForwardVector;
+	double OnRoadSince = -1.0;
+	int32 OnRoadIndex = INDEX_NONE;
+	double LastRecoveryTime = -1.0e9;
+	int32 RecoveryCount = 0;
+};

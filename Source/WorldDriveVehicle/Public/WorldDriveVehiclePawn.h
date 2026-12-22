@@ -70,6 +70,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	bool IsAnyWheelInContact() const;
 
+	/** 모든 바퀴가 지면에 닿아 있는지. 바퀴가 없으면 false. */
+	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
+	bool AreAllWheelsInContact() const;
+
 	/** 차량 메시가 로드돼 주행 가능한 상태인지. 에셋이 없으면 false. */
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	bool HasValidVehicleMesh() const;

@@ -29,6 +29,15 @@ public:
 	/** 리셋 위치를 고를 때 일방통행을 거꾸로 타게 되는 도로에 더하는 거리(m). */
 	float WrongWayPenaltyM = 10.0f;
 
+	/** 막다른 끝(주행면이 끝나는 도로 끝)에서 리셋 위치를 안쪽으로 들이는 거리(m). 차 길이보다 길어야 한다. */
+	float DeadEndInsetM = 8.0f;
+	/** 진행 방향으로 이 거리(m) 안에 막다른 끝이 있으면 끝을 향해 놓지 않는다 (양방향: 반대 방향 차로, 일방통행: 상류 쪽 다른 도로). */
+	float DeadEndTurnAroundM = 20.0f;
+	/** 일방통행 막다른 끝에서 상류 끝의 다른 도로로 옮길 때, 상류 끝에서 이 거리(m) 안의 도로만 쓴다. */
+	float RerouteMaxM = 30.0f;
+	/** 리셋 위치에서 바퀴 지지를 확인하는 차량 발자국 (중심에서 앞뒤·좌우, cm). */
+	FVector2D ResetFootprintHalfCm = FVector2D(200.0, 100.0);
+
 	bool Build(const FRoadNetwork& Network, const FGeoToUnreal& GeoToUnreal, FString& OutError);
 
 	int32 GetRoadCount() const { return Centerlines.Num(); }
@@ -50,8 +59,39 @@ public:
 	 * 일방통행을 거꾸로 타게 되는 도로는 WrongWayPenaltyM 만큼 먼 것으로 친다 (분기점에서 갈 수 있는 도로 우선).
 	 * PreferredForward 가 0 이면 OSM way 방향. 도로가 없으면 false.
 	 * 그 방향 turn:lanes 가 있으면 우회전 전용 차로는 건너뛰고 직진 가능한 가장 오른쪽 차로 (RoadLane::ResetLaneOffsetCm).
+	 *
+	 * 다시 떨어지지 않게 (WD-009):
+	 *  - 막다른 끝에서는 DeadEndInsetM 만큼 안쪽으로 들인다.
+	 *  - 진행 방향 DeadEndTurnAroundM 안에 막다른 끝이 있으면: 양방향은 반대 방향 차로로 돌리고,
+	 *    일방통행은 방향을 뒤집지 않고 상류 끝에 이어진 다른 도로로 옮긴다 (없으면 그 도로의 상류 쪽).
+	 *  - 마지막으로 발자국 네 귀퉁이를 실제 충돌면에 쏴 보고, 받쳐지지 않으면 도로 안쪽으로 조금씩 옮긴다.
+	 * Options.bHorizontalDistanceOnly: 가장 가까운 도로를 수평 거리로만 고른다 (노면 아래로 떨어진 위치에서 찾을 때).
 	 */
+	struct FResetOptions
+	{
+		bool bHorizontalDistanceOnly = false;
+		/** 결과: 막다른 끝 때문에 방향을 돌렸거나 다른 도로로 옮겼는지. */
+		bool* OutRedirected = nullptr;
+		/** 결과: 발자국 네 귀퉁이가 모두 충돌면에 받쳐졌는지 (충돌이 없는 환경이면 false). */
+		bool* OutSupported = nullptr;
+	};
 	bool FindRightLaneResetPoint(const FVector& WorldLocation, const FVector& PreferredForward, FTransform& OutTransform, int32* OutRoadIndex = nullptr) const;
+	bool FindRightLaneResetPoint(const FVector& WorldLocation, const FVector& PreferredForward, FTransform& OutTransform, int32* OutRoadIndex, const FResetOptions& Options) const;
+
+	/** 도로 i 의 시작(bEnd=false)/끝(bEnd=true)이 막다른 끝인지: 끝 너머(진행 방향 연장선)에 주행면이 없다. Build 때 충돌면에 쏴서 정한다. */
+	bool IsDeadEnd(int32 Index, bool bEnd) const { return bEnd ? DeadEnds[Index].Value : DeadEnds[Index].Key; }
+
+	/**
+	 * 주행면 기준으로 가장 가까운 도로와 그 중심선 위 점. 이탈 판정용.
+	 * 면까지의 거리(수평은 반폭 + 갓길 안이면 0)로 고르므로, 폭이 넓은 도로의 바깥 차로에서 위아래로 겹친 다른 도로가 잡히지 않는다.
+	 */
+	bool FindNearestSurfacePoint(const FVector& WorldLocation, FVector& OutPoint, int32& OutRoadIndex) const;
+
+	/** 주행면 반폭 (갓길 포함, cm). */
+	float GetSurfaceReachCm(int32 Index) const { return WidthsCm[Index] * 0.5f + ShoulderM * 100.0f; }
+
+	/** 그 자세로 놓았을 때 발자국 네 귀퉁이가 모두 충돌면에 받쳐지는지 (노면 높이 ±1 m 안에서 맞아야 한다). */
+	bool IsFootprintSupported(const FVector& SurfaceLocation, const FVector& Forward2D) const;
 
 	UProceduralMeshComponent* GetSurface() const { return Surface; }
 
@@ -64,4 +104,13 @@ private:
 	TArray<int32> LaneCounts;
 	TArray<bool> Oneways;
 	TArray<FRoadPolyline> RoadData;
+	/** 도로별 (시작이 막다른 끝, 끝이 막다른 끝) */
+	TArray<TPair<bool, bool>> DeadEnds;
+
+	bool FindResetInternal(const FVector& WorldLocation, const FVector& PreferredForward, FTransform& OutTransform, int32* OutRoadIndex,
+		const FResetOptions& Options, int32 ExcludeRoad) const;
+	/** 도로 i 의 중심선을 따라 AlongCm 지점과 그 구간 방향. */
+	void PointAlong(int32 Index, double AlongCm, FVector& OutPoint, FVector& OutDir) const;
+	double RoadLengthCm(int32 Index) const;
+	bool TraceSurfaceZ(const FVector& At, double& OutZ) const;
 };
