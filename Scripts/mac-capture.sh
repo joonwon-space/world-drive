@@ -1,17 +1,38 @@
 #!/usr/bin/env bash
 # 렌더링을 켠 게임 창으로 TestTrack 을 열어 카메라별 스크린샷을 저장한다.
-# 결과: Saved/Screenshots/WorldDrive/*.png
-#   ./Scripts/mac-capture.sh          # 오프라인 테스트 트랙 (토큰이 있어도 쓰지 않음)
-#   ./Scripts/mac-capture.sh cesium   # Secrets.ini/환경변수의 토큰으로 실제 지도 (Google 루트 요청 1회 소모)
-set -euo pipefail
+# 결과: Saved/Screenshots/WorldDrive/<시각>-<모드>/*.png 와 capture.log — 실행마다 새 폴더. 기존 결과를 지우지 않는다 (WD-002).
+#   ./Scripts/mac-capture.sh          # 오프라인 테스트 트랙. 지도 서비스 접근을 막는다(-WDIsolatedAutomation) — 토큰이 있어도 읽지 않는다
+#   ./Scripts/mac-capture.sh cesium   # Secrets.ini/환경변수의 토큰으로 실제 지도 (Google 루트 요청 1회 소모 — 필요할 때만)
+# 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
+set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-mkdir -p "$ROOT/Saved/Logs"
-LOG="$ROOT/Saved/Logs/capture.log"
-MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"
-[ "${1:-}" = "cesium" ] && MAP_URL="/Game/Maps/TestTrack"
-rm -rf "$ROOT/Saved/Screenshots/WorldDrive"
-"$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor" "$ROOT/WorldDrive.uproject" "$MAP_URL" \
-  -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture; Quit" -unattended -nosplash -nosound -NoP4 -stdout > "$LOG" 2>&1 || true
-grep -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일)" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//'
-ls "$ROOT/Saved/Screenshots/WorldDrive/"
+case "${1:-offline}" in
+  offline) MODE=offline; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation" ;;
+  cesium)  MODE=cesium;  MAP_URL="/Game/Maps/TestTrack"; EXPECT=Map; ACCESS_ARG="" ;;
+  *) echo "사용법: $0 [cesium]"; exit 2 ;;
+esac
+EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+[ -x "$EDITOR" ] || { echo "실패: 엔진 실행 파일이 없습니다: $EDITOR"; exit 1; }
+RUN="$ROOT/Saved/Screenshots/WorldDrive/$(date +%Y%m%d-%H%M%S)-$MODE"
+[ -e "$RUN" ] && { echo "실패: 출력 폴더가 이미 있습니다 (덮어쓰지 않음): $RUN"; exit 1; }
+mkdir -p "$RUN" || exit 1
+LOG="$RUN/capture.log"
+fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
+"$EDITOR" "$ROOT/WorldDrive.uproject" "$MAP_URL" \
+  -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
+  "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG > "$LOG" 2>&1
+ENGINE_EXIT=$?
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일)" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+[ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
+grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성공으로 끝나지 않았습니다."
+grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
+if [ "$MODE" = "offline" ]; then
+  grep -a -q "\[캡처\] 월드 소스 OfflineTestTrack" "$LOG" || fail "오프라인을 요청했는데 월드 소스가 다릅니다."
+else
+  grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
+fi
+COUNT=$(find "$RUN" -maxdepth 1 -name '*.png' -size +0 | wc -l | tr -d ' ')
+[ "$COUNT" -ge 2 ] || fail "PNG 가 ${COUNT}개뿐입니다 (2개 필요)."
+echo "캡처 ${COUNT}개: $RUN"
+ls "$RUN"
