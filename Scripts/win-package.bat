@@ -37,10 +37,25 @@ if defined UNLISTED goto :unlisted_secret
 findstr /C:"+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" "%ROOT%\Config\DefaultGame.ini" >nul
 if errorlevel 1 goto :no_deny_rule
 
+REM Build label (WD-025): Scripts\Dev\build_label.py writes "<commit>[+local] win64 <time>" into the checkout for the
+REM duration of the packaging run and removes it afterwards (also when packaging fails). It refuses to overwrite an
+REM existing file and to write through a junction or link, and it writes "unknown" when git cannot tell. The same tool
+REM then checks that the package holds exactly this label. Only a cooked game reads the file.
+set "PYTHON=%UE_ROOT%\Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
+if not exist "%PYTHON%" goto :no_python
+set "WD_LABEL_FILE=%ROOT%\Content\WorldData\BuildInfo\build.txt"
+set "WD_LABEL="
+for /f "delims=" %%L in ('""%PYTHON%" "%ROOT%\Scripts\Dev\build_label.py" make --git-root "%ROOT%" --platform win64 --out "%WD_LABEL_FILE%""') do set "WD_LABEL=%%L"
+if not defined WD_LABEL goto :label_failed
 call "%UAT%" BuildCookRun -project="%ROOT%\WorldDrive.uproject" -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output
 set "RC=%ERRORLEVEL%"
+"%PYTHON%" "%ROOT%\Scripts\Dev\build_label.py" remove --file "%WD_LABEL_FILE%" --label "%WD_LABEL%"
+if errorlevel 1 goto :label_left_behind
 if not "%RC%"=="0" goto :failed
 if not exist "%OUT%\WorldDrive.exe" goto :no_exe
+REM The package must hold exactly the label of THIS run (the whole file, not just one matching line).
+"%PYTHON%" "%ROOT%\Scripts\Dev\build_label.py" verify --file "%OUT%\WorldDrive\Content\WorldData\BuildInfo\build.txt" --label "%WD_LABEL%" >nul
+if errorlevel 1 goto :label_not_in_package
 if not exist "%ROADS%" goto :no_roads
 for %%F in ("%ROADS%") do if "%%~zF"=="0" goto :no_roads
 REM findstr: 0 = found, 1 = not found, anything else = the search itself failed (treated as unverified).
@@ -86,12 +101,29 @@ echo Pak content check: %PAK_CHECK%
 REM Marker for win-package-test.bat: only a package that passed every check above gets it.
 echo package checks passed > "%OUT%\worlddrive-package-ok.txt"
 if not exist "%OUT%\worlddrive-package-ok.txt" goto :no_marker
+echo Build label: %WD_LABEL%
 echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
 echo Next: Scripts\win-package-test.bat runs the automation tests with this packaged game.
 exit /b 0
 
 :no_marker
 echo FAILED: could not write the marker file into "%OUT%"
+exit /b 1
+
+:label_failed
+echo FAILED: could not create the build label (see the message above). Nothing was packaged.
+exit /b 1
+
+:label_left_behind
+echo FAILED: the build label file could not be removed from the checkout: "%WD_LABEL_FILE%" - remove it by hand.
+exit /b 1
+
+:label_not_in_package
+echo FAILED: the package does not hold exactly the build label of this run ("%WD_LABEL%") in WorldDrive\Content\WorldData\BuildInfo\build.txt
+exit /b 1
+
+:no_python
+echo FAILED: the Python bundled with the engine was not found: "%PYTHON%"
 exit /b 1
 
 :failed

@@ -3,6 +3,7 @@
 # 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).
 WorldDrive.Capture.TestTrackCameras
 WorldDrive.Capture.TestTrackRouteScreens
+WorldDrive.Core.BuildInfo
 WorldDrive.Core.Input.DeadZone
 WorldDrive.Core.Input.NormalizePedal
 WorldDrive.Core.Input.NormalizeSteering
@@ -50,6 +51,7 @@ WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
 WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
+WorldDrive.UI.HUD.InfoLine
 WorldDrive.UI.HUD.PauseHelp
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth

@@ -1,4 +1,5 @@
 #include "WorldDrivePlayerController.h"
+#include "WorldDriveBuildInfo.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "SteeringWheelDevice.h"
@@ -102,7 +103,7 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 	const AWorldDriveGameMode* GmForSource = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	const TCHAR* Source = !GmForSource ? TEXT("unknown")
 		: GmForSource->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack ? TEXT("offline_test_track") : TEXT("real_map");
-	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s"), *GetWorld()->GetMapName(), Source)))
+	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel())))
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("주행 기록을 시작하지 못했습니다: 파일에 쓸 수 없습니다"));
 		return false;
@@ -152,7 +153,8 @@ bool AWorldDrivePlayerController::MarkDriveLog()
 	{
 		// 더 중요한 안내(대체 사유 등)가 떠 있으면 덮지 않는다. 앞선 표시 안내는 바꾼다.
 		const FString Current = Gm->GetScreenNotice();
-		if (Current.IsEmpty() || Current.StartsWith(TEXT("표시 #")))
+		// 카메라 전환 알림은 가장 낮은 안내다 — 표시 안내가 밀어낸다(그러지 않으면 C 직후의 M 이 무시된 것처럼 보인다).
+		if (Current.IsEmpty() || Current.StartsWith(TEXT("표시 #")) || Current.StartsWith(CameraNoticePrefix))
 		{
 			Gm->ShowScreenNotice(FString::Printf(TEXT("표시 #%d 기록함"), DriveLogMarkCount), MarkNoticeSeconds);
 		}
@@ -343,7 +345,9 @@ void AWorldDrivePlayerController::UpdateHUD()
 	}
 	FWorldDriveHUDData Data;
 	Data.InputSourceName = ActiveSourceName;
-	Data.WheelStatus = (WheelDevice && WheelDevice->IsConnected())
+	Data.bWheelConnected = WheelDevice && WheelDevice->IsConnected();
+	Data.BuildLabel = WorldDriveBuildInfo::GetLabel();
+	Data.WheelStatus = Data.bWheelConnected
 		? FString::Printf(TEXT("연결됨(%s)"), *WheelDevice->GetBackendName().ToString())
 		: TEXT("연결 안 됨");
 
@@ -477,6 +481,16 @@ void AWorldDrivePlayerController::OnToggleCamera()
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Vehicle->ToggleCamera();
+		// 바뀐 것을 화면에 잠깐 알린다 (WD-025: 첫 주행에서 C 를 1초에 여러 번 눌렀다 — 전환이 눈에 띄지 않았을 수 있다).
+		// 다른 안내(실제 지도 대체 사유 등)가 떠 있으면 덮어쓰지 않는다.
+		if (AWorldDriveGameMode* Gm = GetWorld() ? GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr)
+		{
+			if (Gm->GetScreenNotice().IsEmpty() || Gm->GetScreenNotice().StartsWith(CameraNoticePrefix))
+			{
+				Gm->ShowScreenNotice(FString::Printf(TEXT("%s%s  (C 로 전환)"), CameraNoticePrefix,
+					Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver ? TEXT("운전석") : TEXT("추적")), CameraNoticeSeconds);
+			}
+		}
 	}
 }
 

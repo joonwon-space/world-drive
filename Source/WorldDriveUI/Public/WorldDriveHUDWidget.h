@@ -20,6 +20,10 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) FVehicleControlInput Input;
 	UPROPERTY(BlueprintReadOnly) FName InputSourceName;
 	UPROPERTY(BlueprintReadOnly) FString WheelStatus;
+	/** 휠이 연결돼 있는가. 아니면 화면에 휠 상태를 적지 않는다(키보드 사용자에게는 필요 없는 정보). */
+	UPROPERTY(BlueprintReadOnly) bool bWheelConnected = false;
+	/** 빌드 표시 (WorldDriveBuildInfo). 일시정지 화면 맨 아래에 작게. */
+	UPROPERTY(BlueprintReadOnly) FString BuildLabel;
 	UPROPERTY(BlueprintReadOnly) FString CameraName;
 	UPROPERTY(BlueprintReadOnly) bool bVehicleReady = false;
 	/** 휠에서 고른 주행 방향(D/R)이 아직 기어에 반영되지 않음 (정지 대기). */
@@ -45,6 +49,12 @@ class WORLDDRIVEUI_API UWorldDriveHUDWidget : public UUserWidget
 
 public:
 	void SetHUDData(const FWorldDriveHUDData& Data);
+
+	/** 왼쪽 위 첫 줄: 입력 장치·(휠이 연결됐을 때만) 휠 상태·카메라·핸드브레이크. 테스트 가능하도록 공개. */
+	static FString FormatInfoLine(const FString& InputSourceName, const FString& WheelStatus, bool bWheelConnected, const FString& CameraName, bool bHandbrake);
+
+	/** 게임을 끝내는 키의 표시 (Windows: Alt + F4, Mac: Cmd + Q). 종료 메뉴가 아직 없어 운영체제의 단축키를 안내한다. */
+	static const TCHAR* QuitKeyLabel();
 
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
 	static FString FormatGear(int32 Gear);
@@ -103,6 +113,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> PauseTitleText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseKeysText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseDescText;
+	UPROPERTY() TObjectPtr<UTextBlock> BuildLabelText;
+	FString ShownBuildLabel;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;
