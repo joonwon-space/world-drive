@@ -50,6 +50,10 @@ WorldDrive.UI.HUD.PauseHelp
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth
 WorldDrive.Vehicle.ShiftScheduler
+WorldDrive.Vehicle.Tuning.Applied
+WorldDrive.Vehicle.Tuning.ConfigFile
+WorldDrive.Vehicle.Tuning.Defaults
+WorldDrive.Vehicle.Tuning.Validation
 WorldDrive.World.Cesium.ConnectWatchdog
 WorldDrive.World.Cesium.ConnectWatchdogTicks
 WorldDrive.World.Cesium.GeoreferenceOrigin

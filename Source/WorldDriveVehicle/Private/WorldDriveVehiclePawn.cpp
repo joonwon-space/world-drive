@@ -1,6 +1,7 @@
 #include "WorldDriveVehiclePawn.h"
 #include "Animation/AnimInstance.h"
 #include "WorldDriveWheels.h"
+#include "WorldDriveVehicleTuning.h"
 #include "WorldDriveVehicleAudioComponent.h"
 #include "WorldDriveCore.h"
 #include "Camera/CameraComponent.h"
@@ -20,8 +21,6 @@ namespace
 	const TCHAR* SportsCarBodyPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar.SM_SportsCar");
 	const TCHAR* SportsCarGlassPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Glass.SM_SportsCar_Glass");
 	const TCHAR* SportsCarWheelPath = TEXT("/Game/Vehicles/SportsCar/SM_SportsCar_Wheel.SM_SportsCar_Wheel");
-	/** 액셀을 끝까지 밟은 채 이만큼 지나면 킥다운 의도로 본다 (초) */
-	const float KickdownHoldSeconds = 0.7f;
 	/** 정지 상태가 이만큼 이어져야 1단으로 돌린다 (초) */
 	const float StandstillHoldSeconds = 0.15f;
 	/** 이 속도(약 5 km/h) 아래의 전진 상태에서는 1단으로 돌아간다 */
@@ -103,9 +102,13 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	VehicleAudio = CreateDefaultSubobject<UWorldDriveVehicleAudioComponent>(TEXT("VehicleAudio"));
 	VehicleAudio->SetupAttachment(MeshComp);
 
+	// 차량 값은 UWorldDriveVehicleTuning 에서 온다 (코드 기본값 + Config/DefaultGame.ini 덮어쓰기, 검증 뒤).
+	// 물리 상태가 만들어지기 전에 정해져야 하므로 생성자에서 넣는다. 실행 중에는 바뀌지 않는다.
+	const FWorldDriveVehicleTuningValues& Tuning = UWorldDriveVehicleTuning::Get();
+
 	ChaosMovement = CastChecked<UChaosWheeledVehicleMovementComponent>(GetVehicleMovement());
-	ChaosMovement->ChassisHeight = 144.0f;
-	ChaosMovement->DragCoefficient = 0.31f;
+	ChaosMovement->ChassisHeight = Tuning.ChassisHeight;
+	ChaosMovement->DragCoefficient = Tuning.DragCoefficient;
 	ChaosMovement->bLegacyWheelFrictionPosition = true;
 
 	ChaosMovement->WheelSetups.SetNum(4);
@@ -115,48 +118,44 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 		ChaosMovement->WheelSetups[i].BoneName = WheelBoneNames[i];
 	}
 
-	// 질량: 일반 중형 세단 수준
-	ChaosMovement->Mass = 1500.0f;
+	ChaosMovement->Mass = Tuning.Mass;
 
-	// 엔진: 토크 커브가 비어 있으면 Chaos 가 기계 시뮬레이션을 끄므로 반드시 키를 넣는다.
-	// 임시 튜닝값: 최대 250 Nm (일반 승용차 체감에 맞춰 측정으로 조정). 템플릿 값(750 Nm)은 0→86 km/h 가 1초로 비현실적이었다.
-	// Phase 4 에서 차량 데이터 에셋으로 옮기고 실측 기준으로 조정한다.
-	ChaosMovement->EngineSetup.MaxTorque = 250.0f;
-	ChaosMovement->EngineSetup.MaxRPM = 7000.0f;
-	ChaosMovement->EngineSetup.EngineIdleRPM = 900.0f;
-	// 엔진 브레이크: Chaos 는 스로틀 0 일 때 "엔진 RPM × 이 값" 을 구동 바퀴 제동 토크로 건다(기어·중립 무관, UE 5.8 소스).
+	// 엔진: 토크 커브가 비어 있으면 Chaos 가 기계 시뮬레이션을 끄므로 반드시 키가 있어야 한다 (설정 검증이 2개 이상을 요구한다).
+	// 값의 내력(기본값 기준): 최대 250 Nm — 템플릿 값(750 Nm)은 0→86 km/h 가 1초로 비현실적이었다.
+	// 엔진 브레이크: Chaos 는 스로틀 0 일 때 "엔진 RPM × EngineBrakeEffect" 를 구동 바퀴 제동 토크로 건다(기어·중립 무관, UE 5.8 소스).
 	// 0.2 는 50 km/h 에서 페달만 떼도 0.22~0.25 g(브레이크를 밟은 듯)였다. 0.03 → 0.06 g. 0 이면 0.02 g. (PhysicsBaseline 측정, 2026-12-22)
 	// 사람이 운전해 본 값은 아니다 — 주행 확인 뒤 조정.
-	ChaosMovement->EngineSetup.EngineBrakeEffect = 0.03f;
-	ChaosMovement->EngineSetup.EngineRevUpMOI = 5.0f;
-	ChaosMovement->EngineSetup.EngineRevDownRate = 600.0f;
+	ChaosMovement->EngineSetup.MaxTorque = Tuning.MaxTorque;
+	ChaosMovement->EngineSetup.MaxRPM = Tuning.MaxRPM;
+	ChaosMovement->EngineSetup.EngineIdleRPM = Tuning.EngineIdleRPM;
+	ChaosMovement->EngineSetup.EngineBrakeEffect = Tuning.EngineBrakeEffect;
+	ChaosMovement->EngineSetup.EngineRevUpMOI = Tuning.EngineRevUpMOI;
+	ChaosMovement->EngineSetup.EngineRevDownRate = Tuning.EngineRevDownRate;
 	FRichCurve* Torque = ChaosMovement->EngineSetup.TorqueCurve.GetRichCurve();
 	Torque->Reset();
-	Torque->AddKey(0.0f, 0.55f);
-	Torque->AddKey(1500.0f, 0.75f);
-	Torque->AddKey(4000.0f, 1.0f);
-	Torque->AddKey(6000.0f, 0.95f);
-	Torque->AddKey(7000.0f, 0.7f);
+	for (const FVector2D& Key : Tuning.TorqueCurve)
+	{
+		Torque->AddKey(static_cast<float>(Key.X), static_cast<float>(Key.Y));
+	}
 
 	// Chaos 자동변속은 업시프트 rpm 이 하나뿐(스로틀 무관)이라 정속에서도 낮은 단에 머문다.
 	// 그래서 Chaos 는 수동 변속으로 두고 전진 단수는 UpdateAutoShift(ShiftScheduler)가 정한다.
 	ChaosMovement->TransmissionSetup.bUseAutomaticGears = false;
 	ChaosMovement->TransmissionSetup.bUseAutoReverse = true;
-	ChaosMovement->TransmissionSetup.FinalRatio = 2.81f;
-	ChaosMovement->TransmissionSetup.ChangeUpRPM = 6000.0f;
-	ChaosMovement->TransmissionSetup.ChangeDownRPM = 2000.0f;
-	ChaosMovement->TransmissionSetup.GearChangeTime = 0.2f;
-	ChaosMovement->TransmissionSetup.TransmissionEfficiency = 0.9f;
-	ChaosMovement->TransmissionSetup.ForwardGearRatios = { 4.25f, 2.52f, 1.66f, 1.22f, 1.0f };
-	ChaosMovement->TransmissionSetup.ReverseGearRatios = { 4.04f };
+	ChaosMovement->TransmissionSetup.FinalRatio = Tuning.FinalRatio;
+	ChaosMovement->TransmissionSetup.ChangeUpRPM = Tuning.ChangeUpRPM;
+	ChaosMovement->TransmissionSetup.ChangeDownRPM = Tuning.ChangeDownRPM;
+	ChaosMovement->TransmissionSetup.GearChangeTime = Tuning.GearChangeTime;
+	ChaosMovement->TransmissionSetup.TransmissionEfficiency = Tuning.TransmissionEfficiency;
+	ChaosMovement->TransmissionSetup.ForwardGearRatios = Tuning.ForwardGearRatios;
+	ChaosMovement->TransmissionSetup.ReverseGearRatios = Tuning.ReverseGearRatios;
 
-	ShiftConfig.ForwardRatios = ChaosMovement->TransmissionSetup.ForwardGearRatios;
-	ShiftConfig.FinalRatio = ChaosMovement->TransmissionSetup.FinalRatio;
-	ShiftConfig.WheelRadiusCm = GetDefault<UWorldDriveWheelRear>()->WheelRadius;
-	ShiftConfig.UpshiftRpmFull = ChaosMovement->TransmissionSetup.ChangeUpRPM; // 끝까지 밟으면 기존과 같은 6000 rpm
+	// 기어비·종감속·구동 바퀴 반지름·끝까지 밟았을 때의 업시프트 rpm 은 위와 같은 값에서 끌어 온다.
+	ShiftConfig = Tuning.MakeShiftConfig();
+	KickdownHoldSeconds = Tuning.KickdownHoldSeconds;
 
 	ChaosMovement->SteeringSetup.SteeringType = ESteeringType::Ackermann;
-	ChaosMovement->SteeringSetup.AngleRatio = 0.7f;
+	ChaosMovement->SteeringSetup.AngleRatio = Tuning.SteeringAngleRatio;
 }
 
 void AWorldDriveVehiclePawn::BeginPlay()
@@ -169,6 +168,19 @@ void AWorldDriveVehiclePawn::BeginPlay()
 			SportsCarMeshPath);
 	}
 	SetCameraMode(EWorldDriveCameraMode::Chase);
+
+	// 어떤 값으로 달렸는지 로그만 보고 알 수 있게, 프로세스에서 한 번 적는다.
+	static bool bTuningLogged = false;
+	if (!bTuningLogged)
+	{
+		bTuningLogged = true;
+		const FWorldDriveVehicleTuningValues& Tuning = UWorldDriveVehicleTuning::Get();
+		const bool bDefaults = Tuning.ToString() == FWorldDriveVehicleTuningValues().ToString();
+		UE_LOG(LogWorldDrive, Display, TEXT("차량 설정: %s — %s"),
+			UWorldDriveVehicleTuning::WasConfigRejected() ? TEXT("설정 파일 값이 틀려 코드 기본값으로 되돌림")
+				: bDefaults ? TEXT("코드 기본값") : TEXT("설정 파일로 바뀐 값 있음"),
+			*Tuning.ToString());
+	}
 
 	// 소리: 오디오 장치가 없으면(-nosound) Start 는 아무것도 하지 않는다.
 	UpdateVehicleAudio();
