@@ -156,5 +156,6 @@ namespace DriveRouteText
 	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
 	/** `03:12` (분:초, 초는 버림). */
 	WORLDDRIVEROAD_API FString FormatClock(double Seconds);
-	WORLDDRIVEROAD_API FDriveRouteHudText Describe(const FDriveRoute& Route, double WorldSeconds);
+	/** RecordLine: 도착 화면의 "걸린 시간" 아래에 넣을 최고 기록 한 줄 (비어 있으면 넣지 않는다). */
+	WORLDDRIVEROAD_API FDriveRouteHudText Describe(const FDriveRoute& Route, double WorldSeconds, const FString& RecordLine = FString());
 }

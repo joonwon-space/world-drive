@@ -360,7 +360,7 @@ FString DriveRouteText::FormatClock(double Seconds)
 	return FString::Printf(TEXT("%02d:%02d"), Total / 60, Total % 60);
 }
 
-FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double WorldSeconds)
+FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double WorldSeconds, const FString& RecordLine)
 {
 	FDriveRouteHudText Out;
 	if (!Route.IsValid())
@@ -389,6 +389,10 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		Out.ArrivalLines.Add(TEXT("도착"));
 		Out.ArrivalLines.Add(Route.GetDestinationName());
 		Out.ArrivalLines.Add(FString::Printf(TEXT("걸린 시간 %s"), *FormatClock(Route.GetElapsedSeconds(WorldSeconds))));
+		if (!RecordLine.IsEmpty())
+		{
+			Out.ArrivalLines.Add(RecordLine);
+		}
 		Out.ArrivalLines.Add(FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::RoundToInt32(Route.GetAverageSpeedKmh()), Route.GetRecoveryCount()));
 		Out.ArrivalLines.Add(TEXT("다시 시작: Backspace"));
 		break;

@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
 #include "DriveRoute.h"
+#include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveGameMode.generated.h"
@@ -88,6 +89,18 @@ public:
 	/** 지금 주행면의 main 도로로 루트를 만든다. StartTransform 은 다시 시작할 때 차를 놓을 자세. */
 	bool StartDriveRouteOnRoadSurface(const FTransform& StartTransform);
 	void ClearDriveRoute();
+	/**
+	 * 최고 기록 (WD-026). 도착하면 같은 루트·같은 차량 설정의 지난 최고 기록과 비교한 한 줄이 생긴다(다시 시작하면 지워진다).
+	 * 경로를 주면 그 파일에서 읽고, 새 기록이 나올 때마다 거기에 쓴다. 빈 문자열이면 메모리에만 둔다.
+	 * 사람이 띄운 실행은 Saved/Records/route-best.tsv 를 쓴다. 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
+	 */
+	void SetRouteRecordsPath(const FString& Path);
+	const FString& GetRouteRecordsPath() const { return RouteRecordsPath; }
+	const FString& GetRouteRecordLine() const { return RouteRecordLine; }
+	const FDriveRouteRecordBook& GetRouteRecords() const { return RouteRecords; }
+	static bool ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation);
+	/** 기록을 가르는 차량 설정 식별자 (설정 값 전체의 해시 8자). */
+	static FString MakeVehicleRecordId();
 	/** 다시 시작(Backspace): 차를 시작 자세로 정지시키고 통과·시계를 지운다. 루트가 없으면 false. */
 	bool RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle);
 
@@ -130,6 +143,9 @@ private:
 	FVector LastAutoRecoveryTarget = FVector::ZeroVector;
 	int32 LastRecoveryRoadIndex = INDEX_NONE;
 	FDriveRoute DriveRoute;
+	FDriveRouteRecordBook RouteRecords;
+	FString RouteRecordsPath;
+	FString RouteRecordLine;
 	FTransform RouteStartTransform = FTransform::Identity;
 	/** 표식이 서 있는 체크포인트 번호 (없으면 INDEX_NONE). */
 	int32 MarkedCheckpoint = INDEX_NONE;

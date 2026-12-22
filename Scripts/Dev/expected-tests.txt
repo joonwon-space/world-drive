@@ -33,6 +33,7 @@ WorldDrive.Functional.TestTrack.WheelDriveAndFallback
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
+WorldDrive.Road.DriveRouteRecords
 WorldDrive.Road.InvalidData
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic

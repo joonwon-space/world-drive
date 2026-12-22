@@ -1,0 +1,162 @@
+#include "DriveRouteRecords.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+
+namespace
+{
+	const TCHAR* HeaderLine = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)");
+
+	FString OneLine(FString Text)
+	{
+		Text.ReplaceInline(TEXT("\t"), TEXT(" "));
+		Text.ReplaceInline(TEXT("\r"), TEXT(" "));
+		Text.ReplaceInline(TEXT("\n"), TEXT(" "));
+		return Text.TrimStartAndEnd();
+	}
+
+	bool IsValidSeconds(double Seconds)
+	{
+		return FMath::IsFinite(Seconds) && Seconds > 0.0 && Seconds < 86400.0;
+	}
+}
+
+FString FDriveRouteRecordBook::MakeKey(const FString& RouteName, double FinishDistanceCm, const FString& VehicleId)
+{
+	const int32 Tens = FMath::IsFinite(FinishDistanceCm) ? FMath::RoundToInt32(FMath::Max(0.0, FinishDistanceCm) / 1000.0) * 10 : 0;
+	return FString::Printf(TEXT("%s|%dm|%s"), *OneLine(RouteName), Tens, *OneLine(VehicleId));
+}
+
+FDriveRouteRecordResult FDriveRouteRecordBook::Submit(const FString& Key, double Seconds, const FString& Context)
+{
+	FDriveRouteRecordResult Result;
+	if (!IsValidSeconds(Seconds) || Key.IsEmpty())
+	{
+		return Result;
+	}
+	if (const FEntry* Existing = Records.Find(Key))
+	{
+		Result.bHadPrevious = true;
+		Result.PreviousSeconds = Existing->Seconds;
+		Result.bNewBest = Seconds < Existing->Seconds;
+	}
+	else
+	{
+		Result.bNewBest = true;
+	}
+	if (Result.bNewBest)
+	{
+		FEntry& Entry = Records.FindOrAdd(Key);
+		Entry.Seconds = Seconds;
+		Entry.Context = OneLine(Context);
+	}
+	return Result;
+}
+
+FString FDriveRouteRecordBook::FormatResultLine(const FDriveRouteRecordResult& Result, double Seconds)
+{
+	if (!IsValidSeconds(Seconds))
+	{
+		return FString();
+	}
+	if (!Result.bHadPrevious)
+	{
+		return FString::Printf(TEXT("첫 기록 %.1f초"), Seconds);
+	}
+	const double Delta = Seconds - Result.PreviousSeconds;
+	// 0.05초 안쪽은 "같음" — 한 자리로 반올림하면 +0.0 / -0.0 이 되는 값들.
+	if (FMath::Abs(Delta) < 0.05)
+	{
+		return FString::Printf(TEXT("최고 기록 %.1f초와 같음"), Result.PreviousSeconds);
+	}
+	return FString::Printf(TEXT("최고 기록 %.1f초 대비 %s%.1f초%s"), Result.PreviousSeconds, Delta < 0.0 ? TEXT("-") : TEXT("+"), FMath::Abs(Delta),
+		Result.bNewBest ? TEXT(" · 새 기록") : TEXT(""));
+}
+
+int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
+{
+	Records.Reset();
+	int32 Skipped = 0;
+	TArray<FString> Lines;
+	Text.ParseIntoArrayLines(Lines, true);
+	for (const FString& Line : Lines)
+	{
+		if (Line.StartsWith(TEXT("#")))
+		{
+			continue;
+		}
+		TArray<FString> Cols;
+		Line.ParseIntoArray(Cols, TEXT("\t"), false);
+		const double Seconds = Cols.Num() >= 2 && Cols[1].IsNumeric() ? FCString::Atod(*Cols[1]) : 0.0;
+		if (Cols.Num() < 2 || Cols[0].TrimStartAndEnd().IsEmpty() || !IsValidSeconds(Seconds))
+		{
+			++Skipped;
+			continue;
+		}
+		FEntry& Entry = Records.FindOrAdd(Cols[0]);
+		// 같은 키가 두 번 나오면 빠른 쪽
+		if (Entry.Seconds <= 0.0 || Seconds < Entry.Seconds)
+		{
+			Entry.Seconds = Seconds;
+			Entry.Context = Cols.Num() >= 3 ? Cols[2] : FString();
+		}
+	}
+	return Skipped;
+}
+
+FString FDriveRouteRecordBook::SaveToString() const
+{
+	TArray<FString> Keys;
+	Records.GetKeys(Keys);
+	Keys.Sort();
+	FString Out = FString(HeaderLine) + TEXT("\n");
+	for (const FString& Key : Keys)
+	{
+		const FEntry& Entry = Records[Key];
+		Out += FString::Printf(TEXT("%s\t%.3f\t%s\n"), *Key, Entry.Seconds, *Entry.Context);
+	}
+	return Out;
+}
+
+bool FDriveRouteRecordBook::Load(const FString& Path)
+{
+	Records.Reset();
+	if (!IFileManager::Get().FileExists(*Path))
+	{
+		return true;
+	}
+	// 기록 파일은 작다. 지나치게 크면 우리가 쓴 파일이 아니다.
+	if (IFileManager::Get().FileSize(*Path) > 1024 * 1024)
+	{
+		return false;
+	}
+	FString Text;
+	if (!FFileHelper::LoadFileToString(Text, *Path))
+	{
+		return false;
+	}
+	LoadFromString(Text);
+	return true;
+}
+
+bool FDriveRouteRecordBook::Save(const FString& Path) const
+{
+	// 임시 파일에 쓰고 바꿔치기: 쓰다 끊겨도 이전 기록이 남는다.
+	const FString Temp = Path + TEXT(".tmp");
+	IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+	if (!FFileHelper::SaveStringToFile(SaveToString(), *Temp, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
+	{
+		return false;
+	}
+	return IFileManager::Get().Move(*Path, *Temp, true, true);
+}
+
+bool FDriveRouteRecordBook::Find(const FString& Key, double& OutSeconds) const
+{
+	if (const FEntry* Entry = Records.Find(Key))
+	{
+		OutSeconds = Entry->Seconds;
+		return true;
+	}
+	return false;
+}

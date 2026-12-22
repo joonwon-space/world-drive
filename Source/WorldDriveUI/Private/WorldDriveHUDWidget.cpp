@@ -255,12 +255,17 @@ void UWorldDriveHUDWidget::BuildTree()
 		Text->SetJustification(ETextJustify::Center);
 		Arrival->AddChildToVerticalBox(Text)->SetHorizontalAlignment(HAlign_Center);
 	}
-	UCanvasPanelSlot* ArrivalSlot = Root->AddChildToCanvas(Arrival);
+	// 밝은 하늘·모래 위에서도 읽히게 어두운 상자에 넣는다 (WD-026, UX 팀: 그림자만 있는 글자는 약했다).
+	UBorder* ArrivalBox = WidgetTree->ConstructWidget<UBorder>();
+	ArrivalBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f));
+	ArrivalBox->SetPadding(FMargin(36.0f, 20.0f));
+	ArrivalBox->SetContent(Arrival);
+	UCanvasPanelSlot* ArrivalSlot = Root->AddChildToCanvas(ArrivalBox);
 	ArrivalSlot->SetAnchors(FAnchors(0.5f, 0.4f));
 	ArrivalSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 	ArrivalSlot->SetAutoSize(true);
-	Arrival->SetVisibility(ESlateVisibility::Collapsed);
-	ArrivalPanel = Arrival;
+	ArrivalBox->SetVisibility(ESlateVisibility::Collapsed);
+	ArrivalPanel = ArrivalBox;
 
 	// 일시정지 화면: 가운데의 어두운 상자에 제목과 조작 안내 표 (마지막에 넣어 도착 화면보다 위에 그린다).
 	// 화면 전체를 덮지 않는다 — 출처 표시(오른쪽 위)와 Google·Cesium 크레딧(왼쪽 아래)을 가리거나 어둡게 하지 않기 위해서다.
