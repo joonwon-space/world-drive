@@ -28,3 +28,5 @@
 *.ogg filter=lfs diff=lfs merge=lfs -text
 *.mp4 filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
+# 패키지에 넣는 안내문은 Windows 메모장에서 열린다
+Packaging/*.txt text eol=crlf
