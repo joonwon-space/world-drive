@@ -55,7 +55,9 @@ trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 # 이 스크립트가 쓰는 자리에 심볼릭 링크가 있으면 사본 밖을 건드릴 수 있다. 복사 전과 복사 뒤에 모두 본다.
 check_links() {
   local L
-  for L in Saved Config Config/Secrets.ini Config/DefaultGame.ini Config/DefaultGame.ini.tmp out Binaries Intermediate; do
+  # Content/... 는 빌드 표시(WD-025)를 써 넣는 경로다: 요소 하나라도 링크면 사본 밖에 쓰게 된다.
+  for L in Saved Config Config/Secrets.ini Config/DefaultGame.ini Config/DefaultGame.ini.tmp out Binaries Intermediate \
+    Content Content/WorldData Content/WorldData/BuildInfo Content/WorldData/BuildInfo/build.txt; do
     [ ! -L "$ISO/$L" ] || fail "사본 안에 심볼릭 링크가 있습니다: $ISO/$L"
   done
   if [ -d "$ISO/Config" ]; then
@@ -66,18 +68,26 @@ check_links() {
 check_links
 # 저장소 → 사본. --delete 는 표식을 확인한 전용 사본 안에서만 쓴다. 비밀 파일은 어느 폴더에 있든 가져가지 않는다.
 rsync -a --delete --exclude .git --exclude Intermediate --exclude Saved --exclude Binaries --exclude DerivedDataCache --exclude Build \
-  --exclude out --exclude .worlddrive-package-copy --exclude .worlddrive-package-lock --exclude 'cesium-request-cache.sqlite*' --exclude 'Secrets*.ini' "$ROOT/" "$ISO/" || fail "사본 복사 실패"
+  --exclude out --exclude .worlddrive-package-copy --exclude .worlddrive-package-lock --exclude 'cesium-request-cache.sqlite*' --exclude 'Secrets*.ini' --exclude 'Content/WorldData/BuildInfo/build.txt' "$ROOT/" "$ISO/" || fail "사본 복사 실패"
 check_links
 unset WORLDDRIVE_CESIUM_ION_TOKEN WORLDDRIVE_GOOGLE_MAPS_KEY
 cd "$ISO" || fail "사본 폴더로 이동할 수 없습니다"
 OUT="$ISO/out"; mkdir -p "$OUT" || fail "결과 폴더를 만들 수 없습니다"
 STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 STAGEBASE="$OUT/stage-$STAMP"
-# 빌드 표시 (WD-025): 커밋, 소스·설정에 미커밋 변경이 있으면 +local, 시각. 게임이 시작 로그·주행 기록·일시정지 화면에 보여 준다.
-WD_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo unknown)"
-[ -z "$(git -C "$ROOT" status --porcelain -- Source Config WorldDrive.uproject 2>/dev/null)" ] || WD_COMMIT="${WD_COMMIT}+local"
+# 빌드 표시 (WD-025): "<커밋>[+local] mac <시각>". +local = 패키징할 때 Source·Config·WorldDrive.uproject·
+# Content/WorldData/Roads 에 커밋되지 않은 변경이 있었다(맵과 그 밖의 Content 는 보지 않는다). git 이 답하지 않으면 unknown.
+# 원본에는 쓰지 않는다 — 전용 사본 안에서만 만들고, 쓰기 전에 경로에 링크가 없는지 다시 본다.
+WD_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)" || WD_COMMIT=""
+[ -n "$WD_COMMIT" ] || WD_COMMIT="unknown"
+[ -z "$(git -C "$ROOT" status --porcelain -- Source Config WorldDrive.uproject Content/WorldData/Roads 2>/dev/null)" ] || WD_COMMIT="${WD_COMMIT}+local"
+WD_LABEL="$WD_COMMIT mac ${STAMP%-*}"
+check_links
 mkdir -p "$ISO/Content/WorldData/BuildInfo" || fail "빌드 표시 폴더를 만들 수 없습니다"
-echo "$WD_COMMIT mac ${STAMP%-*}" > "$ISO/Content/WorldData/BuildInfo/build.txt" || fail "빌드 표시를 쓸 수 없습니다"
+check_links
+rm -f "$ISO/Content/WorldData/BuildInfo/build.txt" || fail "이전 빌드 표시를 지울 수 없습니다"
+printf '%s\n' "$WD_LABEL" > "$ISO/Content/WorldData/BuildInfo/build.txt" || fail "빌드 표시를 쓸 수 없습니다"
+[ "$(cat "$ISO/Content/WorldData/BuildInfo/build.txt")" = "$WD_LABEL" ] || fail "빌드 표시가 쓴 대로 읽히지 않습니다"
 PKG="$STAGEBASE/Mac"
 LOG="$OUT/package-$STAMP.log"
 [ ! -e "$STAGEBASE" ] || fail "스테이징 폴더가 이미 있습니다: $STAGEBASE"
@@ -121,6 +131,9 @@ APP="$PKG/WorldDrive.app"
 [ -d "$APP" ] && [ -x "$APP/Contents/MacOS/WorldDrive" ] || fail "게임 실행 파일이 없습니다: $APP"
 ROADS="$APP/Contents/UE/WorldDrive/Content/WorldData/Roads/ocean_ave_roads.json"
 [ -s "$ROADS" ] || fail "도로 데이터가 패키지에 없거나 비어 있습니다: $ROADS"
+# 패키지에는 이번 실행의 빌드 표시가 그대로 들어 있어야 한다 (없거나 지난 실행의 값이면 실패).
+LABEL_IN_PKG="$APP/Contents/UE/WorldDrive/Content/WorldData/BuildInfo/build.txt"
+[ -f "$LABEL_IN_PKG" ] && [ "$(cat "$LABEL_IN_PKG")" = "$WD_LABEL" ] || fail "패키지의 빌드 표시가 이번 실행의 것($WD_LABEL)이 아닙니다: $LABEL_IN_PKG"
 
 # ── 비밀 파일 검사. contains: 0 = 있음, 1 = 없음, 그 밖 = 검사 실패(→ 스크립트 실패)
 contains() { # contains <고정 문자열> <파일…> ; -i 는 3번째 인자로
@@ -184,6 +197,7 @@ HITS="$(grep -a -r -l -F -- "$CANARY" "$PKG" "$EXTRACT")"; R=$?
 [ -z "$HITS" ] || FOUND="$FOUND 가짜값글자"
 
 echo "스테이징 폴더: $PKG"
+echo "  빌드 표시: $WD_LABEL"
 echo "  도로 데이터: ${ROADS#"$PKG"/} ($(wc -c < "$ROADS" | tr -d ' ') 바이트)"
 echo "  pak ${PAKS}개, 목록 $(wc -l < "$PAKLIST" | tr -d ' ')줄: $PAKLIST"
 if [ "$NEGATIVE" = "1" ]; then

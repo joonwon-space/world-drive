@@ -64,6 +64,8 @@ public:
 	static constexpr double MarkNoticeSeconds = 3.0;
 	/** 카메라 전환 알림이 떠 있는 시간(초). */
 	static constexpr double CameraNoticeSeconds = 2.0;
+	/** 카메라 전환 알림의 머리말. 이 머리말로 시작하는 안내는 다른 안내가 밀어낼 수 있다. */
+	static constexpr const TCHAR* CameraNoticePrefix = TEXT("카메라: ");
 
 protected:
 	virtual void BeginPlay() override;

@@ -153,7 +153,8 @@ bool AWorldDrivePlayerController::MarkDriveLog()
 	{
 		// 더 중요한 안내(대체 사유 등)가 떠 있으면 덮지 않는다. 앞선 표시 안내는 바꾼다.
 		const FString Current = Gm->GetScreenNotice();
-		if (Current.IsEmpty() || Current.StartsWith(TEXT("표시 #")))
+		// 카메라 전환 알림은 가장 낮은 안내다 — 표시 안내가 밀어낸다(그러지 않으면 C 직후의 M 이 무시된 것처럼 보인다).
+		if (Current.IsEmpty() || Current.StartsWith(TEXT("표시 #")) || Current.StartsWith(CameraNoticePrefix))
 		{
 			Gm->ShowScreenNotice(FString::Printf(TEXT("표시 #%d 기록함"), DriveLogMarkCount), MarkNoticeSeconds);
 		}
@@ -346,7 +347,7 @@ void AWorldDrivePlayerController::UpdateHUD()
 	Data.InputSourceName = ActiveSourceName;
 	Data.bWheelConnected = WheelDevice && WheelDevice->IsConnected();
 	Data.BuildLabel = WorldDriveBuildInfo::GetLabel();
-	Data.WheelStatus = (WheelDevice && WheelDevice->IsConnected())
+	Data.WheelStatus = Data.bWheelConnected
 		? FString::Printf(TEXT("연결됨(%s)"), *WheelDevice->GetBackendName().ToString())
 		: TEXT("연결 안 됨");
 
@@ -484,9 +485,9 @@ void AWorldDrivePlayerController::OnToggleCamera()
 		// 다른 안내(실제 지도 대체 사유 등)가 떠 있으면 덮어쓰지 않는다.
 		if (AWorldDriveGameMode* Gm = GetWorld() ? GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr)
 		{
-			if (Gm->GetScreenNotice().IsEmpty() || Gm->GetScreenNotice().StartsWith(TEXT("카메라: ")))
+			if (Gm->GetScreenNotice().IsEmpty() || Gm->GetScreenNotice().StartsWith(CameraNoticePrefix))
 			{
-				Gm->ShowScreenNotice(FString::Printf(TEXT("카메라: %s  (C 로 전환)"),
+				Gm->ShowScreenNotice(FString::Printf(TEXT("%s%s  (C 로 전환)"), CameraNoticePrefix,
 					Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver ? TEXT("운전석") : TEXT("추적")), CameraNoticeSeconds);
 			}
 		}

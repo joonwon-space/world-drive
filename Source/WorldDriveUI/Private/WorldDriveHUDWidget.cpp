@@ -74,13 +74,23 @@ FString UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection Directio
 		: FString(TEXT("액셀·브레이크 페달  F 주행 방향 D/R(멈추면 전환)  C 카메라  R 리셋  Esc/P 일시정지·조작법"));
 }
 
+const TCHAR* UWorldDriveHUDWidget::QuitKeyLabel()
+{
+#if PLATFORM_MAC
+	return TEXT("Cmd + Q");
+#else
+	return TEXT("Alt + F4");
+#endif
+}
+
 void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescriptions)
 {
 	// 키보드와 휠을 함께 적는다. 휠 버튼 매핑은 아직 없어서(실제 장치 백엔드 없음) 휠 줄도 키보드 키다.
-	static const TCHAR* Rows[][2] = {
+	const TCHAR* Rows[][2] = {
 		{ TEXT("Esc · P"), TEXT("계속하기") },
-		{ TEXT("Backspace"), TEXT("드라이브 루트 다시 시작") },
-		{ TEXT("Alt + F4"), TEXT("게임 끝내기") },
+		// Backspace 는 멈춘 동안에는 듣지 않는다(WD-011) — 그래서 "계속한 뒤" 라고 적는다.
+		{ TEXT("Backspace"), TEXT("계속한 뒤 누르면 드라이브 루트 다시 시작") },
+		{ QuitKeyLabel(), TEXT("게임 끝내기") },
 		{ TEXT(""), TEXT("") },
 		{ TEXT("W · ↑"), TEXT("액셀") },
 		{ TEXT("S · ↓"), TEXT("브레이크 (멈춘 뒤 계속 누르면 후진)") },
@@ -353,8 +363,9 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 
 	InfoText->SetText(FText::FromString(FormatInfoLine(Data.InputSourceName.ToString(), Data.WheelStatus, Data.bWheelConnected,
 		Data.CameraName, In.bHandbrake) + TEXT("\n") + FormatControlsHint(In.Direction)));
-	if (BuildLabelText)
+	if (BuildLabelText && ShownBuildLabel != Data.BuildLabel)
 	{
+		ShownBuildLabel = Data.BuildLabel;
 		BuildLabelText->SetText(FText::FromString(Data.BuildLabel.IsEmpty() ? FString() : FString::Printf(TEXT("빌드 %s"), *Data.BuildLabel)));
 	}
 

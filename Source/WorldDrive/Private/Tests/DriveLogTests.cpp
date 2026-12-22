@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "WorldDriveBuildInfo.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -230,6 +231,10 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 		C->Gm->ShowScreenNotice(TEXT("중요한 안내"));
 		TestTrue(TEXT("세 번째 표시"), P->MarkDriveLog());
 		TestEqual(TEXT("중요한 안내는 그대로"), C->Gm->GetScreenNotice(), FString(TEXT("중요한 안내")));
+		// 카메라 전환 알림은 가장 낮은 안내다: 그 직후의 표시는 알림을 밀어낸다 (C 다음 M 이 무시된 것처럼 보이지 않게)
+		C->Gm->ShowScreenNotice(FString::Printf(TEXT("%s추적  (C 로 전환)"), AWorldDrivePlayerController::CameraNoticePrefix), AWorldDrivePlayerController::CameraNoticeSeconds);
+		TestTrue(TEXT("네 번째 표시"), P->MarkDriveLog());
+		TestEqual(TEXT("표시 안내가 카메라 알림을 밀어냄"), C->Gm->GetScreenNotice(), FString(TEXT("표시 #4 기록함")));
 		C->Gm->ShowScreenNotice(FString());
 		TestTrue(TEXT("일시정지"), P->SetGamePaused(true));
 	})));
@@ -332,7 +337,7 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 		TestTrue(TEXT("액셀 입력이 남았다"), bSawThrottle);
 		TestTrue(TEXT("바퀴 접지가 남았다"), bSawGroundContact);
 		TestEqual(TEXT("START 1"), CountEvents(Lines, TEXT("START")), 1);
-		TestEqual(TEXT("MARK 3"), CountEvents(Lines, TEXT("MARK")), 3);
+		TestEqual(TEXT("MARK 4"), CountEvents(Lines, TEXT("MARK")), 4);
 		TestEqual(TEXT("CAMERA 1"), CountEvents(Lines, TEXT("CAMERA")), 1);
 		TestEqual(TEXT("PAUSE 2"), CountEvents(Lines, TEXT("PAUSE")), 2);
 		TestEqual(TEXT("RESUME 2"), CountEvents(Lines, TEXT("RESUME")), 2);
@@ -341,6 +346,9 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 		bool bStartHasSource = false;
 		for (const FString& Line : Lines) { bStartHasSource |= Line.Contains(TEXT(",START,")) && Line.Contains(TEXT("source=offline_test_track")); }
 		TestTrue(TEXT("START 에 월드 소스"), bStartHasSource);
+		bool bStartHasBuild = false;
+		for (const FString& Line : Lines) { bStartHasBuild |= Line.Contains(TEXT(",START,")) && Line.Contains(FString::Printf(TEXT(" build=%s"), *WorldDriveBuildInfo::GetLabel())); }
+		TestTrue(TEXT("START 에 빌드 표시"), bStartHasBuild);
 		TestEqual(TEXT("RESET 1"), CountEvents(Lines, TEXT("RESET")), 1);
 		TestEqual(TEXT("END 1"), CountEvents(Lines, TEXT("END")), 1);
 		TestTrue(TEXT("끝 줄은 END"), Lines.Last().Contains(TEXT(",END,")));

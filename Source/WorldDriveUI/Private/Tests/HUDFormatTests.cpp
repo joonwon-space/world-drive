@@ -50,7 +50,13 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 	auto DescOf = [&](const TCHAR* Key) { const int32 i = KeyLines.IndexOfByKey(FString(Key)); return DescLines.IsValidIndex(i) ? DescLines[i] : FString(); };
 	TestEqual(TEXT("첫 줄은 계속하기"), DescOf(TEXT("Esc · P")), FString(TEXT("계속하기")));
 	TestEqual(TEXT("둘째 줄은 다시 시작"), KeyLines.Num() > 1 ? KeyLines[1] : FString(), FString(TEXT("Backspace")));
-	TestTrue(TEXT("끝내는 방법이 적혀 있음"), DescOf(TEXT("Alt + F4")).Contains(TEXT("끝내기")));
+	TestTrue(TEXT("끝내는 방법이 적혀 있음 (플랫폼의 키)"), DescOf(UWorldDriveHUDWidget::QuitKeyLabel()).Contains(TEXT("끝내기")));
+#if PLATFORM_MAC
+	TestEqual(TEXT("Mac 의 종료 키"), FString(UWorldDriveHUDWidget::QuitKeyLabel()), FString(TEXT("Cmd + Q")));
+#else
+	TestEqual(TEXT("Windows 의 종료 키"), FString(UWorldDriveHUDWidget::QuitKeyLabel()), FString(TEXT("Alt + F4")));
+#endif
+	TestTrue(TEXT("Backspace 는 계속한 뒤에 듣는다고 적혀 있음"), DescOf(TEXT("Backspace")).Contains(TEXT("계속한 뒤")));
 	TestTrue(TEXT("Backspace = 다시 시작"), DescOf(TEXT("Backspace")).Contains(TEXT("다시 시작")));
 	TestTrue(TEXT("R = 세우기·복귀"), DescOf(TEXT("R")).Contains(TEXT("세우기")) && DescOf(TEXT("R")).Contains(TEXT("복귀")));
 	TestTrue(TEXT("F = 휠 주행 방향"), DescOf(TEXT("F")).Contains(TEXT("휠")) && DescOf(TEXT("F")).Contains(TEXT("D ↔ R")));

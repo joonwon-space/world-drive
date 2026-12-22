@@ -53,6 +53,9 @@ public:
 	/** 왼쪽 위 첫 줄: 입력 장치·(휠이 연결됐을 때만) 휠 상태·카메라·핸드브레이크. 테스트 가능하도록 공개. */
 	static FString FormatInfoLine(const FString& InputSourceName, const FString& WheelStatus, bool bWheelConnected, const FString& CameraName, bool bHandbrake);
 
+	/** 게임을 끝내는 키의 표시 (Windows: Alt + F4, Mac: Cmd + Q). 종료 메뉴가 아직 없어 운영체제의 단축키를 안내한다. */
+	static const TCHAR* QuitKeyLabel();
+
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
 	static FString FormatGear(int32 Gear);
 
@@ -111,6 +114,7 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> PauseKeysText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseDescText;
 	UPROPERTY() TObjectPtr<UTextBlock> BuildLabelText;
+	FString ShownBuildLabel;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;
