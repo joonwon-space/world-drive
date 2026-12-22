@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# 직접 운전해 보기 (WD-018): 빌드를 확인하고 게임 창을 띄운다. 에디터를 열 필요가 없다.
+#   ./Scripts/mac-play.sh                 # 오프라인 테스트 트랙 (토큰을 읽지 않는다, 네트워크를 쓰지 않는다)
+#   ./Scripts/mac-play.sh map             # 실제 지도 (Config/Secrets.ini 또는 환경변수의 Cesium ion 토큰 사용 — Google 타일 무료 한도를 쓴다)
+#   ./Scripts/mac-play.sh --tune MaxTorque=280 --tune EngineBrakeEffect=0.04
+#       차량 값을 이번 실행에만 바꿔 본다 (재컴파일 없음). 항목 이름: Source/WorldDriveVehicle/Public/WorldDriveVehicleTuning.h
+#       계속 쓸 값은 Config/DefaultGame.ini 의 [/Script/WorldDriveVehicle.WorldDriveVehicleTuning] 에 적는다.
+#       배열(기어비·토크 커브)은 --tune 으로 바꾸지 않는다 — 설정 파일에 적는다.
+#   옵션: --no-build (빌드 확인 생략)  --fullscreen  --size 1920x1080 (창 크기, 기본 1600x900)
+# 결과: 실행마다 새 폴더 Saved/PlayLogs/<시각>-<PID>/play.log. 끝나면 차량 설정·화면 안내·오류 줄을 요약해 보여 준다.
+# 안내서: docs/FIRST_DRIVE.md (무엇을 보면 되는지, 느낀 점을 적는 양식).
+# 조작: W/S 액셀·브레이크, A/D 조향, Space 핸드브레이크, C 카메라, R 리셋, Backspace 루트 다시 시작, Esc/P 일시정지·조작 안내.
+#       끝내기: 창을 닫거나 Cmd+Q.
+# 검증용: WD_PLAY_QUIT_AFTER=<초> 를 주면 그 시간 뒤 스스로 끝낸다 (사람이 없는 실행에서 뜨는지만 볼 때).
+set -uo pipefail
+UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)" || { echo "실패: 저장소 경로를 알 수 없습니다"; exit 1; }
+EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
+TUNING_HEADER="$ROOT/Source/WorldDriveVehicle/Public/WorldDriveVehicleTuning.h"
+TUNE_SECTION="/Script/WorldDriveVehicle.WorldDriveVehicleTuning"
+usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+
+MODE=offline; BUILD=1; WINDOW="-windowed"; RESX=1600; RESY=900
+TUNE_ARGS=(); TUNE_TEXT=""; TUNE_KEYS=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    map) MODE=map ;;
+    offline) MODE=offline ;;
+    --no-build) BUILD=0 ;;
+    --fullscreen) WINDOW="-fullscreen" ;;
+    --size)
+      [ $# -ge 2 ] || usage
+      case "$2" in
+        [1-9]*x[1-9]*) RESX="${2%%x*}"; RESY="${2##*x}" ;;
+        *) echo "실패: --size 는 1920x1080 꼴로 적습니다: $2"; exit 2 ;;
+      esac
+      case "${RESX}${RESY}" in *[!0-9]*) echo "실패: --size 는 1920x1080 꼴로 적습니다: $2"; exit 2 ;; esac
+      shift ;;
+    --tune)
+      [ $# -ge 2 ] || usage
+      KEY="${2%%=*}"; VALUE="${2#*=}"
+      [ "$KEY" != "$2" ] && [ -n "$KEY" ] && [ -n "$VALUE" ] || { echo "실패: --tune 은 이름=값 꼴로 적습니다: $2"; exit 2; }
+      case "$KEY" in *[!A-Za-z]*) echo "실패: 차량 값 이름이 올바르지 않습니다: $KEY"; exit 2 ;; esac
+      # 숫자만 받는다: 게임도 걸러 내지만(전체 기본값으로 되돌림) 띄우기 전에 알려 준다. 배열 항목은 여기서 바꾸지 않는다.
+      case "$VALUE" in ""|*[!0-9.-]*) echo "실패: --tune 의 값은 숫자여야 합니다: $2"; exit 2 ;; esac
+      grep -q -E "^[[:space:]]*UPROPERTY\(Config\) float ${KEY};" "$TUNING_HEADER" \
+        || { echo "실패: 그런 차량 값이 없습니다(또는 배열 항목입니다): $KEY — 이름은 $TUNING_HEADER 참고"; exit 2; }
+      TUNE_ARGS+=("-ini:Game:[$TUNE_SECTION]:$KEY=$VALUE"); TUNE_TEXT="$TUNE_TEXT $KEY=$VALUE"; TUNE_KEYS="$TUNE_KEYS $KEY"
+      shift ;;
+    -h|--help) usage ;;
+    *) echo "모르는 인자: $1"; usage ;;
+  esac
+  shift
+done
+[ -x "$EDITOR" ] || { echo "실패: 엔진 실행 파일이 없습니다: $EDITOR (UE_ROOT 확인)"; exit 1; }
+[ -f "$ROOT/Content/Vehicles/SportsCar/SKM_SportsCar.uasset" ] \
+  || { echo "실패: 차량 에셋이 없습니다. 먼저 ./Scripts/import-engine-vehicle.sh 를 실행하세요."; exit 1; }
+
+if [ "$MODE" = "map" ]; then
+  MAP_URL="/Game/Maps/TestTrack"
+  echo "실제 지도 모드: Cesium ion 토큰으로 Google 3D Tiles 를 불러옵니다 (무료 한도 사용). 토큰이 없거나 실패하면 테스트 트랙으로 열립니다."
+else
+  MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"
+fi
+
+mkdir -p "$ROOT/Saved/PlayLogs" || exit 1
+RUN="$ROOT/Saved/PlayLogs/$(date +%Y%m%d-%H%M%S)-$$"
+mkdir "$RUN" || { echo "실패: 로그 폴더를 새로 만들 수 없습니다: $RUN"; exit 1; }
+LOG="$RUN/play.log"
+
+if [ "$BUILD" = "1" ]; then
+  echo "빌드 확인 중… (바뀐 것이 없으면 금방 끝납니다)"
+  "$ROOT/Scripts/mac-build.sh" > "$RUN/build.log" 2>&1 \
+    || { echo "실패: 빌드가 실패했습니다. 로그: $RUN/build.log"; grep -E "error" "$RUN/build.log" | head -10; exit 1; }
+fi
+
+echo "게임을 띄웁니다: ${MODE}${TUNE_TEXT:+ (이번 실행의 차량 값:$TUNE_TEXT)}"
+echo "조작: W/S 액셀·브레이크  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋  Backspace 루트 다시 시작  Esc/P 일시정지·조작 안내"
+QUIT_AFTER="${WD_PLAY_QUIT_AFTER:-}"
+SOUND_ARG=""; [ -z "$QUIT_AFTER" ] || SOUND_ARG="-nosound"   # 사람이 없는 검증 실행은 소리를 내지 않는다
+"$EDITOR" "$ROOT/WorldDrive.uproject" "$MAP_URL" -game "$WINDOW" "-ResX=$RESX" "-ResY=$RESY" -nosplash -NoP4 $SOUND_ARG \
+  "-abslog=$LOG" ${TUNE_ARGS[@]+"${TUNE_ARGS[@]}"} > "$RUN/stdout.log" 2>&1 &
+GAME_PID=$!
+if [ -n "$QUIT_AFTER" ]; then
+  case "$QUIT_AFTER" in *[!0-9]*) kill "$GAME_PID" 2>/dev/null; echo "실패: WD_PLAY_QUIT_AFTER 는 초(정수)입니다"; exit 2 ;; esac
+  ( sleep "$QUIT_AFTER"; kill -TERM "$GAME_PID" 2>/dev/null ) &
+  KILLER_PID=$!
+fi
+wait "$GAME_PID"; GAME_EXIT=$?
+if [ -n "$QUIT_AFTER" ]; then kill "$KILLER_PID" 2>/dev/null; wait "$KILLER_PID" 2>/dev/null; fi
+
+echo
+echo "── 실행 요약 ──"
+[ -s "$LOG" ] || { echo "실패: 게임 로그가 없습니다 (게임이 뜨지 않았습니다). 종료 코드 $GAME_EXIT, 출력: $RUN/stdout.log"; exit 1; }
+show() { grep -a -F -- "$1" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-"${2:-300}" | head -"${3:-3}"; }
+show "LogWorldDrive: Display: 월드 소스="
+show "LogWorldDrive: Display: 차량 설정: " 100
+for KEY in $TUNE_KEYS; do
+  # 실제로 쓴 값 (게임이 값을 거부했으면 기본값이 나온다)
+  echo "  적용된 값: $(grep -a -F -- "LogWorldDrive: Display: 차량 설정: " "$LOG" | sed -n "s/.* \(${KEY}=[^ ]*\) .*/\1/p" | head -1)"
+done
+show "LogWorldDrive: Display: 화면 안내: "
+ERRORS="$(grep -a -c -E "LogWorldDrive: (Error|Warning)" "$LOG")"
+if [ "${ERRORS:-0}" != "0" ]; then
+  echo "경고·오류 ${ERRORS}줄 (앞의 5줄):"
+  grep -a -E "LogWorldDrive: (Error|Warning)" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-240 | head -5
+fi
+echo "로그: $LOG"
+echo "느낀 점은 docs/FIRST_DRIVE.md 의 양식대로 적어 주세요. 이 폴더 이름($(basename "$RUN"))을 함께 알려 주면 로그와 맞춰 볼 수 있습니다."
+grep -a -q -F "LogWorldDrive: Display: 차량 설정: " "$LOG" || { echo "실패: 차량이 준비되지 않은 채 끝났습니다 (로그에 \"차량 설정:\" 줄 없음)."; exit 1; }
+if [ -n "$QUIT_AFTER" ]; then
+  echo "(검증 실행: ${QUIT_AFTER}초 뒤 스스로 끝냈습니다. 종료 코드 $GAME_EXIT)"
+  exit 0
+fi
+[ "$GAME_EXIT" = "0" ] || { echo "게임이 코드 $GAME_EXIT 로 끝났습니다 (창을 닫아 끝낸 경우에도 0 이 아닐 수 있습니다)."; }
+exit 0

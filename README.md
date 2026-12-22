@@ -32,9 +32,11 @@
 ./Scripts/mac-build.sh               # 에디터 타깃 컴파일
 ./Scripts/mac-test.sh                # 자동화 테스트 (헤드리스, 실제 맵 주행 포함)
 ./Scripts/mac-capture.sh             # 렌더링 스크린샷 (Saved/Screenshots/WorldDrive)
+./Scripts/mac-play.sh                # 직접 운전해 보기: 테스트 트랙을 창으로 띄운다 (실제 지도는 `mac-play.sh map`)
 ```
 
-에디터에서 `WorldDrive.uproject` 를 열고 Play 하면 주행합니다. `Config/Secrets.ini` 에 Cesium ion 토큰이 있으면 산타모니카 Ocean Avenue, 없으면 테스트 트랙에서 시작합니다.
+처음 운전해 볼 때는 [docs/FIRST_DRIVE.md](docs/FIRST_DRIVE.md) — 무엇을 보면 되는지, 느낀 점을 적는 양식, 재컴파일 없이 차량 값을 바꿔 보는 법.
+에디터에서 `WorldDrive.uproject` 를 열고 Play 해도 됩니다. `Config/Secrets.ini` 에 Cesium ion 토큰이 있으면 산타모니카 Ocean Avenue, 없으면 테스트 트랙에서 시작합니다.
 조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋, Backspace 드라이브 루트 다시 시작, Esc 또는 P 일시정지(조작 안내 표시). 휠 사용 시에는 브레이크로 후진하지 않고 F 로 주행 방향 D↔R 전환(멈춘 뒤 반영).
 
 Windows 는 [BUILD_WINDOWS.md](BUILD_WINDOWS.md) 참고.
