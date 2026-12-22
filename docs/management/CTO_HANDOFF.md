@@ -6,19 +6,20 @@
 
 ### 1. 상태
 - **Git**: `main` = `origin/main`. 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
-- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 (뒤 넷의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토).
-- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 58개 Success).
+- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011 은 Codex).
+- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 60개 Success).
 - **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
 
 ### 2. 다음 실행 — CTO 가 고른다
 - **직전 작업 (2026-12-22)**: WD-002 를 앞당겨 끝냈다(WD-008 화면을 볼 방법이 없어서). 이제 `./Scripts/mac-capture.sh` 는 공유 체크아웃에서도 안전하다(실행마다 새 폴더, 지도 접근 차단). 이어서 WD-010 으로 캡처가 4장(추적·운전석·체크포인트 통과·도착)이 됐다. **드라이브 루트의 대기·주행 중·통과 알림·도착 패널을 테스트 트랙·추적 카메라에서 PNG 로 확인**했다: 모두 읽히고 다른 HUD 와 겹치지 않는다. 도착 패널은 차 위쪽에 놓여 진행 방향 지평선을 덮고, 글자에 배경이 없어 밝은 하늘에서는 대비가 낮다(PO 판단 대상). PO 가 볼 사본: `Saved/Screenshots/WorldDrive/20261222-WD-010-evidence-copy/`.
-- **다음 후보** (순서대로): ① ESC 일시정지와 조작 안내 한 화면(Backspace·R·F 안내 포함. 지금 조작 줄에 Backspace 가 없다) ② 주행 카메라 최소 개선(속도 연동 시야각 — 사람 주행 전이라 값은 작게, 또는 PO 주행 뒤로) ③ WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분).
+- **WD-011 (2026-12-22)**: Esc/P 일시정지와 조작 안내 상자. 한 번 누르면 한 번 실행되는 명령 다섯(C·R·F·Backspace·일시정지)은 이제 Pressed 트리거다 — 새 단발 명령을 추가하면 `MakePressAction` 을 쓴다. 멈춘 동안에는 `PlayerTick` 이 돌지 않고 `PostProcessInput` 만 돈다. 캡처는 5장(`05_pause.png`). 남은 것: 실제 키보드·PIE·포커스 전환, 멈춘 동안 소리가 멎는지(증거 없음), F 키 풀림 시험, 종료·설정 메뉴.
+- **다음 후보** (순서대로): ① 주행 카메라 최소 개선(속도 연동 시야각 — 사람 주행 전이라 값은 작게, 또는 PO 주행 뒤로. B 범주는 아니지만 조작감에 닿으므로 기본값은 "변화 없음" 에 가깝게) ② WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) ③ `WDAudioProbe` 에 일시정지 중 소리 정지 확인 추가(작음).
 - **WD-002 에서 남은 것**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 실행해 본 적 없음, 공백·괄호 경로, `win-create-map.bat` Windows 실행. 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` + PO 승인.
 - **WD-008·009 에서 남은 것**: 도착 패널이 Backspace 전까지 화면 가운데에 남음(자동 축소 여부는 PO 주행 뒤), 실제 지도·운전석 카메라에서의 루트 화면 미확인, 실제 지도 모드 실경로 미실행, Pawn 소실 시 재스폰(CR-03 잔여), 실제 주행으로 막다른 끝을 넘는 시험. 상세는 `DEVELOPMENT_RESULTS.md` WD-008·WD-009.
-- **Codex**: 2026-12-22 11:26 에도 사용 한도 초과(11:39 이후 재시도 가능하다고 응답). 11:40 재시도도 같은 응답. CONSULT-009~012 는 Fable 5.2 대체 검토였다. 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. 다음 번호 **CONSULT-013**.
+- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. 다음 번호 **CONSULT-014**.
 
 ### 3. 그 다음 (Game Director 기획 검토 2026-12-22 순서)
-주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → ESC 일시정지와 조작 안내 한 화면 → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분). (WD-002 캡처·맵 도구는 끝남.)
+주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분). (WD-002 캡처·맵 도구, 일시정지·조작 안내는 끝남.)
 만들지 않기로 한 것: 교통 AI, 지도 확장·미니맵·내비, 에셋 없는 운전석 실내, 장치 없는 G29·FFB 세부 구현.
 
 ### 4. 차단 (PO 필요 — 이 항목들만 멈춰 두고 나머지는 계속)
@@ -30,7 +31,7 @@
 ### 5. 일하는 방법 (이번 세션에서 검증된 것)
 - **검증**: `./Scripts/mac-isolated-test.sh [필터]` — 작업 트리를 임시 사본에 복사하고 외부 통신을 막은 채 빌드 + 테스트(3~4분). 공유 체크아웃에서는 `./Scripts/mac-build.sh` 와 오프라인 `./Scripts/mac-capture.sh`(새 폴더에 저장)만 돌리고 `mac-test.sh`(로그 덮어씀)·맵 생성(추적 중인 맵을 바꿈)은 직접 돌리지 않는다. 프레임률 점검: `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack` (120 도).
 - **필수 테스트**: 기본 전체, 차량·주행 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 km/h ≤ 9.45 s, 타력 0.02~0.08 g).
-- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-013**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
+- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-014**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
 - **독립 리뷰**: CTO 세션이나 서브에이전트가 구현한 게임 코드 변경은 승인 전에 GPT Astra 6.3 리뷰. 이번 세션에서 리뷰가 실제 결함을 매번 찾았다(격리 우회, 공중 1단 강제 등) — 생략하지 않는다. 지적 중 싸고 실질적인 것은 고치고, 실제 네트워크·하드웨어가 있어야 하는 것은 부채로 적는다.
 - **서브에이전트**: Agent 도구. 기획은 `model: fable`(Game Director), 구현·조사는 기본 모델. 지시에는 작업 ID·목표·관련 파일·변경 범위·완료 기준·반환 형식(300 토큰 안팎)만 넣는다. 보고는 저장소와 대조한 뒤 쓴다. 독립된 구현은 맡기고 CTO 는 검증·리뷰·통합을 한다(WD-007 이 이 방식).
 - **Git**: `review/<작업 ID>` 브랜치 → 구현 커밋 / 문서 커밋 분리 → 승인 뒤 `git merge --no-ff` 로 main → `git push origin main`. 강제 푸시 금지. 커밋 메시지 끝: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (세션이 안내하는 이름을 따른다).
@@ -46,6 +47,9 @@
 - `sandbox-exec` 의 외부 차단은 이 Mac 의 LAN 주소까지 막지는 않는다. 차단 근거는 "Operation not permitted" 로그.
 - `.umap` 은 Git LFS 잠금 대상이라 읽기 전용이다. 에디터는 그 위에 저장하지 못하고 이유 없이 false 만 돌려준다 (`mac-create-map.sh` 가 사본을 만든 뒤 쓰기를 연다).
 - 백그라운드(`&`)로 띄운 셸 스크립트는 SIGINT 를 무시한다 — 중단 시험은 TERM 으로. UE 에디터는 TERM 에 바로 끝나지 않을 수 있다.
+- 트리거 없는 Enhanced Input 액션은 일시정지 중 상태가 None 으로 덮여, 누른 채 일시정지를 풀면 `Started` 가 다시 난다. 단발 명령은 Pressed 트리거로 만든다. 같은 프레임의 `Started` 는 나중에 바인딩한 것부터 실행된다.
+- `ADD_LATENT_AUTOMATION_COMMAND(X)` 는 `new X` 로 펼쳐진다 — 함수 호출 결과를 직접 넣을 수 없다(`FFunctionLatentCommand(...)` 로 감싼다). 일시정지 중 대기는 `FWaitFrames`(월드 시간이 멈춘다).
+- 음성 확인(수정을 빼고 실패하는지 보기)은 `test_exit` 와 실패한 단언까지 본다. `if (false) return;` 같은 임시 코드는 `-Werror` 로 빌드가 깨져 "실패" 로 보인다.
 - 오디오는 `-nosound` 에서 아예 돌지 않는다. 소리를 내지 않고 재생 경로를 보려면 `-muteaudio`.
 
 ### 7. 알려진 한계 (고치지 않고 둔 것)
