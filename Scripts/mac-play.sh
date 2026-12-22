@@ -106,7 +106,7 @@ if [ "${ERRORS:-0}" != "0" ]; then
   echo "경고·오류 ${ERRORS}줄 (앞의 5줄):"
   grep -a -E "LogWorldDrive: (Error|Warning)" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-240 | head -5
 fi
-if [ -s "$RUN/drive.csv" ]; then
+if ls "$RUN"/drive*.csv > /dev/null 2>&1; then
   # 월드가 다시 열렸으면(실제 지도 실패 뒤 테스트 트랙 등) drive-2.csv … 가 더 있다. 요약 도구가 폴더의 전부를 차례로 본다.
   echo
   python3 "$ROOT/Scripts/Dev/summarize_drive_log.py" "$RUN" || echo "(주행 기록을 요약하지 못했습니다: $RUN)"

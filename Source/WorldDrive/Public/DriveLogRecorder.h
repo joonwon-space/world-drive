@@ -51,7 +51,10 @@ public:
 	void Stop(double WorldSeconds, double RealSeconds);
 
 	void AddSample(const FDriveLogSample& Sample);
-	/** 사건을 쓴다. 디스크까지 썼으면 true (기록 중이 아니거나 쓰기에 실패하면 false). */
+	/**
+	 * 사건을 쓰고 디스크 동기화를 요청한다. 기록 중이 아니거나 쓰기 오류가 감지되면 false.
+	 * true 는 "오류가 감지되지 않았다" 는 뜻이다 — 엔진의 파일 쓰기는 저수준 동기화의 실패를 알려 주지 않는다.
+	 */
 	bool AddEvent(double WorldSeconds, double RealSeconds, const TCHAR* Event, const FString& Text = FString());
 	/** 시험용: 쓰기 실패가 난 것처럼 파일을 놓는다 (디스크가 가득 찬 경우의 뒤처리를 보기 위해). */
 	void SimulateWriteFailureForTest();

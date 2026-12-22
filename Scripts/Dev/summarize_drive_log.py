@@ -72,20 +72,27 @@ def clock(seconds):
 
 # 차를 옮기거나 세우는 사건: 그 뒤의 단 변화(대개 1단으로 강제 복귀)는 주행 중의 변속이 아니다.
 BREAK_EVENTS = ("RESET", "RECOVERY", "ROUTE_RESTART", "PAUSE", "START")
+# 사건 뒤 이 시간 동안의 단 변화는 세지 않는다: 강제로 넣은 1단이 기록의 기어 값에 나타나기까지 몇 프레임 걸린다
+# (목표 단을 바꾸는 것과 현재 단 출력이 갱신되는 것이 따로다).
+BREAK_GRACE_SECONDS = 1.0
 
 
 def gear_shifts(samples, events=()):
     """전진 단 사이의 변속 묶음들. 중립 0 은 변속 중의 순간값이라 건너뛴다. 후진과 차를 옮기는 사건에서는 묶음을 끊는다
     (그 앞뒤를 이어 "변속" 으로 세지 않는다). [[(world_s, from, to), …], …]"""
     breaks = sorted(e["world_s"] for e in events if e["event"] in BREAK_EVENTS)
-    runs, run, last, bi = [], [], None, 0
+    runs, run, last, bi, quiet_until = [], [], None, 0, -1.0
     for s in samples:
         while bi < len(breaks) and breaks[bi] <= s["world_s"]:
+            quiet_until = breaks[bi] + BREAK_GRACE_SECONDS
             bi += 1
             last = None
             if run:
                 runs.append(run)
                 run = []
+        if s["world_s"] < quiet_until:
+            last = None
+            continue
         g = s["gear"]
         if g < 0:
             last = None
@@ -153,10 +160,13 @@ def summarize(samples, events, bad, window):
     for e in events:
         if e["event"] == "PAUSE":
             pause_at = e["real_s"]
-        elif e["event"] == "RESUME" and pause_at is not None:
-            paused += e["real_s"] - pause_at
+        elif e["event"] in ("RESUME", "END") and pause_at is not None:
+            paused += e["real_s"] - pause_at  # 멈춘 채 끝냈으면 END 에서 닫는다
             pause_at = None
     start = [e for e in events if e["event"] == "START"]
+    end = [e for e in events if e["event"] == "END"]
+    if start and end:
+        real = end[-1]["real_s"] - start[0]["real_s"]  # 멈춘 동안에는 프레임 줄이 없으므로 사건 시각으로 잰다
     out.append("주행 기록 요약%s" % (" — " + start[0]["text"] if start else ""))
     out.append("  시간: 주행(월드) %s, 실제 %s, 그중 일시정지 %s, 프레임 %d줄%s"
                % (clock(world), clock(real), clock(paused), len(samples), ", 읽지 못한 줄 %d" % bad if bad else ""))
@@ -221,7 +231,15 @@ def self_test():
         return s(t, 30, gear)
     reset_case = [g(0, 2), g(1, 3), g(2, 3), g(2.1, 1), g(3, 2)]
     r = gear_shifts(reset_case, [{"event": "RESET", "world_s": 2.05}])
-    check("리셋 앞뒤를 잇지 않는다", [[(a, b) for _, a, b in x] for x in r] == [[(2, 3)], [(1, 2)]] and hunting(r) == 0)
+    check("리셋 앞뒤를 잇지 않는다", [[(a, b) for _, a, b in x] for x in r] == [[(2, 3)]] and hunting(r) == 0)
+    # 리셋 사건 뒤 몇 프레임은 기어 값이 아직 3단이다가 1단이 된다 — 그것도 변속으로 세지 않는다.
+    lag = [g(0, 2), g(1, 3), g(2.0, 3), g(2.06, 3), g(2.10, 1), g(3.2, 1), g(4, 2)]
+    r2 = gear_shifts(lag, [{"event": "RESET", "world_s": 2.05}])
+    check("리셋 뒤 늦게 나타난 1단은 변속이 아니다", [[(a, b) for _, a, b in x] for x in r2] == [[(2, 3)], [(1, 2)]])
+    ended_paused = summarize(samples, [{"kind": "E", "world_s": 0.0, "real_s": 0.0, "event": "START", "text": "map=T"},
+                                       {"kind": "E", "world_s": 20.0, "real_s": 20.0, "event": "PAUSE", "text": ""},
+                                       {"kind": "E", "world_s": 20.0, "real_s": 50.0, "event": "END", "text": ""}], 0, 5.0)
+    check("멈춘 채 끝낸 기록의 시간", "실제 00:50.0" in ended_paused and "일시정지 00:30.0" in ended_paused)
     check("사건이 없으면 3→1 도 변속", sum(len(x) for x in gear_shifts(reset_case)) == 3)
     rev = gear_shifts([g(0, 2), g(1, -1), g(2, 1), g(3, 2)])
     check("후진 앞뒤를 잇지 않는다", [[(a, b) for _, a, b in x] for x in rev] == [[(1, 2)]])
