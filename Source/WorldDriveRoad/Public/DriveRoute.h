@@ -106,6 +106,8 @@ public:
 	double GetElapsedSeconds(double WorldSeconds) const;
 	/** 시계가 시작된 지점에서 결승까지의 평균 속도 (km/h). 도착 전에는 0. */
 	float GetAverageSpeedKmh() const;
+	/** 시계가 시작된 순간의 진행거리(cm). 대기 중에는 0. 출발 지점에서 멀리 떨어져 시작한 주행은 최고 기록에 넣지 않는다(WD-026). */
+	double GetClockStartS() const { return State == EDriveRouteState::Waiting ? 0.0 : ClockStartS; }
 	int32 GetRecoveryCount() const { return RecoveryCount; }
 	/** 방금 통과한 체크포인트 안내를 보여 줄 시간인지 (도착 뒤에는 false — 도착 화면이 대신한다). */
 	bool IsPassedNoticeActive(double WorldSeconds) const;
@@ -156,5 +158,8 @@ namespace DriveRouteText
 	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
 	/** `03:12` (분:초, 초는 버림). */
 	WORLDDRIVEROAD_API FString FormatClock(double Seconds);
-	WORLDDRIVEROAD_API FDriveRouteHudText Describe(const FDriveRoute& Route, double WorldSeconds);
+	/** `00:13.6` (분:초.십분의 일초, 반올림). 도착 화면용. */
+	WORLDDRIVEROAD_API FString FormatClockTenths(double Seconds);
+	/** RecordLine: 도착 화면의 "걸린 시간" 아래에 넣을 최고 기록 한 줄 (비어 있으면 넣지 않는다). */
+	WORLDDRIVEROAD_API FDriveRouteHudText Describe(const FDriveRoute& Route, double WorldSeconds, const FString& RecordLine = FString());
 }

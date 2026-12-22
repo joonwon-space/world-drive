@@ -18,6 +18,7 @@ WorldDrive.Functional.Road.OffRoadRecovery
 WorldDrive.Functional.Route.DriveToDestination
 WorldDrive.Functional.Route.LateralAndRecovery
 WorldDrive.Functional.Route.RealRoadRoute
+WorldDrive.Functional.Route.RecordSaving
 WorldDrive.Functional.ScreenNotice
 WorldDrive.Functional.TestTrack.AccelerateAndBrake
 WorldDrive.Functional.TestTrack.BarrierScrape
@@ -33,6 +34,7 @@ WorldDrive.Functional.TestTrack.WheelDriveAndFallback
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
+WorldDrive.Road.DriveRouteRecords
 WorldDrive.Road.InvalidData
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
@@ -40,6 +42,7 @@ WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
 WorldDrive.Route.Chain
 WorldDrive.Route.Checkpoints
+WorldDrive.Route.ClockStart
 WorldDrive.Route.Judgement
 WorldDrive.Route.Progress
 WorldDrive.Route.Text

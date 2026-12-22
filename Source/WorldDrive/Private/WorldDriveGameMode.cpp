@@ -10,6 +10,11 @@
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveVehicleTuning.h"
 #include "EngineUtils.h"
+#include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Crc.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
@@ -80,6 +85,11 @@ void AWorldDriveGameMode::BeginPlay()
 	Super::BeginPlay();
 	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
 	UE_LOG(LogWorldDrive, Display, TEXT("빌드: %s"), *WorldDriveBuildInfo::GetLabel());
+	if (ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
+	{
+		SetRouteRecordsPath(FPaths::ProjectSavedDir() / TEXT("Records") / TEXT("route-best.tsv"));
+		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: %s (%d개)"), *RouteRecordsPath, RouteRecords.Num());
+	}
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
 	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 
@@ -400,9 +410,76 @@ bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTr
 	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform);
 }
 
+void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
+{
+	RouteRecordsPath = Path;
+	RouteRecords = FDriveRouteRecordBook();
+	bRouteRecordsUnsaved = false;
+	bRouteRecordsReadFailed = false;
+	if (!Path.IsEmpty() && !RouteRecords.Load(Path))
+	{
+		// 읽지 못한 파일 위에 덮어쓰지 않는다: 이번 실행은 메모리에만 두고, 새 기록이 나오면 저장되지 않는다고 알린다.
+		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록 파일을 읽지 못해 이번 실행은 저장하지 않습니다: %s"), *Path);
+		RouteRecordsPath.Reset();
+		bRouteRecordsReadFailed = true;
+	}
+	else if (RouteRecords.WasLoadedFromBackup())
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 본 파일이 없어 직전 판(.bak)에서 읽었습니다: %s"), *Path);
+	}
+}
+
+const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& RouteName, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
+{
+	// 같은 루트·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
+	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
+	const FString Key = FDriveRouteRecordBook::MakeKey(RouteName, FinishDistanceCm, MakeVehicleRecordId());
+	if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
+	{
+		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 시계가 %.1f m 지점에서 시작됨 [%s]"), ClockStartS / 100.0, *Key);
+	}
+	else
+	{
+		const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, ElapsedSeconds, WorldDriveBuildInfo::GetLabel());
+		RouteRecordLine = FDriveRouteRecordBook::FormatResultLine(Result, ElapsedSeconds);
+		bRouteRecordsUnsaved |= Result.bNewBest;
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록: %s (시계 시작 %.1f m) [%s]"), *RouteRecordLine, ClockStartS / 100.0, *Key);
+	}
+	// 저장은 도착할 때마다 다시 시도한다 (지난번에 실패했으면 이번에).
+	if (bRouteRecordsUnsaved && !RouteRecordsPath.IsEmpty())
+	{
+		if (RouteRecords.Save(RouteRecordsPath, RouteRecordFileOps))
+		{
+			bRouteRecordsUnsaved = false;
+		}
+		else
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다 (이번 실행 동안만 기억합니다): %s"), *RouteRecordsPath);
+		}
+	}
+	// 파일에 남지 않는 새 기록은 그렇다고 알린다: 저장 실패, 또는 기록 파일을 읽지 못해 저장을 멈춘 실행.
+	if (bRouteRecordsUnsaved && (!RouteRecordsPath.IsEmpty() || bRouteRecordsReadFailed) && !RouteRecordLine.IsEmpty())
+	{
+		RouteRecordLine += TEXT(" (저장 안 됨)");
+	}
+	return RouteRecordLine;
+}
+
+bool AWorldDriveGameMode::ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation)
+{
+	return !bUnattended && !bIsolatedAutomation;
+}
+
+FString AWorldDriveGameMode::MakeVehicleRecordId()
+{
+	return FString::Printf(TEXT("%08x"), FCrc::StrCrc32(*UWorldDriveVehicleTuning::Get().ToString()));
+}
+
 void AWorldDriveGameMode::ClearDriveRoute()
 {
 	DriveRoute.Clear();
+	RouteRecordLine.Reset();
 	MarkedCheckpoint = INDEX_NONE;
 	if (IsValid(RouteMarkers))
 	{
@@ -419,6 +496,7 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 	UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 다시 시작"));
 	Vehicle->ResetVehicleTo(RouteStartTransform);
 	DriveRoute.Restart();
+	RouteRecordLine.Reset();
 	OffRoadRecovery.Reset(); // 예전 위치의 "마지막 도로 위 자세" 로 복귀하지 않게 (복귀 횟수는 유지된다)
 	UpdateDriveRoute(Vehicle);
 	return true;
@@ -442,8 +520,10 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		DriveRoute.Update(Sample, GetWorld()->GetTimeSeconds());
 		if (Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
 		{
+			const double Elapsed = DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds());
 			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
-				DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
+				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
+			SubmitRouteArrival(DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
 		}
 	}
 	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다.

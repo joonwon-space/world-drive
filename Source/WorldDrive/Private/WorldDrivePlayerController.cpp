@@ -355,7 +355,7 @@ void AWorldDrivePlayerController::UpdateHUD()
 	{
 		Data.DataAttribution = Gm->GetDataAttribution();
 		Data.SystemNotice = Gm->GetScreenNotice();
-		FDriveRouteHudText Route = DriveRouteText::Describe(Gm->GetDriveRoute(), GetWorld()->GetTimeSeconds());
+		FDriveRouteHudText Route = DriveRouteText::Describe(Gm->GetDriveRoute(), GetWorld()->GetTimeSeconds(), Gm->GetRouteRecordLine());
 		Data.RouteLine = MoveTemp(Route.Line);
 		Data.RouteNotice = MoveTemp(Route.Notice);
 		Data.RouteArrivalLines = MoveTemp(Route.ArrivalLines);
