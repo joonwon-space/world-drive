@@ -149,4 +149,5 @@ SDK 는 라이선스 확인 전까지 **저장소에 커밋하지 않습니다**
 - 경고: `RawInput` 플러그인은 5.8 에서 deprecated (빌드 로그).
 - **SSH 에서 화면 (WD-022)**: 원격 세션에서 게임을 그냥 띄우면 `DXGI_ERROR_NOT_CURRENTLY_AVAILABLE` 로 죽는다(데스크톱이 없어 스왑체인을 못 만든다). `-RenderOffscreen` 을 주면 창 없이 GPU 로 그린다. 이 모드에서는 `-ResX/-ResY` 가 적용되지 않은 것으로 보인다(1280×720 고정) — 성능 측정은 그 PC 의 로그인된 화면에서 한다.
 - **패키지에서만 Cesium 이 꺼지던 문제 (WD-023)**: PO 의 첫 패키지 실행 로그가 "Cesium for Unreal 플러그인이 없어" 였다. 진단법: 패키지 실행 파일에 `-LogCmds="LogPluginManager VeryVerbose"` → `Ignored optional reference to 'CesiumForUnreal' plugin; plugin was not built by target`. 해결은 `.uproject` 의 `"Optional": true` 제거(필수화). 확인은 패키지를 월드 소스 지정 없이 띄워 `Mounting Engine plugin CesiumForUnreal` 과 "월드 소스=" 줄의 사유가 토큰 없음인지 보는 것.
+- **빌드 표시 (WD-025)**: `win-package.bat` 이 패키징하는 동안에만 `Content\WorldData\BuildInfo\build.txt` 를 만들고 끝나면 지운다. 그 파일이 이미 있으면(다른 패키징이 돌고 있거나 지난 실행이 남긴 것) 패키징을 거부한다 — 다른 패키징이 없는 것을 확인하고 손으로 지운다. 패키지의 빌드 표시는 `Package OK` 위의 `Build label:` 줄과 게임 시작 로그의 `빌드:` 줄에 나온다. `+local` 은 소스·설정·도로 데이터에 커밋되지 않은 변경이 있었다는 뜻(맵은 보지 않는다).
 - **Cesium (WD-021)**: `install-cesium.bat` 은 관리자 명령 프롬프트(또는 관리자 SSH 세션)에서 수정 없이 통과했다. 설치 뒤 재빌드 약 80초, 패키징 약 6분, 패키지 크기 약 1.15 GB(Cesium 없이 약 0.9 GB).
