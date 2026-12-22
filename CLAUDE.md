@@ -92,6 +92,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 ```
 - 코드를 바꾸면 두 스크립트를 모두 실행하고 결과를 확인한 뒤 커밋한다.
 - 새 기능에는 가능한 한 `WorldDrive.*` 이름의 자동화 테스트를 추가한다.
+- 테스트를 추가·삭제·개명하면 `Scripts/Dev/expected-tests.txt` 를 함께 고친다 (기본 전체 실행은 이름이 이 목록과 정확히 같아야 성공. Mac·Windows 공통 판정 `Scripts/Dev/check_automation_log.py`, 다시 쓰기는 `--write-expected`).
 - 엔진 경로는 `UE_ROOT` 환경변수로 바꿀 수 있다(기본 `/Users/Shared/Epic Games/UE_5.8`).
 - 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), Cesium 이 필요하면 `./Scripts/install-cesium.sh` (엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.

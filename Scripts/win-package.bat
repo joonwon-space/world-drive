@@ -1,7 +1,132 @@
 @echo off
-REM Windows 패키징(BuildCookRun). (아직 Windows PC 에서 실행 검증 안 됨. 맵이 생기는 Phase 1 이후 의미 있음)
+REM Packages the game for Windows (BuildCookRun). NOT VERIFIED ON WINDOWS.
+REM Every run archives into a new folder Build\Win64-<time>, so an older package can never make this run look good.
+REM After a successful run it checks, in that folder:
+REM   - WorldDrive.exe exists
+REM   - the road data WorldDrive\Content\WorldData\Roads\ocean_ave_roads.json exists (staged as a loose file,
+REM     DefaultGame.ini DirectoriesToAlwaysStageAsNonUFS) - without it the real map has no drivable surface
+REM   - no "Secrets" file is listed in the staging manifests and no Secrets*.ini lies in the package
+REM SECRETS: Config\Secrets.ini must never be packaged. It is excluded by [Staging] DisallowedConfigFiles in
+REM DefaultGame.ini; this script refuses to run if a Secrets*.ini with another name exists (it would be packaged).
+REM A package has no token: the real map needs the environment variable WORLDDRIVE_CESIUM_ION_TOKEN,
+REM otherwise the game starts on the test track.
+REM Messages are ASCII on purpose (see win-test.bat).
 setlocal
-if "%UE_ROOT%"=="" set UE_ROOT=C:\Program Files\Epic Games\UE_5.8
-set PROJECT=%~dp0..\WorldDrive.uproject
-call "%UE_ROOT%\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="%PROJECT%" -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="%~dp0..\Build\Win64" -unattended -utf8output
-exit /b %ERRORLEVEL%
+if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
+REM Normalised absolute path (no "Scripts\.."): it is compared with the paths that "for /r" yields.
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+set "UAT=%UE_ROOT%\Engine\Build\BatchFiles\RunUAT.bat"
+set "STAMP="
+for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
+if "%STAMP%"=="" set "STAMP=run"
+set "OUT=%ROOT%\Build\Win64-%STAMP%-%RANDOM%"
+set "ROADS=%OUT%\WorldDrive\Content\WorldData\Roads\ocean_ave_roads.json"
+
+if not exist "%UAT%" goto :no_engine
+if exist "%OUT%" goto :out_exists
+REM UE stages every .ini under Config (subfolders too) and under Platforms\*\Config unless it is on the deny list,
+REM and the deny list holds exactly one path: WorldDrive/Config/Secrets.ini.
+set "UNLISTED="
+for /r "%ROOT%\Config" %%F in (Secrets*.ini) do if /i not "%%~fF"=="%ROOT%\Config\Secrets.ini" set "UNLISTED=%%~fF"
+if not exist "%ROOT%\Platforms" goto :platforms_checked
+for /r "%ROOT%\Platforms" %%F in (Secrets*.ini) do set "UNLISTED=%%~fF"
+:platforms_checked
+if defined UNLISTED goto :unlisted_secret
+findstr /C:"+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" "%ROOT%\Config\DefaultGame.ini" >nul
+if errorlevel 1 goto :no_deny_rule
+
+call "%UAT%" BuildCookRun -project="%ROOT%\WorldDrive.uproject" -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="0" goto :failed
+if not exist "%OUT%\WorldDrive.exe" goto :no_exe
+if not exist "%ROADS%" goto :no_roads
+for %%F in ("%ROADS%") do if "%%~zF"=="0" goto :no_roads
+REM findstr: 0 = found, 1 = not found, anything else = the search itself failed (treated as unverified).
+if not exist "%OUT%\Manifest_UFSFiles_Win64.txt" goto :no_manifest
+findstr /I /C:"Secrets" "%OUT%\Manifest_UFSFiles_Win64.txt" >nul
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto :secret_in_package
+if not "%RC%"=="1" goto :no_manifest
+if not exist "%OUT%\Manifest_NonUFSFiles_Win64.txt" goto :nonufs_checked
+findstr /I /C:"Secrets" "%OUT%\Manifest_NonUFSFiles_Win64.txt" >nul
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto :secret_in_package
+if not "%RC%"=="1" goto :no_manifest
+:nonufs_checked
+set "LOOSE_SECRET="
+for /r "%OUT%" %%F in (Secrets*.ini) do set "LOOSE_SECRET=%%F"
+if defined LOOSE_SECRET goto :secret_in_package
+REM Best effort: list what is really inside the .pak files. If UnrealPak is missing this check is skipped (said below).
+set "UNREALPAK=%UE_ROOT%\Engine\Binaries\Win64\UnrealPak.exe"
+set "PAKLIST=%OUT%\pak-contents.txt"
+set "PAK_CHECK=skipped (UnrealPak.exe not found)"
+if not exist "%UNREALPAK%" goto :pak_checked
+set "PAK_COUNT=0"
+set "PAK_FAIL="
+for /r "%OUT%" %%F in (*.pak) do call :list_pak "%%F"
+if defined PAK_FAIL goto :pak_list_failed
+set "PAK_CHECK=skipped (no .pak file found)"
+if "%PAK_COUNT%"=="0" goto :pak_checked
+if not exist "%PAKLIST%" goto :pak_list_failed
+REM UnrealPak can exit with 0 although it could not read the file names; it then prints "FileNamesNotLoaded".
+set "PAK_FAIL=file names not loaded"
+findstr /I /C:"FileNamesNotLoaded" "%PAKLIST%" >nul
+set "RC=%ERRORLEVEL%"
+if not "%RC%"=="1" goto :pak_list_failed
+set "PAK_FAIL=listing unreadable"
+findstr /I /C:"Secrets" "%PAKLIST%" >nul
+set "RC=%ERRORLEVEL%"
+if "%RC%"=="0" goto :secret_in_package
+if not "%RC%"=="1" goto :pak_list_failed
+set "PAK_CHECK=%PAK_COUNT% pak file(s) listed, no Secrets entry"
+:pak_checked
+echo Pak content check: %PAK_CHECK%
+echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
+exit /b 0
+
+:failed
+echo FAILED: BuildCookRun ended with exit code %RC%
+exit /b 1
+
+REM :list_pak <pak file>  - appends the content list of one pak; any non-zero exit code is remembered in PAK_FAIL.
+:list_pak
+set /a PAK_COUNT+=1
+"%UNREALPAK%" "%~1" -List >> "%PAKLIST%" 2>&1
+if not "%ERRORLEVEL%"=="0" set "PAK_FAIL=%~1"
+exit /b 0
+
+:pak_list_failed
+echo FAILED (UNVERIFIED): could not list the pak contents (%PAK_FAIL%) - cannot confirm that no secrets file was packaged. Do not share this package: "%OUT%"
+exit /b 1
+
+:no_exe
+echo FAILED: "%OUT%\WorldDrive.exe" does not exist
+exit /b 1
+
+:no_roads
+echo FAILED: road data is missing or empty in the package: "%ROADS%"
+exit /b 1
+
+:no_manifest
+echo FAILED (UNVERIFIED): staging manifest not found: "%OUT%\Manifest_UFSFiles_Win64.txt" - cannot confirm that no secrets file was packaged. Do not share this package.
+exit /b 1
+
+:secret_in_package
+echo FAILED: a Secrets file is listed in the package. DO NOT SHARE THIS PACKAGE: "%OUT%"
+exit /b 1
+
+:unlisted_secret
+echo FAILED: "%UNLISTED%" would be packaged. Add it to [Staging] DisallowedConfigFiles in Config\DefaultGame.ini first.
+exit /b 1
+
+:no_deny_rule
+echo FAILED: Config\DefaultGame.ini has no DisallowedConfigFiles rule for Secrets.ini - packaging would include the token file.
+exit /b 1
+
+:out_exists
+echo FAILED: output folder already exists: "%OUT%"
+exit /b 1
+
+:no_engine
+echo FAILED: engine UAT script not found: "%UAT%" (set UE_ROOT)
+exit /b 1

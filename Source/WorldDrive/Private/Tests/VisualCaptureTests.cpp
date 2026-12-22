@@ -4,6 +4,7 @@
 
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "Engine/SkeletalMesh.h"
 #include "HAL/FileManager.h"
 #include "HighResScreenshot.h"
 #include "Misc/App.h"

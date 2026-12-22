@@ -23,6 +23,6 @@ grep -q "Result: Succeeded" "$OUT/build.log" || { grep -E "error" "$OUT/build.lo
 sandbox-exec -f "$SB" ./Scripts/mac-test.sh "$@" > "$OUT/test.log" 2>&1; RC=$?
 cp Saved/Logs/automation.log "$OUT/automation.log" 2>/dev/null
 echo "test_exit=$RC success=$(grep -c 'Result={Success}' "$OUT/test.log") fail=$(grep -c 'Result={Fail}' "$OUT/test.log")"
-grep -a -E "Result=\{Fail|LogAutomationController: Error|^실패" "$OUT/test.log" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-240 | head -20
+grep -a -E "Result=\{Fail|LogAutomationController: Error|^실패|^FAIL:|^요약:|^  건너뜀:|^RESULT:" "$OUT/test.log" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-240 | head -30
 echo "로그: $OUT"
 exit $RC
