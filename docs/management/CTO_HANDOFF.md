@@ -5,11 +5,15 @@
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
 ### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **없음.** (2026-12-22 15시대 기준: WD-014 까지 main 병합·푸시. 아래 2절 "다음 후보" 에서 골라 시작한다.)
+- **WD-005 실제 지도 연결 실패·무응답 시 테스트 트랙 대체 (CR-24, KI-15)** · 브랜치 `review/WD-005` (main = WD-014 까지 병합). **협의 CONSULT-016 완료, 구현 전.**
+- **결정 (CTO, 협의 뒤)**: 감시는 `AWorldDriveCesiumWorld` 안에 둔다. `SpawnGoogleTiles` 뒤 실제 시간(일시정지 시간 제외)으로 재서 제한 시간 안에 **루트 타일셋이 도착하지 않으면**(`ACesium3DTileset::GetTileset()->getRootTile() == nullptr`) 기존 실패 경로(`ReportLoadFailure` → `OnLoadFailed` → `FallBackToOffline`)를 탄다. 실패 사유는 HTTP 0 과 구분되는 "시작 시간 초과" 로 보존한다. 판정 논리는 순수 구조체로 빼서 단위 시험, CesiumWorld 에는 "루트 도착 여부" 를 테스트에서 바꿔 끼우는 자리를 둔다.
+- **기본값은 꺼 둔다** (설정 값 0 = 끔). 이유: "정상 세션에서는 루트가 반드시 도착한다" 는 가정을 오프라인으로 확인할 수 없고, 틀리면 지금 잘 되는 실제 지도 모드가 30초 뒤 테스트 트랙으로 바뀐다(오대체가 현재 문제보다 나쁘다). PO 가 실제 네트워크 시험을 승인하면 그때 검증하고 켠다 → **VALIDATION_REQUIRED**.
+- **자문의 반대 의견 (기록)**: 루트 도착만으로 감시를 끝내면 "루트만 캐시되고 하위 타일이 전부 실패" 하는 경우가 남는다 → 첫 타일 표시(`ICesium3DTilesetLifecycleEventReceiver::OnTileVisibilityChanged(true)`)까지 감시하라는 권고. CTO 는 이번에는 받지 않았다: 그 신호도 오프라인으로 검증할 수 없어 오대체 위험이 더 크다. 잔여 위험으로 CR-24 에 남긴다. 원문 `Saved/Evidence/CONSULT-016/codex-answer.md`.
+- **남은 일**: 구현(`FMapConnectWatchdog` + 단위 시험, CesiumWorld 감시·시험, 설정 값, GameMode 재진입 안내 문구에서 시간 초과 구분) → `./Scripts/mac-isolated-test.sh` (새 테스트 이름을 `Scripts/Dev/expected-tests.txt` 에 추가) → Codex 독립 리뷰 → 문서(`DEVELOPMENT_ORDERS`·`RESULTS`·`CODE_REVIEW`·`TECHNICAL_CONSULTATIONS` CONSULT-016·`DECISION_LOG`, KI-15, 이 절) → main 병합·푸시.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
-- **Git**: `main` = `origin/main` (WD-014 까지 병합). 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
+- **Git**: `main` = `origin/main` (WD-014 까지 병합). 진행 중인 브랜치는 위 0절 참고 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
 - **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 / WD-002 캡처·맵 도구 / WD-010 루트 화면 캡처 / WD-011 Esc·P 일시정지와 조작 안내 / WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) / WD-012 일시정지 중 소리 정지 탐침(CTO 승인, 탐침뿐) / WD-013 Mac 패키징 점검 (WD-009·008·002·010 의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토, WD-011·WD-004·WD-013 은 Codex).
 - **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 61개 Success. 패키지된 Mac 게임으로는 60개 — WD-014 시험 추가 전).
 - **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
@@ -22,7 +26,7 @@
 - **다음 후보** (순서대로): ① WD-005 연결 실패·무응답 시 테스트 트랙 대체(CR-24, KI-15 — 실제 지도 안정성. 합성 실패 이벤트로 오프라인 구현·시험 가능, B 범주라 협의 필요) ② 주행 카메라 최소 개선(조작감에 닿으므로 PO 주행 뒤 권장) ③ TD-09 차량 값 데이터 에셋화(리팩터링, PO 주행 뒤 조정을 쉽게). **PO 만 할 수 있는 것**: S-01 직접 주행, S-02 Windows(`Scripts\win-first-run.bat`).
 - **WD-002 에서 남은 것**: 실제 지도 캡처의 실패 경로(로드 실패·시간 초과·도중 월드 교체)는 실행해 본 적 없음, 공백·괄호 경로, `win-create-map.bat` Windows 실행. 실제 지도 캡처는 `WD_ALLOW_MAP_CAPTURE=1` + PO 승인.
 - **WD-008·009 에서 남은 것**: 도착 패널이 Backspace 전까지 화면 가운데에 남음(자동 축소 여부는 PO 주행 뒤), 실제 지도·운전석 카메라에서의 루트 화면 미확인, 실제 지도 모드 실경로 미실행, Pawn 소실 시 재스폰(CR-03 잔여), 실제 주행으로 막다른 끝을 넘는 시험. 상세는 `DEVELOPMENT_RESULTS.md` WD-008·WD-009.
-- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. CONSULT-014(WD-004)도 Codex 가 네 번 응답했다. CONSULT-015(WD-013)도 Codex. 다음 번호 **CONSULT-016**.
+- **Codex**: 2026-12-22 오전에는 사용 한도 초과(CONSULT-009~012 는 Fable 5.2 대체 검토), 13시대에는 응답했다(CONSULT-013 은 Codex 리뷰 + 재심). 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. CONSULT-014(WD-004)도 Codex 가 네 번 응답했다. CONSULT-015(WD-013)도 Codex. CONSULT-016(WD-005 설계 협의)도 Codex. 다음 번호 **CONSULT-017**.
 
 ### 3. 그 다음 (Game Director 기획 검토 2026-12-22 순서)
 주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분). (WD-002 캡처·맵 도구, 일시정지·조작 안내는 끝남.)
@@ -37,7 +41,7 @@
 ### 5. 일하는 방법 (이번 세션에서 검증된 것)
 - **검증**: `./Scripts/mac-isolated-test.sh [필터]` — 작업 트리를 임시 사본에 복사하고 외부 통신을 막은 채 빌드 + 테스트(3~4분). 공유 체크아웃에서는 `./Scripts/mac-build.sh` 와 오프라인 `./Scripts/mac-capture.sh`(새 폴더에 저장)만 돌리고 `mac-test.sh`(로그 덮어씀)·맵 생성(추적 중인 맵을 바꿈)은 직접 돌리지 않는다. 프레임률 점검: `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack` (120 도).
 - **필수 테스트**: 기본 전체, 차량·주행 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 km/h ≤ 9.45 s, 타력 0.02~0.08 g).
-- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-016**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
+- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-017**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
 - **독립 리뷰**: CTO 세션이나 서브에이전트가 구현한 게임 코드 변경은 승인 전에 GPT Astra 6.3 리뷰. 이번 세션에서 리뷰가 실제 결함을 매번 찾았다(격리 우회, 공중 1단 강제 등) — 생략하지 않는다. 지적 중 싸고 실질적인 것은 고치고, 실제 네트워크·하드웨어가 있어야 하는 것은 부채로 적는다.
 - **서브에이전트**: Agent 도구. 기획은 `model: fable`(Game Director), 구현·조사는 기본 모델. 지시에는 작업 ID·목표·관련 파일·변경 범위·완료 기준·반환 형식(300 토큰 안팎)만 넣는다. 보고는 저장소와 대조한 뒤 쓴다. 독립된 구현은 맡기고 CTO 는 검증·리뷰·통합을 한다(WD-007 이 이 방식).
 - **Git**: `review/<작업 ID>` 브랜치 → 구현 커밋 / 문서 커밋 분리 → 승인 뒤 `git merge --no-ff` 로 main → `git push origin main`. 강제 푸시 금지. 커밋 메시지 끝: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (세션이 안내하는 이름을 따른다).
