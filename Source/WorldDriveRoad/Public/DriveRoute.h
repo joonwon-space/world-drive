@@ -1,0 +1,160 @@
+#pragma once
+
+#include "CoreMinimal.h"
+
+/** 드라이브 루트 판정 값 (WD-008). 사람 주행 전의 초기값이다. */
+struct WORLDDRIVEROAD_API FDriveRouteConfig
+{
+	/** 체크포인트 수 (마지막이 결승). */
+	int32 CheckpointCount = 6;
+	/** 결승은 루트 끝에서 이만큼 안쪽 (cm). 주행면 끝을 넘어 떨어지기 전에 도착하게 한다. */
+	double FinishInsetCm = 6000.0;
+	/** 진행거리 투영 창: 직전 진행거리 앞뒤로 이 거리 안의 구간만 본다 (cm). */
+	double ProjectionWindowCm = 10000.0;
+	/** 통과로 치는 횡거리 = 도로 반폭 + 이 값 (cm). */
+	double LateralMarginCm = 300.0;
+	/** 이 속도를 넘으면 시계가 시작된다 (km/h). */
+	float StartSpeedKmh = 3.0f;
+	/** 체크포인트 통과 안내를 보여 주는 시간 (월드 초). */
+	double PassedNoticeSeconds = 2.0;
+	/** 루트 반대 방향으로 이 속도 이상을 이 시간 동안 유지하면 반대 방향 안내 (km/h, 월드 초). */
+	float WrongWaySpeedKmh = 10.0f;
+	double WrongWaySeconds = 3.0;
+	/** 한 번의 갱신에서 이보다 멀리 움직였으면 순간이동으로 보고 루트 전체에 다시 투영한다 (cm). */
+	double TeleportJumpCm = 3000.0;
+};
+
+/** 루트 선: 폴리라인과 점별 도로 반폭 (구간 i 는 HalfWidthCm[i] 를 쓴다). 좌표는 호출자의 월드 좌표 (cm). */
+struct WORLDDRIVEROAD_API FDriveRoutePath
+{
+	TArray<FVector> Points;
+	TArray<float> HalfWidthCm;
+};
+
+namespace DriveRoutePath
+{
+	/** 이어 붙일 재료 한 줄 (도로 중심선 하나). */
+	struct FSourceLine
+	{
+		TArray<FVector> Points;
+		float HalfWidthCm = 0.0f;
+		/** 일방통행이면 Points 순서로만 지나간다. */
+		bool bOneway = false;
+	};
+
+	/**
+	 * Start 를 가장 가까운 줄에 (수평으로) 투영한 점에서 시작해, 끝점이 이어지는 줄을 Toward 방향으로 이어 붙인다.
+	 * 갈림길에서는 직진에 가장 가까운 줄을 고른다. Toward 쪽으로 나아가지 않는 줄, 일방통행을 거스르는 줄은 쓰지 않는다.
+	 * 끝점이 JoinToleranceCm 안이면 이어진 것으로 본다. 점이 2개 미만이면 false.
+	 */
+	WORLDDRIVEROAD_API bool Chain(const TArray<FSourceLine>& Lines, const FVector& Start, const FVector& Toward, double JoinToleranceCm, FDriveRoutePath& Out);
+}
+
+enum class EDriveRouteState : uint8
+{
+	/** 출발 전: 시계가 멈춰 있다. */
+	Waiting,
+	Driving,
+	/** 결승 통과: 시계가 멈췄다. */
+	Arrived,
+};
+
+/** 한 틱의 관측값 (이 로직은 엔진 액터를 모른다). */
+struct WORLDDRIVEROAD_API FDriveRouteSample
+{
+	FVector Location = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+	/** 차 앞 방향 속도 (km/h, 후진은 음수). */
+	float ForwardSpeedKmh = 0.0f;
+};
+
+/**
+ * 목적지 한 곳까지의 드라이브 루트 (순수 로직): 체크포인트 배치, 진행거리 투영, 통과 판정, 상태와 시계.
+ * 매 틱 Update 를 부른다. 차량을 옮긴 쪽(자동 복귀·R)은 NotifyRecovered 를 부른다.
+ * 통과는 취소되지 않고, 복귀·순간이동은 시계와 통과 기록을 건드리지 않는다. 처음으로 되돌리는 것은 Restart 뿐이다.
+ */
+class WORLDDRIVEROAD_API FDriveRoute
+{
+public:
+	FDriveRouteConfig Config;
+
+	/** 루트를 만든다. 결승(끝에서 FinishInsetCm 안쪽)까지가 체크포인트 간격 5 m 를 못 채울 만큼 짧으면 false. 상태는 초기화된다. */
+	bool Build(const FDriveRoutePath& Path, const FString& InDestinationName);
+	void Clear();
+	bool IsValid() const { return Points.Num() >= 2 && CheckpointS.Num() > 0; }
+
+	void Update(const FDriveRouteSample& Sample, double WorldSeconds);
+	/** 차량이 도로 위로 되돌려졌다: 다음 갱신에서 루트 전체에 다시 투영하고, 주행 중이면 복귀 횟수를 센다. */
+	void NotifyRecovered();
+	/** 통과 0·시계 0·대기. 루트 자체는 유지. */
+	void Restart();
+
+	EDriveRouteState GetState() const { return State; }
+	const FString& GetDestinationName() const { return DestinationName; }
+	int32 GetCheckpointCount() const { return CheckpointS.Num(); }
+	int32 GetPassedCount() const { return PassedCount; }
+	/** 체크포인트 i 의 진행거리 (cm, 루트 시작점에서). */
+	double GetCheckpointS(int32 Index) const { return CheckpointS[Index]; }
+	double GetFinishS() const { return CheckpointS.Num() > 0 ? CheckpointS.Last() : 0.0; }
+	double GetTotalLengthCm() const { return Cumulative.Num() > 0 ? Cumulative.Last() : 0.0; }
+	/** 마지막 갱신의 진행거리와 루트 선까지의 수평 거리 (cm). */
+	double GetProgressS() const { return ProgressS; }
+	double GetLateralCm() const { return LateralCm; }
+	/** 결승까지 남은 거리 (cm). 결승을 지났거나 도착했으면 0. */
+	double GetRemainingCm() const;
+	/** 걸린 시간 (월드 초): 대기 0, 주행 중에는 지금까지, 도착 뒤에는 고정. */
+	double GetElapsedSeconds(double WorldSeconds) const;
+	/** 시계가 시작된 지점에서 결승까지의 평균 속도 (km/h). 도착 전에는 0. */
+	float GetAverageSpeedKmh() const;
+	int32 GetRecoveryCount() const { return RecoveryCount; }
+	/** 방금 통과한 체크포인트 안내를 보여 줄 시간인지 (도착 뒤에는 false — 도착 화면이 대신한다). */
+	bool IsPassedNoticeActive(double WorldSeconds) const;
+	bool IsWrongWay() const { return bWrongWay; }
+
+	/** 진행거리 S 지점의 위치·진행 방향(수평 단위 벡터)·도로 반폭. 루트가 없으면 false. */
+	bool PointAtS(double S, FVector& OutPoint, FVector& OutDirection, float& OutHalfWidthCm) const;
+	/** Location 을 진행거리 [MinS, MaxS] 구간의 루트 선에 수평으로 투영한다. */
+	bool Project(const FVector& Location, double MinS, double MaxS, double& OutS, double& OutLateralCm) const;
+
+private:
+	TArray<FVector> Points;
+	TArray<float> HalfWidths;
+	TArray<double> Cumulative;
+	TArray<double> CheckpointS;
+	FString DestinationName;
+
+	EDriveRouteState State = EDriveRouteState::Waiting;
+	int32 PassedCount = 0;
+	double ProgressS = 0.0;
+	double LateralCm = 0.0;
+	bool bHasProgress = false;
+	bool bReprojectAll = true;
+	FVector LastLocation = FVector::ZeroVector;
+	double ClockStart = 0.0;
+	double ClockStop = 0.0;
+	double ClockStartS = 0.0;
+	double LastPassTime = -1.0e9;
+	double WrongWaySince = -1.0;
+	bool bWrongWay = false;
+	int32 RecoveryCount = 0;
+};
+
+/** HUD 에 보일 루트 문구. 비어 있으면 표시하지 않는다. */
+struct WORLDDRIVEROAD_API FDriveRouteHudText
+{
+	/** 위 가운데 한 줄 (대기·주행). */
+	FString Line;
+	/** 그 아래 잠깐 뜨는 안내 (체크포인트 통과, 반대 방향). */
+	FString Notice;
+	/** 도착 화면의 줄들 (도착 전에는 비어 있다). */
+	TArray<FString> ArrivalLines;
+};
+
+namespace DriveRouteText
+{
+	/** 1 km 이상은 `1.8 km`, 그 아래는 10 m 단위 `640 m`. */
+	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
+	/** `03:12` (분:초, 초는 버림). */
+	WORLDDRIVEROAD_API FString FormatClock(double Seconds);
+	WORLDDRIVEROAD_API FDriveRouteHudText Describe(const FDriveRoute& Route, double WorldSeconds);
+}

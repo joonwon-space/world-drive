@@ -18,6 +18,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-007 | 2026-12-22 | WD-007 차량 소리 독립 리뷰 | APPROVE WITH CONDITIONS, 조건 반영 | CODE_REVIEW |
 | CONSULT-008 | 2026-12-22 | WD-009 도로 이탈 복귀 설계 (GPT Astra 6.3) | A안 수정 채택: 면 기준 판정, 실제 충돌면 트레이스로 지지 확인, 일방통행 역전 반대 → 수용 | DEVELOPMENT_RESULTS |
 | CONSULT-009 | 2026-12-22 | WD-009 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS, 필수 4건 반영 | CODE_REVIEW |
+| CONSULT-010 | 2026-12-22 | WD-008 드라이브 루트 독립 리뷰 — **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토** | APPROVE WITH CONDITIONS, 필수 수정 반영 | CODE_REVIEW |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
 

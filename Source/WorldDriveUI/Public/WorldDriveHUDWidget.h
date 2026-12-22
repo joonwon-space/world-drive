@@ -26,6 +26,10 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) bool bDirectionChangePending = false;
 	/** 우리가 쓰는 데이터의 출처 표시 (예: OSM ODbL). 비어 있으면 표시 안 함. Google 로고와 겹치지 않게 오른쪽 위에 둔다. */
 	UPROPERTY(BlueprintReadOnly) FString DataAttribution;
+	/** 드라이브 루트 (WD-008): 위 가운데 한 줄, 그 아래 잠깐 뜨는 안내, 도착 화면의 줄들. 비어 있으면 표시 안 함. */
+	UPROPERTY(BlueprintReadOnly) FString RouteLine;
+	UPROPERTY(BlueprintReadOnly) FString RouteNotice;
+	UPROPERTY(BlueprintReadOnly) TArray<FString> RouteArrivalLines;
 };
 
 /**
@@ -42,6 +46,17 @@ public:
 
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
 	static FString FormatGear(int32 Gear);
+
+	/** 도착 화면: 첫 줄(제목)과 나머지 줄(본문, 줄바꿈으로 이음). */
+	static void SplitArrivalLines(const TArray<FString>& Lines, FString& OutTitle, FString& OutBody);
+
+	/** 위젯 트리가 만들어졌는지 (화면이 없는 실행에서는 만들어지지 않을 수 있다). */
+	bool IsBuilt() const { return SpeedText != nullptr; }
+	/** 지금 화면에 넣은 루트 문구 (테스트·확인용). */
+	FString GetRouteText() const;
+	FString GetRouteNoticeText() const;
+	FString GetArrivalText() const;
+	bool IsArrivalPanelVisible() const;
 
 	/** 왼쪽 위 조작 안내 한 줄. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
 	static FString FormatControlsHint(EVehicleDriveDirection Direction);
@@ -60,6 +75,11 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> InfoText;
 	UPROPERTY() TObjectPtr<UTextBlock> WarningText;
 	UPROPERTY() TObjectPtr<UTextBlock> AttributionText;
+	UPROPERTY() TObjectPtr<UTextBlock> RouteText;
+	UPROPERTY() TObjectPtr<UTextBlock> RouteNoticeText;
+	UPROPERTY() TObjectPtr<UWidget> ArrivalPanel;
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalTitleText;
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalBodyText;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;

@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "DriveRoute.h"
 #include "OffRoadRecovery.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveGameMode.generated.h"
@@ -9,6 +10,7 @@
 class AWorldDriveCesiumWorld;
 class ARoadSurfaceActor;
 class AWorldDriveVehiclePawn;
+class ADriveRouteMarkerActor;
 
 /**
  * 기본 GameMode: 차량 Pawn + WorldDrive PlayerController.
@@ -59,11 +61,32 @@ public:
 	/** 테스트 트랙(주행면 없음)에서 바닥보다 이만큼 아래로 떨어지면 시작 지점으로 되돌린다 (cm). */
 	float OfflineFallLimitCm = 5000.0f;
 
+	/**
+	 * 드라이브 루트 (WD-008): 시작 위치에서 목적지 한 곳까지, 체크포인트와 시계.
+	 * 오프라인은 테스트 트랙의 아래쪽 직선, 실제 지도는 주행면의 main 중심선을 시작점에서 북쪽으로 이은 선.
+	 * 주행면이 바뀌면(SetRoadSurface) 루트를 지우고, 주행면이 없어지면 테스트 트랙 루트로 돌아간다.
+	 */
+	const FDriveRoute& GetDriveRoute() const { return DriveRoute; }
+	FDriveRouteConfig& GetDriveRouteConfig() { return DriveRoute.Config; }
+	/** 다음 체크포인트 표식. 루트가 한 번도 없었으면 nullptr. */
+	ADriveRouteMarkerActor* GetDriveRouteMarkers() const { return RouteMarkers; }
+	const FTransform& GetDriveRouteStartTransform() const { return RouteStartTransform; }
+	/** 보이는 테스트 트랙이 있으면 그 아래쪽 직선으로 루트를 만든다. */
+	bool StartDriveRouteOnTestTrack();
+	/** 지금 주행면의 main 도로로 루트를 만든다. StartTransform 은 다시 시작할 때 차를 놓을 자세. */
+	bool StartDriveRouteOnRoadSurface(const FTransform& StartTransform);
+	void ClearDriveRoute();
+	/** 다시 시작(Backspace): 차를 시작 자세로 정지시키고 통과·시계를 지운다. 루트가 없으면 false. */
+	bool RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle);
+
 	/** 화면에 표시할 우리 데이터 출처 (실제 지도 모드에서만). */
 	FString GetDataAttribution() const;
 
 	/** 리셋 때 노면 위로 띄우는 높이 (cm). */
 	static constexpr double ResetHeightCm = 80.0;
+
+	/** 실제 도로 루트의 최소 길이 (cm). 이보다 짧으면 시작점이 잘못 잡힌 것으로 보고 루트를 만들지 않는다. */
+	static constexpr double MinRoadRouteLengthCm = 50000.0;
 
 	static constexpr const TCHAR* OfflineOption = TEXT("WorldSource=Offline");
 
@@ -77,6 +100,9 @@ private:
 	bool StartCesiumWorld(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0);
+	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
+	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle);
+	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform);
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
@@ -86,7 +112,12 @@ private:
 	double LastAutoRecoveryTime = -1.0e9;
 	FVector LastAutoRecoveryTarget = FVector::ZeroVector;
 	int32 LastRecoveryRoadIndex = INDEX_NONE;
+	FDriveRoute DriveRoute;
+	FTransform RouteStartTransform = FTransform::Identity;
+	/** 표식이 서 있는 체크포인트 번호 (없으면 INDEX_NONE). */
+	int32 MarkedCheckpoint = INDEX_NONE;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
+	UPROPERTY() TObjectPtr<ADriveRouteMarkerActor> RouteMarkers;
 };

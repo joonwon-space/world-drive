@@ -6,21 +6,22 @@
 
 ### 1. 상태
 - **Git**: `main` = `origin/main`. 진행 중인 브랜치·미커밋 변경 없음 (시작할 때 `git status -sb`, `git log --oneline -5` 로 확인하고 다르면 실제 상태를 따른다).
-- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀(리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토).
-- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 49개 Success).
+- **끝난 지시서** (모두 GPT Astra 6.3 독립 리뷰 통과, main 병합·푸시): WD-001 지도 서비스 접근 격리 / WD-006 스로틀 연동 변속 / WD-007 차량 소리(절차 합성) / WD-009 도로 이탈 자동 복귀 / WD-008 드라이브 루트 (뒤 둘의 리뷰는 Codex 한도 초과로 Fable 5.2 대체 검토).
+- **자동화 테스트**: 개수는 `PROJECT_STATUS.md` 0장 (마지막 확인: 격리 실행 57개 Success).
 - **한 번도 안 된 것**: 사람의 직접 주행·소리 청취, Windows 빌드·실행, G29 실기기, 성능 측정, 실제 네트워크 통합 시험.
 
-### 2. 다음 실행 — WD-008 목적지 한 곳까지의 드라이브 루트 (P3, Game Director 4순위)
-- **범위**: 체크포인트 5~6개(Ocean Ave 위, 도로 데이터의 중심선에서 고른다), 남은 거리, 도착 시간. 미니맵·경로선은 만들지 않는다(도로 데이터를 지도로 그리지 않는 규칙). HUD 는 `WorldDriveUI`.
-- **절차**: 기획이 비어 있으면 Game Director(Agent, model fable)에게 1회 → 지시서 → `review/WD-008` → 구현 → 격리 검증 → 독립 리뷰 → 병합.
-- **WD-009 에서 남은 것**: Pawn 소실 시 재스폰(CR-03 잔여, WD-003), 실제 주행으로 막다른 끝을 넘는 시험, 10% 경사 교차 도로 장거리 오발동 시험, `StartCesiumWorld` 시작 배치 실경로. PO 주행 때 복귀 위치·방향(3 m·8 m·20 m 값)을 확인받는다.
+### 2. 다음 실행 — 주행 카메라 최소 개선 (Game Director 순서의 다음)
+- **세션 종료 상태 (2026-12-22)**: PO 지시로 WD-008 병합 뒤 멈췄다. 진행 중인 브랜치·미커밋 변경·실행 중인 서브에이전트 없음.
+- **다음 후보** (순서대로, 새 세션의 CTO 가 고른다): ① 주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적 — 사람 주행 전이라 값은 작게) ② ESC 일시정지와 조작 안내 한 화면(Backspace·R 안내 포함) ③ WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) ④ WD-002 캡처·맵 도구(CR-01 — 이것이 끝나야 화면 캡처로 HUD 를 눈으로 볼 수 있다. **WD-008 의 화면 미확인 때문에 우선순위를 올리는 것을 검토**).
+- **WD-008·009 에서 남은 것**: 도착 패널이 Backspace 전까지 화면 가운데에 남음(자동 축소 여부는 PO 주행 뒤), HUD 배치·표식 모양을 눈으로 본 적 없음, 실제 지도 모드 실경로 미실행, Pawn 소실 시 재스폰(CR-03 잔여), 실제 주행으로 막다른 끝을 넘는 시험. 상세는 `DEVELOPMENT_RESULTS.md` WD-008·WD-009.
+- **Codex**: 2026-12-22 오전 사용 한도 초과(11:39 이후 재시도 가능하다고 응답). CONSULT-009·010 은 Fable 5.2 대체 검토였다. 새 세션은 먼저 Codex 를 시도하고, 안 되면 대체 검토. 다음 번호 **CONSULT-011**.
 
 ### 3. 그 다음 (Game Director 기획 검토 2026-12-22 순서)
-(WD-008 다음) 주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → ESC 일시정지와 조작 안내 한 화면 → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) → WD-002 캡처·맵 도구.
+주행 카메라 최소 개선(속도 연동 시야각, 기본값 보수적) → ESC 일시정지와 조작 안내 한 화면 → WD-004 Windows 첫 실행 준비(Mac 에서 가능한 부분) → WD-002 캡처·맵 도구.
 만들지 않기로 한 것: 교통 AI, 지도 확장·미니맵·내비, 에셋 없는 운전석 실내, 장치 없는 G29·FFB 세부 구현.
 
 ### 4. 차단 (PO 필요 — 이 항목들만 멈춰 두고 나머지는 계속)
-- **S-01 직접 주행·청취**: 도로 이탈 자동 복귀의 위치·방향, 조작감, 감속(엔진 브레이크 0.03), 변속, 소리(출력 0.25배로 낮춰 둠 — 귀로 맞추지 않은 값), 실제 지도 화면 수용 여부.
+- **S-01 직접 주행·청취**: 드라이브 루트 화면(위 가운데 줄, 기둥 표식, 도착 패널이 읽히고 가리지 않는지), 도로 이탈 자동 복귀의 위치·방향, 조작감, 감속(엔진 브레이크 0.03), 변속, 소리(출력 0.25배로 낮춰 둠 — 귀로 맞추지 않은 값), 실제 지도 화면 수용 여부.
 - **시작 차로 보정**: 원인은 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없다는 것. 중심선 가정에 따라 오프셋이 +7.0 / +6.6 / +5.85 / +4.95 m 로 갈리고 OSM 만으로는 확정 불가(CONSULT-002). Google 화면을 보고 숫자를 맞추지 않는다. PO 주행에서 화면을 본 뒤 확정.
 - **Windows PC·G29**: S-02 첫 빌드, S-04 성능 측정, M-02 G29 백엔드.
 - **실제 네트워크 통합 시험**: `WD_ALLOW_MAP_SERVICE_TESTS=1 ./Scripts/mac-test.sh WDIntegration` (외부 사용 승인 필요).
@@ -28,7 +29,7 @@
 ### 5. 일하는 방법 (이번 세션에서 검증된 것)
 - **검증**: `./Scripts/mac-isolated-test.sh [필터]` — 작업 트리를 임시 사본에 복사하고 외부 통신을 막은 채 빌드 + 테스트(3~4분). 공유 체크아웃에서는 `./Scripts/mac-build.sh` 만 돌리고 `mac-test.sh`·캡처·맵 생성 스크립트는 직접 돌리지 않는다. 프레임률 점검: `WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.TestTrack` (120 도).
 - **필수 테스트**: 기본 전체, 차량·주행 변경 시 30·120 fps 주행 테스트, `PhysicsBaseline`(0→100 km/h ≤ 9.45 s, 타력 0.02~0.08 g).
-- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-009**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
+- **자문 호출**: `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "$(cat <요청 파일>)" < /dev/null`. 요청은 Context / Problem / Evidence / CTO 초기 판단 / Alternatives / Questions 로 압축. 원문은 `Saved/Evidence/CONSULT-00N/` 에 두고 `TECHNICAL_CONSULTATIONS.md` 표에 한 줄. 다음 번호는 **CONSULT-011**. Codex 가 토큰·한도 부족으로 안 되면 Fable 5.2 서브에이전트(`model: fable`)로 대체 검토하고 대체임을 기록한다(CLAUDE.md).
 - **독립 리뷰**: CTO 세션이나 서브에이전트가 구현한 게임 코드 변경은 승인 전에 GPT Astra 6.3 리뷰. 이번 세션에서 리뷰가 실제 결함을 매번 찾았다(격리 우회, 공중 1단 강제 등) — 생략하지 않는다. 지적 중 싸고 실질적인 것은 고치고, 실제 네트워크·하드웨어가 있어야 하는 것은 부채로 적는다.
 - **서브에이전트**: Agent 도구. 기획은 `model: fable`(Game Director), 구현·조사는 기본 모델. 지시에는 작업 ID·목표·관련 파일·변경 범위·완료 기준·반환 형식(300 토큰 안팎)만 넣는다. 보고는 저장소와 대조한 뒤 쓴다. 독립된 구현은 맡기고 CTO 는 검증·리뷰·통합을 한다(WD-007 이 이 방식).
 - **Git**: `review/<작업 ID>` 브랜치 → 구현 커밋 / 문서 커밋 분리 → 승인 뒤 `git merge --no-ff` 로 main → `git push origin main`. 강제 푸시 금지. 커밋 메시지 끝: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>` (세션이 안내하는 이름을 따른다).
