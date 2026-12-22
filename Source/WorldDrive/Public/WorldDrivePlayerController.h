@@ -40,18 +40,30 @@ public:
 	 */
 	bool ToggleWheelDirection();
 
+	/**
+	 * 일시정지 (WD-011): 월드 시간·물리를 멈추고 조작 안내 화면을 띄운다. 바뀌었으면 true.
+	 * 화면은 실제 월드 일시정지 상태를 따라간다(SyncPauseScreen): 콘솔 Pause 등 다른 경로로 멈추거나 풀려도 같다.
+	 */
+	bool SetGamePaused(bool bPaused);
+	bool IsGamePaused() const;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
+	/** 일시정지 중에도 매 프레임 불린다 (PlayerTick 은 일시정지 중 돌지 않는다). */
+	virtual void PostProcessInput(const float DeltaTime, const bool bGamePaused) override;
 
 private:
 	void UpdateHUD();
+	/** 일시정지 화면을 월드의 실제 일시정지 상태에 맞춘다. 월드가 멈춰 있으면(원인과 무관하게) 화면이 뜬다. */
+	void SyncPauseScreen();
 	void OnToggleCamera();
 	void OnResetVehicle();
 	void OnToggleReverse();
 	void OnRestartRoute();
+	void OnTogglePause();
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWorldDriveInputActions> InputActions;

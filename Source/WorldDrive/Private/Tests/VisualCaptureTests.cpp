@@ -21,6 +21,7 @@
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
 #include "DriveTestUtils.h"
+#include "WorldDriveHUDWidget.h"
 #include "EngineUtils.h"
 #include "TestTrackActor.h"
 
@@ -363,7 +364,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FString Dir = ResolveCaptureDir();
-	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png") };
+	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -437,10 +438,67 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	// 일시정지 화면 (WD-011): 도착 화면이 떠 있는 상태에서 멈춘다 — 두 화면이 겹치지 않는지도 함께 본다.
+	// 일시정지 중에는 월드 시간이 멈추므로 프레임 수로 기다린다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Fail]()
+	{
+		if (*bFailed) { return true; }
+		const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+		// 찍기 전 상태: 도착 화면이 떠 있어야 "겹치지 않는다" 를 볼 수 있다. 렌더링 실행이므로 위젯이 없으면 실패다.
+		if (!Hud || !Hud->IsBuilt() || !Hud->IsArrivalPanelVisible())
+		{
+			return Fail(TEXT("일시정지 캡처 전: HUD 가 없거나 도착 화면이 보이지 않습니다."));
+		}
+		if (!C->Controller->SetGamePaused(true))
+		{
+			return Fail(TEXT("일시정지를 켜지 못했습니다."));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Dir, bFailed, Fail]()
+	{
+		if (!*bFailed)
+		{
+			const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+			if (!Hud || !C->Controller->IsGamePaused() || !Hud->IsPauseMenuVisible() || Hud->IsArrivalPanelVisible())
+			{
+				return Fail(TEXT("일시정지 캡처: 월드가 멈추지 않았거나, 일시정지 화면이 없거나, 도착 화면이 함께 보입니다."));
+			}
+			FScreenshotRequest::RequestScreenshot(Dir / TEXT("05_pause.png"), true, false);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 일시정지 화면"));
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
+	// 풀면 도착 화면이 돌아온다
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
+	{
+		if (C->Controller.IsValid())
+		{
+			C->Controller->SetGamePaused(false);
+		}
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Fail]()
+	{
+		if (*bFailed) { return true; }
+		const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+		if (!Hud || C->Controller->IsGamePaused() || Hud->IsPauseMenuVisible() || !Hud->IsArrivalPanelVisible())
+		{
+			return Fail(TEXT("일시정지를 푼 뒤: 일시정지 화면이 남았거나 도착 화면이 돌아오지 않았습니다."));
+		}
+		return true;
+	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
-	// 다음 시험이 도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
+	// 다음 시험이 일시정지·도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm]()
 	{
+		if (C->Controller.IsValid())
+		{
+			C->Controller->SetGamePaused(false);
+		}
 		C->Keys.ReleaseAll();
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;

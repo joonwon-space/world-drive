@@ -114,6 +114,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->ResetVehicle, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnResetVehicle);
 	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
 	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
+	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
 }
 
 void AWorldDrivePlayerController::PlayerTick(float DeltaTime)
@@ -189,12 +190,71 @@ bool AWorldDrivePlayerController::ToggleWheelDirection()
 void AWorldDrivePlayerController::OnToggleReverse()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleReverse"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	ToggleWheelDirection();
+}
+
+bool AWorldDrivePlayerController::IsGamePaused() const
+{
+	const UWorld* World = GetWorld();
+	return World && World->IsPaused();
+}
+
+bool AWorldDrivePlayerController::SetGamePaused(bool bPaused)
+{
+	if (IsGamePaused() == bPaused)
+	{
+		return false;
+	}
+	// 엔진 일시정지: 월드 시간·물리·액터 틱이 멈춘다 (루트 시계는 월드 시간이라 함께 멈춘다).
+	// 주행 키(누르고 있는 동안 켜지는 것)는 엔진이 놓은 것으로 처리하고, 풀 때 아직 누르고 있으면 다시 눌린 것으로 들어온다.
+	// 페달·조향의 보간값은 멈춘 동안 그대로라, 멈춘 동안 뗀 키는 풀린 뒤 평소 떼는 속도로 0 이 된다 (값을 바꾸지 않는다).
+	SetPause(bPaused);
+	const bool bNow = IsGamePaused();
+	if (bNow != bPaused)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("일시정지 %s 실패 (게임 모드가 허용하지 않음)"), bPaused ? TEXT("켜기") : TEXT("끄기"));
+	}
+	else
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("일시정지: %s"), bNow ? TEXT("켬") : TEXT("끔"));
+	}
+	SyncPauseScreen();
+	return bNow == bPaused;
+}
+
+void AWorldDrivePlayerController::SyncPauseScreen()
+{
+	if (HUDWidget && HUDWidget->IsPauseMenuVisible() != IsGamePaused())
+	{
+		HUDWidget->SetPauseMenuVisible(IsGamePaused());
+	}
+}
+
+void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
+{
+	Super::PostProcessInput(DeltaTime, bGamePaused);
+	SyncPauseScreen();
+}
+
+void AWorldDrivePlayerController::OnTogglePause()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_TogglePause"));
+	SetGamePaused(!IsGamePaused());
 }
 
 void AWorldDrivePlayerController::OnRestartRoute()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_RestartRoute"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	if (!Gm || !Gm->RestartDriveRoute(Cast<AWorldDriveVehiclePawn>(GetPawn())))
 	{
@@ -205,6 +265,11 @@ void AWorldDrivePlayerController::OnRestartRoute()
 void AWorldDrivePlayerController::OnToggleCamera()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleCamera"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Vehicle->ToggleCamera();
@@ -214,6 +279,11 @@ void AWorldDrivePlayerController::OnToggleCamera()
 void AWorldDrivePlayerController::OnResetVehicle()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ResetVehicle"));
+	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
 	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		// 실제 지도 모드: 도로의 오른쪽 차로로 (도로 위면 지금 위치·방향 기준, 떨어졌으면 마지막으로 도로 위에 있던 자세 기준). 그 외: 제자리에서 바로 세우기.

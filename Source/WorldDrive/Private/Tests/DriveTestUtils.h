@@ -81,6 +81,22 @@ namespace WorldDriveTest
 		double StartReal = 0.0;
 	};
 
+	/** 엔진 프레임 수로 기다린다. 일시정지 중에는 월드 시간이 흐르지 않으므로 월드 시간 대기를 쓸 수 없다. */
+	class FWaitFrames : public IAutomationLatentCommand
+	{
+	public:
+		explicit FWaitFrames(int32 InFrames) : Frames(static_cast<uint64>(FMath::Max(InFrames, 0))) {}
+		virtual bool Update() override
+		{
+			if (!bStarted) { bStarted = true; Start = GFrameCounter; }
+			return GFrameCounter - Start >= Frames;
+		}
+	private:
+		uint64 Frames;
+		uint64 Start = 0;
+		bool bStarted = false;
+	};
+
 	/** 월드 시간 TimeoutWorld 또는 실제 시간 (TimeoutWorld × 5 + 10) 을 넘으면 true. 루프형 대기의 안전장치. */
 	struct FDeadline
 	{
