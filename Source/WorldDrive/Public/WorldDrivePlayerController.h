@@ -82,7 +82,7 @@ private:
 	void OnTogglePause();
 	void OnMarkMoment();
 	void RecordDriveLog(float DeltaTime);
-	void LogDriveEvent(const TCHAR* Event, const FString& Text = FString());
+	bool LogDriveEvent(const TCHAR* Event, const FString& Text = FString());
 	double DriveLogRealSeconds() const;
 
 	UPROPERTY(Transient)

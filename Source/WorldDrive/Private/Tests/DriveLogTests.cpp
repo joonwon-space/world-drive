@@ -112,12 +112,31 @@ bool FDriveLogFormatTest::RunTest(const FString&)
 		TestEqual(TEXT("첫 줄은 머리줄"), Lines[0], FDriveLogRecorder::HeaderRow());
 		TestTrue(TEXT("끝 줄은 END"), Lines[3].Contains(TEXT(",END,samples=1")));
 	}
-	FDriveLogRecorder Again;
-	TestFalse(TEXT("기존 파일이 있으면 시작하지 않는다"), Again.Start(Dir, Error));
-	TestTrue(TEXT("이유를 말한다"), Error.Contains(TEXT("덮어쓰지 않음")));
-	TArray<FString> After;
+	// 같은 폴더에서 다시 시작하면(월드가 다시 열린 경우) 앞의 기록을 덮지 않고 다음 번호의 파일에 쓴다.
+	{
+		FDriveLogRecorder Again;
+		TestTrue(TEXT("같은 폴더에서 다시 시작"), Again.Start(Dir, Error));
+		TestTrue(TEXT("두 번째 파일 이름"), Again.GetFilePath().EndsWith(TEXT("drive-2.csv")));
+		Again.AddEvent(0.0, 0.0, TEXT("START"), TEXT("second"));
+		Again.Stop(1.0, 1.0);
+		FDriveLogRecorder Third;
+		TestTrue(TEXT("세 번째"), Third.Start(Dir, Error) && Third.GetFilePath().EndsWith(TEXT("drive-3.csv")));
+		// 쓰기 실패(디스크 가득 등)가 난 뒤: 기록 중이 아니게 되고, 그 뒤의 호출과 Stop·소멸이 안전하다 (CONSULT-022 P1-01).
+		Third.SimulateWriteFailureForTest();
+		TestFalse(TEXT("실패 뒤에는 기록 중이 아님"), Third.IsRecording());
+		TestFalse(TEXT("실패 뒤의 사건은 false"), Third.AddEvent(1.0, 1.0, TEXT("MARK"), TEXT("#1")));
+		Third.AddSample(S);
+		Third.Stop(2.0, 2.0);
+		TestEqual(TEXT("실패 뒤에는 세지 않는다"), Third.GetEventCount() + Third.GetSampleCount(), 0);
+	}
+	TArray<FString> After, Second;
 	ReadLines(Dir / TEXT("drive.csv"), After);
-	TestEqual(TEXT("기존 파일은 그대로"), After.Num(), 4);
+	TestEqual(TEXT("첫 기록은 그대로"), After.Num(), 4);
+	TestTrue(TEXT("두 번째 기록 읽기"), ReadLines(Dir / TEXT("drive-2.csv"), Second));
+	TestEqual(TEXT("두 번째 기록: 머리줄 + START + END"), Second.Num(), 3);
+	FDriveLogRecorder NotStarted;
+	TestFalse(TEXT("시작하지 않은 기록기의 사건은 false"), NotStarted.AddEvent(0.0, 0.0, TEXT("MARK"), FString()));
+	NotStarted.Stop(0.0, 0.0); // 아무 일도 없어야 한다
 	return true;
 }
 
@@ -225,21 +244,59 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 	{
 		TestEqual(TEXT("일시정지 중에는 프레임 줄이 늘지 않는다"), P->GetDriveLog().GetSampleCount(), C->SamplesAtPause);
 		TestEqual(TEXT("일시정지 중 표시는 듣지 않는다"), P->GetDriveLogMarkCount(), 3);
+		// M 을 누른 채로 푼다: 풀린 뒤에도 실행되지 않아야 한다 (Pressed 트리거)
+		P->SetGamePaused(false);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Key](AWorldDrivePlayerController* P)
+	{
+		TestEqual(TEXT("누른 채 풀어도 표시는 그대로 3개"), P->GetDriveLogMarkCount(), 3);
 		Key(&UWorldDriveInputActions::MarkMoment, false);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
+	// 같은 프레임에 M 과 일시정지: 일시정지가 먼저 걸리고 표시는 실행되지 않는다 (CONSULT-022 P2)
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([Key](AWorldDrivePlayerController*)
+	{
+		Key(&UWorldDriveInputActions::MarkMoment, true);
+		Key(&UWorldDriveInputActions::TogglePause, true);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, Key](AWorldDrivePlayerController* P)
+	{
+		TestTrue(TEXT("같은 프레임: 일시정지가 걸렸다"), P->IsGamePaused());
+		TestEqual(TEXT("같은 프레임: 표시는 실행되지 않았다"), P->GetDriveLogMarkCount(), 3);
+		Key(&UWorldDriveInputActions::MarkMoment, false);
+		Key(&UWorldDriveInputActions::TogglePause, false);
 	})));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([](AWorldDrivePlayerController* P) { P->SetGamePaused(false); })));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	// 첫 체크포인트를 지나기 전의 다시 시작도 사건으로 남는다 (통과 수가 0 → 0 이라 지켜보기로는 놓친다)
+	// (첫 번째 다시 시작은 지나온 체크포인트를 0 으로 되돌리고 차를 출발점에 세운다. 두 번째가 "0 → 0" 인 경우다.)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([Key](AWorldDrivePlayerController*)
 	{
 		Key(&UWorldDriveInputActions::Throttle, false);
+		Key(&UWorldDriveInputActions::RestartRoute, true);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([Key](AWorldDrivePlayerController*) { Key(&UWorldDriveInputActions::RestartRoute, false); })));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Key](AWorldDrivePlayerController*)
+	{
+		TestEqual(TEXT("다시 시작한 뒤 통과 0"), C->Gm->GetDriveRoute().GetPassedCount(), 0);
+		Key(&UWorldDriveInputActions::RestartRoute, true);
+	})));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([Key](AWorldDrivePlayerController*)
+	{
+		Key(&UWorldDriveInputActions::RestartRoute, false);
 		Key(&UWorldDriveInputActions::ResetVehicle, true);
 	})));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step([this, C, Key](AWorldDrivePlayerController* P)
 	{
 		Key(&UWorldDriveInputActions::ResetVehicle, false);
-		TestEqual(TEXT("풀린 뒤에도 표시는 3개 (누른 채 풀어도 실행되지 않는다)"), P->GetDriveLogMarkCount(), 3);
+		TestEqual(TEXT("끝까지 표시는 3개"), P->GetDriveLogMarkCount(), 3);
 		const int32 Samples = P->GetDriveLog().GetSampleCount();
 		TestTrue(TEXT("풀린 뒤 프레임 줄이 다시 는다"), Samples > C->SamplesAtPause + 30);
 		P->StopDriveLog();
@@ -277,8 +334,13 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 		TestEqual(TEXT("START 1"), CountEvents(Lines, TEXT("START")), 1);
 		TestEqual(TEXT("MARK 3"), CountEvents(Lines, TEXT("MARK")), 3);
 		TestEqual(TEXT("CAMERA 1"), CountEvents(Lines, TEXT("CAMERA")), 1);
-		TestEqual(TEXT("PAUSE 1"), CountEvents(Lines, TEXT("PAUSE")), 1);
-		TestEqual(TEXT("RESUME 1"), CountEvents(Lines, TEXT("RESUME")), 1);
+		TestEqual(TEXT("PAUSE 2"), CountEvents(Lines, TEXT("PAUSE")), 2);
+		TestEqual(TEXT("RESUME 2"), CountEvents(Lines, TEXT("RESUME")), 2);
+		TestEqual(TEXT("ROUTE_RESTART 2 (통과 0 에서의 다시 시작 포함)"), CountEvents(Lines, TEXT("ROUTE_RESTART")), 2);
+		// (CHECKPOINT 사건 수는 여기서 단언하지 않는다: 앞선 시험이 차를 어디에 두었는지에 따라 2초 주행으로 지나는 수가 다르다.)
+		bool bStartHasSource = false;
+		for (const FString& Line : Lines) { bStartHasSource |= Line.Contains(TEXT(",START,")) && Line.Contains(TEXT("source=offline_test_track")); }
+		TestTrue(TEXT("START 에 월드 소스"), bStartHasSource);
 		TestEqual(TEXT("RESET 1"), CountEvents(Lines, TEXT("RESET")), 1);
 		TestEqual(TEXT("END 1"), CountEvents(Lines, TEXT("END")), 1);
 		TestTrue(TEXT("끝 줄은 END"), Lines.Last().Contains(TEXT(",END,")));
