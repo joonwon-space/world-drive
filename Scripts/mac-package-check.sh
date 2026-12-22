@@ -8,6 +8,9 @@
 #   2. 도로 데이터: Content/WorldData/Roads/ocean_ave_roads.json 이 낱개 파일로 들어가야 한다.
 #   3. 게임 실행 파일이 만들어져야 한다.
 #   4. 패키지된 게임으로 기본 자동화 테스트 전체를 돌린다 (mac-test.sh 와 같은 인자·같은 판정). 렌더링 없는 실행이다.
+#   5. 차량 설정(WD-015)이 패키지에서도 읽히는지: 4의 실행은 "코드 기본값" 이어야 하고, 실행 인자(-ini:)로 토큰 하나를
+#      바꾼 실행은 그 값이 적용돼야 한다(양성 대조). 사용자 폴더의 Saved/Config 는 건드리지 않는다 — 그 경로의 확인은
+#      사람이 따로 한다 (docs/management/DEVELOPMENT_RESULTS.md WD-017).
 # 검사 자체가 실패하면(파일을 못 읽음, 목록을 못 만듦 등) "없음" 으로 보지 않고 실패로 끝낸다.
 #
 # 사본: $TMPDIR/worlddrive-package (고정. 이 스크립트가 만들고 표식 파일로 자기 것임을 확인한 폴더만 쓴다 — 다른 폴더를
@@ -210,4 +213,43 @@ GAME_EXIT=$?
 "$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$GAMELOG" --engine-exit "$GAME_EXIT" \
   | grep -E "^(요약|  건너뜀|FAIL|RESULT)" | sed 's/^RESULT:/  패키지 게임 테스트:/'
 [ "${PIPESTATUS[0]}" = "0" ] || fail "패키지된 게임의 자동화 테스트가 실패했습니다 (로그: $GAMELOG)"
+
+# ── 5. 차량 설정. 기본 실행은 코드 기본값이어야 한다 (사본의 DefaultGame.ini 에 값이 없을 때. 값을 적어 둔 뒤에는 "바뀐 값 있음" 도 정상).
+TUNE_SECTION="/Script/WorldDriveVehicle.WorldDriveVehicleTuning"
+count_lines() { # count_lines <고정 문자열> <파일> → 줄 수. 검색 실패는 스크립트 실패.
+  local N; N="$(grep -a -c -F -- "$1" "$2")"; [ $? -le 1 ] || fail "(미확인) 로그를 검색하지 못했습니다: $2"; echo "$N"
+}
+[ "$(count_lines "차량 설정: 설정 파일 값이 틀려" "$GAMELOG")" = "0" ] || fail "패키지된 게임이 차량 설정을 거부했습니다 (로그: $GAMELOG)"
+HASVALUES="$("$PYTHON" - "$ISO/Config/DefaultGame.ini" "$TUNE_SECTION" <<'PY'
+import sys
+inside = False
+found = 0
+for line in open(sys.argv[1], encoding="utf-8"):
+    t = line.strip()
+    if t.startswith("["):
+        inside = t == "[" + sys.argv[2] + "]"
+    elif inside and t and not t.startswith(";"):
+        found += 1
+print(found)
+PY
+)" || fail "(미확인) DefaultGame.ini 를 읽지 못했습니다"
+if [ "$HASVALUES" = "0" ]; then
+  [ "$(count_lines "차량 설정: 코드 기본값" "$GAMELOG")" = "1" ] || fail "DefaultGame.ini 에 차량 값이 없는데 패키지된 게임이 코드 기본값으로 시작하지 않았습니다 (로그: $GAMELOG)"
+  echo "  차량 설정: 패키지 게임이 코드 기본값으로 시작"
+else
+  [ "$(count_lines "차량 설정: 설정 파일로 바뀐 값 있음" "$GAMELOG")" = "1" ] || fail "DefaultGame.ini 에 차량 값이 ${HASVALUES}줄 있는데 패키지된 게임에 적용되지 않았습니다 (로그: $GAMELOG)"
+  echo "  차량 설정: DefaultGame.ini 의 값 ${HASVALUES}줄이 패키지 게임에 적용됨"
+fi
+# 양성 대조: 평소 쓰지 않을 값 하나를 실행 인자로 넣으면 그 값으로 시작해야 한다 (Development 패키지. Shipping 은 -ini: 를 받지 않는다).
+TUNELOG="$OUT/packaged-game-tuning-$STAMP.log"
+"$GAME" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive.Vehicle.Tuning; Quit" \
+  -unattended -nullrhi -nosplash -nosound -stdout -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation \
+  "-ini:Game:[$TUNE_SECTION]:MaxTorque=317" > "$TUNELOG" 2>&1
+TUNE_EXIT=$?
+[ "$TUNE_EXIT" = "0" ] || fail "차량 설정 양성 대조 실행이 실패했습니다 (종료 코드 $TUNE_EXIT, 로그: $TUNELOG)"
+[ "$(count_lines "차량 설정: 설정 파일로 바뀐 값 있음" "$TUNELOG")" = "1" ] && [ "$(count_lines " MaxTorque=317 " "$TUNELOG")" -ge 1 ] \
+  || fail "실행 인자로 준 차량 값이 패키지된 게임에 적용되지 않았습니다 (로그: $TUNELOG)"
+[ "$(count_lines "Result={Fail}" "$TUNELOG")" = "0" ] && [ "$(count_lines "Path={WorldDrive.Vehicle.Tuning.Applied}" "$TUNELOG")" -ge 1 ] \
+  || fail "차량 설정 양성 대조에서 적용 확인 시험이 통과하지 못했습니다 (로그: $TUNELOG)"
+echo "  차량 설정: 실행 인자로 바꾼 값(MaxTorque=317)이 패키지 게임에 적용됨"
 echo "RESULT: PASS"

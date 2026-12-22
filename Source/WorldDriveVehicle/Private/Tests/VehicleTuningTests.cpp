@@ -301,6 +301,13 @@ bool FVehicleTuningValidationTest::RunTest(const FString&)
 	TextBad(TEXT("커브 괄호 없음"), { TEXT("TorqueCurve=X=0,Y=1") });
 	TextBad(TEXT("커브 값이 글자"), { TEXT("TorqueCurve=(X=0,Y=high)") });
 	TextBad(TEXT("모르는 항목(오타)"), { TEXT("MaxTorqe=400") });
+	// 사용자 쪽 설정 파일(Saved)에서는 + 가 키 이름에 남는다 — 따로 알려 준다.
+	TextBad(TEXT("기호가 남은 키"), { TEXT("+ForwardGearRatios=4.25") });
+	{
+		TArray<FString> Errors;
+		FValues::ValidateConfigText({ TEXT("+ForwardGearRatios=4.25") }, Errors);
+		TestTrue(TEXT("기호가 남은 키: 고치는 법을 말한다"), Errors.Num() == 1 && Errors[0].Contains(TEXT("기호 없이")));
+	}
 	return true;
 }
 
