@@ -43,7 +43,7 @@ docs/management/CTO_HANDOFF.md 맨 위 "지금 상태" 와 CLAUDE.md 를 읽고 
 | 그 이전 (12-21) | 프로젝트 골격, 테스트 트랙·차량·키보드·HUD, Cesium 실제 지도, 휠 보정·폴백, Ocean Ave 도로면 |
 
 ## 3. 현재 작업 중인 내용
-**진행 중인 코드 작업은 없다.** WD-020(Windows 첫 빌드·테스트·패키지, 원격 SSH)까지 main 에 병합·푸시했다. Windows PC 접속 방법과 다음에 할 것은 `docs/management/CTO_HANDOFF.md` 2절 "WD-020".
+**진행 중인 코드 작업은 없다.** WD-021(Windows 첫 빌드·테스트·패키지 + Cesium 포함 재확인, 원격 SSH)까지 main 에 병합·푸시했다. Windows PC 접속 방법과 다음에 할 것은 `docs/management/CTO_HANDOFF.md` 2절 "WD-020".
 
 ## 4. 마지막으로 정상 동작을 확인한 상태 (2026-12-22, macOS, `ce88832`)
 
