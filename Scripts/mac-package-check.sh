@@ -75,19 +75,13 @@ cd "$ISO" || fail "사본 폴더로 이동할 수 없습니다"
 OUT="$ISO/out"; mkdir -p "$OUT" || fail "결과 폴더를 만들 수 없습니다"
 STAMP="$(date +%Y%m%d-%H%M%S)-$$"
 STAGEBASE="$OUT/stage-$STAMP"
-# 빌드 표시 (WD-025): "<커밋>[+local] mac <시각>". +local = 패키징할 때 Source·Config·WorldDrive.uproject·
-# Content/WorldData/Roads 에 커밋되지 않은 변경이 있었다(맵과 그 밖의 Content 는 보지 않는다). git 이 답하지 않으면 unknown.
-# 원본에는 쓰지 않는다 — 전용 사본 안에서만 만들고, 쓰기 전에 경로에 링크가 없는지 다시 본다.
-WD_COMMIT="$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null)" || WD_COMMIT=""
-[ -n "$WD_COMMIT" ] || WD_COMMIT="unknown"
-[ -z "$(git -C "$ROOT" status --porcelain -- Source Config WorldDrive.uproject Content/WorldData/Roads 2>/dev/null)" ] || WD_COMMIT="${WD_COMMIT}+local"
-WD_LABEL="$WD_COMMIT mac ${STAMP%-*}"
+# 빌드 표시 (WD-025): Scripts/Dev/build_label.py 가 "<커밋>[+local] mac <시각>" 을 만든다 (형식·+local 의 뜻·안전 규칙은 그 파일).
+# 원본에는 쓰지 않는다 — 전용 사본 안에서만 만들고, 쓰기 전에 경로에 링크가 없는지 이 스크립트와 도구가 각각 본다.
+LABEL_FILE="$ISO/Content/WorldData/BuildInfo/build.txt"
 check_links
-mkdir -p "$ISO/Content/WorldData/BuildInfo" || fail "빌드 표시 폴더를 만들 수 없습니다"
-check_links
-rm -f "$ISO/Content/WorldData/BuildInfo/build.txt" || fail "이전 빌드 표시를 지울 수 없습니다"
-printf '%s\n' "$WD_LABEL" > "$ISO/Content/WorldData/BuildInfo/build.txt" || fail "빌드 표시를 쓸 수 없습니다"
-[ "$(cat "$ISO/Content/WorldData/BuildInfo/build.txt")" = "$WD_LABEL" ] || fail "빌드 표시가 쓴 대로 읽히지 않습니다"
+rm -f "$LABEL_FILE" || fail "사본의 이전 빌드 표시를 지울 수 없습니다"
+WD_LABEL="$(python3 "$ROOT/Scripts/Dev/build_label.py" make --git-root "$ROOT" --platform mac --out "$LABEL_FILE")" || fail "빌드 표시를 만들지 못했습니다"
+[ -n "$WD_LABEL" ] || fail "빌드 표시가 비어 있습니다"
 PKG="$STAGEBASE/Mac"
 LOG="$OUT/package-$STAMP.log"
 [ ! -e "$STAGEBASE" ] || fail "스테이징 폴더가 이미 있습니다: $STAGEBASE"
@@ -133,7 +127,7 @@ ROADS="$APP/Contents/UE/WorldDrive/Content/WorldData/Roads/ocean_ave_roads.json"
 [ -s "$ROADS" ] || fail "도로 데이터가 패키지에 없거나 비어 있습니다: $ROADS"
 # 패키지에는 이번 실행의 빌드 표시가 그대로 들어 있어야 한다 (없거나 지난 실행의 값이면 실패).
 LABEL_IN_PKG="$APP/Contents/UE/WorldDrive/Content/WorldData/BuildInfo/build.txt"
-[ -f "$LABEL_IN_PKG" ] && [ "$(cat "$LABEL_IN_PKG")" = "$WD_LABEL" ] || fail "패키지의 빌드 표시가 이번 실행의 것($WD_LABEL)이 아닙니다: $LABEL_IN_PKG"
+python3 "$ROOT/Scripts/Dev/build_label.py" verify --file "$LABEL_IN_PKG" --label "$WD_LABEL" > /dev/null || fail "패키지의 빌드 표시가 이번 실행의 것($WD_LABEL)이 아닙니다: $LABEL_IN_PKG"
 
 # ── 비밀 파일 검사. contains: 0 = 있음, 1 = 없음, 그 밖 = 검사 실패(→ 스크립트 실패)
 contains() { # contains <고정 문자열> <파일…> ; -i 는 3번째 인자로

@@ -37,31 +37,24 @@ if defined UNLISTED goto :unlisted_secret
 findstr /C:"+DisallowedConfigFiles=WorldDrive/Config/Secrets.ini" "%ROOT%\Config\DefaultGame.ini" >nul
 if errorlevel 1 goto :no_deny_rule
 
-REM Build label (WD-025): "<commit>[+local] win64 <time>". "+local" = uncommitted changes in Source, Config, WorldDrive.uproject or
-REM Content/WorldData/Roads when packaging (maps and other content are NOT looked at). "unknown" when git gives no commit.
-REM The file exists in the checkout only while packaging: it is removed afterwards (also on failure), and only a cooked
-REM game reads it, so an editor run never shows the label of an older package.
-set "WD_COMMIT=unknown"
-for /f %%H in ('git -C "%ROOT%" rev-parse --short HEAD 2^>nul') do set "WD_COMMIT=%%H"
-set "WD_LOCAL="
-for /f "delims=" %%S in ('git -C "%ROOT%" status --porcelain -- Source Config WorldDrive.uproject Content/WorldData/Roads 2^>nul') do set "WD_LOCAL=+local"
-set "WD_LABEL=%WD_COMMIT%%WD_LOCAL% win64 %STAMP%"
-set "WD_LABEL_DIR=%ROOT%\Content\WorldData\BuildInfo"
-set "WD_LABEL_FILE=%WD_LABEL_DIR%\build.txt"
-if not exist "%WD_LABEL_DIR%\" mkdir "%WD_LABEL_DIR%"
-if exist "%WD_LABEL_FILE%\" goto :label_failed
-if exist "%WD_LABEL_FILE%" del "%WD_LABEL_FILE%" >nul 2>&1
-if exist "%WD_LABEL_FILE%" goto :label_failed
-> "%WD_LABEL_FILE%" echo %WD_LABEL%
-findstr /X /C:"%WD_LABEL%" "%WD_LABEL_FILE%" >nul 2>&1
-if errorlevel 1 goto :label_failed
+REM Build label (WD-025): Scripts\Dev\build_label.py writes "<commit>[+local] win64 <time>" into the checkout for the
+REM duration of the packaging run and removes it afterwards (also when packaging fails). It refuses to overwrite an
+REM existing file and to write through a junction or link, and it writes "unknown" when git cannot tell. The same tool
+REM then checks that the package holds exactly this label. Only a cooked game reads the file.
+set "PYTHON=%UE_ROOT%\Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
+if not exist "%PYTHON%" goto :no_python
+set "WD_LABEL_FILE=%ROOT%\Content\WorldData\BuildInfo\build.txt"
+set "WD_LABEL="
+for /f "delims=" %%L in ('""%PYTHON%" "%ROOT%\Scripts\Dev\build_label.py" make --git-root "%ROOT%" --platform win64 --out "%WD_LABEL_FILE%""') do set "WD_LABEL=%%L"
+if not defined WD_LABEL goto :label_failed
 call "%UAT%" BuildCookRun -project="%ROOT%\WorldDrive.uproject" -platform=Win64 -clientconfig=Development -build -cook -stage -pak -archive -archivedirectory="%OUT%" -unattended -utf8output
 set "RC=%ERRORLEVEL%"
-del "%WD_LABEL_FILE%" >nul 2>&1
+"%PYTHON%" "%ROOT%\Scripts\Dev\build_label.py" remove --file "%WD_LABEL_FILE%" --label "%WD_LABEL%"
+if errorlevel 1 goto :label_left_behind
 if not "%RC%"=="0" goto :failed
 if not exist "%OUT%\WorldDrive.exe" goto :no_exe
-REM The package must hold exactly the label of THIS run (not a missing file, not the label of an older run).
-findstr /X /C:"%WD_LABEL%" "%OUT%\WorldDrive\Content\WorldData\BuildInfo\build.txt" >nul 2>&1
+REM The package must hold exactly the label of THIS run (the whole file, not just one matching line).
+"%PYTHON%" "%ROOT%\Scripts\Dev\build_label.py" verify --file "%OUT%\WorldDrive\Content\WorldData\BuildInfo\build.txt" --label "%WD_LABEL%" >nul
 if errorlevel 1 goto :label_not_in_package
 if not exist "%ROADS%" goto :no_roads
 for %%F in ("%ROADS%") do if "%%~zF"=="0" goto :no_roads
@@ -118,11 +111,19 @@ echo FAILED: could not write the marker file into "%OUT%"
 exit /b 1
 
 :label_failed
-echo FAILED: could not write the build label file "%WD_LABEL_FILE%"
+echo FAILED: could not create the build label (see the message above). Nothing was packaged.
+exit /b 1
+
+:label_left_behind
+echo FAILED: the build label file could not be removed from the checkout: "%WD_LABEL_FILE%" - remove it by hand.
 exit /b 1
 
 :label_not_in_package
-echo FAILED: the package does not hold the build label of this run ("%WD_LABEL%") in WorldDrive\Content\WorldData\BuildInfo\build.txt
+echo FAILED: the package does not hold exactly the build label of this run ("%WD_LABEL%") in WorldDrive\Content\WorldData\BuildInfo\build.txt
+exit /b 1
+
+:no_python
+echo FAILED: the Python bundled with the engine was not found: "%PYTHON%"
 exit /b 1
 
 :failed

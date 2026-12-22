@@ -16,7 +16,7 @@ bool FWorldDriveBuildInfoTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("git 없음"), ParseLabel(TEXT("unknown win64 20261223-011129")), FString(TEXT("unknown win64 20261223-011129")));
 	// 받아들이지 않는 것: 원문을 내보내지 않는다
 	for (const TCHAR* Bad : { TEXT(""), TEXT("  \r\n"), TEXT("ca19547 win64"), TEXT("ca19547 linux 20261223-002417"),
-		TEXT("ca19547 win64 2026-12-23"), TEXT("CA19547 win64 20261223-002417"), TEXT("abc win64 20261223-002417"),
+		TEXT("ca19547 win64 2026-12-23"), TEXT("CA19547 win64 20261223-002417"), TEXT("ca19547 WIN64 20261223-002417"), TEXT("ca19547 MAC 20261223-002417"), TEXT("UNKNOWN win64 20261223-002417"), TEXT("abc win64 20261223-002417"),
 		TEXT("ca19547 win64 20261223-002417 extra"), TEXT("ca19547 win64 20261223-002417\nsecond"),
 		TEXT("eyJhbGciOiJIUzI1NiJ9.token.value"), TEXT("ca19547,x win64 20261223-002417") })
 	{

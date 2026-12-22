@@ -15,7 +15,7 @@ namespace
 	bool IsCommitToken(FString Token)
 	{
 		Token.RemoveFromEnd(TEXT("+local"), ESearchCase::CaseSensitive);
-		if (Token == TEXT("unknown"))
+		if (Token.Equals(TEXT("unknown"), ESearchCase::CaseSensitive))
 		{
 			return true;
 		}
@@ -50,7 +50,7 @@ FString WorldDriveBuildInfo::ParseLabel(const FString& Raw)
 	const FString Line = Raw.TrimStartAndEnd();
 	TArray<FString> Tokens;
 	Line.ParseIntoArray(Tokens, TEXT(" "), false);
-	if (Tokens.Num() != 3 || !IsCommitToken(Tokens[0]) || !(Tokens[1] == TEXT("win64") || Tokens[1] == TEXT("mac")) || !IsStampToken(Tokens[2]))
+	if (Tokens.Num() != 3 || !IsCommitToken(Tokens[0]) || !(Tokens[1].Equals(TEXT("win64"), ESearchCase::CaseSensitive) || Tokens[1].Equals(TEXT("mac"), ESearchCase::CaseSensitive)) || !IsStampToken(Tokens[2]))
 	{
 		return FString();
 	}
