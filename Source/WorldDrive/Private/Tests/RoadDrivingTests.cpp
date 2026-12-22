@@ -160,6 +160,7 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 					// 양방향은 같은 도로에서 반대 방향으로, 일방통행은 방향을 뒤집지 않는다. 자세한 검사는 OffRoadRecovery 테스트.
 					const bool bTowardEnd = Road->IsOneway(r) || Pref.Equals(Dir);
 					TestTrue(*FString::Printf(TEXT("way %lld: 방향·도로 변경은 요청 방향에 막다른 끝이 있을 때만"), Way), Road->IsDeadEnd(r, bTowardEnd));
+					TestTrue(*FString::Printf(TEXT("way %lld: 중간점이 그 막다른 끝에서 중심선 길이 20 m 안"), Way), [&]() { double Len = 0.0; for (int32 k = bTowardEnd ? i : 0; k + 1 < (bTowardEnd ? L.Num() : i + 2); ++k) { Len += FVector::Dist(L[k], L[k + 1]); } return Len - FVector::Dist(L[i], L[i + 1]) * 0.5 < 2000.0; }());
 					const FVector RFwd = T.GetRotation().GetForwardVector().GetSafeNormal2D();
 					if (!Road->IsOneway(r))
 					{
@@ -236,6 +237,8 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 		Log(*this, FString::Printf(TEXT("오른쪽 차로 리셋: 남북 방향 지리 확인 %d건, 일방통행 확인 %d건, 역방향 요청 시 다른 도로 %d건, 막다른 끝 회피 %d건"), Checked, OnewayChecked, Rerouted, DeadEndRedirects));
 		TestTrue(TEXT("남북 방향 지리 확인 10건 이상"), Checked >= 10);
 		TestTrue(TEXT("일방통행 확인 있음"), OnewayChecked > 0);
+		// 막다른 끝 회피로 기존 차로·방향 검사를 건너뛰는 건수는 적어야 한다 (중간점이 막다른 끝 20 m 안인 짧은 도로뿐, 현재 데이터 3건).
+		TestTrue(TEXT("막다른 끝 회피 1~5건"), DeadEndRedirects >= 1 && DeadEndRedirects <= 5);
 		TestEqual(TEXT("숫자로 고정한 회전 차로 구간 4건 모두 검사"), KnownLanes, 4);
 	}
 

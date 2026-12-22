@@ -25,6 +25,8 @@ struct WORLDDRIVEROAD_API FOffRoadSample
 	/** 모든 바퀴가 접지했는지 (한 바퀴만 닿은 가장자리 자세를 기억하지 않기 위함). */
 	bool bAllWheelsContact = false;
 	bool bUpright = true;
+	/** 뒤로 움직이고 있는지 (후진으로 이탈하면 복귀 위치를 더 안쪽으로 잡는다). */
+	bool bReversing = false;
 	/** 도로 질의가 성공했는지. false 면 아래 값은 쓰지 않는다. */
 	bool bHasRoad = false;
 	/** 주행면 기준으로 가장 가까운 도로의 중심선 위 점 (면은 횡단 경사가 없어 이 높이가 노면 높이). */
@@ -63,6 +65,7 @@ public:
 	bool HasLastOnRoad() const { return bHasLastOnRoad; }
 	const FVector& GetLastOnRoadLocation() const { return LastOnRoadLocation; }
 	const FVector& GetLastOnRoadForward() const { return LastOnRoadForward; }
+	bool WasLastOnRoadReversing() const { return bLastOnRoadReversing; }
 	int32 GetRecoveryCount() const { return RecoveryCount; }
 	double GetLastRecoveryTime() const { return LastRecoveryTime; }
 
@@ -70,6 +73,7 @@ private:
 	bool bHasLastOnRoad = false;
 	FVector LastOnRoadLocation = FVector::ZeroVector;
 	FVector LastOnRoadForward = FVector::ForwardVector;
+	bool bLastOnRoadReversing = false;
 	double OnRoadSince = -1.0;
 	int32 OnRoadIndex = INDEX_NONE;
 	double LastRecoveryTime = -1.0e9;

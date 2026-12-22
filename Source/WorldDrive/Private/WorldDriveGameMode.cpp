@@ -132,6 +132,7 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 		if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(Pawn); Vehicle && FindRoadResetTransform(FVector::ZeroVector, Vehicle->GetActorForwardVector(), OnRoad))
 		{
 			Vehicle->ResetVehicleTo(OnRoad);
+			TrackedVehicle = Vehicle; // 첫 틱에서 차량 교체로 보고 쿨다운을 지우지 않게
 			OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
 		}
 	}
@@ -140,7 +141,7 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 
 bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, const FVector& PreferredForward, FTransform& OutTransform) const
 {
-	if (!RoadSurface || !RoadSurface->FindRightLaneResetPoint(From, PreferredForward, OutTransform))
+	if (!IsValid(RoadSurface) || !RoadSurface->FindRightLaneResetPoint(From, PreferredForward, OutTransform))
 	{
 		return false;
 	}
@@ -152,6 +153,8 @@ void AWorldDriveGameMode::SetRoadSurface(ARoadSurfaceActor* InRoadSurface)
 {
 	RoadSurface = InRoadSurface;
 	OffRoadRecovery.Reset();
+	LastAutoRecoveryTime = -1.0e9;
+	LastRecoveryRoadIndex = INDEX_NONE;
 }
 
 bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const
@@ -162,7 +165,8 @@ bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, F
 	OutSample.bAllWheelsContact = Vehicle->AreAllWheelsInContact();
 	OutSample.bUpright = Vehicle->GetActorUpVector().Z > 0.9;
 	int32 Road = INDEX_NONE;
-	if (RoadSurface && RoadSurface->GetRoadCount() > 0 && RoadSurface->FindNearestSurfacePoint(OutSample.Location, OutSample.NearestRoadPoint, Road))
+	OutSample.bReversing = Vehicle->GetForwardSpeedKmh() < -1.0f;
+	if (IsValid(RoadSurface) && RoadSurface->GetRoadCount() > 0 && RoadSurface->FindNearestSurfacePoint(OutSample.Location, OutSample.NearestRoadPoint, Road))
 	{
 		OutSample.bHasRoad = true;
 		OutSample.RoadIndex = Road;
@@ -171,7 +175,7 @@ bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, F
 	return OutSample.bHasRoad;
 }
 
-bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle)
+bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, bool bAutomatic)
 {
 	FOffRoadSample Sample;
 	if (!Vehicle || !SampleVehicle(Vehicle, Sample))
@@ -191,15 +195,52 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle)
 	bool bRedirected = false, bSupported = false;
 	ARoadSurfaceActor::FResetOptions Options;
 	Options.bHorizontalDistanceOnly = !bOverRoad && !bUseLast;
+	// 도로 위에서 누른 수동 리셋은 제자리 근처에 그대로 놓는다 (막다른 끝이 앞에 있다고 다른 도로로 옮기지 않는다).
+	Options.bAvoidDeadEndAhead = bAutomatic || !bOverRoad;
+	// 후진으로 이탈했으면 막다른 끝에서 더 안쪽에 놓는다 (후진 입력을 유지하고 있어도 곧바로 다시 떨어지지 않게).
+	if (bUseLast && OffRoadRecovery.WasLastOnRoadReversing())
+	{
+		Options.DeadEndInsetOverrideM = RoadSurface->DeadEndTurnAroundM;
+	}
 	Options.OutRedirected = &bRedirected;
 	Options.OutSupported = &bSupported;
-	if (!RoadSurface->FindRightLaneResetPoint(From, Forward, Target, nullptr, Options))
+	int32 TargetRoad = INDEX_NONE;
+	if (!RoadSurface->FindRightLaneResetPoint(From, Forward, Target, &TargetRoad, Options))
 	{
 		return false;
 	}
+	// 같은 자리로 자동 복귀가 되풀이되거나 바퀴 지지를 확인하지 못했으면 근처 양방향 도로로 바꾼다 (CONSULT-009 P1-1, P2-1).
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bRepeated = bAutomatic && Now - LastAutoRecoveryTime < RepeatWindowSeconds && FVector::Dist2D(Target.GetLocation(), LastAutoRecoveryTarget) < 1500.0;
+	bool bEscalated = false;
+	if (bRepeated || (bAutomatic && !bSupported))
+	{
+		ARoadSurfaceActor::FResetOptions TwoWay = Options;
+		TwoWay.bTwoWayOnly = true;
+		TwoWay.bHorizontalDistanceOnly = true;
+		TwoWay.DeadEndInsetOverrideM = RoadSurface->DeadEndTurnAroundM;
+		FTransform Other;
+		int32 OtherRoad = INDEX_NONE;
+		bool bOtherSupported = false;
+		TwoWay.OutSupported = &bOtherSupported;
+		TwoWay.OutRedirected = nullptr;
+		if (RoadSurface->FindRightLaneResetPoint(Target.GetLocation(), Forward, Other, &OtherRoad, TwoWay) && (bOtherSupported || !bSupported))
+		{
+			Target = Other;
+			TargetRoad = OtherRoad;
+			bSupported = bOtherSupported;
+			bEscalated = true;
+		}
+	}
+	LastRecoveryRoadIndex = TargetRoad;
+	if (bAutomatic)
+	{
+		LastAutoRecoveryTime = Now;
+		LastAutoRecoveryTarget = Target.GetLocation();
+	}
 	Target.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
-	UE_LOG(LogWorldDrive, Display, TEXT("도로 복귀: 기준 %s%s%s"), bOverRoad ? TEXT("현재 위치") : (bUseLast ? TEXT("마지막 도로 위 자세") : TEXT("현재 위치(수평 거리)")),
-		bRedirected ? TEXT(", 막다른 끝을 피해 방향·도로를 바꿈") : TEXT(""), bSupported ? TEXT("") : TEXT(", 바퀴 지지 미확인"));
+	UE_LOG(LogWorldDrive, Display, TEXT("도로 복귀: 기준 %s%s%s%s"), bOverRoad ? TEXT("현재 위치") : (bUseLast ? TEXT("마지막 도로 위 자세") : TEXT("현재 위치(수평 거리)")),
+		bRedirected ? TEXT(", 막다른 끝을 피해 방향·도로를 바꿈") : TEXT(""), bEscalated ? TEXT(", 같은 자리 반복이라 양방향 도로로 바꿈") : TEXT(""), bSupported ? TEXT("") : TEXT(", 바퀴 지지 미확인"));
 	Vehicle->ResetVehicleTo(Target);
 	OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
 	LastRecoveryFrame = GFrameCounter;
@@ -231,12 +272,12 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 		if (OffRoadRecovery.Update(Sample, GetWorld()->GetTimeSeconds()))
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("도로 이탈 감지: 노면보다 %.1f m 아래 — 자동 복귀"), FOffRoadRecovery::DropBelowRoadCm(Sample) / 100.0f);
-			RecoverVehicleToRoad(Vehicle);
+			RecoverVehicleToRoad(Vehicle, true);
 		}
 		return;
 	}
 	// 주행면이 없는 테스트 트랙: 바닥 밖으로 나가 계속 떨어지면 시작 지점으로.
-	if (RoadSurface == nullptr)
+	if (!IsValid(RoadSurface))
 	{
 		if (TActorIterator<ATestTrackActor> It(GetWorld()); It && Vehicle->GetActorLocation().Z < It->GetActorLocation().Z - OfflineFallLimitCm)
 		{

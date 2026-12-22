@@ -42,13 +42,17 @@ public:
 	 * 차가 노면에 받쳐져 있지 않으면(도로 밖·노면 아래) 마지막으로 도로 위에 있던 위치·방향을 기준으로 찾고,
 	 * 그런 기록이 없으면 현재 위치에서 수평 거리로 가장 가까운 도로를 찾는다.
 	 */
-	bool RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle);
+	bool RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, bool bAutomatic = false);
+	/** 이 시간(월드 초) 안에 같은 자리(15 m 안)로 자동 복귀가 되풀이되면 근처 양방향 도로로 바꾼다. */
+	float RepeatWindowSeconds = 15.0f;
 
 	/** 주행면을 지정한다 (실제 지도 시작 때, 그리고 자동화 테스트가 띄운 주행면을 넣을 때). 이탈 기록은 지운다. */
 	void SetRoadSurface(ARoadSurfaceActor* InRoadSurface);
 
 	/** 도로 이탈 자동 복귀 (WD-009). 주행면이 있을 때: 노면보다 일정 높이 넘게 아래로 떨어지면 복귀. 없을 때: 테스트 트랙 바닥 아래로 떨어지면 시작 지점. */
 	const FOffRoadRecovery& GetOffRoadRecovery() const { return OffRoadRecovery; }
+	/** 마지막 복귀 때 차를 놓은 도로 (주행면의 도로 번호). 없으면 INDEX_NONE. */
+	int32 GetLastRecoveryRoadIndex() const { return LastRecoveryRoadIndex; }
 	FOffRoadRecoveryConfig& GetOffRoadRecoveryConfig() { return OffRoadRecovery.Config; }
 	/** 자동 복귀를 끈다 (낙하 자체를 재는 테스트용). */
 	bool bAutoRecoveryEnabled = true;
@@ -79,6 +83,9 @@ private:
 	FOffRoadRecovery OffRoadRecovery;
 	TWeakObjectPtr<AWorldDriveVehiclePawn> TrackedVehicle;
 	uint64 LastRecoveryFrame = 0;
+	double LastAutoRecoveryTime = -1.0e9;
+	FVector LastAutoRecoveryTarget = FVector::ZeroVector;
+	int32 LastRecoveryRoadIndex = INDEX_NONE;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;

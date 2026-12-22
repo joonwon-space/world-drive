@@ -143,12 +143,14 @@ void ARoadSurfaceActor::PointAlong(int32 Index, double AlongCm, FVector& OutPoin
 	const TArray<FVector>& Line = Centerlines[Index];
 	double Walked = 0.0;
 	OutPoint = Line[0];
+	OutDir = FVector::ForwardVector;
 	for (int32 i = 0; i + 1 < Line.Num(); ++i)
 	{
 		const double Len = FVector::Dist(Line[i], Line[i + 1]);
 		const FVector Dir = (Line[i + 1] - Line[i]).GetSafeNormal2D();
 		if (Len <= 0.0 || Dir.IsNearlyZero())
 		{
+			Walked += Len; // 수직 구간도 길이에는 넣는다 (FindResetInternal 의 호 길이와 같게)
 			continue;
 		}
 		// 마지막 유효 구간까지 기억해 두어, 길이를 넘는 값은 끝점이 된다.
@@ -244,7 +246,7 @@ bool ARoadSurfaceActor::FindResetInternal(const FVector& WorldLocation, const FV
 	FVector BestDir = FVector::ForwardVector;
 	for (int32 r = 0; r < Centerlines.Num(); ++r)
 	{
-		if (r == ExcludeRoad)
+		if (r == ExcludeRoad || (Options.bTwoWayOnly && Oneways[r]))
 		{
 			continue;
 		}
@@ -278,7 +280,7 @@ bool ARoadSurfaceActor::FindResetInternal(const FVector& WorldLocation, const FV
 
 	const double Total = RoadLengthCm(BestRoad);
 	const bool bDeadStart = DeadEnds[BestRoad].Key, bDeadEnd = DeadEnds[BestRoad].Value;
-	const double Inset = DeadEndInsetM * 100.0;
+	const double Inset = (Options.DeadEndInsetOverrideM > 0.0f ? Options.DeadEndInsetOverrideM : DeadEndInsetM) * 100.0;
 	double Along = BestAlong;
 	// 막다른 끝에서는 안쪽으로 들인다 (끝에 놓으면 앞·뒷바퀴가 면 밖으로 나가 다시 떨어진다).
 	if (bDeadStart && bDeadEnd && Total < Inset * 2.0)
@@ -287,6 +289,7 @@ bool ARoadSurfaceActor::FindResetInternal(const FVector& WorldLocation, const FV
 	}
 	else
 	{
+		// 한쪽만 막힌 도로가 들이는 거리보다 짧으면 이어진 쪽 끝까지만 간다.
 		if (bDeadStart) { Along = FMath::Max(Along, FMath::Min(Inset, Total)); }
 		if (bDeadEnd) { Along = FMath::Min(Along, FMath::Max(Total - Inset, 0.0)); }
 	}
@@ -295,7 +298,7 @@ bool ARoadSurfaceActor::FindResetInternal(const FVector& WorldLocation, const FV
 	bool bBackward = !Oneways[BestRoad] && !Preferred.IsNearlyZero() && FVector::DotProduct(BestDir, Preferred) < 0.0f;
 	bool bRedirected = false;
 	// 진행 방향 가까이에 막다른 끝이 있으면 그쪽을 향해 놓지 않는다.
-	const bool bDeadAhead = bBackward ? (bDeadStart && Along < DeadEndTurnAroundM * 100.0) : (bDeadEnd && Total - Along < DeadEndTurnAroundM * 100.0);
+	const bool bDeadAhead = !Options.bAvoidDeadEndAhead ? false : bBackward ? (bDeadStart && Along < DeadEndTurnAroundM * 100.0) : (bDeadEnd && Total - Along < DeadEndTurnAroundM * 100.0);
 	if (bDeadAhead)
 	{
 		const bool bOtherEndOpen = bBackward ? !bDeadEnd : !bDeadStart;
@@ -310,12 +313,15 @@ bool ARoadSurfaceActor::FindResetInternal(const FVector& WorldLocation, const FV
 		}
 		else
 		{
-			// 일방통행: 방향을 뒤집지 않는다. 상류 끝에 이어진 다른 도로가 있으면 그쪽으로, 없으면 이 도로의 상류 쪽에 놓는다.
+			// 일방통행: 방향을 뒤집지 않는다. 상류 끝 근처에 양방향 도로가 있으면 그쪽으로, 없으면 이 도로의 상류 쪽에 놓는다.
 			const FVector Upstream = Centerlines[BestRoad][0];
 			FTransform Other;
 			int32 OtherRoad = INDEX_NONE;
+			// 양방향 도로만: 일방통행끼리 이어져 같은 막다른 끝으로 흘러가는 사슬에 다시 놓지 않는다 (CONSULT-009 P1-1).
+			FResetOptions TwoWay;
+			TwoWay.bTwoWayOnly = true;
 			if (ExcludeRoad == INDEX_NONE && !bDeadStart
-				&& FindResetInternal(Upstream, PreferredForward, Other, &OtherRoad, FResetOptions(), BestRoad)
+				&& FindResetInternal(Upstream, PreferredForward, Other, &OtherRoad, TwoWay, BestRoad)
 				&& FVector::Dist2D(Other.GetLocation(), Upstream) <= RerouteMaxM * 100.0)
 			{
 				OutTransform = Other;

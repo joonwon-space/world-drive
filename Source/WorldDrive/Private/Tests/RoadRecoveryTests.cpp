@@ -5,6 +5,7 @@
 #include "DriveTestUtils.h"
 #include "EngineUtils.h"
 #include "GeoOrigin.h"
+#include "ProceduralMeshComponent.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
 #include "Tests/AutomationCommon.h"
@@ -22,6 +23,7 @@ namespace
 		TWeakObjectPtr<ARoadSurfaceActor> Road;
 		TWeakObjectPtr<AWorldDriveGameMode> Gm;
 		int32 DeadRoad = INDEX_NONE;
+		int32 OnewayRoad = INDEX_NONE;
 		bool bDeadAtEnd = false;
 		FVector DeadEndPoint = FVector::ZeroVector, DeadOutward = FVector::ForwardVector;
 		double T0 = 0.0;
@@ -29,23 +31,35 @@ namespace
 		FDeadline Deadline;
 	};
 
-	/** 차가 주행면 위(수평으로 면 안, 노면 ±1.5 m)에 있는지와 그 도로 방향과의 정렬(|cos|). */
+	/** 차 아래에 실제 충돌면이 있는지 (구현의 도로 질의와 독립: 차 위치에서 아래로 쏜다)와 가장 가까운 도로 방향과의 정렬(|cos|). */
 	bool IsOnSurface(const ARoadSurfaceActor* Road, const AActor* Vehicle, float* OutAlign = nullptr)
 	{
-		FVector P;
-		int32 R = INDEX_NONE;
 		const FVector L = Vehicle->GetActorLocation();
-		if (!Road->FindNearestSurfacePoint(L, P, R))
-		{
-			return false;
-		}
 		if (OutAlign)
 		{
 			FTransform T;
 			Road->FindNearestRoadPoint(L, T);
 			*OutAlign = FMath::Abs(static_cast<float>(FVector::DotProduct(T.GetRotation().GetForwardVector().GetSafeNormal2D(), Vehicle->GetActorForwardVector().GetSafeNormal2D())));
 		}
-		return FVector::Dist2D(P, L) <= Road->GetSurfaceReachCm(R) && FMath::Abs(P.Z - L.Z) <= 150.0;
+		FHitResult Hit;
+		return Road->GetSurface()->LineTraceComponent(Hit, L + FVector(0, 0, 50), L - FVector(0, 0, 200), FCollisionQueryParams(NAME_None, true));
+	}
+
+	/** 도로 Index 위의 위치 P 에서 Fwd 방향으로 갈 때, 그 방향 끝이 막다른 끝이면 거기까지 남은 중심선 길이(cm). 아니면 큰 값. */
+	double DeadEndAheadCm(const ARoadSurfaceActor* Road, int32 Index, const FVector& P, const FVector& Fwd)
+	{
+		const TArray<FVector>& L = Road->GetCenterline(Index);
+		double Total = 0.0, Along = 0.0, Best = TNumericLimits<double>::Max();
+		FVector SegDir = FVector::ForwardVector;
+		for (int32 k = 0; k + 1 < L.Num(); ++k)
+		{
+			const FVector C = FMath::ClosestPointOnSegment(P, L[k], L[k + 1]);
+			const double D = FVector::Dist2D(C, P);
+			if (D < Best) { Best = D; Along = Total + FVector::Dist(L[k], C); SegDir = (L[k + 1] - L[k]).GetSafeNormal2D(); }
+			Total += FVector::Dist(L[k], L[k + 1]);
+		}
+		const bool bTowardEnd = FVector::DotProduct(SegDir, Fwd) > 0.0;
+		return Road->IsDeadEnd(Index, bTowardEnd) ? (bTowardEnd ? Total - Along : Along) : 1.0e9;
 	}
 }
 
@@ -91,7 +105,7 @@ bool FWorldDriveOffRoadRecoveryTest::RunTest(const FString& Parameters)
 	// 1) 정적 검사: 모든 도로의 양 끝에서, 끝을 향한 방향·반대 방향으로 리셋 위치를 구한다.
 	//    - 발자국 네 귀퉁이가 충돌면에 받쳐진다. - 일방통행 도로에 놓이면 그 도로의 OSM 방향이다.
 	//    - 막다른 끝이면 끝에서 안쪽으로 들어가 있고, 끝을 향하지 않는다 (같은 도로에 놓인 경우).
-	int32 DeadEnds = 0, Checked = 0, Redirected = 0, OnewayDead = 0;
+	int32 DeadEnds = 0, Checked = 0, Redirected = 0, OnewayDead = 0, FacingDeadEnd = 0;
 	FString DeadList;
 	for (int32 r = 0; r < Road->GetRoadCount(); ++r)
 	{
@@ -148,6 +162,25 @@ bool FWorldDriveOffRoadRecoveryTest::RunTest(const FString& Parameters)
 						}
 						TestTrue(*FString::Printf(TEXT("way %lld → 일방통행 %lld: OSM 방향 유지"), Way, Road->GetOsmWayId(Chosen)), FVector::DotProduct(Fwd, WayDir) > 0.99);
 					}
+					// 어느 도로에 놓였든: 향한 쪽 20 m 안에 그 도로의 막다른 끝이 있으면 안 된다 (다시 떨어지는 배치).
+					// 양 끝이 다 막힌 짧은 도로만 예외 (갈 곳이 없다).
+					if (DeadEndAheadCm(Road, Chosen, T.GetLocation(), Fwd) < 2000.0 - 50.0 && !(Road->IsDeadEnd(Chosen, false) && Road->IsDeadEnd(Chosen, true)))
+					{
+						++FacingDeadEnd;
+						AddError(FString::Printf(TEXT("way %lld %s → way %lld: 막다른 끝을 20 m 안에서 향함"), Way, bEnd ? TEXT("끝") : TEXT("시작"), Road->GetOsmWayId(Chosen)));
+					}
+					// 같은 자리 반복 때 쓰는 대체(양방향 도로만): 양방향 도로에, 받쳐진 위치로.
+					{
+						FTransform T2;
+						int32 Chosen2 = INDEX_NONE;
+						bool bSupported2 = false;
+						ARoadSurfaceActor::FResetOptions Two;
+						Two.bTwoWayOnly = true;
+						Two.bHorizontalDistanceOnly = true;
+						Two.OutSupported = &bSupported2;
+						TestTrue(*FString::Printf(TEXT("way %lld: 양방향 대체 위치 (받쳐짐, 양방향)"), Way),
+							Road->FindRightLaneResetPoint(From, Pref, T2, &Chosen2, Two) && bSupported2 && !Road->IsOneway(Chosen2));
+					}
 					if (bDead && Chosen == r)
 					{
 						TestTrue(*FString::Printf(TEXT("way %lld 막다른 %s: 안쪽으로 6 m 이상"), Way, bEnd ? TEXT("끝") : TEXT("시작")),
@@ -165,8 +198,10 @@ bool FWorldDriveOffRoadRecoveryTest::RunTest(const FString& Parameters)
 	Log(*this, FString::Printf(TEXT("복귀 지점 정적 검사: 도로 %d개, 막다른 끝 %d곳, 검사 %d건, 방향·도로 변경 %d건, 일방통행 막다른 끝에 그대로 놓인 경우 %d건"),
 		Road->GetRoadCount(), DeadEnds, Checked, Redirected, OnewayDead));
 	Log(*this, FString::Printf(TEXT("막다른 끝:%s"), *DeadList));
-	TestTrue(TEXT("막다른 끝 20곳 이상 (잘린 교차 도로)"), DeadEnds >= 20);
-	TestTrue(TEXT("막다른 끝이 전체 끝의 절반 이하 (이어진 끝을 막다른 끝으로 보지 않음)"), DeadEnds <= Road->GetRoadCount());
+	TestTrue(TEXT("막다른 끝 24곳 이상 (잘린 교차 도로)"), DeadEnds >= 24);
+	// 데이터로 센 값: 잘린 교차 도로 끝 23 + Ocean Ave 양 끝 2 + 이어지지 않는 일방통행 끝 2 = 27 (독립 계산과 일치, CONSULT-009). 도로 데이터가 바뀌면 다시 센다.
+	TestTrue(TEXT("막다른 끝 24~30곳"), DeadEnds <= 30);
+	TestEqual(TEXT("막다른 끝을 20 m 안에서 향하는 배치 없음"), FacingDeadEnd, 0);
 	if (!TestTrue(TEXT("양방향 교차 도로의 막다른 끝 있음"), C->DeadRoad != INDEX_NONE))
 	{
 		Road->Destroy();
@@ -255,12 +290,86 @@ bool FWorldDriveOffRoadRecoveryTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("복귀 뒤 3초 가속: 끝에서 멀어짐 (15 m 이상)"), FVector::Dist2D(Veh->GetActorLocation(), C->DeadEndPoint) > 1500.0);
 		TestTrue(TEXT("실제로 달렸음 (10 km/h 이상)"), Veh->GetForwardSpeedKmh() > 10.0f);
 
-		// 4) 기억 없는 낙하, 원점에서 먼 구간: 기억을 지우고(주행면 다시 지정) 원점에서 가장 먼 중심점 옆 30 m 로 강제 이동.
+		// 3-2) 후진으로 막다른 끝을 넘는다: 끝에서 12 m 안쪽에 끝을 등지고 세운 뒤 S(브레이크=정지 후 후진)를 계속 누른다.
+		C->Gm->SetRoadSurface(C->Road.Get()); // 기억과 반복 복귀 기록을 지운다 (후진 이탈 처리만 따로 보려고)
+		PlaceVehicle(Veh, C->DeadEndPoint - C->DeadOutward * 1200.0 + FVector(0, 0, 80.0), (-C->DeadOutward).Rotation().Yaw);
+		C->Count0 = C->Gm->GetOffRoadRecovery().GetRecoveryCount();
+		C->Drive->Keys.Set(C->Drive->Keys.Actions()->Brake, true);
+		C->Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->Drive->Vehicle.IsValid() || !C->Gm.IsValid() || !C->Road.IsValid()) { return true; }
+		const bool bRecovered = C->Gm->GetOffRoadRecovery().GetRecoveryCount() > C->Count0;
+		if (!bRecovered && !C->Deadline.Expired(15.0)) { return false; }
+		AWorldDriveVehiclePawn* Veh = C->Drive->Vehicle.Get();
+		const double FromEnd = FVector::DotProduct(C->DeadEndPoint - Veh->GetActorLocation(), C->DeadOutward);
+		Log(*this, FString::Printf(TEXT("후진 이탈: 복귀 %d, 끝에서 %.1f m 안쪽"), bRecovered ? 1 : 0, FromEnd / 100.0));
+		TestTrue(TEXT("후진으로 끝을 넘으면 복귀"), bRecovered);
+		TestTrue(TEXT("후진 이탈: 끝에서 18 m 이상 안쪽 (후진 입력을 유지해도 곧바로 다시 떨어지지 않게)"), FromEnd >= 1800.0);
+		TestTrue(TEXT("후진 이탈: 끝을 등지고 놓임"), FVector::DotProduct(Veh->GetActorForwardVector(), C->DeadOutward) < -0.9);
+		C->Count0 = C->Gm->GetOffRoadRecovery().GetRecoveryCount();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f)); // 후진 입력 유지 2초
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		C->Drive->Keys.ReleaseAll();
+		if (!C->Drive->Vehicle.IsValid() || !C->Gm.IsValid() || !C->Road.IsValid()) { return true; }
+		AWorldDriveVehiclePawn* Veh = C->Drive->Vehicle.Get();
+		TestEqual(TEXT("후진 입력 유지 2초: 다시 복귀하지 않음"), C->Gm->GetOffRoadRecovery().GetRecoveryCount(), C->Count0);
+		TestTrue(TEXT("후진 입력 유지 2초: 주행면 위"), IsOnSurface(C->Road.Get(), Veh));
+
+		// 3-3) 일방통행 종점 (way 13463299: 26 m, 하류 끝에서 데이터가 끝난다): 끝 너머로 떨어지면 양방향 도로로 옮겨져야 한다.
 		ARoadSurfaceActor* R = C->Road.Get();
-		FVector Far = FVector::ZeroVector, FarDir = FVector::ForwardVector;
+		C->OnewayRoad = INDEX_NONE;
 		for (int32 r = 0; r < R->GetRoadCount(); ++r)
 		{
-			const TArray<FVector>& L = R->GetCenterline(r);
+			if (R->IsOneway(r) && R->IsDeadEnd(r, true) && !R->IsDeadEnd(r, false) && R->GetRoadData(r).Role != TEXT("cross")) { C->OnewayRoad = r; break; }
+		}
+		if (!TestTrue(TEXT("하류 끝이 막힌 본선 일방통행 있음"), C->OnewayRoad != INDEX_NONE)) { return true; }
+		const TArray<FVector>& L = R->GetCenterline(C->OnewayRoad);
+		const FVector Out = (L.Last() - L[L.Num() - 2]).GetSafeNormal2D();
+		C->Gm->SetRoadSurface(R); // 기억 지움
+		PlaceVehicle(Veh, L.Last() - Out * 1000.0 + FVector(0, 0, 80.0), Out.Rotation().Yaw);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->Drive->Vehicle.IsValid() || !C->Gm.IsValid() || !C->Road.IsValid() || C->OnewayRoad == INDEX_NONE) { return true; }
+		const TArray<FVector>& L = C->Road->GetCenterline(C->OnewayRoad);
+		const FVector Out = (L.Last() - L[L.Num() - 2]).GetSafeNormal2D();
+		TestTrue(TEXT("일방통행 위 자세 기억"), C->Gm->GetOffRoadRecovery().HasLastOnRoad());
+		PlaceVehicle(C->Drive->Vehicle.Get(), L.Last() + Out * 2000.0 + FVector(0, 0, 80.0), Out.Rotation().Yaw);
+		C->Count0 = C->Gm->GetOffRoadRecovery().GetRecoveryCount();
+		C->T0 = WorldNow();
+		C->Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->Drive->Vehicle.IsValid() || !C->Gm.IsValid() || !C->Road.IsValid() || C->OnewayRoad == INDEX_NONE) { return true; }
+		if (WorldNow() - C->T0 < 2.0 && !C->Deadline.Expired(4.0)) { return false; }
+		AWorldDriveVehiclePawn* Veh = C->Drive->Vehicle.Get();
+		FTransform OnLine;
+		int32 Near = INDEX_NONE;
+		C->Road->FindNearestRoadPoint(Veh->GetActorLocation(), OnLine, nullptr, &Near);
+		const int32 SR = C->Gm->GetLastRecoveryRoadIndex(); // 실제로 놓은 도로 (교차점에서는 면이 겹쳐 위치만으로는 알 수 없다)
+		Log(*this, FString::Printf(TEXT("일방통행 종점 이탈: way %lld 로 복귀 (일방 %d), 막다른 끝까지 앞으로 %.0f m"), SR >= 0 ? C->Road->GetOsmWayId(SR) : 0, SR >= 0 && C->Road->IsOneway(SR) ? 1 : 0,
+			SR >= 0 ? FMath::Min(DeadEndAheadCm(C->Road.Get(), SR, Veh->GetActorLocation(), Veh->GetActorForwardVector().GetSafeNormal2D()), 1.0e7) / 100.0 : 0.0));
+		TestEqual(TEXT("일방통행 종점 이탈: 2초 안에 한 번 복귀"), C->Gm->GetOffRoadRecovery().GetRecoveryCount(), C->Count0 + 1);
+		TestTrue(TEXT("일방통행 종점 이탈: 주행면 위"), IsOnSurface(C->Road.Get(), Veh));
+		TestTrue(TEXT("일방통행 종점 이탈: 양방향 도로로 옮겨짐 (같은 종점으로 흘러가는 일방통행에 놓지 않음)"), SR >= 0 && !C->Road->IsOneway(SR));
+		TestTrue(TEXT("일방통행 종점 이탈: 향한 쪽 20 m 안에 막다른 끝 없음"), SR >= 0 && DeadEndAheadCm(C->Road.Get(), SR, Veh->GetActorLocation(), Veh->GetActorForwardVector().GetSafeNormal2D()) >= 1950.0);
+
+		ARoadSurfaceActor* R4 = C->Road.Get();
+		// 4) 기억 없는 낙하, 원점에서 먼 구간: 기억을 지우고(주행면 다시 지정) 원점에서 가장 먼 중심점 옆 30 m 로 강제 이동.
+		FVector Far = FVector::ZeroVector, FarDir = FVector::ForwardVector;
+		for (int32 r = 0; r < R4->GetRoadCount(); ++r)
+		{
+			const TArray<FVector>& L = R4->GetCenterline(r);
 			for (int32 i = 1; i + 1 < L.Num(); ++i)
 			{
 				if (L[i].SizeSquared2D() > Far.SizeSquared2D()) { Far = L[i]; FarDir = (L[i + 1] - L[i]).GetSafeNormal2D(); }
@@ -268,7 +377,7 @@ bool FWorldDriveOffRoadRecoveryTest::RunTest(const FString& Parameters)
 		}
 		Log(*this, FString::Printf(TEXT("먼 구간: 원점에서 %.0f m"), Far.Size2D() / 100.0));
 		TestTrue(TEXT("안전 바닥(±600 m) 밖 구간"), Far.Size2D() > 60000.0 * UE_SQRT_2);
-		C->Gm->SetRoadSurface(R);
+		C->Gm->SetRoadSurface(R4);
 		PlaceVehicle(Veh, Far + RoadLane::RightOf(FarDir) * 3000.0 + FVector(0, 0, 80.0), FarDir.Rotation().Yaw + 70.0f);
 		C->DeadEndPoint = Far; // 이후 거리 확인용
 		C->T0 = WorldNow();
@@ -332,6 +441,23 @@ bool FWorldDriveOffRoadRecoveryTest::RunTest(const FString& Parameters)
 			const FTransform S = It->GetStartTransform();
 			TestTrue(TEXT("테스트 트랙 아래 낙하: 시작 지점으로 복귀"), FVector::Dist2D(Veh->GetActorLocation(), S.GetLocation()) < 300.0 && Veh->GetActorLocation().Z > S.GetLocation().Z - 200.0);
 			PlaceVehicle(Veh, S.GetLocation(), S.Rotator());
+		}
+		return true;
+	}));
+	// 정리는 앞 단계가 어떻게 끝났든 한다 (주행면이 GameMode 에 남으면 뒤 테스트의 차가 500 m 위로 옮겨진다).
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
+	{
+		C->Drive->Keys.ReleaseAll();
+		if (C->Gm.IsValid()) { C->Gm->SetRoadSurface(nullptr); }
+		if (C->Road.IsValid()) { C->Road->Destroy(); }
+		if (C->Geo.IsValid()) { C->Geo->Destroy(); }
+		if (C->Drive->Vehicle.IsValid())
+		{
+			for (TActorIterator<ATestTrackActor> It(C->Drive->Vehicle->GetWorld()); It; ++It)
+			{
+				const FTransform S = It->GetStartTransform();
+				PlaceVehicle(C->Drive->Vehicle.Get(), S.GetLocation(), S.Rotator());
+			}
 		}
 		return true;
 	}));

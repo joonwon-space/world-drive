@@ -38,6 +38,7 @@ bool FOffRoadRecovery::Update(const FOffRoadSample& Sample, double WorldSeconds)
 			bHasLastOnRoad = true;
 			LastOnRoadLocation = Sample.Location;
 			LastOnRoadForward = Sample.Forward;
+			bLastOnRoadReversing = Sample.bReversing;
 		}
 		return false;
 	}
