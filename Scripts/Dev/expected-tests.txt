@@ -95,6 +95,7 @@ WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
 WorldDrive.UI.HUD.Gauge
 WorldDrive.UI.HUD.InfoLine
+WorldDrive.UI.HUD.LayoutNoOverlap
 WorldDrive.UI.HUD.MapFallbackClassify
 WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp

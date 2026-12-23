@@ -12,6 +12,8 @@ class UProgressBar;
 class UBorder;
 class UHorizontalBox;
 class UWrapBox;
+class UCanvasPanelSlot;
+class UVerticalBoxSlot;
 
 /** HUD 의 색 역할 (WD-030). 화면 전체가 이 다섯 가지만 쓴다. */
 enum class EWorldDriveHUDTone : uint8
@@ -120,9 +122,63 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 };
 
 /**
+ * HUD 배치 계산의 입력 (WD-043). 모두 Slate 단위(DPI 배율을 뺀 값).
+ * 크기는 위젯이 지난 프레임에 잰 원하는 크기(desired size)다. 출처 표시가 없으면 AttributionSize 는 0.
+ */
+struct WORLDDRIVEUI_API FWorldDriveHUDLayoutInput
+{
+	FVector2D ViewSize = FVector2D::ZeroVector;
+	/** 왼쪽 위 맵 표시 판. */
+	FVector2D MapLabelSize = FVector2D::ZeroVector;
+	/** 오른쪽 위 출처 표시 (글자 한 줄). */
+	FVector2D AttributionSize = FVector2D::ZeroVector;
+	/** 오른쪽 아래 계기 묶음 판. */
+	FVector2D GaugeSize = FVector2D::ZeroVector;
+	/** 실제 지도라서 Cesium·Google 크레딧이 왼쪽 아래 맨 밑에 그려지는가. */
+	bool bMapCredits = false;
+
+	bool Equals(const FWorldDriveHUDLayoutInput& Other) const
+	{
+		return ViewSize.Equals(Other.ViewSize, 0.5) && MapLabelSize.Equals(Other.MapLabelSize, 0.5)
+			&& AttributionSize.Equals(Other.AttributionSize, 0.5) && GaugeSize.Equals(Other.GaugeSize, 0.5) && bMapCredits == Other.bMapCredits;
+	}
+};
+
+/** HUD 배치 계산의 결과 (WD-043). Slate 단위. */
+struct WORLDDRIVEUI_API FWorldDriveHUDLayout
+{
+	/** 출처 표시의 위쪽 (오른쪽 가장자리에 붙인다). 화면이 아주 좁아 맵 표시와 같은 줄에 못 두면 맵 표시 아래로 내린다. */
+	float AttributionTop = 0.0f;
+	/** 위 가운데 열(루트 판 → 경고 → 시스템 안내)의 위쪽. 출처 표시가 있으면 그 줄 아래에서 시작한다. */
+	float TopColumnTop = 0.0f;
+	/** 위 가운데 열이 차지할 수 있는 최대 폭 (판 테두리 포함, 가운데 정렬). */
+	float TopColumnWidth = 0.0f;
+	/** 아래 가운데 조작 키캡 판의 아래쪽 여백 (화면 아래 가장자리에서). 크레딧이 있으면 그 위로 올린다. */
+	float HintBottomOffset = 0.0f;
+	/** 아래 가운데 조작 키캡 판이 차지할 수 있는 최대 폭 (판 테두리 포함). */
+	float HintColumnWidth = 0.0f;
+	/** 오른쪽 아래 계기 묶음의 아래쪽 여백. 실제 지도에서는 크레딧 줄 위로 올린다(크레딧 폭을 모르므로 화면 아래 줄 전체를 비운다). */
+	float GaugeBottomOffset = 0.0f;
+};
+
+/** HUD 의 각 묶음 (배치 시험용, WD-043). */
+enum class EWorldDriveHUDPart : uint8
+{
+	MapLabel,
+	Attribution,
+	RoutePanel,
+	/** 차량 없음 경고 판 (루트 판 아래). */
+	Warning,
+	SystemNotice,
+	ControlsHint,
+	Gauge,
+};
+
+/**
  * 계기판 HUD (WD-030 재구성). 위젯 트리를 C++ 에서 만들어 .uasset 없이 동작한다.
  * 배치: 왼쪽 위 맵 표시, 위 가운데 루트 판, 오른쪽 위 우리 데이터 출처, 오른쪽 아래 계기 묶음,
  * 아래 가운데 시작 직후의 조작 키캡, 가운데 도착·일시정지 판. 왼쪽 아래는 Google·Cesium 크레딧 자리라 비운다.
+ * 출처 표시와 위 가운데 열은 한 세로 상자(위쪽 띠)에 있어 높이가 겹치지 않는다. 배치는 SetHUDData 와 NativeTick(일시정지 중에도) 이 정한다 (WD-043).
  */
 UCLASS()
 class WORLDDRIVEUI_API UWorldDriveHUDWidget : public UUserWidget
@@ -186,6 +242,36 @@ public:
 	static constexpr float TopSideReserve = 460.0f;
 	static constexpr float BottomSideReserve = 392.0f;
 
+	/**
+	 * 위 가운데·아래 가운데 묶음의 자리를 정한다 (WD-043, 순수 함수). 지키는 것:
+	 * - 오른쪽 위 출처 표시는 줄이거나 흐리게 하지 않는다. 위 가운데 열은 출처 표시 줄 아래에서 시작해 어떤 폭에서도 닿지 않는다.
+	 * - 위 가운데 열은 왼쪽 위 맵 표시 옆을 비우고(양옆 대칭), 그 폭이 모자라면 맵 표시 아래로 내려가 화면 폭을 쓴다.
+	 * - 아래 가운데 키캡은 오른쪽 아래 계기 묶음 옆을 비우고(폭이 모자라면 계기 묶음 위로 올린다), 실제 지도에서는 왼쪽 아래 크레딧 줄 위로 올린다.
+	 */
+	static FWorldDriveHUDLayout ComputeLayout(const FWorldDriveHUDLayoutInput& In);
+	/** 출처 표시를 화면 오른쪽·위 가장자리에서 띄우는 거리. */
+	static constexpr float AttributionMargin = 24.0f;
+	/** 묶음 사이의 최소 간격. */
+	static constexpr float LayoutGap = 10.0f;
+	/**
+	 * Cesium·Google 크레딧 줄이 차지하는 화면 아래 높이 (추정). Cesium 이 그리는 위젯이라 지금은 재지 않는다(CreditsWidget 의 geometry 를 읽는 것은 가능 — 실제 지도에서 확인한 뒤 별도 작업) —
+	 * 1280x720 실제 지도 캡처(windows-map-20261223-new)에서 로고 위 끝이 아래에서 약 30 px(= 45 단위)였다. 여유를 두어 52.
+	 */
+	static constexpr float MapCreditsHeight = 52.0f;
+	/** 위 가운데 열이 이보다 좁아지면 맵 표시 아래로 내린다. */
+	static constexpr float TopColumnMinWidth = 420.0f;
+	/** 판 안쪽 좌우 여백 (루트 판, 키캡 판). 줄바꿈 폭 = 열 폭 - 이 값 × 2. */
+	static constexpr float RoutePanelPadX = 22.0f;
+	static constexpr float HintPanelPadX = 18.0f;
+
+	/** 배치 시험용: 각 묶음의 위젯 (트리가 없으면 nullptr). */
+	UWidget* GetPartWidget(EWorldDriveHUDPart Part) const;
+	/** 마지막으로 적용한 배치 (시험·확인용). */
+	const FWorldDriveHUDLayout& GetAppliedLayout() const { return AppliedLayout; }
+	/** 출처 표시가 있는데 아직 잰 크기가 없을 때(처음 나타난 프레임) 배치 계산에 쓰는 보수적인 크기. */
+	static constexpr float AttributionFallbackWidth = 760.0f;
+	static constexpr float AttributionFallbackHeight = 28.0f;
+
 	/** 위젯 트리가 만들어졌는지 (화면이 없는 실행에서는 만들어지지 않을 수 있다). */
 	bool IsBuilt() const { return SpeedText != nullptr; }
 	/** 지금 화면에 넣은 루트 문구 (테스트·확인용). */
@@ -229,13 +315,40 @@ public:
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	/** 화면 크기가 바뀌면 여기서 배치를 다시 정한다 — 일시정지 중(SetHUDData 가 불리지 않을 때)에도 Slate 는 위젯을 틱한다. */
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
 	void BuildTree();
 	void RebuildControlsHint(bool bWheelHints);
-	/** 화면 폭에 맞춰 가운데 열의 줄바꿈 폭을 정한다 (지난 프레임의 배치 크기 기준). */
-	void UpdateCenterColumns();
-	float AppliedViewWidth = -1.0f;
+	/**
+	 * 배치를 다시 정한다 (WD-043, CR-043-01). 출처 유무는 이번 SetHUDData 의 값(bAttributionShown)으로, 화면 크기는 마지막 틱의
+	 * 크기(모르면 1920x1080)로, 묶음 크기는 잰 값(아직 없으면 보수적인 값)으로 정한다. 입력이 같으면 아무것도 하지 않는다.
+	 * 출처 줄과 위 가운데 열은 같은 세로 상자에 있어, 이 계산이 한 프레임 늦어도 열은 늘 출처 줄 아래에 놓인다.
+	 */
+	bool RefreshLayout();
+	FWorldDriveHUDLayoutInput GatherLayoutInput() const;
+	void ApplyLayout(const FWorldDriveHUDLayoutInput& Input);
+	FWorldDriveHUDLayoutInput AppliedLayoutInput;
+	bool bLayoutApplied = false;
+	FWorldDriveHUDLayout AppliedLayout;
+	/** 마지막 틱의 화면 크기 (Slate 단위). 아직 없으면 0. */
+	FVector2D LastViewSize = FVector2D::ZeroVector;
+	/** 이번 값에 출처 표시가 있는가 — SetHUDData 가 정한다. */
+	bool bAttributionShown = false;
+	/** 지금 실제 지도(크레딧이 그려지는 상태)인가 — SetHUDData 가 정한다. */
+	bool bShowingMapCredits = false;
+
+	UPROPERTY() TObjectPtr<UWidget> MapPanel;
+	UPROPERTY() TObjectPtr<UWidget> GaugePanel;
+	/** 위쪽 띠: 출처 줄(오른쪽 정렬) 아래에 위 가운데 열. 한 세로 상자라 둘의 높이가 겹칠 수 없다. */
+	UPROPERTY() TObjectPtr<UVerticalBoxSlot> AttributionRowSlot;
+	UPROPERTY() TObjectPtr<UVerticalBoxSlot> TopColumnRowSlot;
+	UPROPERTY() TObjectPtr<UCanvasPanelSlot> HintSlot;
+	UPROPERTY() TObjectPtr<UCanvasPanelSlot> GaugeSlot;
+	/** 줄바꿈 폭이 바뀌는 두 묶음 (위쪽 띠, 키캡 띠). 틱에서 폭을 바꾸면 그 프레임에 이 둘만 다시 잰다 (CR-043-02). */
+	UPROPERTY() TObjectPtr<UWidget> TopBandWidget;
+	UPROPERTY() TObjectPtr<UWidget> HintBandWidget;
 
 	UPROPERTY() TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
