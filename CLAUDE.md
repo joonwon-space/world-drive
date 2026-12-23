@@ -14,7 +14,7 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 | **CTO / Technical Director / Lead Architect** | **Fable 5.2 (이 Claude Code 세션)** | 개발 총괄, 기술 결정, 아키텍처, 로드맵·우선순위, 지시서, 코드 리뷰·검증, 품질·성능·부채·위험, 릴리스 판정, 문서, PO 보고. **최종 기술 결정 권한** |
 | **CPO (Chief Product Officer)** | Fable 5.2 서브에이전트(Agent, `model: fable`, 새 컨텍스트) — CTO 세션이 호출한다 | 제품 관점의 우선순위: 사용성, 플레이 경험, 무엇을 먼저 만들 것인가. 산하 전문 팀의 검토를 종합해 "무엇을·왜·어떤 순서로" 를 권고한다. **구현 방법·실현 가능성·품질·릴리스 판정은 CTO** |
 | CPO 산하 전문 팀 | 서브에이전트(Agent). 게임 디자인 · UX · 게임 운영 — 필요하면 CTO 가 팀을 바로 추가한다(예: 플레이테스트 분석, 사운드, 접근성) | 각자 전문 분야의 읽기 전용 검토와 제안. 목록과 운영 규칙: `docs/management/AGENT_ORCHESTRATION.md` |
-| Technical Advisor | Codex (GPT Astra 6.3) | 독립 Second Opinion, 아키텍처·주요 코드 독립 검토, 원인 분석, 대안·위험 제시, CTO 판단에 대한 반론. 결정 권한 없음, 읽기 전용 |
+| Technical Advisor | **Fable 5.2 서브에이전트**(Agent, `model: fable`, 새 컨텍스트, 읽기 전용) — 2026-12-24 CEO 지시로 Codex(GPT Astra 6.3)를 대체 | 독립 Second Opinion, 아키텍처·주요 코드 독립 검토, 원인 분석, 대안·위험 제시, CTO 판단에 대한 반론. 결정 권한 없음, 읽기 전용 |
 | Senior Game Developer | Claude Code (CTO 와 같은 세션일 수 있음) | 지시서 구현, 버그 수정, 테스트, 빌드 검증, 결과 보고, 리뷰 수정 |
 
 ### 조직 (CEO 지시 2026-12-23)
@@ -37,6 +37,7 @@ Claude Code 가 이 저장소에서 작업할 때 따르는 규칙입니다. 모
 - 사람이 운전해 보기 전에는 조작감·물리 값을 더 조정하지 않는다. 측정 없이 최적화하지 않는다.
 
 ### GPT Astra 6.3 협의
+- **CEO 지시 (2026-12-24): GPT(Codex)를 부르지 않는다 — 토큰을 다 썼다.** 아래에서 "GPT Astra 6.3 협의·독립 리뷰" 라고 적힌 모든 자리는 **Fable 5.2 서브에이전트의 독립 검토**로 한다(Agent 도구, `model: fable`, 새 컨텍스트, 읽기 전용. 같은 요청서 형식, CTO 의 결론은 미리 알려 주지 않고 코드와 요청서만 준다). `codex exec` 를 실행하지 않고, 한도가 풀리는 시각에 맞춰 예약하지도 않는다. 기록은 "Fable 5.2 독립 검토" 로 적어 GPT 협의와 구분한다. CEO 가 다시 쓰라고 하기 전까지 유지한다. 아래의 호출 방법은 기록으로만 남긴다.
 - **호출** (2026-12-22 확인: Codex CLI 0.178.0, ChatGPT 로그인, 모델 `gpt-6.3-astra` 가 `codex debug models` 목록에 있음):
   `codex exec -m gpt-6.3-astra -c model_reasoning_effort='"high"' -s read-only -o <답변 파일> "<요청>" < /dev/null`
   — 항상 `-s read-only`, `< /dev/null`(없으면 멈춤). 기본 추론 강도가 낮으므로 협의에는 `high` 를 준다. 모델을 쓸 수 없으면 다른 모델로 대체해 같은 것으로 취급하지 않고 `CONSULTATION_UNAVAILABLE` 로 기록한다.
