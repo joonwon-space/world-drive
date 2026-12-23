@@ -25,7 +25,7 @@
  *  - WorldDrive.Functional.MapSpots.DryRun : 진행기 전체를 화면·타일 없이 돌린다 — 차를 자리마다 실제로 놓고 되돌린다 (오프라인)
  *  - WorldDrive.Capture.MapSpots           : 실제 지도 + 새 주행면에서, `-WDCaptureSpots` 를 줬을 때만 찍는다
  * WD-053 과 같은 25곳을 "운전자가 실제로 설 자리"(받는 엣지의, 차로 모델이 정한 차로)로 찍고, 대표 6곳은 차로 폭 3.5 / 3.2 / 3.0 m 로 낸 자리를
- * 위에서 한 장씩 더 찍는다 (cesium_lanew_<번호>_<차로 폭>_top.png — WD-054). 접지 그림자 진단 세 장(WD-053, KI-50)은 뺐다 — 그 (나) 판이 프리셋의 기본값이 됐다.
+ * 위에서 한 장씩 더 찍는다 (cesium_lanew_<번호>_<차로 폭>_top.png — WD-054). 접지 그림자 진단 세 장(WD-053, KI-50)은 뺐다 (그 (나) 판의 값은 실제 지도에서 검은 얼룩으로 보여 쓰지 않는다).
  * 오프라인의 두 시험은 전체 주행면을 연습 코스 위 500 m 에 띄운다 (WD-046 의 방법). 지도 요청·토큰이 필요 없다.
  */
 namespace WorldDriveMapSpots
@@ -383,7 +383,7 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 	BuildShotList(Routes, Tapers, Gm->GetNetworkRoadSurface(), Gm->GetNetworkLoopPlan(), Rules, Spots, Notes);
 	Gm->RestartDriveRoute(Vehicle.Get());
 	if (Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase) { Vehicle->ToggleCamera(); }
-	// 실제 지도의 프리셋처럼 접지 그림자를 바꿔 둔다 (WD-054 의 값: 세기 1.0 · 깊이 300 cm) — 캡처가 끝난 뒤에도 이 값이어야 한다 (데칼 머티리얼이 없는 실행이면 건너뛴다)
+	// 실제 지도의 프리셋처럼 접지 그림자를 바꿔 둔다 (프리셋의 값: 세기 0.9 · 깊이 120 cm) — 캡처가 끝난 뒤에도 이 값이어야 한다 (데칼 머티리얼이 없는 실행이면 건너뛴다)
 	const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::Defaults();
 	const float LookStrength = static_cast<float>(Look.ContactShadowStrength), LookReach = static_cast<float>(Look.ContactShadowReachCm);
 	const bool bHasDecal = Vehicle->GetContactShadow() && Vehicle->GetContactShadowStrength() >= 0.0f;
@@ -467,11 +467,11 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("덧붙이는 장면의 되돌리기가 불렸다 (%d번)"), Probe->Reverts), Probe->Reverts >= 1);
 		if (bHasDecal)
 		{
-			// 캡처는 접지 그림자를 건드리지 않는다: 프리셋의 값(세기 1.0 · 깊이 300 cm — WD-054) 그대로다
+			// 캡처는 접지 그림자를 건드리지 않는다: 프리셋의 값 그대로다
 			const UDecalComponent* Decal = Vehicle->GetContactShadow();
 			TestTrue(FString::Printf(TEXT("끝난 뒤: 접지 그림자가 프리셋의 값 그대로 (세기 %.2f, 깊이 %.0f, 보임 %d)"), Vehicle->GetContactShadowStrength(), Decal->DecalSize.X, Decal->IsVisible() ? 1 : 0),
 				FMath::IsNearlyEqual(Vehicle->GetContactShadowStrength(), LookStrength, 0.001f) && FMath::IsNearlyEqual(Decal->DecalSize.X, LookReach, 0.01f) && Decal->IsVisible());
-			TestTrue(TEXT("프리셋의 접지 그림자 = 세기 1.0 · 깊이 300 cm (WD-053 진단의 (나) 판)"), FMath::IsNearlyEqual(LookStrength, 1.0f, 0.001f) && FMath::IsNearlyEqual(LookReach, 300.0f, 0.01f));
+			TestTrue(TEXT("프리셋의 접지 그림자 = 세기 0.9 · 깊이 120 cm (WD-051 의 값 — 1.0 · 300 은 실제 지도에서 검은 얼룩으로 보여 되돌렸다)"), FMath::IsNearlyEqual(LookStrength, 0.9f, 0.001f) && FMath::IsNearlyEqual(LookReach, 120.0f, 0.01f));
 		}
 		// 되돌리기
 		const APlayerController* Pc = Cast<APlayerController>(Vehicle->GetController());
@@ -517,7 +517,7 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
  * (Scripts/mac-capture.sh cesium-spots). 인자가 없으면 아무것도 하지 않는다 — 평소의 실제 지도 캡처(cesium)를 길게 만들지 않는다.
  * 자리마다 추적 시점 한 장 + 차 위 25 m 에서 수직으로 내려다본 한 장 (cesium_spot_<번호>_<이름>_chase|top.png — WD-053 과 같은 25곳, 차는 차로 모델의 차로에),
  * 그리고 대표 6곳(13·15·19·20·21·25)은 차로 모델의 차로 폭만 3.5 / 3.2 / 3.0 m 로 바꾼 자리를 위에서 한 장씩 (cesium_lanew_<번호>_<차로 폭>_top.png — WD-054. 면은 그대로다).
- * 자리마다 capture.log 에 "[캡처] 자리 NN …" 한 줄, 차로 폭 장면마다 "[캡처] 차로 폭 NN …" 한 줄. 합쳐 68장, 4분 안(어림 — 실제 지도로 재지 않았다).
+ * 자리마다 capture.log 에 "[캡처] 자리 NN …" 한 줄, 차로 폭 장면마다 "[캡처] 차로 폭 NN …" 한 줄. 합쳐 68장, 실측 207초(Windows, 2026-12-24).
  * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게).
  * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다.
  */
