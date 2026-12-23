@@ -37,3 +37,6 @@ Content/WorldData/BuildInfo/build.txt
 
 # Claude Code 서브에이전트 작업 트리
 .claude/worktrees/
+
+# 에디터 실행 때 Cesium 플러그인이 만드는 설정 에셋
+Content/CesiumSettings/

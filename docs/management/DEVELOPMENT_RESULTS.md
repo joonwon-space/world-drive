@@ -608,3 +608,12 @@ CTO 세션 직접(`8420761`), 브랜치 `review/WD-034`. 계기: CEO 가 Windows
 - **시험**: 새 `WorldDrive.UI.HUD.ControlsHint`·`.Gauge`·`.MapLabel`·`.Arrival`·`.MapFallbackClassify`. main 과 합쳐 Mac 격리 87개 Success, Windows 에디터 87개·패키지 게임 87개(`Build\Win64-20261223-094529-32013`) `RESULT: PASS`. Windows 캡처 13장(`Saved/Screenshots/WorldDrive/windows-wd030/`) — CTO 가 Mac 3·4번과 Windows 11번을 봄.
 - **리뷰**: CONSULT-030 — P1(로컬 준비 실패를 서버 탓으로 표시) 수정 뒤 APPROVE.
 - **미검증**: 2560x1440 실제 모니터에서의 글자 크기, 실제 지도 모드의 맵 표시, 실제 대체 경로 화면, 휠 연결 시 줄, 4:3 에서 루트 줄이 단어 중간에서 끊김, 독립 화면 검수(그래픽 개편 뒤 통합 캡처로 한 번에), 사람 확인.
+
+## WD-032 · 그래픽 개편 1차 (빛·하늘·후처리·품질 단계) · 2026-12-23
+
+구현 서브에이전트(fable), 브랜치 `review/WD-032` (`d4e5897`). 계기: CEO "90년대 게임 같다, 2026년답게". 설계 `Saved/Evidence/PRODUCT-002/art-direction.md` G1.
+- **원인**: 프로젝트에 렌더링 설정이 사실상 없었다(전역 조명·구름·후처리 없음).
+- **바꾼 것**: `DefaultEngine.ini`(거리장 생성, 정적 조명 끔, SSR, CSM, TSR, 이방성 8 등), 맵(태양 고도 13° 역광, SkyAtmosphere, 볼류메트릭 구름, 높이 안개, 실시간 스카이라이트, PostProcessVolume — 모션 블러 0.3, 비네트, 노출 범위), 품질 단계 `-WDGraphics=low|medium|high` / `[WorldDrive.Graphics] Quality`(콘솔 변수 16개, 시작 로그 `그래픽 품질=`). Lumen 은 모든 단계에서 끔.
+- **확인**: main 과 합쳐 Mac 격리 90개 Success, Windows 에디터·패키지 게임 90개 Success(`Build\Win64-20261223-100724-3640`), 주행 수치 불변(0→100 9.32 s). 캡처 13장 Mac·Windows(`Saved/Screenshots/WorldDrive/windows-wd032/`) — CTO 가 봄: 구름·낮은 태양·긴 그림자, 글자 읽힘.
+- **RX 590 실측** (Windows 패키지, 2560x1440, 출발선 정지 장면, 창 없는 GPU 렌더링, CSV 프로파일러 1,200프레임 중앙값 — `Saved/Evidence/WD-032/perf*/`): 개편 전 14.1 ms / Low 11.4 / Medium 25.8 / High 38.7. Medium 에서 구름 전체를 끄면 13.5, **구름 그림자만 끄면 17.5**, 그 밖의 항목은 2.5 ms 이하. → 기본(Medium)은 구름 그림자를 끈다(약 57 fps). 측정 방법: 패키지 `WorldDrive.exe ... -RenderOffscreen -ResX=2560 -ResY=1440 -ForceRes -csvCaptureFrames=1500 -ExitAfterCsvProfiling`, 변형은 `-ExecCmds`.
+- **미검증**: 주행 중·곡선·실제 지도에서의 프레임, 최종 Medium 설정 그대로의 패키지 재측정(같은 변수 조합을 `-ExecCmds` 로 잰 값이다), 움직이는 화면의 TSR 잔상, 실제 지도 화면에서의 노출·그림자, 사람 확인(모션 블러 정도는 취향).
