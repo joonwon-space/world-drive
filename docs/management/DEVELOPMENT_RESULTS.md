@@ -617,3 +617,13 @@ CTO 세션 직접(`8420761`), 브랜치 `review/WD-034`. 계기: CEO 가 Windows
 - **확인**: main 과 합쳐 Mac 격리 90개 Success, Windows 에디터·패키지 게임 90개 Success(`Build\Win64-20261223-100724-3640`), 주행 수치 불변(0→100 9.32 s). 캡처 13장 Mac·Windows(`Saved/Screenshots/WorldDrive/windows-wd032/`) — CTO 가 봄: 구름·낮은 태양·긴 그림자, 글자 읽힘.
 - **RX 590 실측** (Windows 패키지, 2560x1440, 출발선 정지 장면, 창 없는 GPU 렌더링, CSV 프로파일러 1,200프레임 중앙값 — `Saved/Evidence/WD-032/perf*/`): 개편 전 14.1 ms / Low 11.4 / Medium 25.8 / High 38.7. Medium 에서 구름 전체를 끄면 13.5, **구름 그림자만 끄면 17.5**, 그 밖의 항목은 2.5 ms 이하. → 기본(Medium)은 구름 그림자를 끈다(약 57 fps). 측정 방법: 패키지 `WorldDrive.exe ... -RenderOffscreen -ResX=2560 -ResY=1440 -ForceRes -csvCaptureFrames=1500 -ExitAfterCsvProfiling`, 변형은 `-ExecCmds`.
 - **미검증**: 주행 중·곡선·실제 지도에서의 프레임, 최종 Medium 설정 그대로의 패키지 재측정(같은 변수 조합을 `-ExecCmds` 로 잰 값이다), 움직이는 화면의 TSR 잔상, 실제 지도 화면에서의 노출·그림자, 사람 확인(모션 블러 정도는 취향).
+
+## WD-033 · 그래픽 개편 2차 (노면·방호벽·트랙 주변) · 2026-12-23
+
+구현 서브에이전트(fable), 브랜치 `review/WD-033` (`30976f0`). 설계 `art-direction.md` G2.
+- **노면**: 바닥 큐브는 그대로, 머티리얼 `M_WD_Track`(Custom HLSL)이 트랙 치수를 받아 아스팔트·주행선 자국·흰 실선·중앙 점선·곡선 적백 연석·출발 체커·자갈·잔디를 그린다. 텍스처 10장은 순수 Python 생성기(`Scripts/Art/gen_track_textures.py`)가 만들고 `Scripts/mac-create-track-assets.sh` 로 임포트(에셋은 `Content/Track/`, LFS).
+- **주변**(전부 충돌 없음, 새 `ATrackSceneryActor`, 실제 지도에서는 만들지 않음): 방호벽 겉모습(충돌 큐브와 같은 자리·크기, 곡선 적백), 가드레일, 잔디 둔덕, 조명탑, 출발선 문형 구조물, 바깥 지형·절벽·바다, 먼 산.
+- **불변 확인**: `WorldDrive.Track.BarrierSkinMatchesCollision`(겉모습과 충돌 불일치 0), `WorldDrive.Track.SurfacePhysicalMaterials`(바닥·경사로 기본 물리 재질, 방호벽 0.05·Min), `SceneryHasNoCollision`, `MaterialAssets`. main 과 기준선 CSV 동일.
+- **확인**: main(그래픽 1차 포함)과 합쳐 Mac 격리 94개 Success, Windows 에디터·패키지 게임 94개 Success(`Build\Win64-20261223-102638-7291`). 캡처 13장 Mac·Windows(`Saved/Screenshots/WorldDrive/windows-wd033/`) — CTO 가 봄.
+- **RX 590 실측**(같은 방법, 2560x1440, 정지 장면): Low 11.4 ms / **Medium 17.2 ms(약 58 fps)** / High 38.1 ms. 노면·장식의 추가 비용은 측정 오차 안.
+- **미검증**: 주행 중 프레임, 독립 화면 검수(통합 때), Mac 패키지(구현자가 재심 전 커밋으로 PASS — 최종은 통합 때), 사람 확인. 잔디 둔덕이 역광에서 어둡게 보인다(취향·조정 여지).

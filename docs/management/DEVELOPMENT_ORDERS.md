@@ -39,6 +39,7 @@
 >>>>>>> review/WD-029
 | WD-031 | 도로망 일반화 1단계 — 데이터 (PRODUCT-002, "한 길에서만 왔다갔다") | **DONE** (2026-12-23, `e2c2251`, 데이터·도구·문서뿐 — CTO 가 시험·불변 확인 뒤 승인. 런타임은 아직 이 파일을 읽지 않는다) | P1 | [결과](DEVELOPMENT_RESULTS.md) · [계획](../ROAD_NETWORK_PLAN.md) |
 | WD-032 | 그래픽 개편 1차 — 빛·하늘·후처리·렌더 설정·품질 단계 (CEO "2026년답게", PRODUCT-002 아트 디렉션 G1) | **DONE** (2026-12-23, `d4e5897`, GPT Astra 6.3 재심 APPROVE — CONSULT-031. RX 590 실측으로 기본 단계 조정. 주행 중·실제 지도 화면과 성능은 미확인, 사람 확인 없음) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
+| WD-033 | 그래픽 개편 2차 — 절차적 노면·차선·연석, 방호벽 겉모습, 트랙 주변 (아트 디렉션 G2) | **DONE** (2026-12-23, `30976f0`, GPT Astra 6.3 재심 APPROVE — CONSULT-033. 충돌·마찰 불변을 시험으로 확인. 사람 확인 없음) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-003 | 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) | BACKLOG — 조사 완료, 차로 보정은 VALIDATION_REQUIRED | P1 | 원인: 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없음. 중심선 가정에 따라 최대 2 m 차이(CONSULT-002) → PO 주행 뒤 확정. 이탈 자동 복귀는 독립적으로 진행 가능 |
 | WD-004 | Windows 첫 실행 준비 (CR-04, CR-05, S-03) | **DONE — Mac 에서 가능한 부분** (2026-12-22 승인, `9f9e49e`, main 병합). **배치 파일은 한 번도 실행되지 않았다** → S-02(PO, Windows PC) | P1 | [판정](CODE_REVIEW.md#wd-004-판정--2026-12-22) |
 | WD-005 | 실제 지도 시작 감시 — 루트 타일셋이 제한 시간 안에 없으면 테스트 트랙 대체 (CR-24, KI-15) | **DONE — 구현·오프라인 검증까지. 기본 꺼짐, VALIDATION_REQUIRED** (2026-12-22 승인, `b3b19a4`, main 병합). 실제 네트워크 검증 뒤 켠다 → PO 승인 필요 | P1 | [판정](CODE_REVIEW.md#wd-005-판정--2026-12-22) |
