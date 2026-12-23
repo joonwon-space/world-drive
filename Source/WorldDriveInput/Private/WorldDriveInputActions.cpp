@@ -43,6 +43,14 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	A->TogglePause = MakePressAction(A, TEXT("IA_TogglePause"));
 	A->TogglePause->bTriggerWhenPaused = true;
 	A->MarkMoment = MakePressAction(A, TEXT("IA_MarkMoment"));
+	// 일시정지 메뉴 (WD-037): 멈춘 동안에도 발생해야 한다. 같은 키의 주행 액션과 같은 매핑 컨텍스트에 둔다 —
+	// 한 컨텍스트 안에서는 같은 키의 액션이 모두 평가된다(입력 소비는 더 낮은 우선순위 컨텍스트에만 적용).
+	A->MenuUp = MakePressAction(A, TEXT("IA_MenuUp"));
+	A->MenuUp->bTriggerWhenPaused = true;
+	A->MenuDown = MakePressAction(A, TEXT("IA_MenuDown"));
+	A->MenuDown->bTriggerWhenPaused = true;
+	A->MenuConfirm = MakePressAction(A, TEXT("IA_MenuConfirm"));
+	A->MenuConfirm->bTriggerWhenPaused = true;
 
 	UInputMappingContext* Ctx = NewObject<UInputMappingContext>(A, TEXT("IMC_Keyboard"));
 	Ctx->MapKey(A->Throttle, EKeys::W);
@@ -62,6 +70,12 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->TogglePause, EKeys::Escape);
 	Ctx->MapKey(A->TogglePause, EKeys::P);
 	Ctx->MapKey(A->MarkMoment, EKeys::M);
+	Ctx->MapKey(A->MenuUp, EKeys::W);
+	Ctx->MapKey(A->MenuUp, EKeys::Up);
+	Ctx->MapKey(A->MenuDown, EKeys::S);
+	Ctx->MapKey(A->MenuDown, EKeys::Down);
+	Ctx->MapKey(A->MenuConfirm, EKeys::Enter);
+	Ctx->MapKey(A->MenuConfirm, EKeys::SpaceBar);
 	A->KeyboardContext = Ctx;
 	return A;
 }

@@ -28,8 +28,9 @@ FLinearColor FWorldDriveHUDStyle::Color(EWorldDriveHUDTone Tone)
 {
 	switch (Tone)
 	{
-	// 거의 검정에 가까운 청색. 모래색 바닥·밝은 하늘 위에서도 흰 글자가 읽히는 불투명도.
-	case EWorldDriveHUDTone::Panel: return FLinearColor(FColor(0x0B, 0x11, 0x18, 0xC8));
+	// 거의 검정에 가까운 청색. 모래색 바닥·밝은 하늘·붉은 보닛 위에서도 흰 글자가 읽히는 불투명도.
+	// WD-037: 0xC8(78%) 에서는 운전석 시점의 속도 판이 붉은 보닛 위에서 갈색으로 비쳤다(WD-036 화면 검수) → 0xE0(88%).
+	case EWorldDriveHUDTone::Panel: return FLinearColor(FColor(0x0B, 0x11, 0x18, 0xE0));
 	case EWorldDriveHUDTone::Text: return FLinearColor(FColor(0xF2, 0xF4, 0xF5));
 	case EWorldDriveHUDTone::Muted: return FLinearColor(FColor(0x9A, 0xA4, 0xAE));
 	// 차량 차체(주황)와 같은 계열.
@@ -232,21 +233,22 @@ const TCHAR* UWorldDriveHUDWidget::QuitKeyLabel()
 
 void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescriptions)
 {
-	// 키보드와 휠을 함께 적는다. 휠 버튼 매핑은 아직 없어서(실제 장치 백엔드 없음) 휠 줄도 키보드 키다.
+	// 일시정지 메뉴의 "조작 방법" 화면 (WD-037). 세 묶음: 운전 / 화면·과제 / 휠·기록.
+	// 휠 버튼 매핑은 아직 없어서(실제 장치 백엔드 없음) 휠 줄도 키보드 키다.
 	const TCHAR* Rows[][2] = {
-		{ TEXT("Esc · P"), TEXT("계속하기") },
-		// Backspace 는 멈춘 동안에는 듣지 않는다(WD-011) — 그래서 "계속한 뒤" 라고 적는다.
-		{ TEXT("Backspace"), TEXT("계속한 뒤 누르면 드라이브 루트 다시 시작") },
-		// Enter (WD-035): 연습 코스의 과제를 차례로 바꾼다. Backspace 와 같이 멈춘 동안에는 듣지 않는다.
-		{ TEXT("Enter"), TEXT("계속한 뒤 누르면 다음 과제 (연습 코스: 직선 → 한 바퀴 → 정지선)") },
-		{ QuitKeyLabel(), TEXT("게임 끝내기") },
-		{ TEXT(""), TEXT("") },
 		{ TEXT("W · ↑"), TEXT("액셀") },
 		{ TEXT("S · ↓"), TEXT("브레이크 (멈춘 뒤 계속 누르면 후진)") },
 		{ TEXT("A D · ← →"), TEXT("조향") },
 		{ TEXT("Space"), TEXT("핸드브레이크") },
+		{ TEXT(""), TEXT("") },
 		{ TEXT("C"), TEXT("카메라 (추적 ↔ 운전석)") },
 		{ TEXT("R"), TEXT("차량 세우기 (실제 지도에서는 도로로 복귀)") },
+		// Backspace·Enter 는 멈춘 동안에는 듣지 않는다(WD-011, WD-035) — 일시정지 중 Enter 는 메뉴 결정이다(WD-037).
+		{ TEXT("Backspace"), TEXT("달리는 중: 과제 다시 시작") },
+		{ TEXT("Enter"), TEXT("달리는 중: 다음 과제 (연습 코스: 직선 → 한 바퀴 → 정지선)") },
+		{ TEXT("Esc · P"), TEXT("일시정지 메뉴") },
+		{ QuitKeyLabel(), TEXT("게임 바로 끝내기 (메뉴의 게임 끝내기 대신)") },
+		{ TEXT(""), TEXT("") },
 		{ TEXT("F"), TEXT("휠을 쓸 때 주행 방향 D ↔ R (멈추면 전환)") },
 		{ TEXT("M"), TEXT("\"여기 이상함\" 표시 (주행 기록에 남김)") },
 	};
@@ -591,27 +593,87 @@ void UWorldDriveHUDWidget::BuildTree()
 		ArrivalPanel->SetVisibility(ESlateVisibility::Collapsed);
 	}
 
-	// ── 일시정지 화면: 가운데 판에 제목과 조작 안내 표 (마지막에 넣어 도착 화면보다 위에 그린다) ──
+	// ── 일시정지 화면 (WD-037 메뉴): 가운데 판에 제목 + 세 화면(목록 · 조작 방법 · 종료 확인) 중 하나 (마지막에 넣어 도착 화면보다 위에 그린다) ──
 	// 화면 전체를 덮지 않는다 — 출처 표시(오른쪽 위)와 Google·Cesium 크레딧(왼쪽 아래)을 가리거나 어둡게 하지 않기 위해서다.
 	{
 		UVerticalBox* PauseBox = WidgetTree->ConstructWidget<UVerticalBox>();
 		PauseTitleText = MakeText(WidgetTree, ESize::Title, ETone::Text, true);
 		PauseTitleText->SetText(LOCTEXT("Paused", "일시정지"));
 		AddCentered(PauseBox, PauseTitleText, FMargin(0, 0, 0, 18.0f));
-		UHorizontalBox* HelpRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-		PauseKeysText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
-		PauseKeysText->SetJustification(ETextJustify::Right);
-		PauseDescText = MakeText(WidgetTree, ESize::Body, ETone::Text);
-		FString Keys, Descriptions;
-		FormatPauseHelp(Keys, Descriptions);
-		PauseKeysText->SetText(FText::FromString(Keys));
-		PauseDescText->SetText(FText::FromString(Descriptions));
-		HelpRow->AddChildToHorizontalBox(PauseKeysText)->SetPadding(FMargin(0, 0, 24.0f, 0));
-		HelpRow->AddChildToHorizontalBox(PauseDescText);
-		AddCentered(PauseBox, HelpRow);
+
+		// 목록: 항목마다 둥근 바탕 한 줄. 고른 항목은 주황 바탕에 어두운 굵은 글자(HUD 강조색), 쓸 수 없는 항목은 흐린 글자 + 이유.
+		{
+			UVerticalBox* Items = WidgetTree->ConstructWidget<UVerticalBox>();
+			const int32 Count = static_cast<int32>(EWorldDrivePauseItem::Count);
+			for (int32 i = 0; i < Count; ++i)
+			{
+				UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+				UTextBlock* Label = MakeText(WidgetTree, ESize::Body, ETone::Text, true);
+				Label->SetText(FText::FromString(FWorldDrivePauseMenu::ItemLabel(static_cast<EWorldDrivePauseItem>(i))));
+				Label->SetShadowColorAndOpacity(FLinearColor::Transparent);
+				Line->AddChildToHorizontalBox(Label)->SetVerticalAlignment(VAlign_Center);
+				UTextBlock* Note = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+				Note->SetShadowColorAndOpacity(FLinearColor::Transparent);
+				Note->SetVisibility(ESlateVisibility::Collapsed);
+				UHorizontalBoxSlot* NoteSlot = Line->AddChildToHorizontalBox(Note);
+				NoteSlot->SetVerticalAlignment(VAlign_Center);
+				NoteSlot->SetPadding(FMargin(10.0f, 0, 0, 0));
+				UBorder* Row = WidgetTree->ConstructWidget<UBorder>();
+				Row->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, FWorldDriveHUDStyle::KeyRadius));
+				Row->SetBrushColor(FLinearColor::Transparent);
+				Row->SetPadding(FMargin(18.0f, 7.0f));
+				Row->SetContent(Line);
+				Items->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2.0f));
+				PauseItemRows.Add(Row);
+				PauseItemTexts.Add(Label);
+				PauseItemNotes.Add(Note);
+			}
+			UVerticalBox* Main = WidgetTree->ConstructWidget<UVerticalBox>();
+			// 항목 폭을 고정해 고른 바탕의 길이가 항목마다 달라지지 않게 한다.
+			AddCentered(Main, Sized(WidgetTree, Items, 400.0f, 0.0f));
+			UTextBlock* Footer = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+			Footer->SetText(FText::FromString(FWorldDrivePauseMenu::MainFooter()));
+			AddCentered(Main, Footer, FMargin(0, 18.0f, 0, 0));
+			PauseMainPage = Main;
+			AddCentered(PauseBox, Main);
+		}
+		// 조작 방법: 키 열(주황, 오른쪽 정렬) | 설명 열 + 돌아가기 안내.
+		{
+			UVerticalBox* Controls = WidgetTree->ConstructWidget<UVerticalBox>();
+			UHorizontalBox* HelpRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+			PauseKeysText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
+			PauseKeysText->SetJustification(ETextJustify::Right);
+			PauseDescText = MakeText(WidgetTree, ESize::Body, ETone::Text);
+			FString Keys, Descriptions;
+			FormatPauseHelp(Keys, Descriptions);
+			PauseKeysText->SetText(FText::FromString(Keys));
+			PauseDescText->SetText(FText::FromString(Descriptions));
+			HelpRow->AddChildToHorizontalBox(PauseKeysText)->SetPadding(FMargin(0, 0, 24.0f, 0));
+			HelpRow->AddChildToHorizontalBox(PauseDescText);
+			AddCentered(Controls, HelpRow);
+			UTextBlock* Footer = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+			Footer->SetText(FText::FromString(FWorldDrivePauseMenu::ControlsFooter()));
+			AddCentered(Controls, Footer, FMargin(0, 18.0f, 0, 0));
+			PauseControlsPage = Controls;
+			AddCentered(PauseBox, Controls);
+		}
+		// 종료 확인: 질문 + 키 안내 (Enter 끝내기 · Esc 취소).
+		{
+			UVerticalBox* Confirm = WidgetTree->ConstructWidget<UVerticalBox>();
+			UTextBlock* Question = MakeText(WidgetTree, ESize::Body, ETone::Text, true);
+			Question->SetText(FText::FromString(FWorldDrivePauseMenu::ConfirmQuitQuestion()));
+			AddCentered(Confirm, Question, FMargin(0, 4.0f, 0, 0));
+			UTextBlock* Footer = MakeText(WidgetTree, ESize::Label, ETone::Accent, true);
+			Footer->SetText(FText::FromString(FWorldDrivePauseMenu::ConfirmQuitFooter()));
+			AddCentered(Confirm, Footer, FMargin(0, 14.0f, 0, 0));
+			USizeBox* ConfirmBox = Sized(WidgetTree, Confirm, 400.0f, 0.0f);
+			PauseConfirmPage = ConfirmBox;
+			AddCentered(PauseBox, ConfirmBox);
+		}
+
 		// 맨 아래에 작게: 지금 입력 장치·카메라, 그리고 어느 빌드인지 (문제를 알릴 때 이 글자를 함께 알려 주면 된다).
 		PauseInfoText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
-		AddCentered(PauseBox, PauseInfoText, FMargin(0, 18.0f, 0, 0));
+		AddCentered(PauseBox, PauseInfoText, FMargin(0, 22.0f, 0, 0));
 		BuildLabelText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
 		AddCentered(PauseBox, BuildLabelText, FMargin(0, 2.0f, 0, 0));
 		PausePanel = MakePanel(WidgetTree, PauseBox, FMargin(48.0f, 28.0f));
@@ -620,6 +682,8 @@ void UWorldDriveHUDWidget::BuildTree()
 		PauseSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 		PauseSlot->SetAutoSize(true);
 	}
+	// 메뉴 상태도 트리가 만들어지기 전에 받은 것을 반영한다
+	SetPauseMenuState(ShownPauseMenu);
 	// 트리가 만들어지기 전에 받은 상태를 반영한다
 	SetPauseMenuVisible(bPauseMenuVisible);
 }
@@ -719,7 +783,67 @@ bool UWorldDriveHUDWidget::IsPauseMenuVisible() const
 }
 FString UWorldDriveHUDWidget::GetPauseText() const
 {
-	return PauseTitleText ? PauseTitleText->GetText().ToString() + TEXT("\n") + PauseKeysText->GetText().ToString() + TEXT("\n") + PauseDescText->GetText().ToString() : FString();
+	if (!PauseTitleText)
+	{
+		return FString();
+	}
+	TArray<FString> Lines;
+	Lines.Add(PauseTitleText->GetText().ToString());
+	switch (ShownPauseMenu.GetPage())
+	{
+	case EWorldDrivePausePage::Controls:
+		Lines.Add(PauseKeysText->GetText().ToString());
+		Lines.Add(PauseDescText->GetText().ToString());
+		Lines.Add(FWorldDrivePauseMenu::ControlsFooter());
+		break;
+	case EWorldDrivePausePage::ConfirmQuit:
+		Lines.Add(FWorldDrivePauseMenu::ConfirmQuitQuestion());
+		Lines.Add(FWorldDrivePauseMenu::ConfirmQuitFooter());
+		break;
+	case EWorldDrivePausePage::Main:
+	default:
+		for (int32 i = 0; i < PauseItemTexts.Num(); ++i)
+		{
+			const EWorldDrivePauseItem Item = static_cast<EWorldDrivePauseItem>(i);
+			FString Line = (ShownPauseMenu.GetSelected() == Item ? TEXT("▶ ") : TEXT("")) + PauseItemTexts[i]->GetText().ToString();
+			if (!ShownPauseMenu.IsEnabled(Item))
+			{
+				Line += FString::Printf(TEXT(" (%s)"), FWorldDrivePauseMenu::DisabledReason(Item));
+			}
+			Lines.Add(Line);
+		}
+		Lines.Add(FWorldDrivePauseMenu::MainFooter());
+		break;
+	}
+	return FString::Join(Lines, TEXT("\n"));
+}
+
+void UWorldDriveHUDWidget::SetPauseMenuState(const FWorldDrivePauseMenu& Menu)
+{
+	ShownPauseMenu = Menu;
+	if (!PauseTitleText)
+	{
+		return;
+	}
+	const EWorldDrivePausePage Page = Menu.GetPage();
+	PauseTitleText->SetText(Page == EWorldDrivePausePage::Controls ? LOCTEXT("PauseControls", "조작 방법")
+		: Page == EWorldDrivePausePage::ConfirmQuit ? LOCTEXT("PauseQuit", "게임 끝내기")
+		: LOCTEXT("PausedTitle", "일시정지"));
+	SetShown(PauseMainPage, Page == EWorldDrivePausePage::Main);
+	SetShown(PauseControlsPage, Page == EWorldDrivePausePage::Controls);
+	SetShown(PauseConfirmPage, Page == EWorldDrivePausePage::ConfirmQuit);
+	for (int32 i = 0; i < PauseItemRows.Num(); ++i)
+	{
+		const EWorldDrivePauseItem Item = static_cast<EWorldDrivePauseItem>(i);
+		const bool bSelected = Menu.GetSelected() == Item;
+		const bool bEnabled = Menu.IsEnabled(Item);
+		// 고른 항목: 주황 바탕 + 판 색(어두운 청색) 글자. 나머지: 바탕 없음 + 본문색, 쓸 수 없으면 흐린 색.
+		PauseItemRows[i]->SetBrushColor(bSelected ? ToneColor(ETone::Accent) : FLinearColor::Transparent);
+		PauseItemTexts[i]->SetColorAndOpacity(FSlateColor(bSelected ? ToneColor(ETone::Panel).CopyWithNewOpacity(1.0f)
+			: ToneColor(bEnabled ? ETone::Text : ETone::Muted)));
+		PauseItemNotes[i]->SetText(FText::FromString(bEnabled ? FString() : FString(FWorldDrivePauseMenu::DisabledReason(Item))));
+		SetShown(PauseItemNotes[i], !bEnabled);
+	}
 }
 
 void UWorldDriveHUDWidget::SetPauseMenuVisible(bool bVisible)
