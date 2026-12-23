@@ -393,27 +393,93 @@ def lane_offset(e, forward, pick="default", lane_w=None):
     return max(-limit, min(limit, (inner + n - k - 0.5) * lw))
 
 
-def lane_offset_centered(e, forward):
-    """같은 차로(직진 가능한 가장 오른쪽 차로)의 자리를 **OSM 선이 포장의 한가운데**라고 보고 낸 값 m: 폭/2 − (폭/차로 수)·(오른쪽에서 센 번호 + 0.5).
-    WD-054 전의 차로 식(게임의 RoadLane::ResetLaneOffsetCm)이다. 방향별 차로 수가 다른 길에서 lane_offset(OSM 선 = 두 방향의 경계)과 다르다."""
+_TURN_SIDES = {"right": -1, "slight_right": -1, "sharp_right": -1, "merge_to_right": -1,
+               "left": 1, "slight_left": 1, "sharp_left": 1, "merge_to_left": 1}
+
+
+def turn_exit_sides(nw, e, forward):
+    """엣지 e 를 forward 로 달려 닿는 노드에서, 직진이 아닌(두 갈래 사이 각 < through_min_angle_deg) 합법 출구가 있는 쪽: {−1 오른쪽, +1 왼쪽}.
+    차수 2 노드(이어지는 길이 하나)에서는 그 길이 곧지 않아도 '회전 출구' 가 아니다 — 모든 차로의 차가 그 길로 간다."""
+    nid = e.b if forward else e.a
+    arms = nw.inc[nid]
+    if len(arms) <= 2:
+        return set()
+    at_in = next(a for f, a in arms if f is e)
+    d_in = e.end_dir(at_in)
+    tx, ty = -d_in[0], -d_in[1]   # 진행 방향
+    sides = set()
+    for f, at_f in arms:
+        if f is e or not legal_out(f, nid):
+            continue
+        d2 = f.end_dir(at_f)
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, d_in[0] * d2[0] + d_in[1] * d2[1]))))
+        if ang < P["through_min_angle_deg"]:
+            sides.add(1 if tx * d2[1] - ty * d2[0] > 0.0 else -1)   # ENU: 반시계가 왼쪽
+    return sides
+
+
+def keep_lane_index(nw, e, forward):
+    """지키는 차로가 오른쪽에서 몇 번째인가 (0 = 가장 오른쪽). 오른쪽 끝에서부터, **그 노드에 그 회전의 출구가 실제로 있는** 회전 전용 차로만
+    건너뛴다 (CONSULT-050): "회전 전용 차로는 교차로 너머까지 지키지 않는다" 는 그 차로의 차가 그 노드에서 빠져나갈 수 있을 때만 맞다.
+    출구가 없으면(차수 2 노드, 그 쪽에 길이 없는 교차로) 그 차로의 차도 직진 출구로 가므로 그 차로를 지킨다."""
+    _, _, turns = lane_layout(e, forward)
+    if not turns:
+        return 0
+    sides = turn_exit_sides(nw, e, forward)
+    for i in range(len(turns) - 1, -1, -1):
+        if lane_allows_through(turns[i]):
+            return len(turns) - 1 - i
+        parts = [p.strip() for p in turns[i].split(";") if p.strip()]
+        wants = {_TURN_SIDES.get(p) for p in parts}
+        # 모르는 값(reverse 등)만 있는 차로는 어느 쪽이든 회전 출구가 있으면 빠져나간다고 본다
+        leaves = bool(wants & sides) if wants - {None} else bool(sides)
+        if not leaves:
+            return len(turns) - 1 - i
+    return 0
+
+
+def keep_lane_offset(nw, e, forward):
+    """차로 이음과 차로 유지 검사가 지키는 차로의 자리 m. 지키는 차로 = keep_lane_index (직진 가능한 가장 오른쪽 차로 — 다만 그 노드에서
+    빠져나갈 수 없는 회전 전용 차로는 건너뛰지 않는다). 그 자리를 두 가정으로 내어 **바깥쪽** 값:
+      · OSM 선이 두 방향의 경계 (차로 모델 lane_layout): (inner + n − k − 0.5) × 차로 폭, 충돌면의 차도 안으로 자름
+      · OSM 선이 포장의 한가운데 (WD-054 전의 식): 폭/2 − (폭/차로 수)·(k + 0.5)
+    어느 가정이 맞는지 모르므로(계획 15장) 보이지 않는 충돌면은 넓은 쪽으로 잡는다(D-20). 차를 놓는 자리(lane_offset)는 이 값보다 바깥이 아니다."""
     if e.lanes <= 1:
         return 0.0
-    n, _, turns = lane_layout(e, forward)
-    k = next((len(turns) - 1 - i for i in range(len(turns) - 1, -1, -1) if lane_allows_through(turns[i])), 0) if turns else 0
-    return e.width * 0.5 - e.width / e.lanes * (k + 0.5)
+    lw = P["lane_model_width_m"]
+    n, inner, _ = lane_layout(e, forward)
+    k = keep_lane_index(nw, e, forward)
+    limit = max(0.0, e.width * 0.5 - lw * 0.5)
+    boundary = max(-limit, min(limit, (inner + n - k - 0.5) * lw))
+    centered = e.width * 0.5 - e.width / e.lanes * (k + 0.5)
+    return max(boundary, centered)
 
 
-def keep_lane_offset(e, forward):
-    """차로 이음과 차로 유지 검사가 지키는 차로: 기본 차로(직진 가능한 가장 오른쪽 차로)의 자리를 두 가정 — OSM 선이 두 방향의 경계(lane_offset) /
-    포장의 한가운데(lane_offset_centered) — 으로 내어 **바깥쪽** 값. 어느 가정이 맞는지 모르므로(계획 15장) 보이지 않는 충돌면은 넓은 쪽으로 잡는다(D-20).
-    회전 전용 차로는 두 가정 모두에서 뺀다. 차를 놓는 자리(lane_offset)는 이 값보다 바깥이 아니다."""
-    return max(lane_offset(e, forward), lane_offset_centered(e, forward))
-
-
-def lane_right_edge(e, forward):
+def lane_right_edge(nw, e, forward):
     """지키는 차로(keep_lane_offset)의 오른쪽 가장자리: OSM 선에서 오른쪽으로의 거리 m. 충돌면의 차도 가장자리(폭/2)를 넘지 않는다.
-    차로 이음(WD-050)이 노드 뒤로 이어 가는 선이다 (WD-054 전에는 언제나 폭/2 — 오른쪽 끝의 회전 전용 차로까지 넣은 값이었다)."""
-    return min(e.width * 0.5, keep_lane_offset(e, forward) + P["lane_model_width_m"] * 0.5)
+    차로 이음(WD-050)이 노드 뒤로 이어 가는 선이다 (WD-054 전에는 언제나 폭/2)."""
+    return min(e.width * 0.5, keep_lane_offset(nw, e, forward) + P["lane_model_width_m"] * 0.5)
+
+
+def rightmost_lane_offset(e):
+    """가장 오른쪽 차로의 자리를 차로 태그의 해석 없이 낸 값 m: 폭/2 − (폭/차로 수)/2 (WD-050 의 식 그대로 — 방향별 차로·회전 차로를 보지 않는다).
+    차로 유지 검사가 차수 2 노드에서 쓰는 **독립된** 기준이다: 생성기의 keep_lane_offset 이 바뀌어도 이 값은 따라 바뀌지 않는다."""
+    return 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * 0.5
+
+
+def lane_table(nw):
+    """(엣지, 방향)마다 놓는 차로(default)와 지키는 차로(keep)의 자리 m — 경로 목록에 실어 게임의 차로 모델과 전부 대조한다 (CONSULT-050).
+    일방통행의 역방향은 넣지 않는다. end_degree = 그 방향으로 달려 닿는 노드의 차수."""
+    rows = []
+    for e in nw.edges.values():
+        for fwd in (True, False):
+            if e.oneway and not fwd:
+                continue
+            rows.append(collections.OrderedDict([
+                ("edge", e.id), ("forward", 1 if fwd else 0), ("default_m", round(lane_offset(e, fwd), 6)),
+                ("keep_m", round(keep_lane_offset(nw, e, fwd), 6)), ("end_degree", len(nw.inc[e.b if fwd else e.a]))]))
+    rows.sort(key=lambda r: (r["edge"], -r["forward"]))
+    return rows
 
 
 def legal_in(e, nid):
@@ -532,6 +598,8 @@ class Network:
                 lf, lb = f.lanes, 0
             picks.append((e, f, lf, lb))
         for e, f, lf, lb in picks:
+            if lf is not None and lb is not None and lf + lb > f.lanes:
+                raise SurfaceError("차로 수 물려받기: 이웃 %s 의 방향별 차로 합 %d 이 차로 수 %d 보다 크다 (런타임이 이 덮어쓰기를 거부한다)" % (f.id, lf + lb, f.lanes))
             d = dict(docs[e.id])
             width = f.lanes * net.br.LANE_WIDTH_M
             d.update({"lanes": f.lanes, "width_m": width, "lanes_forward": lf, "lanes_backward": lb})
@@ -620,7 +688,7 @@ class Network:
                     # 이 엣지에서 새로 시작하는 사슬이 같은 일을 했다)
                     far = e.b if at_a else e.a
                     g_end = need(e.L)
-                    own = lane_right_edge(e, at_a) + P["shoulder_m"] - inset
+                    own = lane_right_edge(self, e, at_a) + P["shoulder_m"] - inset
                     if not forks and g_end > own + eps and len(self.inc[far]) > 1:
                         d_end = e.end_dir(not at_a)
                         c_end, u_end = _lane_frame(e, at_a, e.L)
@@ -694,7 +762,7 @@ class Network:
                 for e_out, at_out, ang in straight_exits(self, e_in, nid):
                     # 이어 가는 선: 들어오는 방향에서 지키는 차로(keep_lane_offset — 직진 가능한 가장 오른쪽 차로)의 오른쪽 가장자리 (WD-054 — 전에는 폭/2).
                     # 단계의 inset 은 전과 같이 "가장자리(갓길 포함)에서 안쪽으로" 다: 1.0 = 그 선, 1.25 = 그 선에서 0.25 m 안쪽
-                    edge_r = lane_right_edge(e_in, not at_in) + P["shoulder_m"]
+                    edge_r = lane_right_edge(self, e_in, not at_in) + P["shoulder_m"]
                     levels = [chain(nid, e_in, at_in, e_out, at_out, edge_r - inset, ang, inset) for inset in P["width_level_insets_m"]]
                     if levels[0]:
                         self.taper_candidates.append({"node": nid, "edge_in": e_in.id, "edge": e_out.id, "extra": edge_r - e_out.half,
@@ -2970,7 +3038,9 @@ def lane_keep_routes(nw):
         for e_in, at_in in sorted(nw.inc[nid], key=lambda it: it[0].id):
             if not legal_in(e_in, nid):
                 continue
-            off0 = keep_lane_offset(e_in, not at_in)   # 노드로 가는 방향: 노드가 to 쪽이면 forward
+            # 노드로 가는 방향: 노드가 to 쪽이면 forward. 차수 2 노드에서는 생성기의 정의(keep_lane_offset)를 쓰지 않고 가장 오른쪽 차로를
+            # 독립된 식으로 낸다 (CONSULT-050 — 검사와 검사 대상을 같은 정의로 함께 바꾸지 않는다). 이어지는 길이 하나뿐이라 어느 차로의 차든 그 길로 간다.
+            off0 = rightmost_lane_offset(e_in) if len(nw.inc[nid]) == 2 else keep_lane_offset(nw, e_in, not at_in)
             for e_out, at_out, ang in straight_exits(nw, e_in, nid):
                 # 접근: 들어오는 엣지의 바깥 차로 (노드에서 멀어지는 방향의 왼쪽 = 노드로 가는 방향의 오른쪽)
                 n_ap = max(1, int(min(e_in.L, LIMITS["lane_keep_approach_m"]) / step))
