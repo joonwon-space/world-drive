@@ -56,6 +56,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-046 | 2026-12-24 | WD-051 실제 지도 화면 2차 리뷰 — **Fable 5.2 독립 검토**. 증거 `Saved/Evidence/CONSULT-046/` | APPROVE(P0·P1 없음). 연습 코스 불변·복원 구조 확인, P2 다섯(Sweep 비용, unlit 타일 가정, 데칼 깊이 대칭 등). 화면 효과는 실제 지도 세션으로 확인하라는 조건 → 수행 | DECIDED |
 | CONSULT-047 | 2026-12-24 | WD-050 주행면 "차로 이음"·UE 시험 고정값 변경 리뷰 — **Fable 5.2 독립 검토**. 증거 `Saved/Evidence/CONSULT-047/` | APPROVE. 기준 완화 없음. 기본 전환 전 조건 셋(갈림의 UE 차로 유지 주행·187 경로 런타임 트레이스, 넓힌 구간의 실제 지도 확인, 30 m 뒤 자리의 차로 확인) | DECIDED |
 | CONSULT-048 | 2026-12-24 | WD-052 새 주행면 기본 전환 리뷰 — **Fable 5.2 독립 검토**. 증거 `Saved/Evidence/CONSULT-048/` | APPROVE. 오프라인·격리에서 주행면·지도 요청이 생기지 않음, 조용한 v1 대체 없음, 주행면 준비가 지도 요청보다 앞, 판정은 닫힌 쪽. 조건(패키지·MSVC 실행) 충족 | DECIDED |
+| CONSULT-049 | 2026-12-24 | 실제 지도 정합 보정 설계 협의 — **Fable 5.2 독립 자문**. 증거 `Saved/Evidence/CONSULT-049/` | CTO 초기 판단(한쪽만 넓히기, 폭을 줄여 면 재생성)에 반대 — 원인은 폭이 아니라 차로 모델(회전 전용 차로를 교차로 너머까지 유지, 태그 없는 조각의 2차로 기본값, 방향별 차로 수 비대칭을 대칭으로 계산). 충돌면 폭은 유지하고 차로 모델을 분리·정밀화. CTO 가 받아들임 → D-20 | DECIDED |
 | CONSULT-035 | 2026-12-23 | WD-038 실제 지도 요청 폭주 차단기 — 설계 협의 겸 리뷰. **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토**. 증거 `Saved/Evidence/CONSULT-035/` | 1차 CHANGES_REQUESTED(P1 2건: 타일셋 생성 전 출처 표시 시스템 사전 점검 누락, 신호를 잃으면 그대로 진행) → 재심 **APPROVE**(P2-1 한 줄 수정 권고: `CheckRequestStormSignalsOnce` 가 프로세스 이전 합계로 판정). 재심의 P2-1(신호 판정이 프로세스 이전 합계에 기댐)은 CTO 가 반영(`62239df`, 회귀 시험 포함). 병합됨. 실제 네트워크 검증은 VALIDATION_REQUIRED 로 남는다 | DECIDED |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.
