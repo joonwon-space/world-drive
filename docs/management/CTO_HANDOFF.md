@@ -4,18 +4,21 @@
 
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
-### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서) — 2026-12-23 오전 갱신
-**오늘의 목표 (CEO 지시 2026-12-23)**: CEO 가 직접 달린 피드백 네 가지(바퀴가 누움 / 지도가 아니라 한 길 / 키보드 조향은 좋음 / 그래픽이 90년대 같다 — "2026년답게")를 받아 **기획·디자인을 전체적으로 개선하고 그에 맞는 개발을 병렬로**. 내일 아침까지 CEO 의 테스트·G29 없이 내부 개선. 기획서와 마일스톤은 [PRODUCT_REVIEWS.md](PRODUCT_REVIEWS.md) PRODUCT-002 와 `Saved/Evidence/PRODUCT-002/`(cpo.md, art-direction.md, ux.md, content.md, game-design.md, game-ops.md, visual.md), CEO 용 아티팩트 "WORLD DRIVE 개발 현황"(원본 `Saved/Reports/dev-status/index.html`, 슬러그 `844759ae-4741-46b0-bc64-0cf7c52e6630`).
-- **끝나 main 에 병합된 것 (2026-12-23 낮 기준, 모두 GPT Astra 6.3 재심 APPROVE 또는 CTO 승인)**: WD-028 바퀴 세우기 / WD-029 캡처 13장 + `SCREEN_REVIEW.md` / WD-030 계기판 HUD + 맵 표시 / WD-031 도로망 1단계 데이터 / WD-032 그래픽 1차(빛·하늘·후처리·품질 단계) / WD-033 그래픽 2차(노면·방호벽·주변) / WD-034 패키지에 Cesium 콘텐츠 쿡. main 은 Mac 에디터·Mac 패키지·Windows 에디터·Windows 패키지에서 94개 통과, Windows 캡처의 독립 화면 검수 NG 0. RX 590 실측(2560x1440 정지 장면): 개편 전 14.1 ms → 기본(Medium) 17.2 ms.
-- **진행 중 (서브에이전트 worktree — `git worktree list`. 세션이 끊겼으면 그 브랜치의 커밋을 보고 이어받는다)**:
-  - **WD-035 과제 목록(직선·한 바퀴·정지선, Enter 전환)**: 브랜치 `worktree-agent-aefa5199516420444`. 리뷰 3회(CONSULT-032: `codex-answer.md` → `codex-review2.md` → `codex-review3.md`). 한 바퀴·정지선 판정과 HUD 통합은 해소, 남은 것은 기록 저장 잠금(`UE::FPlatformSystemWideMutex` 로 교체)·시험의 기록기 검사 순서·v2 `.bak` 단독 병합 — 구현자가 수정 중. 직전 판(`a2e2382`)은 Mac 102개·Windows 에디터와 패키지 102개 통과. 돌아오면: `review/WD-035`(이미 있음)에 다시 합쳐 Mac 전체 시험 → Codex 재심 → Windows → 병합. 병합 때 `docs/FIRST_DRIVE.md` 와 `Packaging/README_PLAY.txt` 에 Enter·과제 설명을 넣는다(아직 안 넣음).
-  - **WD-036 그래픽 3차**: 독립 화면 검수(`Saved/Evidence/WD-033/screen-review.md`)가 짚은 일곱 가지(그늘이 검고 해 주변 과노출, 빈 들판, 장난감 같은 구조물, 노면 노이즈·모션 블러, 렌즈 플레어, 차량 도장·유리, HUD 판 투명도 — 마지막은 범위 밖). 돌아오면 캡처 확인 → 독립 검수 → Codex 리뷰 → Windows → RX 590 재측정(예산: Medium 19 ms 이하. 방법은 `DEVELOPMENT_RESULTS.md` WD-032) → 병합.
-- **Windows 동기화**: 스크래치패드의 `winsync.sh <브랜치>` 는 추적 텍스트만 옮긴다. LFS 파일은 따로 `scp`: `Content/Maps/TestTrack.umap`(먼저 `attrib -R`), `Content/Track/Textures`·`Materials`. 세션이 바뀌어 스크립트가 없으면 2절 WD-020 의 번들 절차로 다시 만든다(checkout 경로에 `Content/WorldData Data Art` 포함).
-- **마지막(M7)**: Mac·Windows 전체 시험, `mac-package-check.sh`(오늘 한 번도 못 돌림 — 다른 빌드와 겹쳐 실패. 사본은 31 GB 라 끝나면 지운다), 커밋 하나로 고정한 Windows 패키지, 네 지적의 전/후 비교 페이지(아티팩트 갱신), RX 590 에서 그래픽 품질 단계별 fps 측정(art-direction.md 5절 PoC P1).
-- **실제 지도 — 요청 중단 중 (WD-034 사고)**: Windows 에디터 실행으로는 처음 열렸다(캡처 `Saved/Screenshots/WorldDrive/windows-map-20261223/`). 패키지에서는 Cesium 콘텐츠가 빠져 열리지 않았고(수정함), 수정 전 실행 한 번이 타일셋 로드를 7,362회 되풀이한 뒤 Google 이 HTTP 429 를 준다 — 월 무료 한도 소진 가능성. **CEO 가 Cesium ion 사용량을 확인해 주기 전에는 실제 지도 요청을 하지 않는다.** 패키지에서 지도가 끝까지 열리는지는 미확인. 재발 방지는 TD-31. 토큰은 Windows 체크아웃의 `Config/Secrets.ini` 에만 있다.
-- **CEO 에게 물어 둔 것 (답 대기 — 답이 없어도 나머지는 진행)**: ① 다운타운 블록 도로 데이터용 OSM 질의 1회 + USGS 고도 조회 약 1,200회 ② 그래픽용 CC0 에셋(Poly Haven·ambientCG) 내려받기 ③ Cesium ion 사용량 확인.
-- **디스크**: 병렬 빌드 사본으로 98%까지 찼었다. 끝난 `$TMPDIR/wd-iso-*`·`worlddrive-package` 와 병합된 worktree 는 바로 지운다(`git worktree remove --force`).
+### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서) — 2026-12-23 낮 갱신
+**진행 중인 구현 없음. main = origin/main = `59ead1b` 이후(문서 커밋), 작업 트리 깨끗.** 오늘(2026-12-23) CEO 의 직접 주행 피드백 네 가지(바퀴가 누움 / 지도가 아니라 한 길 / 키보드 조향은 좋음 / 그래픽이 90년대 같다 — "2026년답게")를 받아 기획·디자인을 다시 잡고(PRODUCT-002) 아홉 건을 병합했다. CEO 는 "내일 아침까지 내 테스트·G29 없이 내부 개선" 이라고 했다. 기획서·마일스톤·전후 비교는 CEO 용 아티팩트 "WORLD DRIVE 개발 현황"(원본 `Saved/Reports/dev-status/`, 슬러그 `844759ae-4741-46b0-bc64-0cf7c52e6630`), 팀 보고는 `Saved/Evidence/PRODUCT-002/`.
+- **오늘 병합 (모두 독립 리뷰를 거침)**: WD-028 바퀴 세우기 / WD-029 캡처 13장 + 화면 검수 절차 `SCREEN_REVIEW.md` / WD-030 계기판 HUD + 맵 표시 / WD-031 도로망 1단계 데이터(`docs/ROAD_NETWORK_PLAN.md`) / WD-032 그래픽 1차(빛·하늘·품질 단계) / WD-033 그래픽 2차(노면·방호벽·주변) / WD-034 패키지에 Cesium 콘텐츠 쿡 / WD-035 운전 과제(직선·한 바퀴·정지선, Enter) / WD-036 그래픽 3차(톤·나무·건물·차량 마감).
+- **통합 상태**: main 은 Mac 에디터·Mac 패키지·Windows 에디터·Windows 패키지 네 곳에서 106개 통과. 최종 Windows 캡처의 독립 화면 검수 NG 0. RX 590(2560x1440, 정지 장면): 개편 전 14.1 ms → 기본(Medium) 17.0 ms. 최신 Windows 패키지 `C:\dev\world-drive\Build\Win64-20261223-113318-20419`(실행 흔적 지움). CEO 의 첫 주행 기록이 든 `Win64-20261222-230950-6124` 는 그대로 둔다.
+- **다음에 할 것 (CTO 가 고른다 — 사람·승인 없이 가능한 순서)**:
+  1. **TD-31 실제 지도 요청 폭주 방지**: 타일셋 로드 반복 감지(N초 안에 M회면 끊고 연습 코스로), 지도 연결 감시 기본값. 실제 네트워크 검증은 한도가 풀린 뒤. `WorldDriveCesiumWorld.cpp`·`WorldDriveGameMode.cpp` — B 범주(Cesium 연동)라 GPT Astra 6.3 협의 대상.
+  2. **화면 검수가 남긴 것**(`Saved/Evidence/WD-036/screen-review.md`): 유리가 순검정, 관중석 건물이 상자 같음, 햇볕 든 노면의 알갱이, HUD 판이 붉은 보닛 위에서 탁함(WD-030 범위 — 판 불투명도), 캡처 장면 추가(반대쪽에서 본 조향, 오른쪽 조향, 주행 중 옆모습, 한 바퀴 도착·정지선 결과 화면). 코드로 만든 형태의 한계 — 더 올리려면 실제 에셋(아래 CC0 승인).
+  3. **일시정지 메뉴(계속·다시 시작·조작 방법·종료)와 시작 화면**(PRODUCT-002 에서 뒤로 민 것). 시작 화면은 "실제 지도 / 연습 코스" 선택과 함께.
+  4. **도로망 2단계(런타임 주행면·교차로 패드)** — `docs/ROAD_NETWORK_PLAN.md`. B 범주라 협의 필수. 고리가 있는 도로망은 새 데이터가 필요(아래 승인).
+  5. 부채 TD-32~36, 주행 중 프레임 측정(자동 주행으로 CSV 프로파일러 — 지금은 정지 장면만 쟀다).
+- **실제 지도 — 요청 중단 중 (WD-034 사고)**: Windows 에디터 실행으로는 처음 열렸다(`Saved/Screenshots/WorldDrive/windows-map-20261223/`, 그래픽 개편 전). 패키지에서는 Cesium 콘텐츠가 빠져 열리지 않았고(수정·병합함), 수정 전 실행 한 번이 타일셋 로드를 7,362회 되풀이한 뒤 Google 이 HTTP 429 를 준다 — 월 무료 한도 소진 가능성. **CEO 가 Cesium ion 사용량을 확인해 주기 전에는 실제 지도 요청을 하지 않는다.** 패키지에서 지도가 끝까지 열리는지, 새 톤·차량 손질이 실제 지도에서 어떻게 보이는지는 미확인. 토큰은 Windows 체크아웃의 `Config/Secrets.ini` 에만 있다.
+- **CEO 에게 물어 둔 것 (답 대기)**: ① Cesium ion 사용량 확인 ② 다운타운 블록 도로 데이터용 OSM 질의 1회 + USGS 고도 조회 약 1,200회 ③ 그래픽용 CC0 에셋(Poly Haven·ambientCG) 내려받기 ④ 새 패키지로 다시 달려 본 느낌(과제의 판정 수치·모션 블러·신호등은 사람 확인이 필요한 제안값).
 - **CEO 피드백으로 확정된 것**: 키보드 조향은 그대로 둔다. 변속 왕복(CONSULT-026)은 CEO 가 언급하지 않았다 — 손대지 않는다.
+- **오늘 배운 것**: ① 화면을 본 사람(CTO 포함)의 "정상" 은 근거가 아니다 — 림 방향을 두 번 틀렸고 원본 에셋 대조가 잡았다. 화면은 만든 쪽이 아닌 눈이 체크리스트로 본다. ② 격리 사본 빌드 통과가 공유·Windows 빌드 통과를 뜻하지 않는다(유니티 묶음이 다르다 — WD-036). ③ 외부 요청을 내는 첫 실행에는 반복 감시를 걸고 들어간다(WD-034). ④ 구현자의 보고는 코드의 실제 순서와 대조한다(WD-035 에서 자문이 반증). ⑤ 병렬 worktree 는 각자 `WD_ISO_DIR` 를 쓰고, 끝난 사본·worktree 는 바로 지운다(디스크 98%까지 찼었다). `mac-package-check.sh` 의 사본은 한 곳이라 동시에 돌리지 않는다.
+- **Windows 동기화**: 스크래치패드의 `winsync.sh <브랜치>` 는 추적 텍스트만 옮긴다. LFS 파일은 따로 `scp`: `Content/Maps/TestTrack.umap`(먼저 `attrib -R`), `Content/Track/Textures`·`Materials`. 엔진에서 복사하는 에셋(차량·나무)은 그 PC 에서 `Scripts\import-engine-vehicle.bat`. 세션이 바뀌어 스크립트가 없으면 2절 WD-020 의 번들 절차로 다시 만든다(checkout 경로에 `Content/WorldData Data Art` 포함). RX 590 프레임 측정 방법은 `DEVELOPMENT_RESULTS.md` WD-032.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태
