@@ -1,4 +1,9 @@
 #include "TestTrackActor.h"
+#include "TrackAssets.h"
+#include "TrackSceneryActor.h"
+#include "WorldDriveCore.h"
+#include "Engine/World.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Engine/CollisionProfile.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -36,7 +41,15 @@ ATestTrackActor::ATestTrackActor()
 	Ground = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ground"));
 	Ground->SetupAttachment(Root);
 	Ground->SetStaticMesh(Cube.Object);
-	Ground->SetMaterial(0, Grid.Object);
+	// 노면 머티리얼: 기본값이 이 클래스의 기본 치수와 같아 그대로도 맞게 그려진다. 실제 치수·위치는 BeginPlay 가 넘긴다.
+	struct FTrackAssets
+	{
+		UMaterialInterface* Track = WorldDriveTrackAssets::FindOptional<UMaterialInterface>(WorldDriveTrackAssets::TrackMaterial);
+	};
+	static FTrackAssets Assets;
+	TrackMaterial = Assets.Track;
+	UMaterialInterface* SurfaceMaterial = TrackMaterial ? TrackMaterial.Get() : Grid.Object.Get();
+	Ground->SetMaterial(0, SurfaceMaterial);
 	Ground->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
 	Ground->SetMobility(EComponentMobility::Static);
 
@@ -50,7 +63,7 @@ ATestTrackActor::ATestTrackActor()
 	BarrierPhysicalMaterial->bOverrideFrictionCombineMode = true;
 	BarrierPhysicalMaterial->FrictionCombineMode = EFrictionCombineMode::Min;
 	RampPieces = MakeIsm(TEXT("RampPieces"));
-	RampPieces->SetMaterial(0, Grid.Object);
+	RampPieces->SetMaterial(0, SurfaceMaterial);
 	CenterLine = MakeIsm(TEXT("CenterLine"));
 	CenterLine->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 }
@@ -71,6 +84,97 @@ void ATestTrackActor::BeginPlay()
 			Barriers->RecreatePhysicsState();
 		}
 	}
+	ApplyTrackMaterials();
+	SpawnScenery();
+}
+
+void ATestTrackActor::ApplyTrackMaterials()
+{
+	if (!TrackMaterial)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("트랙 노면 머티리얼이 없습니다 (%s). 예전 그리드 머티리얼로 그립니다 — Scripts/mac-create-track-assets.sh 로 만듭니다."),
+			WorldDriveTrackAssets::TrackMaterial);
+		return;
+	}
+	// 치수는 충돌을 만드는 값과 같은 멤버에서 나온다 — 보이는 도로와 방호벽이 어긋날 수 없다.
+	const FVector Origin = GetActorLocation();
+	const FVector AxisX = GetActorForwardVector();
+	const FVector RampCenter = RampStart + FVector(RampLength + RampPlateauLength * 0.5f, 0.0f, 0.0f);
+	const FLinearColor Apron(float(RampCenter.X), float(RampCenter.Y), RampLength + RampPlateauLength * 0.5f + 2500.0f, RampWidth * 0.5f + 1700.0f);
+	auto MakeInstance = [&](float Mode)
+	{
+		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(TrackMaterial, this);
+		Mid->SetVectorParameterValue(TEXT("TrackOrigin"), FLinearColor(float(Origin.X), float(Origin.Y), float(Origin.Z), 0.0f));
+		Mid->SetVectorParameterValue(TEXT("TrackAxisX"), FLinearColor(float(AxisX.X), float(AxisX.Y), 0.0f, 0.0f));
+		Mid->SetVectorParameterValue(TEXT("TrackDims"), FLinearColor(StraightHalfLength, CurveRadius, TrackWidth, 0.0f));
+		// R = 젖은 정도(겉모습만. 마찰은 그대로다), G = 모드(1 이면 전부 아스팔트), B = 출발 위치 X
+		Mid->SetVectorParameterValue(TEXT("TrackOpt"), FLinearColor(0.15f, Mode, -StraightHalfLength * 0.6f, 0.0f));
+		Mid->SetVectorParameterValue(TEXT("TrackApron"), Apron);
+		return Mid;
+	};
+	GroundMaterialInstance = MakeInstance(0.0f);
+	RampMaterialInstance = MakeInstance(1.0f);
+	Ground->SetMaterial(0, GroundMaterialInstance);
+	RampPieces->SetMaterial(0, RampMaterialInstance);
+	// 점선은 노면 머티리얼이 그린다. 예전의 얇은 큐브 점선은 감춘다(충돌은 원래 없다).
+	CenterLine->SetVisibility(false);
+	UE_LOG(LogWorldDrive, Display, TEXT("트랙 노면: %s (직선 반길이 %.0f, 반경 %.0f, 폭 %.0f cm)"),
+		*TrackMaterial->GetPathName(), StraightHalfLength, CurveRadius, TrackWidth);
+}
+
+void ATestTrackActor::SpawnScenery()
+{
+	// 실제 지도에서는 트랙 전체를 숨긴다 — 장식도 만들지 않는다.
+	if (bHiddenForRealMap || Scenery || !GetWorld())
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.Owner = this;
+	Params.ObjectFlags |= RF_Transient;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Scenery = GetWorld()->SpawnActor<ATrackSceneryActor>(ATrackSceneryActor::StaticClass(), GetActorTransform(), Params);
+	if (!Scenery)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("트랙 주변 장식을 만들지 못했습니다. 트랙만 그립니다."));
+		return;
+	}
+	FTrackSceneryLayout Layout;
+	Layout.GroundHalfSize = GroundHalfSize;
+	Layout.StraightHalfLength = StraightHalfLength;
+	Layout.CurveRadius = CurveRadius;
+	Layout.TrackWidth = TrackWidth;
+	// 겉모습은 실제 충돌 큐브의 변환에서 만든다 (컴포넌트가 루트에 변환 없이 붙어 있어 컴포넌트 로컬 = 액터 로컬).
+	for (const UInstancedStaticMeshComponent* Barriers : { InnerBarriers.Get(), OuterBarriers.Get() })
+	{
+		for (int32 Index = 0; Index < Barriers->GetInstanceCount(); ++Index)
+		{
+			FTransform Piece;
+			if (Barriers->GetInstanceTransform(Index, Piece, /*bWorldSpace*/ false))
+			{
+				Layout.BarrierPieces.Add(Piece);
+			}
+		}
+	}
+	Scenery->Build(Layout);
+	// 방호벽 겉모습이 만들어졌으면 충돌용 큐브는 감춘다. 보이지 않을 뿐 충돌·마찰은 그대로다
+	// (시험: WorldDrive.Track.SceneryHasNoCollision, WorldDrive.Functional.TestTrack.BarrierScrape).
+	if (Scenery->HasBarrierSkin())
+	{
+		InnerBarriers->SetVisibility(false);
+		OuterBarriers->SetVisibility(false);
+	}
+}
+
+void ATestTrackActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 장식은 이 액터가 만든 것이다 — 트랙이 사라지면 함께 없앤다 (소유자 지정만으로는 보장되지 않는다).
+	if (Scenery)
+	{
+		Scenery->Destroy();
+		Scenery = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATestTrackActor::OnConstruction(const FTransform& Transform)
@@ -172,6 +276,12 @@ void ATestTrackActor::UseAsSafetyFloor(float FloorZ)
 
 void ATestTrackActor::UseAsInvisibleFlatGround()
 {
+	bHiddenForRealMap = true;
+	if (Scenery)
+	{
+		Scenery->Destroy();
+		Scenery = nullptr;
+	}
 	SetActorHiddenInGame(true);
 	for (UPrimitiveComponent* Comp : TArray<UPrimitiveComponent*>{ InnerBarriers, OuterBarriers, RampPieces, CenterLine })
 	{
