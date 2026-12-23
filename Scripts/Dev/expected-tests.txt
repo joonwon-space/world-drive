@@ -12,6 +12,7 @@ WorldDrive.Core.Input.NormalizeSteering
 WorldDrive.Core.Input.Normalized
 WorldDrive.Core.Input.SelectActiveSource
 WorldDrive.DriveLog.Format
+WorldDrive.Functional.Drill.DriveLogGuard
 WorldDrive.Functional.Drill.LapTrack
 WorldDrive.Functional.Drill.RecordMigration
 WorldDrive.Functional.Drill.StopLine

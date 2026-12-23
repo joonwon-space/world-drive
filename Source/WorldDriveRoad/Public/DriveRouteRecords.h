@@ -39,12 +39,12 @@ struct WORLDDRIVEROAD_API FDriveRouteRecordFileOps
 	TFunction<bool(const FString& To, const FString& From)> Move;
 	TFunction<bool(const FString& Text, const FString& Path)> Write;
 	/**
-	 * 프로세스 사이 단일 작성자 잠금 (재심 P1-B): 잠금 파일을 만들어 잡는다. 성공하면 잠금을 푸는 함수, 이미 다른 실행이 잡고 있으면
-	 * 빈 함수(기다리지 않는다). 비워 두면 잠그지 않는다. 기본값은 잠금 파일을 열어 둔 채 저장하는 방식이다.
+	 * 프로세스 사이 단일 작성자 잠금: 기록 파일 경로를 받아 잡는다. 성공하면 잠금을 푸는 함수, 다른 실행(또는 같은 실행의 다른 보유자)이
+	 * 잡고 있으면 빈 함수(기다리지 않는다). 비워 두면 잠그지 않는다. 기본값은 UE::FPlatformSystemWideMutex (이름 = MakeLockName).
 	 */
-	TFunction<TFunction<void()>(const FString& LockPath)> TryLock;
-	/** 이보다 오래된 잠금 파일은 죽은 실행이 남긴 것으로 보고 치운다 (초). 저장은 수 밀리초만 잠근다. */
-	static constexpr double StaleLockSeconds = 30.0;
+	TFunction<TFunction<void()>(const FString& RecordPath)> TryLock;
+	/** 기록 파일 경로 → 시스템 전체 뮤텍스 이름 (같은 파일을 쓰는 실행들이 같은 이름을 쓴다). */
+	static FString MakeLockName(const FString& RecordPath);
 	static FDriveRouteRecordFileOps Real();
 };
 

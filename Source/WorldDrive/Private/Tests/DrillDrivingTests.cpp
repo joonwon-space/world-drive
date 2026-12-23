@@ -47,6 +47,8 @@ namespace
 		FVector Local(double X, double Y) const { return TrackTransform.TransformPosition(FVector(X, Y, 0.0)); }
 	};
 
+	const TCHAR* DriveLogBusyError = TEXT("주행 기록기가 이미 켜져 있어 이 시험을 하지 않습니다 (아무것도 바꾸지 않음)");
+
 	/** 시험이 바꾼 것을 지금 되돌린다 (정리 단계와 조기 반환이 같이 쓴다). 두 번 불러도 된다. */
 	void RestoreNow(FDrillCtx& C)
 	{
@@ -79,6 +81,13 @@ namespace
 		C->Drive = Setup(Test);
 		if (!C->Drive)
 		{
+			return nullptr;
+		}
+		// 사람이 켜 둔 주행 기록기가 있으면 아무것도 바꾸지 않고(기록 저장소·루트·차 위치 모두 그대로) 그만둔다 (재심 2).
+		// 시험 주행이 남의 기록에 섞이거나 시험이 그 기록기를 끄지 않게. 바꾼 것이 없으므로 RestoreNow 도 부르지 않는다.
+		if (C->Drive->Controller.IsValid() && C->Drive->Controller->GetDriveLog().IsRecording())
+		{
+			Test.AddError(DriveLogBusyError);
 			return nullptr;
 		}
 		UWorld* World = C->Drive->Vehicle->GetWorld();
@@ -419,14 +428,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("연습 코스 과제가 아니면 시작하지 않음"), C->Gm->StartTestTrackDrill(TEXT("oceanave.north")));
 	// 주행 기록기 (CR-032-04): 정지선 결과는 STOPPED/OVERRAN/VOID 로 남고, 안의 루트의 CHECKPOINT·ARRIVED 는 남지 않는다.
 	C->LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
-	// 이미 기록 중이면(사람이 켜 둔 기록기) 차를 움직이기 전에 그만둔다 — 남의 기록에 섞이거나 그것을 끄지 않게.
-	if (C->Drive->Controller->GetDriveLog().IsRecording())
-	{
-		AddError(TEXT("주행 기록기가 이미 켜져 있어 이 시험을 하지 않습니다 (기존 기록기는 그대로 둠)"));
-		C->LogDir.Reset();
-		RestoreNow(*C);
-		return false;
-	}
+	// (이미 켜진 기록기는 SetupDrill 이 아무것도 바꾸기 전에 걸러 낸다.)
 	if (!TestTrue(TEXT("주행 기록 시작"), C->Drive->Controller->StartDriveLog(C->LogDir)))
 	{
 		RestoreNow(*C);
@@ -644,6 +646,54 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	AddCleanup(C);
+	return true;
+}
+
+/**
+ * 주행 기록기가 이미 켜져 있으면 (사람이 켜 둔 기록기) 과제 시험은 아무것도 바꾸지 않고 그만둔다 (재심 2):
+ * 기록기는 계속 켜져 있고, 차 위치·속도·지금 과제·기록 저장소가 그대로다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveDrillDriveLogGuardTest, "WorldDrive.Functional.Drill.DriveLogGuard",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveDrillDriveLogGuardTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FContext> D = Setup(*this);
+	UWorld* World = FindGameWorld();
+	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!D || !TestNotNull(TEXT("게임모드"), Gm))
+	{
+		return false;
+	}
+	AWorldDrivePlayerController* Pc = D->Controller.Get();
+	if (!TestFalse(TEXT("시작 전: 기록기 꺼짐 (자동화)"), Pc->GetDriveLog().IsRecording()))
+	{
+		return false;
+	}
+	// "사람이 켜 둔" 기록기와 한 바퀴 과제·옮겨 둔 차
+	const FString LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillGuardLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	TestTrue(TEXT("기록기 켜기"), Pc->StartDriveLog(LogDir));
+	TestTrue(TEXT("한 바퀴 과제로"), Gm->StartTestTrackDrill(TEXT("track.lap")));
+	TActorIterator<ATestTrackActor> Track(World);
+	const FTransform Start = Track->GetStartTransform();
+	PlaceVehicle(D->Vehicle.Get(), Start.GetLocation() + Start.GetRotation().GetForwardVector() * 4000.0, Start.Rotator());
+	const AWorldDriveGameMode::FRouteRecordsState RecordsBefore = Gm->CaptureRouteRecordsStateForTest();
+	const FVector LocBefore = D->Vehicle->GetActorLocation();
+	const FVector VelBefore = D->Vehicle->GetVelocity();
+
+	AddExpectedMessage(TEXT("주행 기록기가 이미 켜져 있어 이 시험을 하지 않습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	const TSharedPtr<FDrillCtx> C = SetupDrill(*this);
+	TestFalse(TEXT("과제 시험 준비는 그만둠"), C.IsValid());
+	TestTrue(TEXT("기록기는 그대로 켜져 있음"), Pc->GetDriveLog().IsRecording());
+	TestTrue(TEXT("차 위치 그대로"), D->Vehicle->GetActorLocation().Equals(LocBefore, 0.01));
+	TestTrue(TEXT("차 속도 그대로"), D->Vehicle->GetVelocity().Equals(VelBefore, 0.01));
+	TestEqual(TEXT("지금 과제 그대로"), Gm->GetCurrentDrill().Id, FString(TEXT("track.lap")));
+	TestEqual(TEXT("기록 저장 경로 그대로"), Gm->GetRouteRecordsPath(), RecordsBefore.Path);
+
+	Pc->StopDriveLog();
+	IFileManager::Get().DeleteDirectory(*LogDir, false, true);
+	Gm->StartDriveRouteOnTestTrack();
+	PlaceVehicle(D->Vehicle.Get(), Start.GetLocation(), Start.Rotator());
 	return true;
 }
 
