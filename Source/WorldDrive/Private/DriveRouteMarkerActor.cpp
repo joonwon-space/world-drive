@@ -47,6 +47,13 @@ ADriveRouteMarkerActor::ADriveRouteMarkerActor()
 	};
 	LeftPost = MakePost(TEXT("LeftPost"));
 	RightPost = MakePost(TEXT("RightPost"));
+	// 기둥은 땅에 그림자를 드리운다 (떠 있는 막대처럼 보이지 않게). 받침·표시등은 겉모습만 더한다.
+	LeftPost->SetCastShadow(true);
+	RightPost->SetCastShadow(true);
+	Bases.Add(MakePost(TEXT("LeftBase")));
+	Bases.Add(MakePost(TEXT("RightBase")));
+	Beacons.Add(MakePost(TEXT("LeftBeacon")));
+	Beacons.Add(MakePost(TEXT("RightBeacon")));
 }
 
 void ADriveRouteMarkerActor::ShowAt(const FVector& Point, const FVector& Direction, float HalfWidthCm, bool bFinish)
@@ -56,16 +63,35 @@ void ADriveRouteMarkerActor::ShowAt(const FVector& Point, const FVector& Directi
 		PostMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
 		if (bGlowingMaterial)
 		{
-			PostMaterial->SetScalarParameterValue(TEXT("Emissive"), 1.5f);
-			PostMaterial->SetScalarParameterValue(TEXT("Roughness"), 0.4f);
+			// 기둥은 칠한 금속처럼: 그늘에서도 색이 읽힐 만큼만 스스로 빛난다. 멀리서 읽히는 것은 표시등이 맡는다.
+			PostMaterial->SetScalarParameterValue(TEXT("Emissive"), 0.35f);
+			PostMaterial->SetScalarParameterValue(TEXT("Roughness"), 0.35f);
+			BeaconMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+			BeaconMaterial->SetScalarParameterValue(TEXT("Emissive"), 4.5f);
+			BeaconMaterial->SetScalarParameterValue(TEXT("Roughness"), 0.3f);
+			BaseMaterialInstance = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+			BaseMaterialInstance->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.03f, 0.032f, 0.036f));
+			BaseMaterialInstance->SetScalarParameterValue(TEXT("Roughness"), 0.7f);
 		}
 		LeftPost->SetMaterial(0, PostMaterial);
 		RightPost->SetMaterial(0, PostMaterial);
+		for (UStaticMeshComponent* Beacon : Beacons)
+		{
+			Beacon->SetMaterial(0, BeaconMaterial ? BeaconMaterial.Get() : PostMaterial.Get());
+		}
+		for (UStaticMeshComponent* Base : Bases)
+		{
+			Base->SetMaterial(0, BaseMaterialInstance ? BaseMaterialInstance.Get() : PostMaterial.Get());
+		}
 	}
 	MarkerColor = bFinish ? FinishColor() : CheckpointColor();
 	if (PostMaterial)
 	{
 		PostMaterial->SetVectorParameterValue(TEXT("Color"), MarkerColor);
+	}
+	if (BeaconMaterial)
+	{
+		BeaconMaterial->SetVectorParameterValue(TEXT("Color"), MarkerColor);
 	}
 	const FVector Right = RoadLane::RightOf(Direction.GetSafeNormal2D());
 	const FVector Scale(PostDiameterCm / 100.0f, PostDiameterCm / 100.0f, PostHeightCm / 100.0f);
@@ -75,12 +101,25 @@ void ADriveRouteMarkerActor::ShowAt(const FVector& Point, const FVector& Directi
 	RightPost->SetWorldTransform(FTransform(FRotator::ZeroRotator, Point + Right * HalfWidthCm + Up, Scale));
 	LeftPost->SetVisibility(true);
 	RightPost->SetVisibility(true);
+	// 받침은 기둥 밑동을 감싸고, 표시등은 기둥 꼭대기 바로 아래를 감싼다 (기둥의 높이 범위 안 — 표식의 높이는 그대로다).
+	const FVector BaseScale(BaseDiameterCm / 100.0f, BaseDiameterCm / 100.0f, BaseHeightCm / 100.0f);
+	const FVector BeaconScale(BeaconDiameterCm / 100.0f, BeaconDiameterCm / 100.0f, BeaconHeightCm / 100.0f);
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		const FVector Foot = Point + Right * (Index == 0 ? -HalfWidthCm : HalfWidthCm);
+		Bases[Index]->SetWorldTransform(FTransform(FRotator::ZeroRotator, Foot + FVector(0.0, 0.0, BaseHeightCm * 0.5), BaseScale));
+		Beacons[Index]->SetWorldTransform(FTransform(FRotator::ZeroRotator, Foot + FVector(0.0, 0.0, PostHeightCm - BeaconHeightCm * 0.5 - 6.0), BeaconScale));
+		Bases[Index]->SetVisibility(true);
+		Beacons[Index]->SetVisibility(true);
+	}
 }
 
 void ADriveRouteMarkerActor::HideMarkers()
 {
 	LeftPost->SetVisibility(false);
 	RightPost->SetVisibility(false);
+	for (UStaticMeshComponent* Part : Bases) { Part->SetVisibility(false); }
+	for (UStaticMeshComponent* Part : Beacons) { Part->SetVisibility(false); }
 }
 
 bool ADriveRouteMarkerActor::AreMarkersVisible() const

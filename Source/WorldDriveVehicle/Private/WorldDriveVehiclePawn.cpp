@@ -10,6 +10,12 @@
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/DecalComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
+#include "Misc/Parse.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -31,6 +37,46 @@ namespace
 	const float DirectionChangeMaxSpeedCmS = 100000.0f / 3600.0f;
 	/** 스키드 소리가 최대가 되는 미끄러짐 크기 (Chaos SlipMagnitude: 바퀴 속도와 지면 속도의 차. 단위 cm/s 로 추정 — 귀로 조정 필요) */
 	const float SkidFullSlipMagnitude = 1000.0f;
+	// 차 밑 접지 그림자 데칼의 머티리얼 (WD-036). Scripts/mac-create-track-assets.sh 가 만들고 저장소에 커밋돼 있다.
+	const TCHAR* ContactShadowMaterialPath = TEXT("/Game/Track/Materials/M_WD_ContactShadow.M_WD_ContactShadow");
+
+	// 겉모습 손질 값 (WD-036). 화면 검수: "도장이 채도 높은 단색 플라스틱, 유리는 순검정".
+	// 도장: 템플릿 값은 Paint Tint (1.0, 0.095, 0.0)·MetalPaintMetallic 0. 색을 조금 깊게 하고 금속성을 섞어
+	// 하늘·노면이 비치는 면과 그늘 면의 차이가 생기게 한다.
+	const FLinearColor PolishPaintTint(0.78f, 0.070f, 0.004f, 1.0f);
+	const float PolishPaintMetallic = 0.45f;
+	// 유리: 템플릿 값은 Opacity 0.03 — 실내 모델이 없어 뒤의 어둠이 그대로 비쳐 검은 구멍으로 보였다.
+	// 불투명도를 올려 짙게 선팅한 유리가 하늘을 비추게 한다.
+	const FLinearColor PolishGlassColor(0.055f, 0.075f, 0.095f, 1.0f);
+	const float PolishGlassOpacity = 0.74f;
+	const float PolishGlassRoughness = 0.04f;
+	// 후미등: 해 질 녘이라 평소에도 약하게 켜 두고(미등), 제동하면 밝아진다. 값은 소품 머티리얼(M_WD_Prop)의 Emissive 배율.
+	const TCHAR* TailLightMaterialPath = TEXT("/Game/Track/Materials/M_WD_Prop.M_WD_Prop");
+	const FLinearColor TailLightColor(1.0f, 0.012f, 0.006f, 1.0f);
+	const float TailLightIdlePower = 2.2f;
+	const float TailLightBrakePower = 40.0f;
+	// 막대의 자리 (차량 좌표 cm: X 앞, Y 오른쪽, Z 위)와 크기. 뒤 램프 덮개 위치를 스크린샷으로 맞췄다.
+	const FVector TailLightLocation(-208.0f, 61.0f, 58.0f);
+	const FVector TailLightSizeCm(2.5f, 28.0f, 2.5f);
+	/** 제동 입력이 이보다 크면 제동등을 켠다. */
+	const float BrakeLightInputThreshold = 0.05f;
+
+	bool HasScalarParameter(const UMaterialInterface* Material, const FName& Name)
+	{
+		TArray<FMaterialParameterInfo> Infos;
+		TArray<FGuid> Ids;
+		Material->GetAllScalarParameterInfo(Infos, Ids);
+		return Infos.ContainsByPredicate([&Name](const FMaterialParameterInfo& Info) { return Info.Name == Name; });
+	}
+
+	bool HasVectorParameter(const UMaterialInterface* Material, const FName& Name)
+	{
+		TArray<FMaterialParameterInfo> Infos;
+		TArray<FGuid> Ids;
+		Material->GetAllVectorParameterInfo(Infos, Ids);
+		return Infos.ContainsByPredicate([&Name](const FMaterialParameterInfo& Info) { return Info.Name == Name; });
+	}
+
 	const FName WheelBoneNames[4] = { TEXT("Phys_Wheel_FL"), TEXT("Phys_Wheel_FR"), TEXT("Phys_Wheel_BL"), TEXT("Phys_Wheel_BR") };
 }
 
@@ -115,6 +161,42 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	VehicleAudio = CreateDefaultSubobject<UWorldDriveVehicleAudioComponent>(TEXT("VehicleAudio"));
 	VehicleAudio->SetupAttachment(MeshComp);
 
+	// 차 밑 접지 그림자 (WD-036): 아래로 비추는 데칼 한 장. 차체 밑 약 50 cm 안의 바닥만 어둡게 한다(뜨면 사라진다).
+	// 머티리얼은 BeginPlay 에서 넣는다. 에셋이 없으면 보이지 않게 둔다. 충돌·물리와 무관하다.
+	ContactShadow = CreateDefaultSubobject<UDecalComponent>(TEXT("ContactShadow"));
+	ContactShadow->SetupAttachment(MeshComp);
+	ContactShadow->SetRelativeLocation(FVector(12.0f, 0.0f, 20.0f));
+	ContactShadow->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
+	ContactShadow->DecalSize = FVector(70.0f, 138.0f, 275.0f);
+	ContactShadow->SetVisibility(false);
+	// 에셋을 다시 만드는 실행(Scripts/mac-create-track-assets.sh, -WDRebuildTrackAssets)에서는 잡지 않는다: 클래스 기본 객체가
+	// 머티리얼을 붙들고 있으면 에디터 Python 이 그 그래프를 비우다가 단언(!IsRooted)으로 죽고 멈춘다 (TrackAssets.h 와 같은 규칙).
+	const bool bHoldTrackAssets = !FParse::Param(FCommandLine::Get(), TEXT("WDRebuildTrackAssets"));
+	if (bHoldTrackAssets && FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(ContactShadowMaterialPath))))
+	{
+		static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> ShadowFinder(ContactShadowMaterialPath);
+		ContactShadowMaterial = ShadowFinder.Get();
+	}
+
+	// 후미등 막대 둘 (WD-036). 머티리얼은 BeginPlay 에서 넣고, 그때까지는 숨겨 둔다.
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> CubeFinder(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (bHoldTrackAssets && FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(TailLightMaterialPath))))
+	{
+		static ConstructorHelpers::FObjectFinderOptional<UMaterialInterface> TailFinder(TailLightMaterialPath);
+		TailLightBaseMaterial = TailFinder.Get();
+	}
+	const TCHAR* TailLightNames[2] = { TEXT("TailLightLeft"), TEXT("TailLightRight") };
+	for (int32 i = 0; i < 2; ++i)
+	{
+		UStaticMeshComponent* Light = MakeVisual(TailLightNames[i], CubeFinder.Get(), NAME_None);
+		Light->SetRelativeLocation(FVector(TailLightLocation.X, i == 0 ? -TailLightLocation.Y : TailLightLocation.Y, TailLightLocation.Z));
+		Light->SetRelativeScale3D(TailLightSizeCm / 100.0f);
+		Light->SetCastShadow(false);
+		Light->SetGenerateOverlapEvents(false);
+		Light->SetVisibility(false);
+		TailLights.Add(Light);
+	}
+
 	// 차량 값은 UWorldDriveVehicleTuning 에서 온다 (코드 기본값 + Config/DefaultGame.ini 덮어쓰기, 검증 뒤).
 	// 물리 상태가 만들어지기 전에 정해져야 하므로 생성자에서 넣는다. 실행 중에는 바뀌지 않는다.
 	const FWorldDriveVehicleTuningValues& Tuning = UWorldDriveVehicleTuning::Get();
@@ -198,6 +280,147 @@ void AWorldDriveVehiclePawn::BeginPlay()
 	// 소리: 오디오 장치가 없으면(-nosound) Start 는 아무것도 하지 않는다.
 	UpdateVehicleAudio();
 	VehicleAudio->Start();
+
+	ApplyVisualPolish();
+}
+
+void AWorldDriveVehiclePawn::ApplyVisualPolish()
+{
+	static const FName PaintTintName(TEXT("Paint Tint"));
+	static const FName PaintMetallicName(TEXT("MetalPaintMetallic"));
+	static const FName GlassColorName(TEXT("BaseColor"));
+	static const FName GlassOpacityName(TEXT("Opacity"));
+	static const FName GlassRoughnessName(TEXT("Roughness"));
+	PolishedMaterialCount = 0;
+
+	// 차체: 슬롯마다 템플릿 머티리얼의 파라미터를 확인하고 있는 것만 바꾼다 (없는 이름은 조용히 무시되므로 먼저 확인한다).
+	if (BodyMesh && BodyMesh->GetStaticMesh())
+	{
+		for (int32 Slot = 0; Slot < BodyMesh->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Base = BodyMesh->GetMaterial(Slot);
+			if (!Base)
+			{
+				continue;
+			}
+			// 도장 슬롯: 금속 도장이 아닌(MetalPaintMetallic 0) 쪽이 차체 색이다. 섀시(탄소·금속 부품, 값 1)는 그대로 둔다.
+			float Metallic = 1.0f;
+			const bool bPaint = HasVectorParameter(Base, PaintTintName) && HasScalarParameter(Base, PaintMetallicName)
+				&& Base->GetScalarParameterValue(FHashedMaterialParameterInfo(PaintMetallicName), Metallic) && Metallic < 0.5f;
+			if (!bPaint)
+			{
+				continue;
+			}
+			if (UMaterialInstanceDynamic* Mid = BodyMesh->CreateDynamicMaterialInstance(Slot, Base))
+			{
+				Mid->SetVectorParameterValue(PaintTintName, PolishPaintTint);
+				Mid->SetScalarParameterValue(PaintMetallicName, PolishPaintMetallic);
+				++PolishedMaterialCount;
+			}
+		}
+		BodyMesh->SetReceivesDecals(false);
+	}
+	if (GlassMesh && GlassMesh->GetStaticMesh())
+	{
+		for (int32 Slot = 0; Slot < GlassMesh->GetNumMaterials(); ++Slot)
+		{
+			UMaterialInterface* Base = GlassMesh->GetMaterial(Slot);
+			if (!Base || !HasScalarParameter(Base, GlassOpacityName) || !HasVectorParameter(Base, GlassColorName))
+			{
+				continue;
+			}
+			if (UMaterialInstanceDynamic* Mid = GlassMesh->CreateDynamicMaterialInstance(Slot, Base))
+			{
+				Mid->SetVectorParameterValue(GlassColorName, PolishGlassColor);
+				Mid->SetScalarParameterValue(GlassOpacityName, PolishGlassOpacity);
+				Mid->SetScalarParameterValue(GlassRoughnessName, PolishGlassRoughness);
+				++PolishedMaterialCount;
+			}
+		}
+		GlassMesh->SetReceivesDecals(false);
+	}
+	for (UStaticMeshComponent* Wheel : WheelMeshes)
+	{
+		if (Wheel)
+		{
+			Wheel->SetReceivesDecals(false);
+		}
+	}
+	GetMesh()->SetReceivesDecals(false);
+
+	if (ContactShadow)
+	{
+		if (ContactShadowMaterial)
+		{
+			ContactShadow->SetDecalMaterial(ContactShadowMaterial);
+			ContactShadow->SetFadeScreenSize(0.0f);
+			ContactShadow->SetVisibility(true);
+		}
+		else
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("차량 겉모습: 접지 그림자 머티리얼이 없습니다 (%s). 데칼 없이 갑니다."), ContactShadowMaterialPath);
+		}
+	}
+	// 후미등: 소품 머티리얼이 있을 때만 보인다 (없으면 회색 상자가 보이지 않게 숨긴 채 둔다).
+	if (TailLightBaseMaterial)
+	{
+		static const FName ColorName(TEXT("Color"));
+		static const FName EmissiveName(TEXT("Emissive"));
+		static const FName RoughnessName(TEXT("Roughness"));
+		TailLightMaterial = UMaterialInstanceDynamic::Create(TailLightBaseMaterial, this);
+		TailLightMaterial->SetVectorParameterValue(ColorName, TailLightColor);
+		TailLightMaterial->SetScalarParameterValue(RoughnessName, 0.25f);
+		TailLightMaterial->SetScalarParameterValue(EmissiveName, TailLightIdlePower);
+		for (UStaticMeshComponent* Light : TailLights)
+		{
+			if (Light && Light->GetStaticMesh())
+			{
+				Light->SetMaterial(0, TailLightMaterial);
+				Light->SetReceivesDecals(false);
+				Light->SetVisibility(true);
+			}
+		}
+	}
+	static bool bPolishLogged = false;
+	if (!bPolishLogged)
+	{
+		bPolishLogged = true;
+		UE_LOG(LogWorldDrive, Display, TEXT("차량 겉모습: 도장·유리 슬롯 %d개 손질, 후미등 %s, 접지 그림자 %s"),
+			PolishedMaterialCount, TailLightMaterial ? TEXT("있음") : TEXT("없음(소품 머티리얼 없음)"), ContactShadowMaterial ? TEXT("있음") : TEXT("없음"));
+	}
+}
+
+float AWorldDriveVehiclePawn::StepBrakeLightLevel(float Level, float BrakeInput, float DeltaSeconds)
+{
+	// 켜질 때는 바로, 꺼질 때는 조금 천천히.
+	const float Target = BrakeInput > BrakeLightInputThreshold ? 1.0f : 0.0f;
+	return FMath::FInterpTo(FMath::Clamp(Level, 0.0f, 1.0f), Target, FMath::Max(DeltaSeconds, 0.0f), Target > Level ? 30.0f : 10.0f);
+}
+
+float AWorldDriveVehiclePawn::GetTailLightEmissive() const
+{
+	float Value = -1.0f;
+	if (TailLightMaterial)
+	{
+		TailLightMaterial->GetScalarParameterValue(FHashedMaterialParameterInfo(FName(TEXT("Emissive"))), Value);
+	}
+	return Value;
+}
+
+void AWorldDriveVehiclePawn::UpdateBrakeLights(float DeltaSeconds)
+{
+	// 제동 입력을 읽기만 한다 (물리에 쓰이는 값은 건드리지 않는다).
+	const float NewLevel = StepBrakeLightLevel(BrakeLightLevel, LastAppliedInput.Brake, DeltaSeconds);
+	if (FMath::IsNearlyEqual(NewLevel, BrakeLightLevel, 1.0e-4f))
+	{
+		return;
+	}
+	BrakeLightLevel = NewLevel;
+	if (TailLightMaterial)
+	{
+		static const FName EmissiveName(TEXT("Emissive"));
+		TailLightMaterial->SetScalarParameterValue(EmissiveName, FMath::Lerp(TailLightIdlePower, TailLightBrakePower, BrakeLightLevel));
+	}
 }
 
 void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
@@ -210,6 +433,7 @@ void AWorldDriveVehiclePawn::Tick(float DeltaSeconds)
 
 	UpdateAutoShift(DeltaSeconds);
 	UpdateVehicleAudio();
+	UpdateBrakeLights(DeltaSeconds);
 
 	// 추적 카메라 요(yaw)를 천천히 정면으로
 	FRotator ArmRot = ChaseSpringArm->GetRelativeRotation();

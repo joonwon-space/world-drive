@@ -144,6 +144,9 @@ void ATestTrackActor::SpawnScenery()
 	Layout.StraightHalfLength = StraightHalfLength;
 	Layout.CurveRadius = CurveRadius;
 	Layout.TrackWidth = TrackWidth;
+	// 경사로 주변(노면 머티리얼의 아스팔트 에이프런과 같은 사각형)은 비워 둔다.
+	Layout.KeepClearCenter = FVector2D(RampStart.X + RampLength + RampPlateauLength * 0.5f, RampStart.Y);
+	Layout.KeepClearHalfSize = FVector2D(RampLength + RampPlateauLength * 0.5f + 2500.0f, RampWidth * 0.5f + 1700.0f);
 	// 겉모습은 실제 충돌 큐브의 변환에서 만든다 (컴포넌트가 루트에 변환 없이 붙어 있어 컴포넌트 로컬 = 액터 로컬).
 	for (const UInstancedStaticMeshComponent* Barriers : { InnerBarriers.Get(), OuterBarriers.Get() })
 	{

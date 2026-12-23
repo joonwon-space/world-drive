@@ -18,6 +18,12 @@ namespace WorldDriveTrackAssets
 	inline const TCHAR* const TerrainMaterial = TEXT("/Game/Track/Materials/M_WD_Terrain.M_WD_Terrain");
 	inline const TCHAR* const RidgeMaterial = TEXT("/Game/Track/Materials/M_WD_Ridge.M_WD_Ridge");
 	inline const TCHAR* const SeaMaterial = TEXT("/Game/Track/Materials/M_WD_Sea.M_WD_Sea");
+	inline const TCHAR* const SignMaterial = TEXT("/Game/Track/Materials/M_WD_Sign.M_WD_Sign");
+	/**
+	 * 나무 (WD-036): 엔진 템플릿(ArchVis)의 Epic 에셋이다. 저장소에 없고 Scripts/import-engine-vehicle.* 가 각 PC 에서
+	 * 엔진 폴더에서 복사한다. 없으면 나무 없이 돈다 — 다른 장식과 시험에는 영향이 없다.
+	 */
+	inline const TCHAR* const TreeMesh = TEXT("/Game/ArchVis/SampleScene/Tree/HillTree_02.HillTree_02");
 
 	/**
 	 * 생성자 전용. 패키지가 없으면 nullptr 를 돌려준다 (엔진의 "Failed to find" 오류를 내지 않는다).
