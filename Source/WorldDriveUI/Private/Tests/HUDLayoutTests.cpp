@@ -12,6 +12,7 @@
 #include "Rendering/SlateRenderer.h"
 #include "Blueprint/WidgetTree.h"
 #include "WorldDriveCore.h"
+#include "Components/TextBlock.h"
 
 /**
  * HUD 배치 시험 (WD-043, KI-48): 출처 표시·맵 표시·루트 판·시스템 안내·조작 키캡·계기 묶음이 서로 겹치지 않는지.
@@ -199,6 +200,20 @@ namespace WorldDriveHUDLayoutTest
 			const UWidget* AttrWidget = Hud->GetPartWidget(EWorldDriveHUDPart::Attribution);
 			Test.TestTrue(*FString::Printf(TEXT("%s: 출처 표시가 줄지 않음 (폭 %.0f, 원하는 폭 %.0f)"), *Where, Attr->Rect.GetSize().X, AttrWidget->GetDesiredSize().X),
 				Attr->Rect.GetSize().X >= AttrWidget->GetDesiredSize().X - 0.5);
+			// WD-051: 출처 묶음은 바탕 판이고, 그 안의 글자도 줄지 않는다(판이 글자를 덮지 않고 뒤에 깔린다 — 글자가 판의 자식).
+			int32 AttrTexts = 0;
+			UWidgetTree::ForWidgetAndChildren(const_cast<UWidget*>(AttrWidget), [&](UWidget* Child)
+			{
+				const TSharedPtr<SWidget> ChildSlate = Child && Child != AttrWidget ? Child->GetCachedWidget() : nullptr;
+				const FSlateRect* ChildRect = ChildSlate ? Arranged.Find(ChildSlate.Get()) : nullptr;
+				if (ChildRect && ChildRect->GetArea() > 0.0f && Child->IsA<UTextBlock>())
+				{
+					++AttrTexts;
+					Test.TestTrue(*FString::Printf(TEXT("%s: 출처 글자가 줄지 않음 (폭 %.0f, 원하는 폭 %.0f)"), *Where, ChildRect->GetSize().X, Child->GetDesiredSize().X),
+						ChildRect->GetSize().X >= Child->GetDesiredSize().X - 0.5);
+				}
+			});
+			Test.TestEqual(*FString::Printf(TEXT("%s: 출처 판 안의 글자 한 줄"), *Where), AttrTexts, 1);
 			// 닿지도 않는다: 다른 묶음과 최소 간격.
 			const FSlateRect Grown(Attr->Rect.Left - AttributionMinGap, Attr->Rect.Top - AttributionMinGap, Attr->Rect.Right + AttributionMinGap, Attr->Rect.Bottom + AttributionMinGap);
 			for (const FNamedRect& Other : Rects)
@@ -292,7 +307,8 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 			FWorldDriveHUDLayoutInput In;
 			In.ViewSize = FVector2D(S.Width, S.Height) / Scale;
 			In.MapLabelSize = FVector2D(350.0, 38.0);
-			In.AttributionSize = FVector2D(505.0 * AttrScale, 20.0);
+			// 출처 묶음 = 글자 + 바탕 판의 안쪽 여백 (WD-051).
+			In.AttributionSize = FVector2D(505.0 * AttrScale + 2.0 * W::AttributionPadX, 20.0 + 2.0 * W::AttributionPadY);
 			In.GaugeSize = FVector2D(344.0, 195.0);
 			In.bMapCredits = true;
 			const FWorldDriveHUDLayout L = W::ComputeLayout(In);
@@ -525,6 +541,44 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("실제 위젯 배치 검사 %d 건"), Checked));
 	UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] 실제 위젯 배치 검사 %d 건 (장면 %d, 화면 크기 %d)"), Checked,
 		static_cast<int32>(UE_ARRAY_COUNT(Scenarios)), static_cast<int32>(UE_ARRAY_COUNT(Screens)));
+	return true;
+}
+
+/**
+ * 출처 표시의 가독성 (WD-051, KI-49): 실제로 쓰는 바탕 판 색·불투명도와 글자 색으로, 밝은 배경(흰색)·어두운 배경(검정)·
+ * 하늘색·밝은 콘크리트 위에서 WCAG 대비비 4.5:1 이상인지. UI 합성이 감마 공간이든 선형 공간이든 둘 다 본다. 월드 없이.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveHUDAttributionContrastTest, "WorldDrive.UI.HUD.AttributionContrast",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveHUDAttributionContrastTest::RunTest(const FString& Parameters)
+{
+	struct FBackdrop
+	{
+		const TCHAR* Name;
+		FLinearColor Color;
+	};
+	const FBackdrop Backdrops[] = {
+		{ TEXT("흰색(밝은 건물 가정)"), FLinearColor::White },
+		{ TEXT("검정(어두운 그늘 가정)"), FLinearColor::Black },
+		{ TEXT("하늘색"), FLinearColor(FColor(0x8C, 0xB4, 0xE6)) },
+		{ TEXT("밝은 콘크리트"), FLinearColor(FColor(0xD8, 0xD4, 0xCC)) },
+	};
+	constexpr float MinContrast = 4.5f;
+	for (const FBackdrop& B : Backdrops)
+	{
+		for (const bool bSrgb : { true, false })
+		{
+			const float Ratio = UWorldDriveHUDWidget::AttributionContrast(B.Color, bSrgb);
+			TestTrue(*FString::Printf(TEXT("%s · %s 합성: 대비 %.2f:1 ≥ %.1f:1"), B.Name, bSrgb ? TEXT("감마") : TEXT("선형"), Ratio, MinContrast),
+				FMath::IsFinite(Ratio) && Ratio >= MinContrast);
+			AddInfo(FString::Printf(TEXT("출처 대비 %s · %s 합성 = %.2f:1"), B.Name, bSrgb ? TEXT("감마") : TEXT("선형"), Ratio));
+		}
+	}
+	// 글자 자체를 흐리게 하거나 어둡게 해서 대비를 맞춘 것이 아님을 본다 (데이터 규칙: 출처를 흐리게 하지 않는다).
+	const FLinearColor Text = UWorldDriveHUDWidget::AttributionTextColor();
+	TestTrue(TEXT("출처 글자는 불투명 (흐리게 하지 않는다)"), Text.A >= 0.999f);
+	TestTrue(TEXT("출처 글자는 밝은 색 (본문 흰색)"), Text.R > 0.8f && Text.G > 0.8f && Text.B > 0.8f);
 	return true;
 }
 
