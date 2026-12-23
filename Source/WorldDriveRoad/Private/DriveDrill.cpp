@@ -261,20 +261,21 @@ FDrillHudView DriveDrillText::MakeView(const FDriveDrill& Drill, const FDriveRou
 		break;
 	case EStopLineState::Stopped:
 		V.bResult = true;
-		V.ResultTitle = TEXT("정지");
+		// WD-041: 제목이 성공으로 읽히게, 큰 값이 무엇의 거리인지 라벨에서 바로 읽히게.
+		V.ResultTitle = TEXT("정지 성공");
 		V.ResultSubtitle = Drill.DisplayName;
-		V.ResultValueLabel = TEXT("정지선 앞");
+		V.ResultValueLabel = TEXT("선까지 남은 거리");
 		V.ResultValue = FormatStopDistance(Judge.GetResultCm());
 		V.RecordLine = RecordLine;
-		V.ResultStats = TEXT("차 앞끝에서 정지선까지 · 가까울수록 좋은 기록");
+		V.ResultStats = TEXT("차 앞끝 기준 · 가까울수록 좋은 기록");
 		break;
 	case EStopLineState::Overran:
 		V.bResult = true;
-		V.ResultTitle = TEXT("실패");
+		V.ResultTitle = TEXT("실패 · 선을 넘음");
 		V.ResultSubtitle = Drill.DisplayName;
-		V.ResultValueLabel = TEXT("선 초과");
+		V.ResultValueLabel = TEXT("초과");
 		V.ResultValue = FormatStopDistance(Judge.GetResultCm());
-		V.ResultStats = TEXT("선을 넘었습니다 — 기록하지 않습니다");
+		V.ResultStats = TEXT("차 앞끝이 선을 넘은 거리 · 기록하지 않습니다");
 		break;
 	case EStopLineState::Voided:
 		V.bResult = true;

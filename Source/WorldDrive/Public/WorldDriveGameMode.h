@@ -30,6 +30,7 @@ struct FWorldDriveFallbackOptions
 class ARoadSurfaceActor;
 class AWorldDriveVehiclePawn;
 class ADriveRouteMarkerActor;
+class AStopLineMarkerActor;
 
 /**
  * 기본 GameMode: 차량 Pawn + WorldDrive PlayerController.
@@ -119,6 +120,8 @@ public:
 	FDriveRouteConfig& GetDriveRouteConfig() { return DriveRoute.Config; }
 	/** 다음 체크포인트 표식. 루트가 한 번도 없었으면 nullptr. */
 	ADriveRouteMarkerActor* GetDriveRouteMarkers() const { return RouteMarkers; }
+	/** 정지선 과제의 정지선 표식 (WD-041). 정지선 과제를 한 번도 열지 않았으면 nullptr. */
+	AStopLineMarkerActor* GetStopLineMarkers() const { return StopLineMarkers; }
 	const FTransform& GetDriveRouteStartTransform() const { return RouteStartTransform; }
 	/** 보이는 테스트 트랙이 있으면 기본 과제(직선 달리기: 아래쪽 직선)의 루트를 만든다. 차는 옮기지 않는다. */
 	bool StartDriveRouteOnTestTrack();
@@ -223,6 +226,8 @@ private:
 	void ReopenOffline(const FString& Reason, const FString& Options);
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
 	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle);
+	/** 정지선 과제: 판정선 위치에 정지선 표식을 세운다 (이미 서 있으면 그대로). WD-041. */
+	void ShowStopLineMarkers();
 	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform, const FDriveDrill& Drill);
 	/** 지금 과제가 속한 목록 (없으면 nullptr). */
 	const TArray<FDriveDrill>* GetCurrentDrillList() const;
@@ -268,4 +273,5 @@ private:
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
 	UPROPERTY() TObjectPtr<ADriveRouteMarkerActor> RouteMarkers;
+	UPROPERTY() TObjectPtr<AStopLineMarkerActor> StopLineMarkers;
 };
