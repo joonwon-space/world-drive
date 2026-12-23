@@ -69,6 +69,7 @@ WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
 WorldDrive.Track.BarrierSkinMatchesCollision
 WorldDrive.Track.MaterialAssets
+WorldDrive.Track.SceneryDetails
 WorldDrive.Track.SceneryHasNoCollision
 WorldDrive.Track.SurfacePhysicalMaterials
 WorldDrive.UI.HUD.Arrival
@@ -82,12 +83,14 @@ WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth
+WorldDrive.Vehicle.BrakeLightLevel
 WorldDrive.Vehicle.ShiftScheduler
 WorldDrive.Vehicle.Tuning.Applied
 WorldDrive.Vehicle.Tuning.ChaosTorqueGraph
 WorldDrive.Vehicle.Tuning.ConfigFile
 WorldDrive.Vehicle.Tuning.Defaults
 WorldDrive.Vehicle.Tuning.Validation
+WorldDrive.Vehicle.VisualPolish
 WorldDrive.World.Cesium.ConnectWatchdog
 WorldDrive.World.Cesium.ConnectWatchdogTicks
 WorldDrive.World.Cesium.GeoreferenceOrigin

@@ -10,6 +10,9 @@ class UCameraComponent;
 class USpringArmComponent;
 class UChaosWheeledVehicleMovementComponent;
 class UStaticMeshComponent;
+class UDecalComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
 class UWorldDriveVehicleAudioComponent;
 
 UENUM(BlueprintType)
@@ -100,6 +103,22 @@ public:
 	/** 보이는 바퀴 메시 넷 (FL, FR, BL, BR). 시험이 바퀴가 서 있는 방향을 확인하는 데 쓴다. */
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetWheelVisuals() const { return WheelMeshes; }
 
+	/**
+	 * 후미등 밝기 (0 = 평소, 1 = 제동 중). 겉모습 전용 — 제동 입력을 읽기만 한다 (WD-036).
+	 */
+	float GetBrakeLightLevel() const { return BrakeLightLevel; }
+	/** 후미등 밝기의 한 걸음: 제동 입력이 문턱(0.05)을 넘으면 1 로 빠르게, 아니면 0 으로 조금 천천히 간다. 시험용으로 공개. */
+	static float StepBrakeLightLevel(float Level, float BrakeInput, float DeltaSeconds);
+	/** 후미등 막대 둘 (왼쪽, 오른쪽). 소품 머티리얼이 없으면 숨겨져 있다. */
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetTailLights() const { return TailLights; }
+	/** 후미등 머티리얼의 지금 발광 배율 (머티리얼이 없으면 음수). */
+	float GetTailLightEmissive() const;
+	UDecalComponent* GetContactShadow() const { return ContactShadow; }
+	UStaticMeshComponent* GetBodyVisual() const { return BodyMesh; }
+	UStaticMeshComponent* GetGlassVisual() const { return GlassMesh; }
+	/** 겉모습 손질(도장·유리 파라미터)을 실제로 넣은 머티리얼 슬롯 수. 템플릿 머티리얼에 그 파라미터가 없으면 0. */
+	int32 GetPolishedMaterialCount() const { return PolishedMaterialCount; }
+
 	/** 차량 소리(절차 합성). 오디오 장치가 없으면 소리 없이 파라미터만 갱신한다. */
 	UWorldDriveVehicleAudioComponent* GetVehicleAudio() const { return VehicleAudio; }
 
@@ -137,6 +156,34 @@ private:
 	TObjectPtr<UChaosWheeledVehicleMovementComponent> ChaosMovement;
 
 	EWorldDriveCameraMode CameraMode = EWorldDriveCameraMode::Chase;
+
+	/**
+	 * 겉모습 손질 (WD-036, BeginPlay): 엔진 템플릿 머티리얼은 고칠 수 없어, 그 머티리얼이 가진 파라미터만 동적 인스턴스로 바꾼다.
+	 * 도장(Paint Tint·MetalPaintMetallic), 유리(BaseColor·Opacity·Roughness). 물리·입력·카메라와 무관하다.
+	 * 후미등은 템플릿 머티리얼에 맞는 파라미터가 없어(EmissivePower 는 배기구·엔진룸을 밝힌다) 작은 발광 막대 둘을 따로 붙인다.
+	 */
+	void ApplyVisualPolish();
+	void UpdateBrakeLights(float DeltaSeconds);
+
+	/** 후미등: 뒤 램프 덮개 자리의 발광 막대 둘 (왼쪽, 오른쪽). 충돌 없음. 소품 머티리얼(M_WD_Prop)이 없으면 숨긴다. */
+	UPROPERTY(VisibleAnywhere, Category = "Visual")
+	TArray<TObjectPtr<UStaticMeshComponent>> TailLights;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> TailLightBaseMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> TailLightMaterial;
+
+	/** 차 밑 접지 그림자 (데칼). 머티리얼 에셋(/Game/Track/Materials/M_WD_ContactShadow)이 없으면 꺼 둔다. */
+	UPROPERTY(VisibleAnywhere, Category = "Visual")
+	TObjectPtr<UDecalComponent> ContactShadow;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ContactShadowMaterial;
+
+	float BrakeLightLevel = 0.0f;
+	int32 PolishedMaterialCount = 0;
 
 	void UpdateAutoShift(float DeltaSeconds);
 	void UpdateVehicleAudio();

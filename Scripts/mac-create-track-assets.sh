@@ -23,7 +23,7 @@ fail() { echo "에셋 생성 실패: $1"; echo "로그: $LOG"; grep -a -E "Error
 grep -a -q "WORLDDRIVE_TRACK_ASSETS_FAILED" "$LOG" && fail "Python 스크립트가 실패했습니다."
 grep -a -q "WORLDDRIVE_TRACK_ASSETS_CREATED" "$LOG" || fail "완료 표식이 없습니다 (엔진 종료 코드 $ENGINE_EXIT)."
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
-for A in Materials/M_WD_Track Materials/M_WD_Barrier Materials/M_WD_Prop Materials/M_WD_Terrain Materials/M_WD_Ridge Materials/M_WD_Sea; do
+for A in Materials/M_WD_Track Materials/M_WD_Barrier Materials/M_WD_Prop Materials/M_WD_Terrain Materials/M_WD_Ridge Materials/M_WD_Sea Materials/M_WD_Sign Materials/M_WD_ContactShadow; do
   [ -s "$ROOT/Content/Track/$A.uasset" ] || fail "에셋이 없습니다: Content/Track/$A.uasset"
 done
 echo "에셋 생성 완료: $ROOT/Content/Track"

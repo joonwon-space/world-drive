@@ -1,12 +1,23 @@
 #include "TrackSceneryActor.h"
 #include "TrackAssets.h"
 #include "WorldDriveCore.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "HAL/IConsoleManager.h"
+#include "Math/RandomStream.h"
 #include "Engine/CollisionProfile.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
+
+// 품질 단계(Config/DefaultGame.ini [WorldDrive.Graphics.*])가 정하는 장식 변수. 장식을 만들 때(BeginPlay) 한 번 읽는다.
+static TAutoConsoleVariable<float> CVarSceneryTreeDensity(
+	TEXT("r.WorldDrive.Scenery.TreeDensity"), 1.0f,
+	TEXT("연습 코스 나무 수 배율 (0 = 나무 없음, 1 = 기본, 최대 2). 트랙 장식을 만들 때 한 번 읽는다."), ECVF_Default);
+static TAutoConsoleVariable<int32> CVarSceneryTreeShadows(
+	TEXT("r.WorldDrive.Scenery.TreeShadows"), 1,
+	TEXT("연습 코스 나무가 그림자를 드리우는지 (0/1). 트랙 장식을 만들 때 한 번 읽는다."), ECVF_Default);
 
 namespace
 {
@@ -160,6 +171,45 @@ namespace
 	constexpr float BermStart = 250.0f;    // 자갈 끝에서 둔덕 시작까지
 	constexpr float TowerGap = 300.0f;     // 자갈 끝에서 조명탑까지
 	constexpr float SeaLevel = -3000.0f;
+
+	// 잔디 둔덕의 단면 (S = 둔덕 시작에서 바깥쪽, Z = 높이). 나무가 같은 값으로 둔덕 위에 선다.
+	const FProfilePoint BermProfile[] = {
+		{ 0.0f, 0.0f }, { 350.0f, 140.0f }, { 900.0f, 320.0f }, { 1500.0f, 360.0f }, { 2200.0f, 210.0f }, { 2900.0f, 0.0f } };
+	constexpr float BermWidth = 2900.0f;
+
+	/** 둔덕 높이 배율: 경로를 따라 완만히 변한다. */
+	float BermScaleAt(float U, float Total)
+	{
+		return 0.55f + 0.9f * Wobble(U / Total, 1.7f);
+	}
+
+	/** 둔덕 단면의 높이(배율 1 기준). */
+	float BermProfileZ(float S)
+	{
+		for (int32 i = 0; i + 1 < int32(UE_ARRAY_COUNT(BermProfile)); ++i)
+		{
+			if (S >= BermProfile[i].S && S <= BermProfile[i + 1].S)
+			{
+				return FMath::Lerp(BermProfile[i].Z, BermProfile[i + 1].Z, (S - BermProfile[i].S) / (BermProfile[i + 1].S - BermProfile[i].S));
+			}
+		}
+		return 0.0f;
+	}
+
+	/** 중심선에서의 부호 있는 거리 (바깥 +, 안쪽 -). 노면 머티리얼(M_WD_Track)의 s 와 같은 식. */
+	float SignedTrackDistance(const FVector2D& P, float L, float R)
+	{
+		const FVector2D Q(FMath::Max(FMath::Abs(P.X) - L, 0.0), P.Y);
+		return float(Q.Size()) - R;
+	}
+
+	// 안쪽 필드의 피트 건물·관중석 (출발 직선 = 아래 직선 y = -R 의 안쪽). 트랙 로컬 X 범위와 앞면까지의 거리.
+	constexpr float PaddockFront = 1600.0f;   // 중심선에서 건물 앞면까지 (방호벽 7 m + 자갈 4 m + 여유 5 m)
+	constexpr float PitX0 = -8000.0f;
+	constexpr float PitX1 = 0.0f;
+	constexpr float StandX0 = 1500.0f;
+	constexpr float StandX1 = 8500.0f;
+	constexpr float PaddockDepth = 1100.0f;
 }
 
 ATrackSceneryActor::ATrackSceneryActor()
@@ -180,6 +230,8 @@ ATrackSceneryActor::ATrackSceneryActor()
 		UMaterialInterface* Terrain = WorldDriveTrackAssets::FindOptional<UMaterialInterface>(WorldDriveTrackAssets::TerrainMaterial);
 		UMaterialInterface* Ridge = WorldDriveTrackAssets::FindOptional<UMaterialInterface>(WorldDriveTrackAssets::RidgeMaterial);
 		UMaterialInterface* Sea = WorldDriveTrackAssets::FindOptional<UMaterialInterface>(WorldDriveTrackAssets::SeaMaterial);
+		UMaterialInterface* Sign = WorldDriveTrackAssets::FindOptional<UMaterialInterface>(WorldDriveTrackAssets::SignMaterial);
+		UStaticMesh* Tree = WorldDriveTrackAssets::FindOptional<UStaticMesh>(WorldDriveTrackAssets::TreeMesh);
 	};
 	static FSceneryAssets Assets;
 	BarrierMaterial = Assets.Barrier;
@@ -187,6 +239,8 @@ ATrackSceneryActor::ATrackSceneryActor()
 	TerrainMaterial = Assets.Terrain;
 	RidgeMaterial = Assets.Ridge;
 	SeaMaterial = Assets.Sea;
+	SignMaterial = Assets.Sign;
+	TreeMesh = Assets.Tree;
 }
 
 void ATrackSceneryActor::SetUpPiece(UPrimitiveComponent* Piece, bool bCastShadow)
@@ -241,7 +295,7 @@ void ATrackSceneryActor::Build(const FTrackSceneryLayout& Layout)
 	const TPair<const TCHAR*, UMaterialInterface*> Needed[] = {
 		{ WorldDriveTrackAssets::BarrierMaterial, BarrierMaterial }, { WorldDriveTrackAssets::PropMaterial, PropMaterial },
 		{ WorldDriveTrackAssets::TerrainMaterial, TerrainMaterial }, { WorldDriveTrackAssets::RidgeMaterial, RidgeMaterial },
-		{ WorldDriveTrackAssets::SeaMaterial, SeaMaterial } };
+		{ WorldDriveTrackAssets::SeaMaterial, SeaMaterial }, { WorldDriveTrackAssets::SignMaterial, SignMaterial } };
 	for (const TPair<const TCHAR*, UMaterialInterface*>& Entry : Needed)
 	{
 		if (!Entry.Value)
@@ -251,11 +305,12 @@ void ATrackSceneryActor::Build(const FTrackSceneryLayout& Layout)
 		}
 	}
 	if (BarrierMaterial) { BuildBarriers(Layout); }
-	if (PropMaterial && CubeMesh && CylinderMesh) { BuildGuardrail(Layout); BuildTowersAndGantry(Layout); }
+	if (PropMaterial && CubeMesh && CylinderMesh) { BuildGuardrail(Layout); BuildTowersAndGantry(Layout); BuildPaddock(Layout); BuildSkyline(Layout); }
 	if (TerrainMaterial) { BuildBerm(Layout); }
 	BuildFarField(Layout);
-	UE_LOG(LogWorldDrive, Display, TEXT("트랙 장식: 컴포넌트 %d개 (충돌 없음), 방호벽 겉모습 %s, 없는 머티리얼 %d개"),
-		Pieces.Num(), bHasBarrierSkin ? TEXT("있음") : TEXT("없음"), MissingMaterials);
+	BuildTrees(Layout);
+	UE_LOG(LogWorldDrive, Display, TEXT("트랙 장식: 컴포넌트 %d개 (충돌 없음), 방호벽 겉모습 %s, 없는 머티리얼 %d개, 나무 %d그루"),
+		Pieces.Num(), bHasBarrierSkin ? TEXT("있음") : TEXT("없음"), MissingMaterials, TreeCount);
 }
 
 void ATrackSceneryActor::BuildBarriers(const FTrackSceneryLayout& Layout)
@@ -355,14 +410,17 @@ void ATrackSceneryActor::BuildGuardrail(const FTrackSceneryLayout& Layout)
 void ATrackSceneryActor::BuildBerm(const FTrackSceneryLayout& Layout)
 {
 	// 가드레일 뒤의 잔디 둔덕: 땅 가장자리의 빈 지평선을 가린다. 높이는 경로를 따라 완만히 변한다.
-	static const FProfilePoint Profile[] = {
-		{ 0.0f, 0.0f }, { 350.0f, 140.0f }, { 900.0f, 320.0f }, { 1500.0f, 360.0f }, { 2200.0f, 210.0f }, { 2900.0f, 0.0f } };
 	const TArray<FPathPoint> Path = MakePath(Layout.StraightHalfLength, Layout.CurveRadius, 1000.0f, 400.0f);
 	const float Total = Path.Last().U;
 	FMeshBuf Buf;
-	Sweep(Buf, Path, Layout.TrackWidth * 0.5f + GravelWidth + BermStart, Profile, false, 100.0f,
-		[](const FPathPoint&, int32) { return FLinearColor(0.92f, 0.95f, 0.88f); },
-		[Total](const FPathPoint& At) { return 0.55f + 0.9f * Wobble(At.U / Total, 1.7f); });
+	Sweep(Buf, Path, Layout.TrackWidth * 0.5f + GravelWidth + BermStart, BermProfile, false, 100.0f,
+		// 색을 경로를 따라, 그리고 비탈과 마루에 따라 조금씩 바꾼다: 마루는 마르고 밝게, 아래는 짙게 (평평한 단색을 깬다).
+		[Total](const FPathPoint& At, int32 Edge)
+		{
+			const float Dry = FMath::Clamp(Wobble(At.U / Total * 3.0f, 0.9f) * 1.3f - 0.25f + ((Edge == 2 || Edge == 3) ? 0.22f : 0.0f), 0.0f, 1.0f);
+			return FMath::Lerp(FLinearColor(0.70f, 0.84f, 0.66f), FLinearColor(1.0f, 0.90f, 0.64f), Dry); // 버텍스 색은 0~1 로 잘린다
+		},
+		[Total](const FPathPoint& At) { return BermScaleAt(At.U, Total); });
 	Buf.Commit(AddMesh(TEXT("Berm"), true), 0, TerrainMaterial);
 }
 
@@ -372,15 +430,18 @@ void ATrackSceneryActor::BuildTowersAndGantry(const FTrackSceneryLayout& Layout)
 	const float R = Layout.CurveRadius;
 	const float Half = Layout.TrackWidth * 0.5f;
 	UMaterialInstanceDynamic* Painted = MakeProp(FLinearColor(0.045f, 0.05f, 0.055f), 0.0f, 0.45f, 0.0f);
-	// 해 질 녘에 막 켜진 정도의 약한 빛. 실제 광원은 없다(등기구 면의 자체 발광뿐).
-	UMaterialInstanceDynamic* Lamp = MakeProp(FLinearColor(1.0f, 0.86f, 0.62f), 0.0f, 0.6f, 6.0f);
-	UMaterialInstanceDynamic* Banner = MakeProp(FLinearColor(0.012f, 0.085f, 0.105f), 0.0f, 0.5f, 0.0f);
+	UMaterialInstanceDynamic* Steel = MakeProp(FLinearColor(0.50f, 0.51f, 0.53f), 1.0f, 0.38f, 0.0f);
+	UMaterialInstanceDynamic* Footing = MakeProp(FLinearColor(0.33f, 0.32f, 0.30f), 0.0f, 0.88f, 0.0f);
+	// 해 질 녘에 켜진 등기구: 블룸에 걸릴 만큼 밝게 (WD-036 — 6 은 흰 판으로만 보였다). 실제 광원은 없다(자체 발광뿐).
+	UMaterialInstanceDynamic* Lamp = MakeProp(FLinearColor(1.0f, 0.84f, 0.60f), 0.0f, 0.6f, 42.0f);
 	UInstancedStaticMeshComponent* Poles = AddInstances(TEXT("TowerPoles"), CylinderMesh, Painted, true);
 	UInstancedStaticMeshComponent* Frames = AddInstances(TEXT("TowerFrames"), CubeMesh, Painted, true);
+	UInstancedStaticMeshComponent* Truss = AddInstances(TEXT("GantryTruss"), CubeMesh, Steel, true);
+	UInstancedStaticMeshComponent* Footings = AddInstances(TEXT("Footings"), CubeMesh, Footing, true);
 	UInstancedStaticMeshComponent* Lamps = AddInstances(TEXT("TowerLamps"), CubeMesh, Lamp, false);
-	UInstancedStaticMeshComponent* Banners = AddInstances(TEXT("Banners"), CubeMesh, Banner, false);
 
 	// 조명탑: 두 직선 바깥에 4기씩, 두 곡선 꼭짓점 바깥에 1기씩. 등기구는 트랙을 본다.
+	// 기초 블록 + 기둥 + 점검 발판 + 등기구 틀(어두운 판) 앞에 4 x 2 등.
 	const float TowerOffset = Half + GravelWidth + TowerGap;
 	const float TowerHeight = 2500.0f;
 	auto AddTower = [&](const FVector2D& Center, const FVector2D& Out)
@@ -388,10 +449,19 @@ void ATrackSceneryActor::BuildTowersAndGantry(const FTrackSceneryLayout& Layout)
 		const FVector2D Xy = Center + Out * TowerOffset;
 		const FVector2D Along(-Out.Y, Out.X);
 		const FRotator Rot = YawOf(Along);
-		Poles->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Xy.X, Xy.Y, TowerHeight * 0.5f), FVector(0.4f, 0.4f, TowerHeight / 100.0f)));
-		Frames->AddInstance(FTransform(Rot, FVector(Xy.X, Xy.Y, TowerHeight + 60.0f), FVector(4.4f, 0.5f, 1.9f)));
-		const FVector2D Face = Xy - Out * 30.0f;
-		Lamps->AddInstance(FTransform(Rot, FVector(Face.X, Face.Y, TowerHeight + 60.0f), FVector(4.0f, 0.12f, 1.5f)));
+		Footings->AddInstance(FTransform(Rot, FVector(Xy.X, Xy.Y, 25.0f), FVector(1.1f, 1.1f, 0.5f)));
+		Poles->AddInstance(FTransform(FRotator::ZeroRotator, FVector(Xy.X, Xy.Y, TowerHeight * 0.5f), FVector(0.36f, 0.36f, TowerHeight / 100.0f)));
+		Frames->AddInstance(FTransform(Rot, FVector(Xy.X, Xy.Y, TowerHeight - 150.0f), FVector(1.6f, 0.9f, 0.08f)));
+		Frames->AddInstance(FTransform(Rot, FVector(Xy.X, Xy.Y, TowerHeight + 60.0f), FVector(4.6f, 0.3f, 2.0f)));
+		const FVector2D Face = Xy - Out * 20.0f;
+		for (float Column : { -1.5f, -0.5f, 0.5f, 1.5f })
+		{
+			for (float Row : { -0.5f, 0.5f })
+			{
+				const FVector2D LampXy = Face + Along * (Column * 108.0f);
+				Lamps->AddInstance(FTransform(Rot, FVector(LampXy.X, LampXy.Y, TowerHeight + 60.0f + Row * 92.0f), FVector(0.92f, 0.12f, 0.74f)));
+			}
+		}
 	};
 	for (float X : { -0.75f, -0.25f, 0.25f, 0.75f })
 	{
@@ -401,17 +471,301 @@ void ATrackSceneryActor::BuildTowersAndGantry(const FTrackSceneryLayout& Layout)
 	AddTower(FVector2D(L + R, 0.0f), FVector2D(1.0f, 0.0f));
 	AddTower(FVector2D(-L - R, 0.0f), FVector2D(-1.0f, 0.0f));
 
-	// 출발선 문형 구조물: 노면 머티리얼의 체커 띠(출발 위치 + 6~7 m) 바로 위. 기둥은 방호벽 바깥, 보는 6.5 m 위 —
-	// 차(높이 약 1.3 m)와 겹치지 않는다.
+	// 출발선 문형 구조물: 노면 머티리얼의 체커 띠(출발 위치 + 6~7 m) 바로 위. 다리는 방호벽 바깥, 아래 현재는 6.8 m 위,
+	// 간판 아랫단은 5.2 m 위 — 차(높이 약 1.3 m)와 겹치지 않는다. 전부 충돌이 없다.
+	// WD-036: 검은 상자 셋이던 것을 강관 트러스(다리 = 기둥 둘 + 가로대, 보 = 현재 넷 + 수직재)와 간판으로 바꿨다.
 	const float GantryX = -L * 0.6f + 650.0f;
 	const float LegOffset = Half + 90.0f;
 	const float BeamZ = 680.0f;
+	const float Depth = 55.0f;      // 트러스 두 면 사이의 절반 (X 방향)
+	const float TrussHeight = 95.0f;
+	const float Tube = 0.16f;       // 강관 굵기 16 cm
 	for (float Side : { -1.0f, 1.0f })
 	{
-		Frames->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, -R + Side * LegOffset, BeamZ * 0.5f), FVector(0.35f, 0.35f, BeamZ / 100.0f)));
+		const float Y = -R + Side * LegOffset;
+		Footings->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, Y, 20.0f), FVector(1.9f, 0.9f, 0.4f)));
+		for (float Face : { -1.0f, 1.0f })
+		{
+			Truss->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX + Face * Depth, Y, (BeamZ + TrussHeight) * 0.5f),
+				FVector(Tube, Tube, (BeamZ + TrussHeight) / 100.0f)));
+		}
+		for (float Z = 90.0f; Z < BeamZ; Z += 118.0f)
+		{
+			Truss->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, Y, Z), FVector(Depth * 2.0f / 100.0f, 0.08f, 0.08f)));
+		}
 	}
-	Frames->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, -R, BeamZ + 25.0f), FVector(0.45f, (LegOffset * 2.0f + 35.0f) / 100.0f, 0.5f)));
-	Banners->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX - 26.0f, -R, BeamZ - 40.0f), FVector(0.08f, (Half * 2.0f - 200.0f) / 100.0f, 0.75f)));
+	const float Span = LegOffset * 2.0f;
+	for (float Face : { -1.0f, 1.0f })
+	{
+		for (float Z : { BeamZ, BeamZ + TrussHeight })
+		{
+			Truss->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX + Face * Depth, -R, Z), FVector(Tube, (Span + 16.0f) / 100.0f, Tube)));
+		}
+	}
+	const int32 Bays = FMath::Max(2, FMath::RoundToInt(Span / 160.0f));
+	for (int32 Bay = 1; Bay < Bays; ++Bay)
+	{
+		const float Y = -R - LegOffset + Span * Bay / Bays;
+		for (float Face : { -1.0f, 1.0f })
+		{
+			Truss->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX + Face * Depth, Y, BeamZ + TrussHeight * 0.5f), FVector(0.08f, 0.08f, TrussHeight / 100.0f)));
+		}
+		Truss->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, Y, BeamZ + TrussHeight), FVector(Depth * 2.0f / 100.0f, 0.08f, 0.08f)));
+		// 보 밑의 작은 등 (하나 걸러)
+		if (Bay % 2 == 0)
+		{
+			Lamps->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, Y, BeamZ - 12.0f), FVector(0.34f, 0.34f, 0.08f)));
+		}
+	}
+
+	// 간판: 얇은 판(큐브) 앞뒤에 무늬 면을 붙인다. 앞면은 출발하는 차 쪽(-X)을 본다. 가운데에 출발 신호등 다섯 개.
+	const float SignWidth = Layout.TrackWidth - 120.0f;
+	const float SignHeight = 150.0f;
+	const float SignZ = BeamZ - 12.0f - SignHeight * 0.5f - 10.0f;
+	const float SignX = GantryX - Depth - 14.0f;
+	Frames->AddInstance(FTransform(FRotator::ZeroRotator, FVector(SignX, -R, SignZ), FVector(0.08f, (SignWidth + 12.0f) / 100.0f, (SignHeight + 12.0f) / 100.0f)));
+	for (float Hanger : { -0.4f, 0.0f, 0.4f })
+	{
+		Truss->AddInstance(FTransform(FRotator::ZeroRotator, FVector(SignX, -R + Hanger * SignWidth, BeamZ - 6.0f), FVector(0.06f, 0.06f, 0.24f)));
+	}
+	if (SignMaterial)
+	{
+		UMaterialInstanceDynamic* Sign = UMaterialInstanceDynamic::Create(SignMaterial, this);
+		Sign->SetScalarParameterValue(TEXT("Aspect"), SignWidth / SignHeight);
+		PropInstances.Add(Sign);
+		FMeshBuf Buf;
+		for (float Face : { -1.0f, 1.0f })
+		{
+			const FVector Normal(Face, 0.0f, 0.0f);
+			const FVector Tangent(0.0f, -Face, 0.0f);
+			const float X = SignX + Face * 4.6f;
+			// 보는 쪽에서 왼쪽 위가 UV (0,0)
+			const float YLeft = -R + Face * SignWidth * 0.5f;
+			const float YRight = -R - Face * SignWidth * 0.5f;
+			const int32 A = Buf.Add(FVector(X, YLeft, SignZ + SignHeight * 0.5f), Normal, FVector2D(0.0, 0.0), FLinearColor::White, Tangent);
+			const int32 B = Buf.Add(FVector(X, YRight, SignZ + SignHeight * 0.5f), Normal, FVector2D(1.0, 0.0), FLinearColor::White, Tangent);
+			const int32 C = Buf.Add(FVector(X, YRight, SignZ - SignHeight * 0.5f), Normal, FVector2D(1.0, 1.0), FLinearColor::White, Tangent);
+			const int32 D = Buf.Add(FVector(X, YLeft, SignZ - SignHeight * 0.5f), Normal, FVector2D(0.0, 1.0), FLinearColor::White, Tangent);
+			Buf.Quad(A, B, C, D);
+		}
+		Buf.Commit(AddMesh(TEXT("GantrySign"), false), 0, Sign);
+	}
+}
+
+void ATrackSceneryActor::BuildPaddock(const FTrackSceneryLayout& Layout)
+{
+	// 출발 직선 안쪽 필드의 피트 건물(차고 문 12칸 + 유리 띠 2층)과 계단식 관중석. 큐브 인스턴스만 쓴다.
+	// 빛이 앞 왼쪽(+X, -Y)에서 오므로 그림자는 필드 안쪽으로 눕고 트랙을 덮지 않는다.
+	const float R = Layout.CurveRadius;
+	const float Y0 = -R + PaddockFront; // 건물 앞면 (트랙 쪽)
+	UMaterialInstanceDynamic* Concrete = MakeProp(FLinearColor(0.40f, 0.39f, 0.37f), 0.0f, 0.85f, 0.0f);
+	UMaterialInstanceDynamic* Dark = MakeProp(FLinearColor(0.035f, 0.04f, 0.045f), 0.0f, 0.5f, 0.0f);
+	// 차고 문: 거친 회청색 셔터. 매끈한 검정은 낮은 해의 반사로 벽보다 밝은 판처럼 보였다.
+	UMaterialInstanceDynamic* Shutter = MakeProp(FLinearColor(0.085f, 0.10f, 0.12f), 0.0f, 0.9f, 0.0f);
+	UMaterialInstanceDynamic* Glass = MakeProp(FLinearColor(0.02f, 0.035f, 0.045f), 0.85f, 0.12f, 0.0f);
+	UMaterialInstanceDynamic* Accent = MakeProp(FLinearColor(0.012f, 0.085f, 0.105f), 0.0f, 0.4f, 0.0f);
+	UMaterialInstanceDynamic* Warm = MakeProp(FLinearColor(1.0f, 0.72f, 0.42f), 0.0f, 0.6f, 1.4f);
+	UMaterialInstanceDynamic* SeatA = MakeProp(FLinearColor(0.02f, 0.11f, 0.14f), 0.0f, 0.55f, 0.0f);
+	UMaterialInstanceDynamic* SeatB = MakeProp(FLinearColor(0.55f, 0.20f, 0.03f), 0.0f, 0.55f, 0.0f);
+	UInstancedStaticMeshComponent* ConcreteBoxes = AddInstances(TEXT("PaddockConcrete"), CubeMesh, Concrete, true);
+	UInstancedStaticMeshComponent* DarkBoxes = AddInstances(TEXT("PaddockDark"), CubeMesh, Dark, true);
+	UInstancedStaticMeshComponent* ShutterBoxes = AddInstances(TEXT("PaddockShutters"), CubeMesh, Shutter, false);
+	UInstancedStaticMeshComponent* GlassBoxes = AddInstances(TEXT("PaddockGlass"), CubeMesh, Glass, false);
+	UInstancedStaticMeshComponent* AccentBoxes = AddInstances(TEXT("PaddockAccent"), CubeMesh, Accent, false);
+	UInstancedStaticMeshComponent* WarmBoxes = AddInstances(TEXT("PaddockLights"), CubeMesh, Warm, false);
+	UInstancedStaticMeshComponent* SeatsA = AddInstances(TEXT("StandSeatsA"), CubeMesh, SeatA, false);
+	UInstancedStaticMeshComponent* SeatsB = AddInstances(TEXT("StandSeatsB"), CubeMesh, SeatB, false);
+	// 상자 하나: 중심과 크기(cm)
+	auto Box = [](UInstancedStaticMeshComponent* Ism, float X, float Y, float Z, float SizeX, float SizeY, float SizeZ)
+	{
+		Ism->AddInstance(FTransform(FRotator::ZeroRotator, FVector(X, Y, Z), FVector(SizeX, SizeY, SizeZ) / 100.0f));
+	};
+
+	// --- 피트 건물
+	const float PitLength = PitX1 - PitX0;
+	const float PitMid = (PitX0 + PitX1) * 0.5f;
+	const float Depth = 900.0f;
+	Box(ConcreteBoxes, PitMid, Y0 + Depth * 0.5f, 210.0f, PitLength, Depth, 420.0f);                 // 1층
+	Box(ConcreteBoxes, PitMid, Y0 + 200.0f + 350.0f, 420.0f + 165.0f, PitLength, 700.0f, 330.0f);   // 2층 (2 m 물러남)
+	Box(DarkBoxes, PitMid, Y0 + Depth * 0.5f - 60.0f, 765.0f, PitLength + 160.0f, Depth + 260.0f, 22.0f); // 지붕 (트랙 쪽으로 처마)
+	Box(AccentBoxes, PitMid, Y0 - 4.0f, 372.0f, PitLength, 10.0f, 62.0f);                            // 차고 문 위 띠
+	Box(GlassBoxes, PitMid, Y0 + 200.0f - 3.0f, 600.0f, PitLength - 120.0f, 8.0f, 210.0f);           // 2층 유리 띠
+	Box(DarkBoxes, PitMid, Y0 + 100.0f, 432.0f, PitLength, 200.0f, 10.0f);                           // 2층 앞 발코니 바닥
+	Box(DarkBoxes, PitMid, Y0 + 4.0f, 482.0f, PitLength, 6.0f, 8.0f);                                // 발코니 난간
+	const int32 Bays = FMath::Max(1, FMath::FloorToInt(PitLength / 660.0f));
+	const float BayStep = PitLength / Bays;
+	FRandomStream Rand(3607);
+	for (int32 Bay = 0; Bay < Bays; ++Bay)
+	{
+		const float X = PitX0 + BayStep * (Bay + 0.5f);
+		Box(ShutterBoxes, X, Y0 - 2.0f, 165.0f, BayStep - 190.0f, 8.0f, 330.0f);                      // 차고 문
+		Box(ConcreteBoxes, X + BayStep * 0.5f, Y0 + 197.0f, 600.0f, 26.0f, 14.0f, 250.0f);           // 유리 띠의 세로 틀
+		if (Rand.FRand() < 0.4f)
+		{
+			Box(WarmBoxes, X + Rand.FRandRange(-120.0f, 120.0f), Y0 + 200.0f - 8.0f, 590.0f, 260.0f, 4.0f, 150.0f); // 불 켜진 창
+		}
+	}
+
+	// --- 관중석: 8단 계단 + 뒤 벽 + 기둥 + 처마 지붕. 좌석은 단마다 색 띠.
+	const float StandLength = StandX1 - StandX0;
+	const float StandMid = (StandX0 + StandX1) * 0.5f;
+	const int32 Steps = 8;
+	const float Tread = 85.0f;
+	const float Rise = 45.0f;
+	const float Back = Y0 + Steps * Tread;
+	for (int32 Step = 0; Step < Steps; ++Step)
+	{
+		const float Front = Y0 + Step * Tread;
+		const float Height = 70.0f + (Step + 1) * Rise;
+		Box(ConcreteBoxes, StandMid, (Front + Back) * 0.5f, Height * 0.5f, StandLength, Back - Front, Height);
+		// 통로 넷으로 좌석 띠를 다섯 구획으로 나눈다
+		for (int32 Block = 0; Block < 5; ++Block)
+		{
+			const float BlockLength = StandLength / 5.0f;
+			Box((Block + Step / 3) % 2 == 0 ? SeatsA : SeatsB, StandX0 + BlockLength * (Block + 0.5f), Front + 48.0f, Height + 14.0f,
+				BlockLength - 140.0f, 42.0f, 28.0f);
+		}
+	}
+	const float TopZ = 70.0f + Steps * Rise;
+	Box(ConcreteBoxes, StandMid, Back + 12.0f, (TopZ + 330.0f) * 0.5f, StandLength, 24.0f, TopZ + 330.0f);   // 뒤 벽
+	Box(AccentBoxes, StandMid, Y0 - 4.0f, 62.0f, StandLength, 10.0f, 110.0f);                              // 앞 벽의 띠
+	for (float X = StandX0 + 40.0f; X <= StandX1 - 39.0f; X += (StandLength - 80.0f) / 7.0f)
+	{
+		Box(DarkBoxes, X, Back - 20.0f, (TopZ + 400.0f) * 0.5f + 120.0f, 22.0f, 22.0f, TopZ + 400.0f + 240.0f); // 지붕 기둥
+	}
+	// 처마 지붕: 살짝 기울인 판 (X 축 둘레로 기울인다 = Roll)
+	DarkBoxes->AddInstance(FTransform(FRotator(0.0f, 0.0f, -7.0f), FVector(StandMid, Y0 + 300.0f, TopZ + 640.0f),
+		FVector((StandLength + 120.0f) / 100.0f, 9.2f, 0.2f)));
+}
+
+void ATrackSceneryActor::BuildSkyline(const FTrackSceneryLayout& Layout)
+{
+	// 먼 건물 윤곽: 진행 방향(+X) 2.1~3.1 km 의 큰 상자들. 밑동은 땅 밖 지형의 마루(2 km, 높이 15 m)에 가려지고
+	// 대기 원근이 옅게 만든다. 그림자·충돌 없음. (1.3 km 에 뒀을 때는 둔덕 위로 상자 윗부분만 또렷이 보여 어색했다.)
+	const float G = Layout.GroundHalfSize;
+	const float Far = 200000.0f;
+	const float FarZ = 1500.0f;
+	UMaterialInstanceDynamic* Slate = MakeProp(FLinearColor(0.15f, 0.17f, 0.21f), 0.0f, 0.8f, 0.0f);
+	UMaterialInstanceDynamic* Stone = MakeProp(FLinearColor(0.21f, 0.19f, 0.17f), 0.0f, 0.85f, 0.0f);
+	UMaterialInstanceDynamic* Tower = MakeProp(FLinearColor(0.10f, 0.13f, 0.17f), 0.5f, 0.35f, 0.0f);
+	UInstancedStaticMeshComponent* Kinds[] = {
+		AddInstances(TEXT("SkylineSlate"), CubeMesh, Slate, false),
+		AddInstances(TEXT("SkylineStone"), CubeMesh, Stone, false),
+		AddInstances(TEXT("SkylineTower"), CubeMesh, Tower, false) };
+	FRandomStream Rand(7717);
+	struct FCluster { FVector2D Center; FVector2D Spread; int32 Count; float MaxHeight; };
+	const FCluster Clusters[] = {
+		{ FVector2D(260000.0, 32000.0), FVector2D(50000.0, 72000.0), 46, 14000.0f } }; // 바다 쪽(-Y, 해안선 -600 m 밖)으로는 넘어가지 않는다
+	for (const FCluster& Cluster : Clusters)
+	{
+		for (int32 i = 0; i < Cluster.Count; ++i)
+		{
+			// 두 난수의 평균: 가운데가 촘촘하고 가장자리가 성긴 도심 모양
+			const FVector2D Xy = Cluster.Center + FVector2D(Rand.FRandRange(-1.0f, 1.0f) * Cluster.Spread.X,
+				(Rand.FRandRange(-1.0f, 1.0f) + Rand.FRandRange(-1.0f, 1.0f)) * 0.5f * Cluster.Spread.Y);
+			const float Width = Rand.FRandRange(3200.0f, 8000.0f);
+			const float DepthCm = Rand.FRandRange(3200.0f, 7000.0f);
+			// 대부분 낮고 몇 채만 높다
+			const float Tall = FMath::Pow(Rand.FRand(), 2.2f);
+			const float Height = FMath::Lerp(5000.0f, Cluster.MaxHeight, Tall);
+			// 땅 밖 지형은 가장자리(G)에서 Far 까지 FarZ 만큼 오른다 — 그 높이에 조금 묻는다.
+			const float Out = FMath::Max(FMath::Abs(float(Xy.X)), FMath::Abs(float(Xy.Y)));
+			const float BaseZ = FarZ * FMath::Clamp((Out - G) / (Far - G), 0.0f, 1.0f) - 600.0f;
+			const int32 Kind = Tall > 0.55f ? 2 : (Rand.FRand() < 0.5f ? 0 : 1);
+			Kinds[Kind]->AddInstance(FTransform(FRotator(0.0f, Rand.FRandRange(-12.0f, 12.0f), 0.0f),
+				FVector(Xy.X, Xy.Y, BaseZ + Height * 0.5f), FVector(Width, DepthCm, Height) / 100.0f));
+		}
+	}
+}
+
+void ATrackSceneryActor::BuildTrees(const FTrackSceneryLayout& Layout)
+{
+	// 나무: 엔진 템플릿(ArchVis)의 HillTree_02. 저장소에 없는 에셋이라 없을 수 있다 — 그때는 나무 없이 간다.
+	if (!TreeMesh)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("트랙 장식: 나무 에셋이 없습니다 (%s). 나무 없이 만듭니다 — Scripts/import-engine-vehicle.sh(.bat) 가 엔진 폴더에서 복사합니다."),
+			WorldDriveTrackAssets::TreeMesh);
+		return;
+	}
+	const float Density = FMath::Clamp(CVarSceneryTreeDensity.GetValueOnGameThread(), 0.0f, 2.0f);
+	const bool bShadows = CVarSceneryTreeShadows.GetValueOnGameThread() != 0;
+	if (Density <= 0.0f)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("트랙 장식: r.WorldDrive.Scenery.TreeDensity=0 — 나무를 심지 않습니다."));
+		return;
+	}
+	const float L = Layout.StraightHalfLength;
+	const float R = Layout.CurveRadius;
+	const float Half = Layout.TrackWidth * 0.5f;
+	const float G = Layout.GroundHalfSize;
+	// 거리에 따라 LOD 를 인스턴스별로 고르도록 계층형 인스턴스를 쓴다 (나무 한 그루의 LOD0 은 약 5만 삼각형).
+	UHierarchicalInstancedStaticMeshComponent* Trees = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, TEXT("Trees"));
+	Trees->SetStaticMesh(TreeMesh);
+	SetUpPiece(Trees, bShadows);
+
+	FRandomStream Rand(3601);
+	auto InKeepClear = [&Layout](const FVector2D& P, float Margin)
+	{
+		return FMath::Abs(P.X - Layout.KeepClearCenter.X) < Layout.KeepClearHalfSize.X + Margin
+			&& FMath::Abs(P.Y - Layout.KeepClearCenter.Y) < Layout.KeepClearHalfSize.Y + Margin;
+	};
+	auto Plant = [&](const FVector2D& P, float Z)
+	{
+		if (FMath::Abs(P.X) > G - 600.0f || FMath::Abs(P.Y) > G - 600.0f || InKeepClear(P, 900.0f))
+		{
+			return;
+		}
+		const float Scale = Rand.FRandRange(0.72f, 1.22f);
+		Trees->AddInstance(FTransform(FRotator(0.0f, Rand.FRandRange(0.0f, 360.0f), 0.0f), FVector(P.X, P.Y, Z - 25.0f),
+			FVector(Scale, Scale, Scale * Rand.FRandRange(0.9f, 1.12f))));
+		++TreeCount;
+	};
+
+	// 1) 바깥: 둔덕의 뒷비탈 위와 그 뒤 평지. 6 m 마다 한 번씩 뽑는다.
+	const TArray<FPathPoint> Path = MakePath(L, R, 600.0f, 600.0f);
+	const float Total = Path.Last().U;
+	const float BermBase = Half + GravelWidth + BermStart;
+	for (int32 i = 0; i + 1 < Path.Num(); ++i)
+	{
+		const FPathPoint& At = Path[i];
+		if (Rand.FRand() < 0.17f * Density)
+		{
+			const float S = Rand.FRandRange(1350.0f, 2500.0f);
+			Plant(At.Pos + At.Out * (BermBase + S), BermProfileZ(S) * BermScaleAt(At.U, Total));
+		}
+		if (Rand.FRand() < 0.24f * Density)
+		{
+			Plant(At.Pos + At.Out * (BermBase + BermWidth + Rand.FRandRange(250.0f, 5200.0f)), 0.0f);
+		}
+	}
+	// 2) 안쪽 필드: 서너 그루씩 모인 무리. 방호벽·자갈·피트 건물·관중석에서 떨어진 곳만.
+	const int32 Groups = FMath::RoundToInt(13.0f * Density);
+	for (int32 Group = 0, Tries = 0; Group < Groups && Tries < 400; ++Tries)
+	{
+		const FVector2D Center(Rand.FRandRange(-L - R, L + R), Rand.FRandRange(-R, R));
+		if (SignedTrackDistance(Center, L, R) > -(Half + 2200.0f))
+		{
+			continue;
+		}
+		// 피트 건물·관중석 띠(아래 직선 안쪽)는 비운다
+		if (Center.Y < -R + PaddockFront + PaddockDepth + 1500.0f && Center.X > PitX0 - 1500.0f && Center.X < StandX1 + 1500.0f)
+		{
+			continue;
+		}
+		++Group;
+		const int32 Count = Rand.RandRange(2, 5);
+		for (int32 k = 0; k < Count; ++k)
+		{
+			const float Angle = Rand.FRandRange(0.0f, 2.0f * PI);
+			const FVector2D P = Center + FVector2D(FMath::Cos(Angle), FMath::Sin(Angle)) * Rand.FRandRange(150.0f, 950.0f);
+			if (SignedTrackDistance(P, L, R) < -(Half + 1300.0f))
+			{
+				Plant(P, 0.0f);
+			}
+		}
+	}
+	Trees->BuildTreeIfOutdated(false, true);
+	UE_LOG(LogWorldDrive, Display, TEXT("트랙 장식: 나무 %d그루 (배율 %.2f, 그림자 %s)"), TreeCount, Density, bShadows ? TEXT("켬") : TEXT("끔"));
 }
 
 void ATrackSceneryActor::BuildFarField(const FTrackSceneryLayout& Layout)

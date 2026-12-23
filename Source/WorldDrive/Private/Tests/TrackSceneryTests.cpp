@@ -40,7 +40,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveTrackMaterialAssetsTest, "WorldDrive
 bool FWorldDriveTrackMaterialAssetsTest::RunTest(const FString& Parameters)
 {
 	const TCHAR* Paths[] = { WorldDriveTrackAssets::TrackMaterial, WorldDriveTrackAssets::BarrierMaterial, WorldDriveTrackAssets::PropMaterial,
-		WorldDriveTrackAssets::TerrainMaterial, WorldDriveTrackAssets::RidgeMaterial, WorldDriveTrackAssets::SeaMaterial };
+		WorldDriveTrackAssets::TerrainMaterial, WorldDriveTrackAssets::RidgeMaterial, WorldDriveTrackAssets::SeaMaterial,
+		WorldDriveTrackAssets::SignMaterial };
 	for (const TCHAR* Path : Paths)
 	{
 		TestNotNull(*FString::Printf(TEXT("머티리얼 에셋 로드: %s"), Path), LoadObject<UMaterialInterface>(nullptr, Path));
