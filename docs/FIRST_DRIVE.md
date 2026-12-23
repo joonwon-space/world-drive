@@ -17,7 +17,7 @@
 - 실제 지도(산타모니카 Ocean Ave)는 `./Scripts/mac-play.sh map` — Cesium ion 토큰이 필요하고 Google 타일 무료 한도를 씁니다. **테스트 트랙을 먼저** 해 보세요.
 - Windows 는 아직 한 번도 실행하지 않았습니다 → [BUILD_WINDOWS.md](../BUILD_WINDOWS.md), `Scripts\win-first-run.bat`.
 
-조작: `W/S` 액셀·브레이크(멈춘 상태에서 S 를 계속 누르면 후진) · `A/D` 조향 · `Space` 핸드브레이크 · `C` 카메라 · `R` 차량 리셋 · `Backspace` 드라이브 루트 다시 시작 · `Esc`/`P` 일시정지와 조작 안내 · `M` "여기 이상함" 표시.
+조작: `W/S` 액셀·브레이크(멈춘 상태에서 S 를 계속 누르면 후진) · `A/D` 조향 · `Space` 핸드브레이크 · `C` 카메라 · `R` 차량 리셋 · `Backspace` 과제 다시 시작 · `Enter` 다음 과제(직선 달리기 → 한 바퀴 달리기 → 정지선 정지. 정지선에서는 멈춘 뒤 S 를 떼고 Space) · `Esc`/`P` 일시정지와 조작 안내 · `M` "여기 이상함" 표시.
 
 ## 2. 순서대로 볼 것
 
