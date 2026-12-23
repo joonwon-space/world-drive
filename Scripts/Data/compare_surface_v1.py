@@ -134,9 +134,10 @@ def part_b(v1sf, nw):
             s = k * STEP_M
             k += 1
             c, l, r = e.section(s)
-            nx, ny = (l[0] - r[0]) / (2 * e.half), (l[1] - r[1]) / (2 * e.half)
+            half = math.hypot(l[0] - r[0], l[1] - r[1]) * 0.5  # 폭 전환 구간에서는 엣지의 기본 반폭보다 넓다
+            nx, ny = (l[0] - r[0]) / (2 * half), (l[1] - r[1]) / (2 * half)
             for name, off in (("center", 0.0), ("wheel", WHEEL_M), ("wheel", -WHEEL_M),
-                              ("edge_inside", e.half - EDGE_INSET_M), ("edge_inside", -(e.half - EDGE_INSET_M))):
+                              ("edge_inside", half - EDGE_INSET_M), ("edge_inside", -(half - EDGE_INSET_M))):
                 z = v1_height(v1sf, c[0] + nx * off, c[1] + ny * off)
                 if z is None:
                     outside += 1
@@ -145,9 +146,9 @@ def part_b(v1sf, nw):
             # 가장자리 위치: 새 띠의 반폭(e.half) 과 v1 면이 그 단면 방향으로 이어지는 거리의 차.
             # 교차로 부근(다른 main 띠와 겹치는 곳)은 v1 면이 더 이어지므로 반폭 + 2 m 를 넘으면 세지 않는다.
             for sign in (1.0, -1.0):
-                ext = extent(lambda x, y: v1_height(v1sf, x, y), c[0], c[1], nx * sign, ny * sign, e.half + 2.0)
-                if ext is not None and ext < e.half + 2.0:
-                    dedge.append((ext - e.half) * 1000.0)
+                ext = extent(lambda x, y: v1_height(v1sf, x, y), c[0], c[1], nx * sign, ny * sign, half + 2.0)
+                if ext is not None and ext < half + 2.0:
+                    dedge.append((ext - half) * 1000.0)
     return {"height_center": stats(dz["center"]), "height_wheel": stats(dz["wheel"]), "height_edge_inside": stats(dz["edge_inside"]),
             "edge_position": stats(dedge), "samples_outside_v1_main": outside}
 
@@ -203,14 +204,18 @@ def part_c(v1sf, v1lines, built):
     return out
 
 
-def measure(nw, built):
+def measure(nw, built, network_doc=None):
     v1 = load_v1()
     v1sf, v1lines = v1_surface(v1)
-    return {"A_centerline_samples": part_a(v1, nw), "B_plain_strip_baseline": part_b(v1sf, nw), "C_new_surface_cases": part_c(v1sf, v1lines, built)}
+    res = {"A_centerline_samples": part_a(v1, nw), "B_plain_strip_baseline": part_b(v1sf, nw), "C_new_surface_cases": part_c(v1sf, v1lines, built)}
+    if network_doc is not None:
+        # D. 전체 주행면(WD-045)이 덮는 Ocean Ave 전 구간
+        res["D_network_surface"] = part_c(v1sf, v1lines, [("network", "", network_doc, None)])["network"]
+    return res
 
 
-def run(nw, an, built):
-    res = measure(nw, built)
+def run(nw, an, built, network_doc=None):
+    res = measure(nw, built, network_doc)
     print(json.dumps(res, ensure_ascii=False, indent=1))
     return 0
 
