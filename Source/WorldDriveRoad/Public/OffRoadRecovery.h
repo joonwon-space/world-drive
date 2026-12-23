@@ -15,6 +15,13 @@ struct WORLDDRIVEROAD_API FOffRoadRecoveryConfig
 	float OnRoadMaxHeightCm = 150.0f;
 	/** "도로 위" 로 기억하려면 같은 도로에서 이 시간 동안 계속 조건을 만족해야 한다 (월드 초). */
 	float OnRoadStableSeconds = 0.25f;
+	/**
+	 * 가장자리 걸림 (새 주행면만, WD-047): 차가 면의 가장자리·끝에 걸쳐 멈추면 떨어지지 않으므로 낙하 판정(DropTriggerCm)이 듣지 않는다 —
+	 * 바퀴 하나 이상이 뜬 채, 가장자리에서 OnRoadEdgeMarginCm 안쪽(또는 면 밖)에서, 이 속도보다 느리게, 이 시간 동안 계속 있으면 복귀한다.
+	 * 실제 차량으로 잰 두 경우(끝 옆으로 빠져 바퀴 하나만 접지 · 폭 계단에서 두 바퀴만 접지, 액셀을 밟아도 0 km/h)에서 정한 초기값이다.
+	 */
+	float StuckSpeedCmPerSec = 50.0f;
+	float StuckSeconds = 3.0f;
 };
 
 /** 한 틱의 관측값. 도로 질의는 호출자가 한다 (이 구조체는 엔진 액터를 모른다). */
@@ -47,6 +54,8 @@ struct WORLDDRIVEROAD_API FOffRoadSample
 	bool bInsideSurface = false;
 	/** 가장 가까운 경계(가장자리·끝·자른 곳)까지의 수평 거리 (cm). 면 밖이면 음수. */
 	float SurfaceEdgeInsetCm = 0.0f;
+	/** 차의 속력 (cm/s, 수직 성분 포함 — 떨어지는 중은 "멈춤" 이 아니다). 가장자리 걸림 판정에만 쓴다 (bSurfaceQuery). */
+	float SpeedCmPerSec = 0.0f;
 };
 
 /**
@@ -56,6 +65,7 @@ struct WORLDDRIVEROAD_API FOffRoadSample
  * 발동: 차가 주행면 위쪽(수평으로 면 안, 노면보다 OnRoadMaxHeightCm 넘게 아래가 아님)에 있지 않고,
  *       가장 가까운 노면 또는 마지막으로 기억한 노면 높이보다 DropTriggerCm 넘게 아래일 때.
  *       접지 여부는 보지 않는다 (안전 바닥에 내려앉은 차도 복귀시켜야 한다).
+ *       새 주행면에서는 하나 더: 가장자리에 걸쳐 멈춘 채 StuckSeconds 가 지났을 때 (IsStuckOnEdge).
  */
 class WORLDDRIVEROAD_API FOffRoadRecovery
 {
@@ -74,6 +84,8 @@ public:
 	static bool IsStableOnRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
 	/** 가장 가까운 노면보다 아래로 내려간 깊이 (cm, 위에 있으면 음수). 도로가 없으면 0. */
 	static float DropBelowRoadCm(const FOffRoadSample& Sample);
+	/** 가장자리에 걸쳐 멈춘 자세인지 (한 틱의 판정 — 시간은 Update 가 센다). 새 주행면의 표본에서만 참이 될 수 있다. */
+	static bool IsStuckOnEdge(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
 
 	bool HasLastOnRoad() const { return bHasLastOnRoad; }
 	const FVector& GetLastOnRoadLocation() const { return LastOnRoadLocation; }
@@ -88,6 +100,7 @@ private:
 	FVector LastOnRoadForward = FVector::ForwardVector;
 	bool bLastOnRoadReversing = false;
 	double OnRoadSince = -1.0;
+	double StuckSince = -1.0;
 	int32 OnRoadIndex = INDEX_NONE;
 	double LastRecoveryTime = -1.0e9;
 	int32 RecoveryCount = 0;

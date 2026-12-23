@@ -24,6 +24,11 @@
 #include "GameFramework/PlayerStart.h"
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "ProfilingDebugging/CsvProfiler.h"
+
+// 주행 중 틱마다 하는 도로 질의(위치 검색 + 이탈 판정)의 게임 스레드 시간 (WD-047). CSV 프로파일러: -csvCaptureFrames=<틱 수> -csvCategories=WorldDriveRoad → Saved/Profiling/CSV 의 WorldDriveRoad/AutoRecovery 열.
+CSV_DEFINE_CATEGORY(WorldDriveRoad, true);
 
 AWorldDriveGameMode::AWorldDriveGameMode()
 {
@@ -469,6 +474,7 @@ bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, F
 			OutSample.bInsideSurface = Where.bOnSurface;
 			OutSample.NearestRoadPoint = Where.SurfacePoint;
 			OutSample.SurfaceEdgeInsetCm = static_cast<float>(Where.EdgeInsetCm);
+			OutSample.SpeedCmPerSec = static_cast<float>(Vehicle->GetVelocity().Size());
 			OutSample.RoadIndex = 0; // 이어진 주행면 전체가 한 덩어리: 엣지·교차로를 넘어가도 안정 주행 시간을 다시 세지 않는다
 		}
 		return OutSample.bHasRoad;
@@ -666,6 +672,8 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 
 void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 {
+	CSV_SCOPED_TIMING_STAT(WorldDriveRoad, AutoRecovery);
+	TRACE_CPUPROFILER_EVENT_SCOPE(WorldDrive_UpdateAutoRecovery);
 	if (TrackedVehicle.Get() != Vehicle)
 	{
 		// 차량이 바뀌었으면(재스폰 등) 예전 차의 기억을 쓰지 않는다.
@@ -681,7 +689,14 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 	{
 		if (OffRoadRecovery.Update(Sample, GetWorld()->GetTimeSeconds()) && GetWorld()->GetTimeSeconds() >= NetworkRecoveryRetryAt)
 		{
-			UE_LOG(LogWorldDrive, Display, TEXT("도로 이탈 감지: 노면보다 %.1f m 아래 — 자동 복귀"), FOffRoadRecovery::DropBelowRoadCm(Sample) / 100.0f);
+			if (FOffRoadRecovery::IsStuckOnEdge(Sample, OffRoadRecovery.Config) && FOffRoadRecovery::DropBelowRoadCm(Sample) <= OffRoadRecovery.Config.DropTriggerCm)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("가장자리 걸림 감지: 가장자리 여유 %.1f m, 바퀴가 뜬 채 %.0f초 멈춤 — 자동 복귀"), Sample.SurfaceEdgeInsetCm / 100.0f, OffRoadRecovery.Config.StuckSeconds);
+			}
+			else
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("도로 이탈 감지: 노면보다 %.1f m 아래 — 자동 복귀"), FOffRoadRecovery::DropBelowRoadCm(Sample) / 100.0f);
+			}
 			RecoverVehicleToRoad(Vehicle, true);
 		}
 		return;
