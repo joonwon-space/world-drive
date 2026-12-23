@@ -23,6 +23,12 @@
 #include "WorldDriveGameMode.h"
 #include "WorldDriveMapLook.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Components/DecalComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMeshActor.h"
+#include "WorldDrivePlayerController.h"
+#include "WorldDriveVehiclePawn.h"
+#include "WorldDriveCesiumWorld.h"
 
 namespace
 {
@@ -42,7 +48,25 @@ namespace
 		FVector4 Contrast = FVector4(0, 0, 0, 0);
 		bool bOverrideSaturation = false;
 		FVector4 Saturation = FVector4(0, 0, 0, 0);
+		// WD-051
+		FColor SkyColor = FColor::Black;
+		bool bOverrideWhiteTemp = false;
+		float WhiteTemp = 0.0f;
+		bool bOverrideGainShadows = false;
+		FVector4 GainShadows = FVector4(0, 0, 0, 0);
+		bool bOverrideGainHighlights = false;
+		FVector4 GainHighlights = FVector4(0, 0, 0, 0);
+		/** 플레이어 차의 접지 그림자 데칼 (차가 없으면 null·0). */
+		const UMaterialInterface* ContactMaterial = nullptr;
+		float ContactReach = 0.0f;
+		float ContactStrength = 0.0f;
 	};
+
+	AWorldDriveVehiclePawn* FindPlayerVehicle(UWorld* World)
+	{
+		const APlayerController* Pc = World ? World->GetFirstPlayerController() : nullptr;
+		return Pc ? Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) : nullptr;
+	}
 
 	FMapLookObserved ObserveMapLook(UWorld* World)
 	{
@@ -73,6 +97,22 @@ namespace
 		Out.Contrast = Volume->Settings.ColorContrast;
 		Out.bOverrideSaturation = Volume->Settings.bOverride_ColorSaturation != 0;
 		Out.Saturation = Volume->Settings.ColorSaturation;
+		Out.SkyColor = Sky->GetLightComponent()->LightColor;
+		Out.bOverrideWhiteTemp = Volume->Settings.bOverride_WhiteTemp != 0;
+		Out.WhiteTemp = Volume->Settings.WhiteTemp;
+		Out.bOverrideGainShadows = Volume->Settings.bOverride_ColorGainShadows != 0;
+		Out.GainShadows = Volume->Settings.ColorGainShadows;
+		Out.bOverrideGainHighlights = Volume->Settings.bOverride_ColorGainHighlights != 0;
+		Out.GainHighlights = Volume->Settings.ColorGainHighlights;
+		if (const AWorldDriveVehiclePawn* Vehicle = FindPlayerVehicle(World))
+		{
+			if (const UDecalComponent* Decal = Vehicle->GetContactShadow())
+			{
+				Out.ContactMaterial = Decal->GetDecalMaterial();
+				Out.ContactReach = static_cast<float>(Decal->DecalSize.X);
+				Out.ContactStrength = Vehicle->GetContactShadowStrength();
+			}
+		}
 		return Out;
 	}
 
@@ -90,6 +130,61 @@ namespace
 		if (A.bOverrideBias != B.bOverrideBias || A.Bias != B.Bias) { D.Add(FString::Printf(TEXT("노출 %d %.9g/%d %.9g"), A.bOverrideBias, A.Bias, B.bOverrideBias, B.Bias)); }
 		if (A.bOverrideContrast != B.bOverrideContrast || A.Contrast != B.Contrast) { D.Add(FString::Printf(TEXT("대비 %d %s/%d %s"), A.bOverrideContrast, *A.Contrast.ToString(), B.bOverrideContrast, *B.Contrast.ToString())); }
 		if (A.bOverrideSaturation != B.bOverrideSaturation || A.Saturation != B.Saturation) { D.Add(FString::Printf(TEXT("채도 %d %s/%d %s"), A.bOverrideSaturation, *A.Saturation.ToString(), B.bOverrideSaturation, *B.Saturation.ToString())); }
+		if (A.SkyColor != B.SkyColor) { D.Add(FString::Printf(TEXT("스카이 색 %s/%s"), *A.SkyColor.ToString(), *B.SkyColor.ToString())); }
+		if (A.bOverrideWhiteTemp != B.bOverrideWhiteTemp || A.WhiteTemp != B.WhiteTemp) { D.Add(FString::Printf(TEXT("화이트 밸런스 %d %.9g/%d %.9g"), A.bOverrideWhiteTemp, A.WhiteTemp, B.bOverrideWhiteTemp, B.WhiteTemp)); }
+		if (A.bOverrideGainShadows != B.bOverrideGainShadows || A.GainShadows != B.GainShadows) { D.Add(FString::Printf(TEXT("그늘 게인 %d %s/%d %s"), A.bOverrideGainShadows, *A.GainShadows.ToString(), B.bOverrideGainShadows, *B.GainShadows.ToString())); }
+		if (A.bOverrideGainHighlights != B.bOverrideGainHighlights || A.GainHighlights != B.GainHighlights) { D.Add(FString::Printf(TEXT("밝은 곳 게인 %d %s/%d %s"), A.bOverrideGainHighlights, *A.GainHighlights.ToString(), B.bOverrideGainHighlights, *B.GainHighlights.ToString())); }
+		if (A.ContactMaterial != B.ContactMaterial) { D.Add(FString::Printf(TEXT("접지 그림자 머티리얼 %s/%s"), *GetNameSafe(A.ContactMaterial), *GetNameSafe(B.ContactMaterial))); }
+		if (A.ContactReach != B.ContactReach) { D.Add(FString::Printf(TEXT("접지 그림자 깊이 %.9g/%.9g"), A.ContactReach, B.ContactReach)); }
+		if (A.ContactStrength != B.ContactStrength) { D.Add(FString::Printf(TEXT("접지 그림자 세기 %.9g/%.9g"), A.ContactStrength, B.ContactStrength)); }
+		return FString::Join(D, TEXT(", "));
+	}
+
+	/** 판의 값이 관측에 들어갔는지 ("그대로" 항목은 적용 전 값과 같아야 한다). 다른 항목을 문자열로. */
+	FString CheckApplied(const FWorldDriveMapLookSettings& Look, const FMapLookObserved& Before, const FMapLookObserved& On)
+	{
+		TArray<FString> D;
+		const FRotator Expected = WorldDriveMapLook::SunRotationFor(Look.SunElevationDeg, Look.SunAzimuthDeg);
+		if (!On.SunRotation.Equals(Expected, 1e-3)) { D.Add(FString::Printf(TEXT("태양 회전 %s (기대 %s)"), *On.SunRotation.ToCompactString(), *Expected.ToCompactString())); }
+		if (On.SunIntensity != static_cast<float>(Look.SunIntensityLux)) { D.Add(TEXT("태양 세기")); }
+		if (On.SunShadowAmount != static_cast<float>(Look.SunShadowAmount)) { D.Add(TEXT("태양 그림자")); }
+		if (On.SkyIntensity != static_cast<float>(Look.SkyLightIntensity)) { D.Add(TEXT("스카이라이트")); }
+		if (On.FogDensity != static_cast<float>(Look.FogDensity)) { D.Add(TEXT("안개 밀도")); }
+		if (On.FogStart != static_cast<float>(Look.FogStartDistanceMeters * 100.0)) { D.Add(TEXT("안개 시작")); }
+		if (!On.bOverrideBias || On.Bias != static_cast<float>(Look.ExposureBias)) { D.Add(TEXT("노출 보정")); }
+		if (!On.bOverrideContrast || On.Contrast.X != Look.ColorContrast || On.Contrast.Y != Look.ColorContrast || On.Contrast.Z != Look.ColorContrast || On.Contrast.W != Before.Contrast.W) { D.Add(TEXT("대비")); }
+		if (!On.bOverrideSaturation || On.Saturation.X != Look.ColorSaturation || On.Saturation.Y != Look.ColorSaturation || On.Saturation.Z != Look.ColorSaturation) { D.Add(TEXT("채도")); }
+		// 스카이라이트 색: 0 = 그대로, 아니면 흑체 색(8비트로 담긴 것)
+		const FColor WantSky = Look.SkyLightColorTemperatureK > 0.0 ? Look.SkyLightTint().ToFColor(true) : Before.SkyColor;
+		if (On.SkyColor != WantSky) { D.Add(FString::Printf(TEXT("스카이 색 %s (기대 %s)"), *On.SkyColor.ToString(), *WantSky.ToString())); }
+		if (Look.WhiteBalanceTempK > 0.0 ? (!On.bOverrideWhiteTemp || On.WhiteTemp != static_cast<float>(Look.WhiteBalanceTempK))
+			: (On.bOverrideWhiteTemp != Before.bOverrideWhiteTemp || On.WhiteTemp != Before.WhiteTemp)) { D.Add(TEXT("화이트 밸런스")); }
+		if (Look.SplitToneAmount < 1.0)
+		{
+			auto Near = [](const FVector4& Got, const FVector4& MapValue, double Amount)
+			{
+				return FMath::IsNearlyEqual(Got.X, 1.0 + (MapValue.X - 1.0) * Amount, 1e-6) && FMath::IsNearlyEqual(Got.Y, 1.0 + (MapValue.Y - 1.0) * Amount, 1e-6)
+					&& FMath::IsNearlyEqual(Got.Z, 1.0 + (MapValue.Z - 1.0) * Amount, 1e-6) && Got.W == MapValue.W;
+			};
+			if (!On.bOverrideGainShadows || !Near(On.GainShadows, Before.GainShadows, Look.SplitToneAmount)) { D.Add(FString::Printf(TEXT("그늘 게인 %s"), *On.GainShadows.ToString())); }
+			if (!On.bOverrideGainHighlights || !Near(On.GainHighlights, Before.GainHighlights, Look.SplitToneAmount)) { D.Add(FString::Printf(TEXT("밝은 곳 게인 %s"), *On.GainHighlights.ToString())); }
+		}
+		else if (On.GainShadows != Before.GainShadows || On.GainHighlights != Before.GainHighlights || On.bOverrideGainShadows != Before.bOverrideGainShadows)
+		{
+			D.Add(TEXT("스플릿 톤 (그대로여야 함)"));
+		}
+		// 접지 그림자 (차와 데칼 머티리얼이 있을 때만 — 없으면 Before 도 null)
+		if (Before.ContactMaterial)
+		{
+			const float WantReach = Look.ContactShadowReachCm > 0.0 ? static_cast<float>(Look.ContactShadowReachCm) : Before.ContactReach;
+			if (On.ContactReach != WantReach) { D.Add(FString::Printf(TEXT("접지 그림자 깊이 %.1f (기대 %.1f)"), On.ContactReach, WantReach)); }
+			if (Before.ContactStrength >= 0.0f)
+			{
+				const float WantStrength = Look.ContactShadowStrength > 0.0 ? static_cast<float>(Look.ContactShadowStrength) : Before.ContactStrength;
+				if (!FMath::IsNearlyEqual(On.ContactStrength, WantStrength, 1e-5f)) { D.Add(FString::Printf(TEXT("접지 그림자 세기 %.3f (기대 %.3f)"), On.ContactStrength, WantStrength)); }
+			}
+			if (Look.ContactShadowStrength <= 0.0 && On.ContactMaterial != Before.ContactMaterial) { D.Add(TEXT("접지 그림자 머티리얼 (그대로여야 함)")); }
+		}
 		return FString::Join(D, TEXT(", "));
 	}
 }
@@ -121,8 +216,8 @@ bool FWorldDriveMapLookSettingsTest::RunTest(const FString&)
 	// 저장소의 DefaultGame.ini [WorldDrive.MapLook] 는 코드 기본값과 같다 (값을 바꾸면 둘 다 고친다).
 	// 구역이 없어도 코드 기본값으로 아래 비교는 통과한다 — 구역이 있는지 따로 본다.
 	TArray<FString> SectionKeys;
-	TestTrue(TEXT("DefaultGame.ini 에 [WorldDrive.MapLook] 구역이 있다"),
-		GConfig && GConfig->GetSection(FWorldDriveMapLookSettings::ConfigSection, SectionKeys, GGameIni) && SectionKeys.Num() >= 11);
+	TestTrue(TEXT("DefaultGame.ini 에 [WorldDrive.MapLook] 구역이 있다 (WD-051 항목까지 17개)"),
+		GConfig && GConfig->GetSection(FWorldDriveMapLookSettings::ConfigSection, SectionKeys, GGameIni) && SectionKeys.Num() >= 17);
 	TArray<FString> Warnings;
 	const FWorldDriveMapLookSettings Loaded = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
 	TestEqual(TEXT("설정 경고 없음"), Warnings.Num(), 0);
@@ -142,6 +237,34 @@ bool FWorldDriveMapLookSettingsTest::RunTest(const FString&)
 	TestEqual(TEXT("설정=기본: 안개 시작"), Loaded.FogStartDistanceMeters, D.FogStartDistanceMeters);
 	TestEqual(TEXT("설정=기본: 대비"), Loaded.ColorContrast, D.ColorContrast);
 	TestEqual(TEXT("설정=기본: 채도"), Loaded.ColorSaturation, D.ColorSaturation);
+	TestEqual(TEXT("설정=기본: 스카이라이트 색온도"), Loaded.SkyLightColorTemperatureK, D.SkyLightColorTemperatureK);
+	TestEqual(TEXT("설정=기본: 화이트 밸런스"), Loaded.WhiteBalanceTempK, D.WhiteBalanceTempK);
+	TestEqual(TEXT("설정=기본: 스플릿 톤"), Loaded.SplitToneAmount, D.SplitToneAmount);
+	TestEqual(TEXT("설정=기본: 접지 그림자 세기"), Loaded.ContactShadowStrength, D.ContactShadowStrength);
+	TestEqual(TEXT("설정=기본: 접지 그림자 깊이"), Loaded.ContactShadowReachCm, D.ContactShadowReachCm);
+	TestTrue(TEXT("설정=기본: 타일 그림자"), Loaded.bTileCastShadows == D.bTileCastShadows);
+
+	// WD-051: "0 = 그대로" 항목은 0 을 받고, 0 이 아닌 범위 밖 값은 거절한다.
+	FWorldDriveMapLookSettings K;
+	TestTrue(TEXT("색온도 0 = 그대로"), K.SetValue(TEXT("SkyLightColorTemperatureK"), 0.0, Error) && K.SkyLightColorTemperatureK == 0.0);
+	TestFalse(TEXT("색온도 1000 K 는 범위 밖"), K.SetValue(TEXT("SkyLightColorTemperatureK"), 1000.0, Error));
+	TestTrue(TEXT("화이트 밸런스 0 = 그대로"), K.SetValue(TEXT("WhiteBalanceTempK"), 0.0, Error));
+	TestFalse(TEXT("스플릿 톤 1.5 는 범위 밖"), K.SetValue(TEXT("SplitToneAmount"), 1.5, Error));
+	TestFalse(TEXT("접지 그림자 깊이 1000 cm 는 범위 밖"), K.SetValue(TEXT("ContactShadowReachCm"), 1000.0, Error));
+	TestTrue(TEXT("색온도 0 이면 하늘빛 색은 흰색"), K.SkyLightTint().Equals(FLinearColor::White));
+	// 하늘빛 색: 5500 K 는 따뜻한 쪽 — 가장 밝은 채널(빨강)이 1, 파랑이 가장 작다 (그늘의 파란 기를 줄이는 방향).
+	FWorldDriveMapLookSettings Warm;
+	Warm.SkyLightColorTemperatureK = 5500.0;
+	const FLinearColor Tint = Warm.SkyLightTint();
+	TestTrue(*FString::Printf(TEXT("5500 K 색 %s: 빨강 1, 초록·파랑 < 1, 파랑 < 초록"), *Tint.ToString()),
+		FMath::IsNearlyEqual(Tint.R, 1.0f, 1e-4f) && Tint.G < 1.0f && Tint.B < Tint.G && Tint.B > 0.6f);
+
+	// v1 은 WD-049 의 값 그대로, WD-051 의 항목은 전부 "그대로". v2(기본)와 실제로 다르다.
+	const FWorldDriveMapLookSettings V1 = FWorldDriveMapLookSettings::V1();
+	TestTrue(TEXT("v1: 그림자 0.5·안개 0.015·대비 0.95"), V1.SunShadowAmount == 0.5 && V1.FogDensity == 0.015 && V1.ColorContrast == 0.95);
+	TestTrue(TEXT("v1: 새 항목은 그대로"), V1.SkyLightColorTemperatureK == 0.0 && V1.WhiteBalanceTempK == 0.0 && V1.SplitToneAmount == 1.0
+		&& V1.ContactShadowStrength == 0.0 && V1.ContactShadowReachCm == 0.0 && V1.bTileCastShadows);
+	TestTrue(TEXT("v2 는 v1 과 다르다"), D.SunShadowAmount != V1.SunShadowAmount && D.bTileCastShadows != V1.bTileCastShadows);
 	return true;
 }
 
@@ -180,18 +303,7 @@ bool FWorldDriveMapLookPresetTest::RunTest(const FString&)
 	const FMapLookObserved OnAgain = ObserveMapLook(World);
 	TestEqual(TEXT("두 번 켜도 값이 그대로"), DiffExactly(On, OnAgain), FString());
 
-	const FRotator Expected = WorldDriveMapLook::SunRotationFor(Look.SunElevationDeg, Look.SunAzimuthDeg);
-	TestTrue(*FString::Printf(TEXT("태양 회전 %s (기대 %s)"), *On.SunRotation.ToCompactString(), *Expected.ToCompactString()), On.SunRotation.Equals(Expected, 1e-3));
-	TestEqual(TEXT("태양 세기"), On.SunIntensity, static_cast<float>(Look.SunIntensityLux));
-	TestEqual(TEXT("태양 그림자"), On.SunShadowAmount, static_cast<float>(Look.SunShadowAmount));
-	TestEqual(TEXT("스카이라이트"), On.SkyIntensity, static_cast<float>(Look.SkyLightIntensity));
-	TestEqual(TEXT("안개 밀도"), On.FogDensity, static_cast<float>(Look.FogDensity));
-	TestEqual(TEXT("안개 시작(cm)"), On.FogStart, static_cast<float>(Look.FogStartDistanceMeters * 100.0));
-	TestTrue(TEXT("노출 보정 덮어쓰기 켬"), On.bOverrideBias);
-	TestEqual(TEXT("노출 보정"), On.Bias, static_cast<float>(Look.ExposureBias));
-	TestTrue(TEXT("대비 RGB"), On.bOverrideContrast && On.Contrast.X == Look.ColorContrast && On.Contrast.Y == Look.ColorContrast && On.Contrast.Z == Look.ColorContrast);
-	TestEqual(TEXT("대비 알파는 맵 값 그대로"), On.Contrast.W, Before.Contrast.W);
-	TestTrue(TEXT("채도 RGB"), On.bOverrideSaturation && On.Saturation.X == Look.ColorSaturation && On.Saturation.Y == Look.ColorSaturation && On.Saturation.Z == Look.ColorSaturation);
+	TestEqual(TEXT("v2(설정)의 값이 들어갔다 (다른 항목)"), CheckApplied(Look, Before, On), FString());
 	// 제안값은 연습 코스 값과 실제로 다르다 (같으면 프리셋이 하는 일이 없다).
 	TestFalse(TEXT("태양 회전이 연습 코스와 다르다"), On.SunRotation.Equals(Before.SunRotation, 1e-3));
 
@@ -201,6 +313,311 @@ bool FWorldDriveMapLookPresetTest::RunTest(const FString&)
 	TestFalse(TEXT("끈 뒤 상태"), Gm->IsMapLookPresetActive());
 	TestFalse(TEXT("두 번 꺼도 바뀌는 것 없음"), Gm->SetMapLookPresetActive(false));
 	TestEqual(TEXT("두 번 꺼도 원래 값"), DiffExactly(Before, ObserveMapLook(World)), FString());
+	return true;
+}
+
+/**
+ * 판 전환 (WD-051): 연습 코스(오프라인)에서 프리셋을 강제로 켜 v1 → v2 → off → v2 → v1 → off 로 바꾼다.
+ * 판마다 그 판의 값이 들어가고("그대로" 항목은 맵 값 그대로), 판을 바꿀 때 앞 판의 값이 남지 않고, 끄면 비트 단위로 원래 값.
+ * 실제 지도 캡처 분기(WorldDrive.Capture.MapLookVariants)가 부르는 함수와 같은 길이다 — 그 분기는 오프라인에서 돌지 않으므로 여기서 로직을 본다.
+ * 타일셋이 없으므로 타일 그림자는 WorldDrive.World.MapLookTileShadows 가 본다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapLookVariantsTest, "WorldDrive.World.MapLookVariants",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FWorldDriveMapLookVariantsTest::RunTest(const FString&)
+{
+	UWorld* World = WorldDriveTest::FindGameWorld();
+	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임 모드"), Gm))
+	{
+		return false;
+	}
+	if (Gm->GetWorldSourceDecision().Source != EWorldSource::OfflineTestTrack)
+	{
+		AddError(TEXT("이 시험은 연습 코스(?WorldSource=Offline)에서 돌린다."));
+		return false;
+	}
+	TestTrue(TEXT("연습 코스 시작: off"), Gm->GetMapLookVariant() == EWorldDriveMapLookVariant::Off);
+	const FMapLookObserved Before = ObserveMapLook(World);
+	if (!TestTrue(TEXT("맵에 조명 액터들이 있다"), Before.bFound))
+	{
+		return false;
+	}
+	// 연습 코스 맵의 스플릿 톤·화이트 밸런스가 실제로 덮어써져 있어야 v2 의 중성화가 뜻이 있다 (맵 스크립트 create_test_track_map.py).
+	TestTrue(TEXT("맵의 그늘 게인은 청록 (덮어씀, 파랑 > 빨강)"), Before.bOverrideGainShadows && Before.GainShadows.Z > Before.GainShadows.X);
+	TestTrue(TEXT("맵의 화이트 밸런스 덮어씀"), Before.bOverrideWhiteTemp);
+	const bool bHasVehicleDecal = Before.ContactMaterial != nullptr;
+	if (!bHasVehicleDecal)
+	{
+		AddWarning(TEXT("차 밑 접지 그림자 데칼 머티리얼이 없어 접지 그림자 항목은 보지 않습니다."));
+	}
+	else
+	{
+		TestEqual(TEXT("접지 그림자 기본 깊이"), Before.ContactReach, AWorldDriveVehiclePawn::ContactShadowDefaultReachCm);
+	}
+
+	const EWorldDriveMapLookVariant Steps[] = { EWorldDriveMapLookVariant::V1, EWorldDriveMapLookVariant::V2, EWorldDriveMapLookVariant::Off,
+		EWorldDriveMapLookVariant::V2, EWorldDriveMapLookVariant::V1, EWorldDriveMapLookVariant::Off };
+	for (const EWorldDriveMapLookVariant Step : Steps)
+	{
+		const FString Where = FString::Printf(TEXT("→ %s"), LexToString(Step));
+		TestTrue(*FString::Printf(TEXT("%s: 바뀜"), *Where), Gm->SetMapLookVariant(Step));
+		TestTrue(*FString::Printf(TEXT("%s: 지금 판 %s"), *Where, LexToString(Gm->GetMapLookVariant())), Gm->GetMapLookVariant() == Step);
+		TestFalse(*FString::Printf(TEXT("%s: 같은 판을 다시 고르면 바뀌는 것 없음"), *Where), Gm->SetMapLookVariant(Step));
+		const FMapLookObserved Now = ObserveMapLook(World);
+		if (Step == EWorldDriveMapLookVariant::Off)
+		{
+			TestEqual(*FString::Printf(TEXT("%s: 원래 값으로 정확히"), *Where), DiffExactly(Before, Now), FString());
+		}
+		else
+		{
+			TestEqual(*FString::Printf(TEXT("%s: 판의 값 (다른 항목)"), *Where), CheckApplied(AWorldDriveGameMode::MapLookSettingsFor(Step), Before, Now), FString());
+		}
+		if (Step == EWorldDriveMapLookVariant::V2 && bHasVehicleDecal)
+		{
+			TestTrue(TEXT("v2: 접지 그림자가 더 깊고 진하다"), Now.ContactReach > Before.ContactReach && Now.ContactStrength > Before.ContactStrength);
+			TestTrue(TEXT("v2: 스카이라이트 색이 따뜻한 쪽 (파랑 < 빨강)"), Now.SkyColor.B < Now.SkyColor.R);
+		}
+		if (Step == EWorldDriveMapLookVariant::V1)
+		{
+			TestEqual(TEXT("v1: 접지 그림자·스카이 색·게인은 맵 그대로"),
+				FString::Join(TArray<FString>{ Now.ContactMaterial == Before.ContactMaterial ? TEXT("") : TEXT("머티리얼"), Now.ContactReach == Before.ContactReach ? TEXT("") : TEXT("깊이"),
+					Now.SkyColor == Before.SkyColor ? TEXT("") : TEXT("스카이 색"), Now.GainShadows == Before.GainShadows ? TEXT("") : TEXT("그늘 게인") }, TEXT("")), FString());
+		}
+	}
+	// SetMapLookPresetActive 는 v2/off 와 같다.
+	TestTrue(TEXT("켜기 = v2"), Gm->SetMapLookPresetActive(true) && Gm->GetMapLookVariant() == EWorldDriveMapLookVariant::V2);
+	TestTrue(TEXT("끄기 = off"), Gm->SetMapLookPresetActive(false) && Gm->GetMapLookVariant() == EWorldDriveMapLookVariant::Off);
+	TestEqual(TEXT("끝: 원래 값으로 정확히"), DiffExactly(Before, ObserveMapLook(World)), FString());
+	return true;
+}
+
+/**
+ * 타일 그림자 (WD-051): 타일셋 대신 시험용 액터(그림자를 드리우는 부품 둘)를 넘겨 Apply → 부품의 그림자가 꺼지고,
+ * 나중에 생긴 부품(타일 스트리밍)은 Sweep 이 끄고, Restore 가 프리셋이 끈 것만 다시 켠다(원래 꺼져 있던 부품은 그대로). v1 은 건드리지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapLookTileShadowsTest, "WorldDrive.World.MapLookTileShadows",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FWorldDriveMapLookTileShadowsTest::RunTest(const FString&)
+{
+	UWorld* World = WorldDriveTest::FindGameWorld();
+	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임 모드"), Gm) || Gm->IsMapLookPresetActive())
+	{
+		AddError(TEXT("프리셋이 꺼진 게임 월드에서 돌린다."));
+		return false;
+	}
+	FActorSpawnParameters Params;
+	Params.ObjectFlags |= RF_Transient;
+	AActor* Tiles = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity, Params);
+	if (!TestNotNull(TEXT("시험용 타일 액터"), Tiles))
+	{
+		return false;
+	}
+	auto AddPart = [Tiles](bool bCast)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(Tiles);
+		Part->SetCastShadow(bCast);
+		Part->RegisterComponent();
+		return Part;
+	};
+	UStaticMeshComponent* A = AddPart(true);
+	UStaticMeshComponent* B = AddPart(true);
+	UStaticMeshComponent* AlreadyOff = AddPart(false);
+
+	const FMapLookObserved Before = ObserveMapLook(World);
+	FWorldDriveMapLookSnapshot Snap;
+	FString Log;
+	// v1: 타일 그림자는 그대로.
+	TestTrue(TEXT("v1 적용"), WorldDriveMapLook::Apply(World, FWorldDriveMapLookSettings::V1(), Snap, Log, Tiles));
+	TestTrue(TEXT("v1: 타일 부품 그림자 그대로"), A->CastShadow && B->CastShadow && !Snap.bTileShadowsOff);
+	TestEqual(TEXT("v1: Sweep 은 아무것도 안 한다"), WorldDriveMapLook::SweepTileShadows(Snap), 0);
+	WorldDriveMapLook::Restore(Snap);
+
+	FWorldDriveMapLookSettings V2 = FWorldDriveMapLookSettings::Defaults();
+	TestFalse(TEXT("v2 기본: 타일 그림자 끔"), V2.bTileCastShadows);
+	TestTrue(TEXT("v2 적용"), WorldDriveMapLook::Apply(World, V2, Snap, Log, Tiles));
+	AddInfo(Log);
+	TestTrue(TEXT("v2: 타일 부품 그림자 꺼짐"), !A->CastShadow && !B->CastShadow);
+	TestEqual(TEXT("v2: 프리셋이 끈 부품 2개"), Snap.ShadowOffComponents.Num(), 2);
+	UStaticMeshComponent* Late = AddPart(true);
+	TestTrue(TEXT("새 부품은 처음엔 그림자를 드리운다 (Cesium 기본)"), Late->CastShadow);
+	TestEqual(TEXT("Sweep: 새 부품 1개를 끈다"), WorldDriveMapLook::SweepTileShadows(Snap), 1);
+	TestFalse(TEXT("Sweep 뒤 새 부품 그림자 꺼짐"), Late->CastShadow);
+	TestEqual(TEXT("Sweep 을 다시 해도 0"), WorldDriveMapLook::SweepTileShadows(Snap), 0);
+	WorldDriveMapLook::Restore(Snap);
+	TestTrue(TEXT("되돌림: 프리셋이 끈 부품만 다시 켬"), A->CastShadow && B->CastShadow && Late->CastShadow && !AlreadyOff->CastShadow);
+	TestEqual(TEXT("되돌림: Sweep 은 아무것도 안 한다"), WorldDriveMapLook::SweepTileShadows(Snap), 0);
+	TestEqual(TEXT("되돌림: 맵 조명·차 데칼도 원래 값"), DiffExactly(Before, ObserveMapLook(World)), FString());
+	Tiles->Destroy();
+	return true;
+}
+
+/**
+ * 실제 지도 화면 프리셋 판 비교 (WD-051): **실제 지도 실행에서만** 같은 자리(출발 자리, 추적 카메라)에서 off·v1·v2 를 차례로 켜고 한 장씩 찍는다.
+ * cesium_03_look_off, cesium_04_look_v1, cesium_05_look_v2. 판을 바꾼 뒤 자동 노출(올림 2 EV/초, 내림 1 EV/초)과 TSR 이력이
+ * 가라앉도록 6초 기다린다. 끝나면 시작 때의 판으로 돌린다. 타일 로드가 끝날 때(100% 가 3초 유지, 최소 10초, 최대 120초)까지 먼저 기다린다.
+ * 연습 코스(오프라인)에서는 아무것도 하지 않는다 — 그 로직은 WorldDrive.World.MapLookVariants 가 본다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapLookVariantsCaptureTest, "WorldDrive.Capture.MapLookVariants",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+bool FWorldDriveMapLookVariantsCaptureTest::RunTest(const FString&)
+{
+	if (!FApp::CanEverRender())
+	{
+		AddWarning(TEXT("렌더링이 없는 실행이라 스크린샷을 건너뜁니다 (Scripts/mac-capture.sh 사용)."));
+		return true;
+	}
+	UWorld* World = WorldDriveTest::FindGameWorld();
+	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	AWorldDriveVehiclePawn* Vehicle = World ? FindPlayerVehicle(World) : nullptr;
+	if (!TestNotNull(TEXT("게임 모드"), Gm) || !TestNotNull(TEXT("차량"), Vehicle))
+	{
+		return false;
+	}
+	TWeakObjectPtr<AWorldDriveCesiumWorld> Cesium = Gm->GetCesiumWorld();
+	if (Gm->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack || !Cesium.IsValid())
+	{
+		AddWarning(TEXT("cesium_03~05 (프리셋 판 비교) 는 실제 지도에서만 찍습니다."));
+		return true;
+	}
+	FString Dir;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDir="), Dir, /*bShouldStopOnSeparator*/ false) || Dir.IsEmpty())
+	{
+		Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive"))
+			/ (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")) + TEXT("-maplook-variants"));
+	}
+	struct FShot
+	{
+		EWorldDriveMapLookVariant Variant;
+		FString File;
+	};
+	const TArray<FShot> Shots = {
+		{ EWorldDriveMapLookVariant::Off, Dir / TEXT("cesium_03_look_off.png") },
+		{ EWorldDriveMapLookVariant::V1, Dir / TEXT("cesium_04_look_v1.png") },
+		{ EWorldDriveMapLookVariant::V2, Dir / TEXT("cesium_05_look_v2.png") },
+	};
+	for (const FShot& Shot : Shots)
+	{
+		if (IFileManager::Get().FileExists(*Shot.File))
+		{
+			AddError(FString::Printf(TEXT("이미 있는 파일을 덮어쓰지 않습니다: %s"), *Shot.File));
+			return false;
+		}
+	}
+	const EWorldDriveMapLookVariant StartVariant = Gm->GetMapLookVariant();
+	if (Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase)
+	{
+		Vehicle->ToggleCamera();
+	}
+	TWeakObjectPtr<AWorldDriveGameMode> WeakGm = Gm;
+	TSharedRef<bool> bAborted = MakeShared<bool>(false);
+	// 지도가 바뀌었거나(로드 실패 → 연습 코스) 실패했으면 더 찍지 않는다.
+	auto StillOnMap = [this, WeakGm, Cesium, bAborted]()
+	{
+		const bool bOk = !*bAborted && WeakGm.IsValid() && Cesium.IsValid() && !Cesium->HasLoadFailed() && WeakGm->GetCesiumWorld() == Cesium.Get();
+		if (!bOk && !*bAborted)
+		{
+			*bAborted = true;
+			AddError(TEXT("프리셋 판 비교 도중 실제 지도가 사라졌습니다. 더 찍지 않습니다."));
+		}
+		return bOk;
+	};
+
+	const double Start = FPlatformTime::Seconds();
+	TSharedRef<double> StableSince = MakeShared<double>(-1.0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cesium, Start, StableSince, bAborted]()
+	{
+		const double Elapsed = FPlatformTime::Seconds() - Start;
+		const float Progress = Cesium.IsValid() ? Cesium->GetTilesetLoadProgress() : -1.0f;
+		if (Progress < 100.0f)
+		{
+			*StableSince = -1.0;
+		}
+		else if (*StableSince < 0.0)
+		{
+			*StableSince = Elapsed;
+		}
+		if (Elapsed >= 10.0 && *StableSince >= 0.0 && Elapsed - *StableSince >= 3.0)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 프리셋 판 비교: 타일 로드 완료 (%.0f초)"), Elapsed);
+			return true;
+		}
+		if (Elapsed > 120.0 || !Cesium.IsValid() || Cesium->HasLoadFailed())
+		{
+			*bAborted = true;
+			AddError(FString::Printf(TEXT("프리셋 판 비교: 타일 로드가 끝나지 않았습니다 (%.0f%%, %.0f초). 찍지 않습니다."), Progress, Elapsed));
+			return true;
+		}
+		return false;
+	}));
+	for (const FShot& Shot : Shots)
+	{
+		const EWorldDriveMapLookVariant Variant = Shot.Variant;
+		const FString File = Shot.File;
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([WeakGm, Variant, StillOnMap]()
+		{
+			if (StillOnMap())
+			{
+				WeakGm->SetMapLookVariant(Variant);
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 프리셋 판 %s 로 바꿈 — 6초 뒤 촬영"), LexToString(Variant));
+			}
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(6.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, WeakGm, Variant, File, StillOnMap]()
+		{
+			if (!StillOnMap())
+			{
+				return true;
+			}
+			if (WeakGm->GetMapLookVariant() != Variant)
+			{
+				AddError(FString::Printf(TEXT("촬영 직전 프리셋 판이 %s 가 아닙니다 (%s). 찍지 않습니다."), LexToString(Variant), LexToString(WeakGm->GetMapLookVariant())));
+				return true;
+			}
+			FScreenshotRequest::RequestScreenshot(File, true, false);
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([WeakGm, StartVariant]()
+	{
+		if (WeakGm.IsValid())
+		{
+			WeakGm->SetMapLookVariant(StartVariant);
+		}
+		return true;
+	}));
+	TSharedRef<double> VerifyStart = MakeShared<double>(-1.0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Shots, VerifyStart, bAborted]()
+	{
+		if (*bAborted)
+		{
+			return true;
+		}
+		if (*VerifyStart < 0.0)
+		{
+			*VerifyStart = FPlatformTime::Seconds();
+		}
+		int32 Written = 0;
+		for (const FShot& Shot : Shots)
+		{
+			Written += IFileManager::Get().FileSize(*Shot.File) > 0 ? 1 : 0;
+		}
+		if (Written == Shots.Num())
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 파일 %d개 저장 확인 (프리셋 판 비교 cesium_03~05)"), Written);
+			return true;
+		}
+		if (FPlatformTime::Seconds() - *VerifyStart > 20.0)
+		{
+			AddError(FString::Printf(TEXT("프리셋 판 비교 스크린샷이 저장되지 않았습니다 (%d/%d)."), Written, Shots.Num()));
+			return true;
+		}
+		return false;
+	}));
 	return true;
 }
 

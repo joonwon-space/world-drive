@@ -1,6 +1,7 @@
 # Mac 과 Windows 가 같은 목록을 쓴다. 개수는 이 파일의 줄 수이고, 문서에는 PROJECT_STATUS.md 에만 적는다.
 # 기본 전체 실행(필터 WorldDrive)에서 완료돼야 하는 자동화 테스트 이름. 한 줄에 하나.
 # 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).
+WorldDrive.Capture.MapLookVariants
 WorldDrive.Capture.NetworkGuide
 WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
@@ -114,6 +115,7 @@ WorldDrive.Track.SceneryHasNoCollision
 WorldDrive.Track.SceneryQualitySettings
 WorldDrive.Track.SurfacePhysicalMaterials
 WorldDrive.UI.HUD.Arrival
+WorldDrive.UI.HUD.AttributionContrast
 WorldDrive.UI.HUD.ControlsHint
 WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
@@ -154,6 +156,8 @@ WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog
 WorldDrive.World.MapLookPreset
 WorldDrive.World.MapLookSettings
+WorldDrive.World.MapLookTileShadows
+WorldDrive.World.MapLookVariants
 WorldDrive.World.MapServiceAccess
 WorldDrive.World.RedactSecrets
 WorldDrive.World.RequestStormBreaker

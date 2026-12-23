@@ -114,6 +114,17 @@ public:
 	/** 후미등 머티리얼의 지금 발광 배율 (머티리얼이 없으면 음수). */
 	float GetTailLightEmissive() const;
 	UDecalComponent* GetContactShadow() const { return ContactShadow; }
+	/** 접지 그림자 데칼의 기본 투영 깊이 (반쪽, cm). 데칼 중심(차체 기준 +20 cm)에서 위아래로 이만큼. */
+	static constexpr float ContactShadowDefaultReachCm = 70.0f;
+	/**
+	 * 실제 지도 화면 프리셋 (WD-051) 이 접지 그림자를 바꿀 때. Strength 는 데칼 머티리얼의 "Strength" (0 이하 = 머티리얼 원래 값 0.75),
+	 * ReachCm 은 투영 깊이(반쪽, 0 이하 = 기본 70). 겉모습 전용 — 물리·카메라와 무관하다. 둘 다 0 이면 원래대로 돌린다.
+	 * 데칼 머티리얼이 없거나(에셋 없음) "Strength" 파라미터가 없으면 세기는 바꾸지 못하고 false.
+	 * BeginPlay 의 겉모습 손질보다 먼저 불려도 값을 기억해 두었다가 손질 뒤에 적용한다.
+	 */
+	bool SetContactShadowOverride(float Strength, float ReachCm);
+	/** 접지 그림자 데칼의 지금 세기 ("Strength" 파라미터, 없으면 음수). 시험·확인용. */
+	float GetContactShadowStrength() const;
 	UStaticMeshComponent* GetBodyVisual() const { return BodyMesh; }
 	UStaticMeshComponent* GetGlassVisual() const { return GlassMesh; }
 	/** 겉모습 손질(도장·유리 파라미터)을 실제로 넣은 머티리얼 슬롯 수. 템플릿 머티리얼에 그 파라미터가 없으면 0. */
@@ -181,6 +192,14 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ContactShadowMaterial;
+
+	/** SetContactShadowOverride 의 값 (0 = 원래). */
+	float ContactShadowStrengthOverride = 0.0f;
+	float ContactShadowReachOverrideCm = 0.0f;
+	/** 겉모습 손질이 데칼 머티리얼을 넣었는지 (그 전에 온 덮어쓰기는 손질 뒤에 적용한다). */
+	bool bContactShadowReady = false;
+	/** 덮어쓰기를 지금 데칼에 넣는다. 세기를 넣었으면 true. */
+	bool ApplyContactShadowOverride();
 
 	float BrakeLightLevel = 0.0f;
 	int32 PolishedMaterialCount = 0;

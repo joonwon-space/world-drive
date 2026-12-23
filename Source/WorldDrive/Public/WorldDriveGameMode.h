@@ -69,6 +69,15 @@ public:
 	 */
 	bool SetMapLookPresetActive(bool bActive);
 	bool IsMapLookPresetActive() const { return MapLookSnapshot.bApplied; }
+	/**
+	 * 프리셋의 판을 고른다 (WD-051): Off = 맵의 원래 빛, V1 = WD-049 값(코드 고정), V2 = [WorldDrive.MapLook] (기본).
+	 * 판을 바꿀 때는 먼저 원래 값으로 정확히 되돌린 뒤 새 판을 적용한다. 지금과 같은 판이면 false.
+	 * 연습 코스로 대체하는 중이면 켜지 않는다. SetMapLookPresetActive(true/false) 는 V2/Off 와 같다.
+	 */
+	bool SetMapLookVariant(EWorldDriveMapLookVariant Variant);
+	EWorldDriveMapLookVariant GetMapLookVariant() const { return MapLookSnapshot.bApplied ? MapLookVariant : EWorldDriveMapLookVariant::Off; }
+	/** 판의 값 (V2 는 엔진이 시작할 때 읽은 설정). Off 면 bEnabled=false. */
+	static FWorldDriveMapLookSettings MapLookSettingsFor(EWorldDriveMapLookVariant Variant);
 	/** 실제 지도가 아니라 연습 코스로 열린 이유 (WD-030, HUD 의 맵 표시). 실제 지도면 None. */
 	EWorldDriveMapFallback GetMapFallback() const { return MapFallback; }
 	/**
@@ -342,6 +351,8 @@ private:
 	bool bFallingBack = false;
 	/** 실제 지도 화면 프리셋을 적용하기 전 값 (WD-049). */
 	FWorldDriveMapLookSnapshot MapLookSnapshot;
+	/** 지금 적용된 판 (MapLookSnapshot.bApplied 일 때만 뜻이 있다). */
+	EWorldDriveMapLookVariant MapLookVariant = EWorldDriveMapLookVariant::Off;
 	/** 이 월드가 실제 지도 실패로 다시 열린 것이면 그 이유 (InitGame 에서 채운다). */
 	FString StartupFallbackReason;
 	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::Requested;

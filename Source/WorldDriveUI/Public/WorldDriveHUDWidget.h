@@ -253,6 +253,20 @@ public:
 	static FWorldDriveHUDLayout ComputeLayout(const FWorldDriveHUDLayoutInput& In);
 	/** 출처 표시를 화면 오른쪽·위 가장자리에서 띄우는 거리. */
 	static constexpr float AttributionMargin = 24.0f;
+	/**
+	 * 출처 표시의 바탕 판 안쪽 여백 (WD-051, KI-49). 출처 글자는 다른 판과 같은 어두운 반투명 판 위에 놓인다 —
+	 * 밝은 건물·하늘·그늘 어느 배경에서도 읽히게. 배치 계산의 출처 크기는 이 여백까지 포함한 판의 크기다.
+	 */
+	static constexpr float AttributionPadX = 10.0f;
+	static constexpr float AttributionPadY = 4.0f;
+	/**
+	 * 출처 글자와 그 바로 뒤 색의 WCAG 대비비 (WD-051, 순수 함수). 배경(Backdrop, 불투명) 위에 출처 바탕 판을, 그 위에 출처 글자 색을
+	 * 실제로 쓰는 색·불투명도 그대로 겹쳐 계산한다. bBlendInSrgb 가 참이면 감마(sRGB) 공간에서, 거짓이면 선형 공간에서 섞는다
+	 * (UI 합성이 어느 쪽이든 기준을 넘는지 둘 다 본다). 시험이 흰색·검정·하늘색 배경에서 4.5 이상을 지킨다.
+	 */
+	static float AttributionContrast(const FLinearColor& Backdrop, bool bBlendInSrgb);
+	/** 출처 글자 색 (불투명도 포함). */
+	static FLinearColor AttributionTextColor();
 	/** 묶음 사이의 최소 간격. */
 	static constexpr float LayoutGap = 10.0f;
 	/**
@@ -367,6 +381,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> SystemNoticeText;
 	UPROPERTY() TObjectPtr<UWidget> SystemNoticeBox;
 	UPROPERTY() TObjectPtr<UTextBlock> AttributionText;
+	/** 출처 글자의 바탕 판 (WD-051). 배치·시험에서 출처 묶음의 사각형은 이 판이다. */
+	UPROPERTY() TObjectPtr<UWidget> AttributionPanel;
 	UPROPERTY() TObjectPtr<UTextBlock> MapLineText;
 	UPROPERTY() TObjectPtr<UTextBlock> MapDetailText;
 	UPROPERTY() TObjectPtr<UTextBlock> RoadLineText;

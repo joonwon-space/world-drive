@@ -167,7 +167,7 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	ContactShadow->SetupAttachment(MeshComp);
 	ContactShadow->SetRelativeLocation(FVector(12.0f, 0.0f, 20.0f));
 	ContactShadow->SetRelativeRotation(FRotator(-90.0f, 0.0f, 0.0f));
-	ContactShadow->DecalSize = FVector(70.0f, 138.0f, 275.0f);
+	ContactShadow->DecalSize = FVector(ContactShadowDefaultReachCm, 138.0f, 275.0f);
 	ContactShadow->SetVisibility(false);
 	// 에셋을 다시 만드는 실행(Scripts/mac-create-track-assets.sh, -WDRebuildTrackAssets)에서는 잡지 않는다: 클래스 기본 객체가
 	// 머티리얼을 붙들고 있으면 에디터 Python 이 그 그래프를 비우다가 단언(!IsRooted)으로 죽고 멈춘다 (TrackAssets.h 와 같은 규칙).
@@ -355,6 +355,12 @@ void AWorldDriveVehiclePawn::ApplyVisualPolish()
 			ContactShadow->SetDecalMaterial(ContactShadowMaterial);
 			ContactShadow->SetFadeScreenSize(0.0f);
 			ContactShadow->SetVisibility(true);
+			bContactShadowReady = true;
+			// 실제 지도 화면 프리셋이 손질보다 먼저 값을 줬으면 지금 넣는다 (WD-051). 값이 없으면 아무것도 바꾸지 않는다.
+			if (ContactShadowStrengthOverride > 0.0f || ContactShadowReachOverrideCm > 0.0f)
+			{
+				ApplyContactShadowOverride();
+			}
 		}
 		else
 		{
@@ -388,6 +394,73 @@ void AWorldDriveVehiclePawn::ApplyVisualPolish()
 		UE_LOG(LogWorldDrive, Display, TEXT("차량 겉모습: 도장·유리 슬롯 %d개 손질, 후미등 %s, 접지 그림자 %s"),
 			PolishedMaterialCount, TailLightMaterial ? TEXT("있음") : TEXT("없음(소품 머티리얼 없음)"), ContactShadowMaterial ? TEXT("있음") : TEXT("없음"));
 	}
+}
+
+bool AWorldDriveVehiclePawn::SetContactShadowOverride(float Strength, float ReachCm)
+{
+	ContactShadowStrengthOverride = FMath::IsFinite(Strength) && Strength > 0.0f ? FMath::Min(Strength, 1.0f) : 0.0f;
+	ContactShadowReachOverrideCm = FMath::IsFinite(ReachCm) && ReachCm > 0.0f ? ReachCm : 0.0f;
+	if (!bContactShadowReady)
+	{
+		// 아직 겉모습 손질 전 — 손질이 끝나면 넣는다. 세기를 넣을 수 있는지는 머티리얼로 미리 본다.
+		static const FName StrengthName(TEXT("Strength"));
+		float Unused = 0.0f;
+		return ContactShadowStrengthOverride <= 0.0f
+			|| (ContactShadowMaterial && ContactShadowMaterial->GetScalarParameterValue(FHashedMaterialParameterInfo(StrengthName), Unused));
+	}
+	return ApplyContactShadowOverride();
+}
+
+bool AWorldDriveVehiclePawn::ApplyContactShadowOverride()
+{
+	if (!ContactShadow || !ContactShadowMaterial)
+	{
+		return false;
+	}
+	static const FName StrengthName(TEXT("Strength"));
+	bool bStrengthOk = true;
+	if (ContactShadowStrengthOverride > 0.0f)
+	{
+		float Base = 0.0f;
+		if (ContactShadowMaterial->GetScalarParameterValue(FHashedMaterialParameterInfo(StrengthName), Base))
+		{
+			UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(ContactShadow->GetDecalMaterial());
+			if (!Mid || Mid->Parent != ContactShadowMaterial)
+			{
+				Mid = UMaterialInstanceDynamic::Create(ContactShadowMaterial, this);
+				ContactShadow->SetDecalMaterial(Mid);
+			}
+			Mid->SetScalarParameterValue(StrengthName, ContactShadowStrengthOverride);
+		}
+		else
+		{
+			bStrengthOk = false;
+		}
+	}
+	else if (ContactShadow->GetDecalMaterial() != ContactShadowMaterial)
+	{
+		// 원래 머티리얼로 (손질이 넣은 그대로).
+		ContactShadow->SetDecalMaterial(ContactShadowMaterial);
+	}
+	const float Reach = ContactShadowReachOverrideCm > 0.0f ? ContactShadowReachOverrideCm : ContactShadowDefaultReachCm;
+	if (ContactShadow->DecalSize.X != Reach)
+	{
+		ContactShadow->DecalSize.X = Reach;
+		ContactShadow->MarkRenderStateDirty();
+	}
+	return bStrengthOk;
+}
+
+float AWorldDriveVehiclePawn::GetContactShadowStrength() const
+{
+	static const FName StrengthName(TEXT("Strength"));
+	const UMaterialInterface* Material = ContactShadow ? ContactShadow->GetDecalMaterial() : nullptr;
+	float Value = -1.0f;
+	if (!Material || !Material->GetScalarParameterValue(FHashedMaterialParameterInfo(StrengthName), Value))
+	{
+		return -1.0f;
+	}
+	return Value;
 }
 
 float AWorldDriveVehiclePawn::StepBrakeLightLevel(float Level, float BrakeInput, float DeltaSeconds)

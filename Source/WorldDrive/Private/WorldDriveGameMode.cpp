@@ -668,6 +668,8 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다.
 	UpdateDriveRoute(Vehicle);
 	UpdateRoadGuide(Vehicle);
+	// 실제 지도 화면 프리셋이 타일 그림자를 끄는 동안: 스트리밍으로 새로 생긴 타일 부품도 끈다 (WD-051). 아니면 아무것도 안 한다.
+	WorldDriveMapLook::SweepTileShadows(MapLookSnapshot);
 }
 
 void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
@@ -1706,35 +1708,64 @@ void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle)
 
 bool AWorldDriveGameMode::SetMapLookPresetActive(bool bActive)
 {
-	if (bActive == MapLookSnapshot.bApplied)
+	return SetMapLookVariant(bActive ? EWorldDriveMapLookVariant::V2 : EWorldDriveMapLookVariant::Off);
+}
+
+FWorldDriveMapLookSettings AWorldDriveGameMode::MapLookSettingsFor(EWorldDriveMapLookVariant Variant)
+{
+	if (Variant == EWorldDriveMapLookVariant::V1)
+	{
+		return FWorldDriveMapLookSettings::V1();
+	}
+	if (Variant == EWorldDriveMapLookVariant::V2)
+	{
+		TArray<FString> Warnings;
+		FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
+		Look.bEnabled = true; // Enabled 는 BeginPlay 의 자동 적용만 막는다
+		return Look;
+	}
+	FWorldDriveMapLookSettings Off;
+	Off.bEnabled = false;
+	return Off;
+}
+
+bool AWorldDriveGameMode::SetMapLookVariant(EWorldDriveMapLookVariant Variant)
+{
+	if (Variant == GetMapLookVariant())
 	{
 		return false;
 	}
-	if (bActive && bFallingBack)
+	if (Variant != EWorldDriveMapLookVariant::Off && bFallingBack)
 	{
 		return false; // 연습 코스로 대체하는 중에는 켜지 않는다
 	}
-	if (!bActive)
+	if (MapLookSnapshot.bApplied)
 	{
 		WorldDriveMapLook::Restore(MapLookSnapshot);
+		MapLookVariant = EWorldDriveMapLookVariant::Off;
 		UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋: 되돌림 (맵의 원래 빛)"));
+	}
+	if (Variant == EWorldDriveMapLookVariant::Off)
+	{
 		return true;
 	}
-	TArray<FString> Warnings;
-	const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
+	const FWorldDriveMapLookSettings Look = MapLookSettingsFor(Variant);
 	FString ApplyLog;
-	const bool bApplied = WorldDriveMapLook::Apply(GetWorld(), Look, MapLookSnapshot, ApplyLog);
-	FWorldDriveMapLookSettings Shown = Look;
-	Shown.bEnabled = true; // Describe 가 값을 보이게
-	UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋: %s — %s (%s)"),
-		bApplied ? TEXT("적용") : TEXT("적용 못 함"), *Shown.Describe(), *ApplyLog);
+	AActor* TileActor = CesiumWorld ? CesiumWorld->GetTilesetActor() : nullptr;
+	const bool bApplied = WorldDriveMapLook::Apply(GetWorld(), Look, MapLookSnapshot, ApplyLog, TileActor);
+	if (bApplied)
+	{
+		MapLookVariant = Variant;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋 %s: %s — %s (%s)"), LexToString(Variant),
+		bApplied ? TEXT("적용") : TEXT("적용 못 함"), *Look.Describe(), *ApplyLog);
 	return bApplied;
 }
 
-// 실제 지도에서 한 번 켠 실행 안에서 프리셋 전후를 비교한다 (지도 요청을 아끼기 위해 — 설계 art-direction.md 2.11).
+// 실제 지도에서 한 번 켠 실행 안에서 프리셋 전후·판끼리 비교한다 (지도 요청을 아끼기 위해 — 설계 art-direction.md 2.11, WD-051).
 static FAutoConsoleCommandWithWorldAndArgs GWorldDriveMapLookCommand(
 	TEXT("WorldDrive.MapLook"),
-	TEXT("실제 지도 화면 프리셋 켜기/끄기 (WD-049): WorldDrive.MapLook on | off. 실제 지도에서만 켠다. 값은 엔진이 시작할 때 읽은 [WorldDrive.MapLook] (디스크의 ini 를 다시 읽지 않는다)."),
+	TEXT("실제 지도 화면 프리셋 (WD-049·051): WorldDrive.MapLook off | on | v1 | v2. on = v2([WorldDrive.MapLook], 기본), v1 = WD-049 의 첫 값(코드 고정). 실제 지도에서만 켠다. v2 값은 엔진이 시작할 때 읽은 설정 (디스크의 ini 를 다시 읽지 않는다)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
@@ -1744,25 +1775,35 @@ static FAutoConsoleCommandWithWorldAndArgs GWorldDriveMapLookCommand(
 			return;
 		}
 		const FString Arg = Args.Num() > 0 ? Args[0] : FString();
-		if (Arg.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Arg == TEXT("1"))
+		TOptional<EWorldDriveMapLookVariant> Want;
+		if (Arg.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Arg == TEXT("1") || Arg.Equals(TEXT("v2"), ESearchCase::IgnoreCase))
 		{
-			// 연습 코스의 화면은 바꾸지 않는다 (미리 보기는 시험·캡처가 함수를 직접 부른다).
-			if (Gm->GetWorldSourceDecision().Source != EWorldSource::CesiumIonGoogleTiles || !Gm->GetCesiumWorld())
-			{
-				UE_LOG(LogWorldDrive, Warning, TEXT("WorldDrive.MapLook: 실제 지도에서만 켤 수 있습니다."));
-				return;
-			}
-			// 켠 상태에서 다시 적용하려면 끄고 켠다.
-			Gm->SetMapLookPresetActive(false);
-			Gm->SetMapLookPresetActive(true);
+			Want = EWorldDriveMapLookVariant::V2;
+		}
+		else if (Arg.Equals(TEXT("v1"), ESearchCase::IgnoreCase))
+		{
+			Want = EWorldDriveMapLookVariant::V1;
 		}
 		else if (Arg.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Arg == TEXT("0"))
 		{
-			Gm->SetMapLookPresetActive(false);
+			Want = EWorldDriveMapLookVariant::Off;
 		}
-		else
+		if (!Want.IsSet())
 		{
-			UE_LOG(LogWorldDrive, Display, TEXT("WorldDrive.MapLook: 지금 %s. 사용법: WorldDrive.MapLook on | off"),
-				Gm->IsMapLookPresetActive() ? TEXT("켜짐") : TEXT("꺼짐"));
+			UE_LOG(LogWorldDrive, Display, TEXT("WorldDrive.MapLook: 지금 %s. 사용법: WorldDrive.MapLook off | on | v1 | v2"), LexToString(Gm->GetMapLookVariant()));
+			return;
 		}
+		// 연습 코스의 화면은 바꾸지 않는다 (미리 보기는 시험·캡처가 함수를 직접 부른다).
+		if (Want.GetValue() != EWorldDriveMapLookVariant::Off
+			&& (Gm->GetWorldSourceDecision().Source != EWorldSource::CesiumIonGoogleTiles || !Gm->GetCesiumWorld()))
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("WorldDrive.MapLook: 실제 지도에서만 켤 수 있습니다."));
+			return;
+		}
+		// 같은 판을 다시 적용하려면 끄고 켠다.
+		if (Want.GetValue() != EWorldDriveMapLookVariant::Off && Gm->GetMapLookVariant() == Want.GetValue())
+		{
+			Gm->SetMapLookVariant(EWorldDriveMapLookVariant::Off);
+		}
+		Gm->SetMapLookVariant(Want.GetValue());
 	}));

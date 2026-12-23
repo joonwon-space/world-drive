@@ -496,10 +496,13 @@ void UWorldDriveHUDWidget::BuildTree()
 
 	// ── 오른쪽 위: 데이터 출처 표시 (Google/Cesium 크레딧은 Cesium 이 왼쪽 아래에 그린다 — 겹치지 않게) ──
 	// 이 글자는 줄이거나 흐리게 하거나 다른 판으로 덮지 않는다(데이터 규칙). 다른 묶음이 이 줄을 피한다 (ComputeLayout, WD-043).
+	// WD-051 (KI-49): 실제 지도의 밝은 건물 타일 위에서 회색 글자 + 옅은 그림자가 읽기 어려웠다 → 다른 HUD 판과 같은 어두운
+	// 반투명 판을 글자 **뒤에** 깐다(글자를 덮지 않는다). 글자 크기는 그대로, 색은 본문 흰색 그대로(불투명).
 	AttributionText = MakeText(WidgetTree, ESize::Caption, ETone::Text);
-	AttributionText->SetColorAndOpacity(FSlateColor(ToneColor(ETone::Text).CopyWithNewOpacity(0.85f)));
+	AttributionText->SetColorAndOpacity(FSlateColor(AttributionTextColor()));
 	AttributionText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f));
-	AttributionText->SetVisibility(ESlateVisibility::Collapsed);
+	AttributionPanel = MakePanel(WidgetTree, AttributionText, FMargin(AttributionPadX, AttributionPadY));
+	AttributionPanel->SetVisibility(ESlateVisibility::Collapsed);
 
 	// ── 위쪽 띠 (WD-043, CR-043-01): 화면 폭 전체의 세로 상자. 첫 줄은 출처 표시(오른쪽 정렬), 그 아래 줄이 위 가운데 열
 	//    (루트 판 → 오류 경고 → 시스템 안내). 같은 상자라 Slate 가 같은 프레임에 잰 크기로 위아래를 나눈다 —
@@ -535,7 +538,7 @@ void UWorldDriveHUDWidget::BuildTree()
 		AddCentered(TopCenter, SystemNoticeBox, FMargin(0, 8.0f, 0, 0));
 
 		UVerticalBox* TopBand = WidgetTree->ConstructWidget<UVerticalBox>();
-		AttributionRowSlot = TopBand->AddChildToVerticalBox(AttributionText);
+		AttributionRowSlot = TopBand->AddChildToVerticalBox(AttributionPanel);
 		AttributionRowSlot->SetHorizontalAlignment(HAlign_Right);
 		AttributionRowSlot->SetPadding(FMargin(0.0f, AttributionMargin, AttributionMargin, 0.0f));
 		// 열의 양옆 여백(맵 표시 자리)은 ApplyLayout 이 화면 폭에 맞춰 바꾼다. 판들은 그 폭 안에서 가운데 — 폭보다 넓어질 수 없다.
@@ -738,6 +741,37 @@ float UWorldDriveHUDWidget::CenterColumnWidth(float ViewWidth, float SideReserve
 	return FMath::Max(MinWidth, ViewWidth - 2.0f * SideReserve);
 }
 
+FLinearColor UWorldDriveHUDWidget::AttributionTextColor()
+{
+	return FWorldDriveHUDStyle::Color(EWorldDriveHUDTone::Text);
+}
+
+float UWorldDriveHUDWidget::AttributionContrast(const FLinearColor& Backdrop, bool bBlendInSrgb)
+{
+	// 바탕 판 = 다른 HUD 판과 같은 색·불투명도 (PanelBrush). 테두리 한 줄(흰색 8%)은 글자 뒤에 없으므로 넣지 않는다.
+	const FLinearColor Panel = FWorldDriveHUDStyle::Color(EWorldDriveHUDTone::Panel);
+	const FLinearColor Text = AttributionTextColor();
+	auto Over = [bBlendInSrgb](const FLinearColor& Fg, const FLinearColor& Bg)
+	{
+		const float A = FMath::Clamp(Fg.A, 0.0f, 1.0f);
+		if (!bBlendInSrgb)
+		{
+			return FLinearColor(Fg.R * A + Bg.R * (1.0f - A), Fg.G * A + Bg.G * (1.0f - A), Fg.B * A + Bg.B * (1.0f - A), 1.0f);
+		}
+		auto ToSrgb = [](float C) { return C <= 0.0031308f ? C * 12.92f : 1.055f * FMath::Pow(C, 1.0f / 2.4f) - 0.055f; };
+		auto ToLinear = [](float C) { return C <= 0.04045f ? C / 12.92f : FMath::Pow((C + 0.055f) / 1.055f, 2.4f); };
+		auto Mix = [&](float F, float B) { return ToLinear(ToSrgb(F) * A + ToSrgb(B) * (1.0f - A)); };
+		return FLinearColor(Mix(Fg.R, Bg.R), Mix(Fg.G, Bg.G), Mix(Fg.B, Bg.B), 1.0f);
+	};
+	// WCAG 2 상대 휘도 (선형 RGB, BT.709 가중치).
+	auto Luminance = [](const FLinearColor& C) { return 0.2126f * C.R + 0.7152f * C.G + 0.0722f * C.B; };
+	const FLinearColor Behind = Over(Panel, FLinearColor(Backdrop.R, Backdrop.G, Backdrop.B, 1.0f));
+	const FLinearColor Front = Over(Text, Behind);
+	const float L1 = Luminance(Front);
+	const float L2 = Luminance(Behind);
+	return (FMath::Max(L1, L2) + 0.05f) / (FMath::Min(L1, L2) + 0.05f);
+}
+
 FWorldDriveHUDLayout UWorldDriveHUDWidget::ComputeLayout(const FWorldDriveHUDLayoutInput& In)
 {
 	FWorldDriveHUDLayout Out;
@@ -795,8 +829,10 @@ FWorldDriveHUDLayoutInput UWorldDriveHUDWidget::GatherLayoutInput() const
 	In.MapLabelSize = MapSize.X > 0.0 ? MapSize : FVector2D(MapDetailWrap + 28.0f, 40.0);
 	if (bAttributionShown)
 	{
-		const FVector2D AttrSize = AttributionText ? AttributionText->GetDesiredSize() : FVector2D::ZeroVector;
-		In.AttributionSize = AttrSize.X > 0.0 && AttrSize.Y > 0.0 ? AttrSize : FVector2D(AttributionFallbackWidth, AttributionFallbackHeight);
+		// 출처 묶음의 크기 = 바탕 판의 크기 (WD-051: 글자 + 판 안쪽 여백).
+		const FVector2D AttrSize = AttributionPanel ? AttributionPanel->GetDesiredSize() : FVector2D::ZeroVector;
+		In.AttributionSize = AttrSize.X > 0.0 && AttrSize.Y > 0.0 ? AttrSize
+			: FVector2D(AttributionFallbackWidth + 2.0f * AttributionPadX, AttributionFallbackHeight + 2.0f * AttributionPadY);
 	}
 	const FVector2D Gauge = GaugePanel ? GaugePanel->GetDesiredSize() : FVector2D::ZeroVector;
 	In.GaugeSize = Gauge.X > 0.0 ? Gauge : FVector2D(GaugeWidth + 44.0f, 260.0);
@@ -876,7 +912,7 @@ UWidget* UWorldDriveHUDWidget::GetPartWidget(EWorldDriveHUDPart Part) const
 	switch (Part)
 	{
 	case EWorldDriveHUDPart::MapLabel: return MapPanel;
-	case EWorldDriveHUDPart::Attribution: return AttributionText;
+	case EWorldDriveHUDPart::Attribution: return AttributionPanel;
 	case EWorldDriveHUDPart::RoutePanel: return RoutePanel;
 	case EWorldDriveHUDPart::Warning: return WarningBox;
 	case EWorldDriveHUDPart::SystemNotice: return SystemNoticeBox;
@@ -1096,7 +1132,7 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 	SetShown(RoadLineText, !Data.RoadLine.IsEmpty());
 
 	AttributionText->SetText(FText::FromString(Data.DataAttribution));
-	SetShown(AttributionText, !Data.DataAttribution.IsEmpty());
+	SetShown(AttributionPanel, !Data.DataAttribution.IsEmpty());
 
 	// 위 가운데 루트 판
 	RouteText->SetText(FText::FromString(Data.RouteLine));
