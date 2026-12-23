@@ -15,6 +15,7 @@
 | WD-030 (2026-12-23, HUD 재구성) — Mac 격리 에디터·Windows 에디터·Windows 패키지 게임 | **세 곳 모두 87개 Success, 실패 0, `RESULT: PASS`** (기대 목록 87개와 일치, 건너뜀은 캡처 4개. 새 시험 5개) |
 | WD-032 (2026-12-23, 그래픽 1차) — Mac 격리 에디터·Windows 에디터·Windows 패키지 게임 | **세 곳 모두 90개 Success, 실패 0, `RESULT: PASS`** (새 시험 3개). **RX 590 실측**(2560x1440, 출발선 정지 장면, 창 없는 렌더링, 프레임 시간 중앙값): 개편 전 14.1 ms(약 71 fps) / Low 11.4 / **Medium(기본, 구름 그림자 끔) 17.5 ms(약 57 fps)** / High 38.7. 주행 중·실제 지도는 미측정 |
 | WD-033 (2026-12-23, 그래픽 2차) — Mac 격리 에디터·Windows 에디터·Windows 패키지 게임 | **세 곳 모두 94개 Success, 실패 0, `RESULT: PASS`** (새 시험 4개). RX 590 실측(같은 방법): Low 11.4 ms / **Medium 17.2 ms(약 58 fps)** / High 38.1 ms |
+| 통합 확인 (2026-12-23, main `dceaff4` — WD-028~034 전부) — Mac 패키지 게임(`mac-package-check.sh`) | **94개 Success, `RESULT: PASS`** (비밀 파일 없음, 차량 설정 양성 대조 통과. Cesium 콘텐츠 쿡(WD-034)과 새 맵·트랙 에셋 포함). 독립 화면 검수(Windows 캡처 13장): NG 0 — `Saved/Evidence/WD-033/screen-review.md` |
 | WD-026 (2026-12-23, 최고 기록) — Mac 격리 에디터·Mac 패키지 게임·Windows 에디터·Windows 패키지 게임 | **네 곳 모두 79개 Success, 실패 0, `RESULT: PASS`** (기대 목록 79개와 일치, 건너뜀은 캡처 2개. 새 시험 3개) |
 | WD-025 (2026-12-23, 읽히는 화면 + 빌드 표시) — Mac 격리 에디터·Mac 패키지 게임·Windows 에디터·Windows 패키지 게임 | **네 곳 모두 76개 Success, 실패 0, `RESULT: PASS`** (기대 목록 76개와 일치, 건너뜀은 캡처 2개. 새 시험 2개) |
 | WD-024 (2026-12-23, 방호벽 마찰) — Mac 격리 에디터·Mac 패키지 게임·Windows 에디터·Windows 패키지 게임 | **네 곳 모두 74개 Success, 실패 0, `RESULT: PASS`** (기대 목록 74개와 일치, 건너뜀은 캡처 2개). 벽 옆 5초 풀 액셀: 수정 전 31.6 → 수정 후 53.6 km/h (벽 없이 60.9). 0→100 km/h 9.32 s 변함없음 |
