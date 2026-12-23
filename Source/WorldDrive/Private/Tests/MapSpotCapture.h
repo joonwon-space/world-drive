@@ -5,10 +5,14 @@
 #include "SurfaceRouteDriver.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
+#include "GeoOrigin.h"
 #include "HAL/FileManager.h"
+#include "MapRequestStormBreaker.h"
 #include "RoadGuide.h"
 #include "RoadLaneModel.h"
 #include "RoadNetwork.h"
+#include "TestTrackActor.h"
 #include "WorldDriveGameMode.h"
 
 /**
@@ -46,6 +50,8 @@ namespace WorldDriveMapSpots
 		LoopTurn,
 		/** ⑤ 약속한 30 m 를 지난 자리 (WD-053 에서는 바깥 바퀴가 면 밖이던 곳 — 차로 모델의 차로에서는 면 위다) */
 		RunOff,
+		/** 한 바퀴 과제의 구간 위, 그 엣지·그 방향의 기본 차로 (WD-055 의 주행 캡처가 쓴다 — BuildSpots 는 만들지 않는다) */
+		LoopLane,
 	};
 
 	inline const TCHAR* KindLabel(ESpotKind Kind)
@@ -56,6 +62,7 @@ namespace WorldDriveMapSpots
 		case ESpotKind::Taper: return TEXT("넓힌 이음");
 		case ESpotKind::NamedEdge: return TEXT("넓힌 엣지");
 		case ESpotKind::LoopTurn: return TEXT("회전 전");
+		case ESpotKind::LoopLane: return TEXT("과제 구간의 기본 차로");
 		default: return TEXT("넓힘이 끝난 뒤");
 		}
 	}
@@ -141,6 +148,8 @@ namespace WorldDriveMapSpots
 		ESpotKind Kind = ESpotKind::Fork;
 		/** 파일 이름에 들어가는 짧은 이름 (영문·숫자·밑줄) */
 		FString ShortName;
+		/** 파일 이름의 머리 (자리 캡처는 cesium_spot, 주행 캡처의 복귀 자리 장면은 cesium_drive_lane — WD-055) */
+		FString FilePrefix = TEXT("cesium_spot");
 		/** 기준 노드와, 그 노드를 지난 뒤의 거리 (m. 회전 전은 음수 = 교차로 앞) */
 		FString Node;
 		double AfterNodeM = 0.0;
@@ -180,7 +189,7 @@ namespace WorldDriveMapSpots
 		double OuterWheelMarginCm = 0.0;
 
 		double YawDeg() const { return FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)); }
-		FString FileStem() const { return FString::Printf(TEXT("cesium_spot_%02d_%s"), Number, *ShortName); }
+		FString FileStem() const { return FString::Printf(TEXT("%s_%02d_%s"), *FilePrefix, Number, *ShortName); }
 		FString ChaseFile() const { return FileStem() + TEXT("_chase.png"); }
 		FString TopFile() const { return bTopOnly ? FString::Printf(TEXT("cesium_lanew_%02d_%.1f_top.png"), Number, LaneWidthM) : FileStem() + TEXT("_top.png"); }
 	};
@@ -1193,6 +1202,64 @@ namespace WorldDriveMapSpots
 		/** 로그에 적는 "바깥 바퀴 밖" 의 차 폭 (cm) — 생성기의 차로 유지 검사와 같은 값을 호출자가 넣는다. */
 		double TrackForLogCm = 190.0;
 	};
+
+	// ---- 시험이 함께 쓰는 도우미 (자리 캡처 · 주행 캡처) ---------------------------------------------------------------------
+
+	/** 오프라인 시험이 전체 주행면을 띄우는 자리 (연습 코스 위 500 m) */
+	static const FVector SpotLift(0.0, 0.0, 50000.0);
+
+	/** 시험이 띄운 주행면을 내리고 차를 연습 코스의 출발 자리로. */
+	inline void SpotBackToTrack(AWorldDriveGameMode* Gm, AWorldDriveVehiclePawn* Vehicle)
+	{
+		if (Gm)
+		{
+			Gm->StopNetworkRoadSurface();
+			Gm->ShowScreenNotice(FString());
+		}
+		if (Vehicle)
+		{
+			for (TActorIterator<ATestTrackActor> It(Vehicle->GetWorld()); It; ++It)
+			{
+				const FTransform S = It->GetStartTransform();
+				WorldDriveTest::PlaceVehicle(Vehicle, S.GetLocation(), S.Rotator());
+			}
+		}
+	}
+
+	/** 전체 주행면을 띄우고 한 바퀴 과제를 건다 (실제 지도의 시작과 같은 호출 순서). */
+	inline bool SpotStartSurface(FAutomationTestBase& Test, AWorldDriveGameMode* Gm)
+	{
+		FString Error;
+		const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+		return Test.TestTrue(FString::Printf(TEXT("전체 주행면으로 시작 (%s)"), *Error), Gm->StartNetworkRoadSurface(RoadSurfaceSelection::NetworkSurfacePath(), SpotLift, Error, SpawnForward))
+			&& Test.TestTrue(FString::Printf(TEXT("한 바퀴 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error))
+			&& Test.TestNotNull(TEXT("과제 경로"), Gm->GetNetworkLoopPlan());
+	}
+
+	inline bool SpotLoadInputs(FAutomationTestBase& Test, FSurfaceRoutes& Routes, TArray<FTaper>& Tapers)
+	{
+		FString Error;
+		return Test.TestTrue(FString::Printf(TEXT("경로 목록 읽기 (%s)"), *Error), FSurfaceRoutes::Load(FSurfaceRoutes::DefaultPath(), Routes, Error))
+			&& Test.TestTrue(FString::Printf(TEXT("주행면의 넓힌 이음 목록 읽기 (%s)"), *Error), LoadTapers(RoadSurfaceSelection::NetworkSurfacePath(), Tapers, Error));
+	}
+
+	/**
+	 * 요청 폭주 차단기와의 관계 (WD-038): 차단기가 세는 것은 **타일셋 로드 시작**(ACesium3DTileset::LoadTileset — "Loading tileset" 로그 줄과
+	 * 네이티브 타일셋 세대)이다. 차나 카메라를 옮기면 타일 요청은 새로 나가지만 타일셋을 다시 만들지 않으므로 이 수는 늘지 않아야 한다.
+	 * 늘었거나 차단기가 발동했으면 멈출 이유를 돌려준다 (없으면 빈 문자열). 순수 함수.
+	 */
+	inline FString StormAbortReason(const FMapRequestStormBreaker& Breaker, int32 LoadStartsAtBegin)
+	{
+		if (Breaker.IsTripped())
+		{
+			return FString::Printf(TEXT("지도 요청 폭주 차단기가 발동했습니다 (%s, 타일셋 로드 시작 %d회)."), FMapRequestStormBreaker::ToString(Breaker.GetTrippedRule()), Breaker.GetTotalLoadStarts());
+		}
+		if (Breaker.GetTotalLoadStarts() != LoadStartsAtBegin)
+		{
+			return FString::Printf(TEXT("타일셋 로드 시작 횟수가 캡처 도중 바뀌었습니다 (%d → %d회). 차를 옮기는 것만으로는 늘지 않아야 합니다."), LoadStartsAtBegin, Breaker.GetTotalLoadStarts());
+		}
+		return FString();
+	}
 }
 
 #endif
