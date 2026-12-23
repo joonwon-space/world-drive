@@ -4,6 +4,7 @@
 #include "Blueprint/UserWidget.h"
 #include "VehicleControlInput.h"
 #include "WorldDriveMapStatus.h"
+#include "WorldDrivePauseMenu.h"
 #include "WorldDriveHUDWidget.generated.h"
 
 class UTextBlock;
@@ -134,7 +135,7 @@ public:
 	/** 일시정지 화면 아래쪽 한 줄: 입력 장치·(휠이 연결됐을 때만) 휠 상태·카메라·핸드브레이크. 테스트 가능하도록 공개. */
 	static FString FormatInfoLine(const FString& InputSourceName, const FString& WheelStatus, bool bWheelConnected, const FString& CameraName, bool bHandbrake);
 
-	/** 게임을 끝내는 키의 표시 (Windows: Alt + F4, Mac: Cmd + Q). 종료 메뉴가 아직 없어 운영체제의 단축키를 안내한다. */
+	/** 운영체제의 게임 끝내기 단축키 표시 (Windows: Alt + F4, Mac: Cmd + Q). 일시정지 메뉴의 "게임 끝내기" 대신 쓸 수 있는 방법으로 조작 방법 표에 적는다. */
 	static const TCHAR* QuitKeyLabel();
 
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
@@ -201,15 +202,26 @@ public:
 	bool IsControlsHintVisible() const;
 
 	/**
-	 * 일시정지 화면 (WD-011): 화면 가운데의 어두운 판에 조작 안내를 보인다. 보이는 동안 도착 화면과 조작 키캡은 숨긴다.
+	 * 일시정지 화면 (WD-011, 메뉴는 WD-037): 화면 가운데의 어두운 판. 보이는 동안 도착 화면과 조작 키캡은 숨긴다.
 	 * 판은 가운데만 덮는다 — 오른쪽 위 출처 표시와 왼쪽 아래 Google·Cesium 크레딧을 가리거나 어둡게 하지 않는다.
 	 * 위젯 트리가 없는 실행(화면 없음)에서도 상태는 기억한다.
 	 */
 	void SetPauseMenuVisible(bool bVisible);
 	bool IsPauseMenuVisible() const;
-	/** 지금 일시정지 화면에 넣은 문구: 제목, 키 열, 설명 열을 줄바꿈으로 이은 것 (테스트·확인용). */
+	/**
+	 * 일시정지 메뉴의 지금 상태(화면·선택·쓸 수 없는 항목)를 그린다 (WD-037). 일시정지 중에는 SetHUDData 가 불리지 않으므로
+	 * 컨트롤러가 메뉴가 바뀔 때마다 부른다.
+	 */
+	void SetPauseMenuState(const FWorldDrivePauseMenu& Menu);
+	/** 마지막으로 그린 메뉴 상태 (테스트·확인용). */
+	const FWorldDrivePauseMenu& GetShownPauseMenu() const { return ShownPauseMenu; }
+	/**
+	 * 지금 일시정지 화면의 문구 (테스트·확인용): 제목 다음에 지금 화면의 줄을 줄바꿈으로 잇는다.
+	 * 목록 화면은 항목마다 한 줄이고 고른 항목 앞에 "▶ ", 쓸 수 없는 항목 뒤에 " (이유)" 를 붙인다. 마지막 줄은 조작 안내.
+	 * 조작 방법 화면은 키 열, 설명 열, 안내. 종료 확인 화면은 질문과 키 안내.
+	 */
 	FString GetPauseText() const;
-	/** 일시정지 화면의 조작 안내 표. 키 열과 설명 열의 줄 수가 같다. */
+	/** 조작 방법 화면의 키 표. 키 열과 설명 열의 줄 수가 같다. */
 	static void FormatPauseHelp(FString& OutKeys, FString& OutDescriptions);
 
 	/** 주행 방향 선택 표시. Arcade(키보드)는 빈 문자열, 휠은 "선택 D" / "선택 R", 전환 대기 중이면 뒤에 안내를 붙인다. */
@@ -262,6 +274,15 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> PauseTitleText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseKeysText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseDescText;
+	/** 일시정지 메뉴의 세 화면 (WD-037): 목록, 조작 방법, 종료 확인. */
+	UPROPERTY() TObjectPtr<UWidget> PauseMainPage;
+	UPROPERTY() TObjectPtr<UWidget> PauseControlsPage;
+	UPROPERTY() TObjectPtr<UWidget> PauseConfirmPage;
+	/** 목록 항목 한 줄씩: 바탕(고르면 주황), 이름, 쓸 수 없을 때의 이유. 순서는 EWorldDrivePauseItem. */
+	UPROPERTY() TArray<TObjectPtr<UBorder>> PauseItemRows;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> PauseItemTexts;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> PauseItemNotes;
+	FWorldDrivePauseMenu ShownPauseMenu;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseInfoText;
 	UPROPERTY() TObjectPtr<UTextBlock> BuildLabelText;
 	FString ShownBuildLabel;
