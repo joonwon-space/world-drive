@@ -35,11 +35,11 @@ namespace WorldDriveMapDrive
 		{
 			return false;
 		}
-		FRouteBuildOptions Build;
-		Build.CruiseKmh = 40.0;
-		Build.bStopAtEnd = true;
+		FRouteBuildOptions RouteOptions;
+		RouteOptions.CruiseKmh = 40.0;
+		RouteOptions.bStopAtEnd = true;
 		FString How;
-		OutPath = BuildDrivable(S, Surface, Legs, Build, false, How);
+		OutPath = BuildDrivable(S, Surface, Legs, RouteOptions, false, How);
 		return Test.TestTrue(FString::Printf(TEXT("기준 경로의 네 바퀴 자리가 모두 면 위 (%s, 면 밖 %d, 여유 최소 %.0f cm)"), *How, OutPath.WheelsOffSurface, OutPath.MinWheelInsetCm), IsDrivable(OutPath));
 	}
 
@@ -387,11 +387,11 @@ bool FWorldDriveMapDrivePlanTest::RunTest(const FString& Parameters)
 	}
 	// 기준 경로가 없으면 문제로 남는다 (달리지 않는다)
 	{
-		TArray<FDrivePoint> None;
+		TArray<FDrivePoint> NoPoints;
 		TArray<FTurnSpan> NoSpans;
 		TArray<FString> NoNotes, NoProblems;
-		BuildDrivePlan(*Plan, Origin, FRefPath(), Rules, None, NoSpans, NoNotes, NoProblems);
-		TestTrue(TEXT("기준 경로가 없으면 지점을 만들지 않고 문제를 적는다"), None.IsEmpty() && NoProblems.Num() == 1);
+		BuildDrivePlan(*Plan, Origin, FRefPath(), Rules, NoPoints, NoSpans, NoNotes, NoProblems);
+		TestTrue(TEXT("기준 경로가 없으면 지점을 만들지 않고 문제를 적는다"), NoPoints.IsEmpty() && NoProblems.Num() == 1);
 	}
 	SpotBackToTrack(Gm, Vehicle);
 	return true;

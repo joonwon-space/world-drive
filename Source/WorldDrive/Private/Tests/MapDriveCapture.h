@@ -723,11 +723,11 @@ namespace WorldDriveMapDrive
 			{
 				return Abort(TEXT("과제의 엣지가 경로 목록에 없습니다 (경로 목록이 이 주행면의 것이 아니다?)."));
 			}
-			FRouteBuildOptions Build;
-			Build.CruiseKmh = 40.0;
-			Build.bStopAtEnd = true;
+			FRouteBuildOptions RouteOptions;
+			RouteOptions.CruiseKmh = 40.0;
+			RouteOptions.bStopAtEnd = true;
 			FString How;
-			Path = BuildDrivable(*Drive, Surface.Get(), Legs, Build, false, How);
+			Path = BuildDrivable(*Drive, Surface.Get(), Legs, RouteOptions, false, How);
 			if (!IsDrivable(Path))
 			{
 				return Abort(FString::Printf(TEXT("운전자의 기준 경로를 만들지 못했습니다 (바퀴 자리 표본 %d 가운데 면 밖 %d, 가장자리 여유 최소 %.0f cm)."), Path.WheelSamples, Path.WheelsOffSurface, Path.MinWheelInsetCm));
