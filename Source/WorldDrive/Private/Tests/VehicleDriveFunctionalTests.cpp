@@ -31,7 +31,7 @@ namespace
 		float PeakSpeedKmh = 0.0f;
 	};
 
-	UWorld* FindGameWorld()
+	UWorld* FindGameWorldForDriveTest()
 	{
 		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
 		{
@@ -61,7 +61,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveAccelerateBrakeTest, "WorldDrive.Fun
 
 bool FWorldDriveAccelerateBrakeTest::RunTest(const FString& Parameters)
 {
-	UWorld* World = FindGameWorld();
+	UWorld* World = FindGameWorldForDriveTest();
 	if (!World)
 	{
 		AddError(TEXT("게임 월드가 없습니다. -game 으로 TestTrack 맵을 연 상태에서 실행하세요."));
