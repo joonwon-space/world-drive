@@ -31,6 +31,7 @@
 | WD-026 | 드라이브 루트 최고 기록 ("다시 달릴 이유") + 도착 패널 배경 — PRODUCT-001 의 ④와 UX 권고. 랩 루트·패키지용 안내 한 장은 다음 지시서로 나눔 | **DONE** (2026-12-23 승인, `41ee49c`, main 병합. 사람이 써 본 적 없음) | P1 | [판정](CODE_REVIEW.md#wd-026-판정--2026-12-23) |
 | WD-027 | 패키지용 안내 한 장 + 피드백 수집 스크립트 (PRODUCT-001 ⑤, 운영 팀) | **DONE** (2026-12-23, `2895ea9`, 도구·문서뿐 — CTO 승인. 개발자가 아닌 사람이 써 본 적 없음) | P2 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-028 | 누워 있던 바퀴 세우기 (CEO 직접 주행 피드백 2026-12-23) | **DONE** (2026-12-23, `2c36a85`, GPT Astra 6.3 재심 APPROVE — CONSULT-029. 주행 중 화면·사람 확인 없음) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
+| WD-029 | 캡처 장면 확대(근접·조향·주행 중 6장) + 화면 검수 절차 `SCREEN_REVIEW.md` (PRODUCT-002 운영 팀) | **DONE** (2026-12-23, `5977598`, 시험·도구·문서뿐 — CTO 승인. 첫 독립 검수: NG 1건(지면 질감 깨짐 — WD-033 에서 교체), Windows 캡처는 통합 때) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-031 | 도로망 일반화 1단계 — 데이터 (PRODUCT-002, "한 길에서만 왔다갔다") | **DONE** (2026-12-23, `e2c2251`, 데이터·도구·문서뿐 — CTO 가 시험·불변 확인 뒤 승인. 런타임은 아직 이 파일을 읽지 않는다) | P1 | [결과](DEVELOPMENT_RESULTS.md) · [계획](../ROAD_NETWORK_PLAN.md) |
 | WD-003 | 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) | BACKLOG — 조사 완료, 차로 보정은 VALIDATION_REQUIRED | P1 | 원인: 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없음. 중심선 가정에 따라 최대 2 m 차이(CONSULT-002) → PO 주행 뒤 확정. 이탈 자동 복귀는 독립적으로 진행 가능 |
 | WD-004 | Windows 첫 실행 준비 (CR-04, CR-05, S-03) | **DONE — Mac 에서 가능한 부분** (2026-12-22 승인, `9f9e49e`, main 병합). **배치 파일은 한 번도 실행되지 않았다** → S-02(PO, Windows PC) | P1 | [판정](CODE_REVIEW.md#wd-004-판정--2026-12-22) |
