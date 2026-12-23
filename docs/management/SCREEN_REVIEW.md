@@ -37,7 +37,7 @@
 | 22_stopline_overrun | `WorldDrive.Capture.TestTrackDrills` | 다시 시작(Backspace) 뒤 선을 약 35 m 넘겨 세운 실패 화면 |
 | 23_stopline_approach | `WorldDrive.Capture.TestTrackDrills` | 정지선 과제에서 40 km/h 로 선을 향해 가는 중, 앞끝이 선 약 55 m 앞일 때 추적 카메라 (흰 정지선·정지 표지·접근 표지가 앞에) |
 | 24_stopline_driver | `WorldDrive.Capture.TestTrackDrills` | 같은 시도에서 이어서 운전석 카메라, 선 약 44 m 앞 (찍는 순서는 23 → 24 → 21) |
-| 25_attribution_layout | `WorldDrive.Capture.TestTrackRouteScreens` | 03 직후 계속 달리면서, **시험용으로** HUD 에 실제 지도와 같은 출처 표시("도로: © OpenStreetMap …")·맵 표시("맵: 실제 지도 · 산타모니카 Ocean Ave")·가장 긴 주행 중 루트 줄 + 통과 알림을 넣은 화면 (WD-043). 화면에는 시험용 표시가 없다 — `capture.log` 의 `[캡처] 25_attribution_layout 시험용 HUD 문자열` 줄이 기록이다. 실제 지도에서만 Cesium 이 그리는 왼쪽 아래 크레딧은 이 장면에 없다(키캡은 그 자리만큼 올라가 있다) |
+| 25_attribution_layout | `WorldDrive.Capture.TestTrackRouteScreens` | 03 직후 계속 달리면서, **시험용으로** HUD 에 실제 지도와 같은 출처 표시("도로: © OpenStreetMap …")·맵 표시("맵: 실제 지도 · 산타모니카 Ocean Ave")·가장 긴 주행 중 루트 줄 + 통과 알림을 넣은 화면 (WD-043). 화면에는 시험용 표시가 없다 — `capture.log` 의 `[캡처] 25_attribution_layout 시험용 HUD 문자열` 줄이 기록이다. 조작 키캡도 시험용으로 계속 보이게 한다. 실제 지도에서만 Cesium 이 그리는 왼쪽 아래 크레딧은 이 장면에 없다 — 키캡과 계기 묶음이 그 줄(화면 아래 약 52 단위) 위로 올라가 있는지를 본다. 크레딧 자체와의 겹침은 실제 지도 캡처에서만 확인된다 |
 
 과제 장면(20~24)은 기록 저장소를 시험만의 임시 경로로 바꿔 달리고 끝나면 되돌린다 (개인 기록 파일을 건드리지 않는다). 그래서 결과 화면의 기록 줄은 늘 "첫 기록" 쪽이다.
 

@@ -828,7 +828,8 @@ bool FWorldDriveDrillStopLineMarkersTest::RunTest(const FString& Parameters)
 		const double NearEdge = C->Along(LineCenter) - LineScale.X * 50.0;
 		Log(*this, FString::Printf(TEXT("흰 선: 앞 가장자리 %.2f m (판정선 %.2f m), 굵기 %.0f cm, 길이 %.1f m"), NearEdge / 100.0, LineAlong / 100.0, LineScale.X * 100.0, LineScale.Y));
 		TestEqual(TEXT("흰 선의 앞 가장자리 = 판정선 (±3 cm)"), NearEdge, LineAlong, 3.0);
-		TestTrue(TEXT("흰 선은 굵다 (30 cm 이상)"), LineScale.X * 100.0 >= 30.0);
+		// WD-043: 낮은 시점에서 보이도록 90 cm (실제 정지선 30~60 cm 보다 굵게). 60 cm 로 돌아가면 이 시험이 잡는다.
+		TestTrue(*FString::Printf(TEXT("흰 선은 굵다 (80 cm 이상, 지금 %.0f cm)"), LineScale.X * 100.0), LineScale.X * 100.0 >= 80.0);
 		TestTrue(TEXT("흰 선이 도로 폭을 거의 가로지른다 (12 m 이상)"), LineScale.Y * 100.0 >= 1200.0 && LineScale.Y * 100.0 <= HalfRoad * 2.0);
 		TestEqual(TEXT("흰 선은 중심선에 걸친다 (옆 ±5 cm)"), FVector::DotProduct(LineCenter - Center, Side), 0.0, 5.0);
 		TestEqual(TEXT("흰 선 밑면 = 노면 (±1 cm)"), LineCenter.Z - LineScale.Z * 50.0, GroundZ, 1.0);
