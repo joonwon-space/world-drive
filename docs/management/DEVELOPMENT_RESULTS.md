@@ -684,3 +684,13 @@ CTO 세션 직접(`8420761`), 브랜치 `review/WD-034`. 계기: CEO 가 Windows
 - 캡처 24장(23 정지선 접근, 24 같은 상황의 운전석), `SCREEN_REVIEW.md` 갱신.
 - **확인**: main 과 합쳐 Mac 격리 118개 PASS, 공유 체크아웃 빌드 성공, Windows 에디터·패키지 게임 118개 PASS(`Build\Win64-20261223-134759-13978`), Windows 캡처 24장(`Saved/Screenshots/WorldDrive/windows-wd041/`). 정지 거리 수치는 전과 같음(19.14/18.77/19.18 m). CTO 가 Mac 캡처 21·23 을 봄.
 - **미검증**: 새 장면의 독립 화면 검수, 사람 확인. 노면의 흰 선은 낮은 시점·먼 거리에서 거의 안 보여 문과 접근 표지로 위치를 안다. 실패 화면에서는 선이 차 뒤라 보이지 않는다.
+
+## WD-040 · 그래픽 개편 4차 (CC0 공개 에셋) · 2026-12-23
+
+구현 서브에이전트(fable), 브랜치 `review/WD-040` (`6d4cc95`). 계기: 화면 검수의 총평 "코드로 만든 형태의 한계" + CEO 의 CC0 에셋 내려받기 승인(Poly Haven·ambientCG 두 곳만).
+- **내려받은 것**(전부 CC0 1.0, 2026-12-23, 목록 `Art/ThirdParty/MANIFEST.md`): Poly Haven — asphalt_track, gravel_floor_02, concrete_wall_007(2K 텍스처), painted_metal_shutter, corrugated_iron_03(1K 텍스처), searsia_lucida(덤불 7변형), boulder_01, old_tyre(모델). ambientCG — Grass005(2K). 원본 9종 35파일 89.8 MB, 임포트 `Content/ThirdParty` 약 83 MB(LFS). 받았다 뺀 것: shrub_02(앙상해 보여 삭제). 접속한 곳: polyhaven.com 계열과 ambientcg.com(내려받기는 그 사이트의 서버 acg-download.struffelproductions.com 으로 넘어감). 로그인·키·개인 정보 없음.
+- **바뀐 것**: 노면 아스팔트·자갈·잔디·방호벽 콘크리트가 PBR 텍스처로(차선·연석을 그리는 구조와 충돌·마찰은 그대로), 피트 건물(거푸집 콘크리트·셔터·난간·골함석 지붕)과 관중석(3색 좌석·난간·보), 둔덕과 안쪽의 덤불·관목·바위, 곡선 바깥 타이어 방벽.
+- **품질 변수 추가**: `r.WorldDrive.Scenery.PlantDensity`, `TyreWalls`(단 수 0/2/3), `PropShadows`(0/0/1), `PropCullMeters`(200/300/600).
+- **확인**: main 과 합쳐 Mac 격리 119개 PASS(주행 수치 불변), 공유 체크아웃 빌드 성공, Mac 패키지 확인 PASS(구현자 실행), Windows 에디터·패키지 게임 119개 PASS(`Build\Win64-20261223-143658-23562`), Windows 캡처 24장에 머티리얼 컴파일 실패 0(`Saved/Screenshots/WorldDrive/windows-wd040-final/`). 패키지 로그: "없는 CC0 에셋 0개(불러온 것 12개), 나무 111그루, 덤불·관목·바위 315개, 타이어 860개(2단), 소품 그림자·거리장 끔, 소품 컬 거리 300 m".
+- **RX 590 실측**(같은 방법): 첫 판은 Medium 19.2 ms 로 예산 초과 → 소품 그림자 분리·타이어 2단·컬 거리 뒤 **Low 11.8 / Medium 18.3(약 55 fps) / High 39.6 ms**. 3차 때 Medium 17.0.
+- **미검증**: 독립 화면 검수(이번 최종 캡처), 300 m 컬에서 덤불·타이어가 튀어나와 보이는지(움직이는 화면), 주행 중 프레임, 실제 지도 모드(장식을 만들지 않으므로 영향 없어야 함 — 코드로만 확인), 사람 확인.
