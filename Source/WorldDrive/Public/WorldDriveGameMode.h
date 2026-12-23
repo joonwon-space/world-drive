@@ -6,6 +6,7 @@
 #include "DriveRoute.h"
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
+#include "RoadGuide.h"
 #include "RoadSurfaceData.h"
 #include "RoadSurfaceIndex.h"
 #include "WorldSourceSelection.h"
@@ -91,7 +92,8 @@ public:
 	/**
 	 * 새 주행면 (WD-046, worlddrive-road-surface-v1). 기본은 v1 이고, URL 옵션 ?RoadSurface=<이름·경로> 나
 	 * 설정 [WorldDrive.World] RoadSurface= 로 명시해야 켜진다 (실제 지도에서만 적용).
-	 * 새 주행면에서는 v1 의 드라이브 루트·과제·최고 기록을 쓰지 않는다 — 루트 그래프는 3단계라 지금은 자유 주행만.
+	 * 새 주행면에서는 v1 의 드라이브 루트·과제·최고 기록을 쓰지 않는다. 이 함수만으로는 자유 주행이고,
+	 * 새 주행면의 한 바퀴 과제는 StartNetworkDrill 이 따로 건다 (WD-048).
 	 * 두 주행면을 함께 켜지 않는다. 새 주행면 준비에 실패하면 v1 으로 떨어지지 않는다.
 	 */
 	const FRoadSurfaceSelection& GetRoadSurfaceSelection() const { return SurfaceSelection; }
@@ -123,6 +125,39 @@ public:
 	static bool LoadNetworkSurfaceBundle(const FString& SurfacePath, FRoadSurfaceBundle& Out, FString& OutError);
 	/** 마지막 복귀 때 차를 놓은 엣지 (새 주행면). 없으면 빈 문자열. */
 	const FString& GetLastRecoveryEdgeId() const { return LastRecoveryEdgeId; }
+
+	/**
+	 * 도로망 위 안내 (WD-048, PRODUCT-003). 새 주행면이 켜져 있을 때만 움직인다 — v1·연습 코스의 동작과 화면은 그대로다.
+	 *  - 길 이름·방위 한 줄과 주행면 끝 경고 (FRoadGuide. 규칙은 RoadGuide.h).
+	 *  - 한 바퀴 과제: 정의 파일(Content/WorldData/Roads/santa_monica_drills.json)의 엣지 열을 읽어 검증하고(FRoadDrillFile·RoadLoopDrill),
+	 *    출발선 근처의 검증된 자세(충돌 지지·띠 위)를 시작 자세로 삼아 대기 상태로 건다. 실패하면 과제 없이 자유 주행(로그).
+	 *    진행·통과·무효 규칙은 연습 코스의 한 바퀴와 같다 (FDriveRoute 의 닫힌 순환 루트): 체크포인트(교차로를 지난 자리)를 순서대로
+	 *    정방향으로 가로질러야 하고, 경로를 벗어나도 무효가 아니라 돌아오면 이어지며, 도로 복귀·리셋으로 차가 옮겨지면 그 바퀴는 무효다.
+	 *  - 과제 목록은 [한 바퀴, 자유 주행] 둘이다. Enter(다음 과제)는 둘을 오간다: 자유 주행으로 바꿀 때는 차를 옮기지 않고,
+	 *    한 바퀴로 돌아올 때는 출발선에 세운다. 자유 주행의 다시 시작(Backspace)은 시작 자리로 돌아간다.
+	 *  - 기록은 이 과제(정의의 id)에 한해 기존 기록 파일에 새 키로 남긴다. 그 밖의 과제 id 는 새 주행면에서 여전히 받지 않는다.
+	 * StartNetworkRoadSurface 는 과제를 걸지 않는다 (WD-046 그대로) — 실제 지도 시작(StartCesiumWorld)과 시험이 이 함수를 따로 부른다.
+	 * DrillFilePath·DrillId 가 비어 있으면 기본 파일의 첫 과제.
+	 */
+	bool StartNetworkDrill(FString& OutError, const FString& DrillFilePath = FString(), const FString& DrillId = FString());
+	/** 걸려 있는(또는 자유 주행으로 잠시 내려놓은) 한 바퀴 과제의 경로. 없으면 nullptr. 좌표는 월드. */
+	const FRoadLoopPlan* GetNetworkLoopPlan() const { return bNetworkLoopReady ? &NetworkLoop : nullptr; }
+	/** 지금 과제가 새 주행면의 한 바퀴 과제인가 (자유 주행으로 바꿨으면 false). */
+	bool IsNetworkLoopActive() const;
+	const FRoadGuide& GetRoadGuide() const { return RoadGuide; }
+	FRoadGuideConfig& GetRoadGuideConfig() { return RoadGuide.Config; }
+	/** HUD 의 "Wilshire Blvd · 동" 한 줄. 새 주행면이 아니거나 아직 길 위에 선 적이 없으면 빈 문자열. */
+	FString GetRoadLine() const;
+	/** HUD 맵 표시줄의 장소 이름: 새 주행면이면 "산타모니카 다운타운 블록", 아니면 지금까지의 "산타모니카 Ocean Ave". */
+	FString GetMapPlaceName() const;
+	/** 한 바퀴 과제에서 경로가 아닌 길 위에 있는가 (안내 문구용. 판정에는 쓰지 않는다). */
+	bool IsOffNetworkRoute() const { return bOffRoute; }
+	/** 안내 수치를 Config/DefaultGame.ini [WorldDrive.Guidance] 에서 읽는다 (없는 항목·말이 안 되는 값은 기본값). */
+	static FRoadGuideConfig LoadRoadGuideConfig();
+	/** 자유 주행 자리의 과제 ID (기록 키로 쓰이지 않는다). */
+	static constexpr const TCHAR* NetworkFreeDriveId = TEXT("network.free");
+	/** "○○ 로 복귀했습니다" 를 보여 주는 시간 (월드 초, 제안값). */
+	static constexpr double RecoveryNoticeSeconds = 4.0;
 
 	/**
 	 * 리셋(R) 위치: 실제 지도 모드면 가장 가까운 도로의 오른쪽 차로 (양방향은 PreferredForward 에 가까운 방향).
@@ -284,6 +319,11 @@ private:
 	void PersistRouteRecords();
 	/** 게임이 차를 옮겼다 (복귀·낙하·순간이동): 루트에 알리고, 정지선 과제의 접근 중 시도는 무효로 한다. */
 	void HandleVehicleMovedByGame(const TCHAR* Why);
+	/** 새 주행면: 길 이름·방위·끝 경고와 경로 이탈 여부를 갱신한다 (관측만). */
+	void UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle);
+	/** 새 주행면의 과제 목록에서 Index 번째로 바꾼다 (한 바퀴 ↔ 자유 주행). */
+	bool SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn* Vehicle);
+	void ClearNetworkDrills();
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
@@ -331,6 +371,18 @@ private:
 	/** 자동 복귀가 실패한 뒤 이 시간(월드 초)까지는 다시 시도하지 않는다 (틱마다 되풀이하지 않게). */
 	double NetworkRecoveryRetryAt = -1.0e9;
 	FString LastRecoveryEdgeId;
+	FRoadGuide RoadGuide;
+	/** 한 바퀴 과제의 경로 (월드 좌표)와 출발 자세 (노면 위로 띄운 것). bNetworkLoopReady 일 때만 뜻이 있다. */
+	FRoadLoopPlan NetworkLoop;
+	FTransform NetworkLoopStart = FTransform::Identity;
+	bool bNetworkLoopReady = false;
+	/** 새 주행면의 과제 목록: [한 바퀴, 자유 주행]. 과제를 걸지 못했으면 비어 있다. */
+	TArray<FDriveDrill> NetworkDrills;
+	bool bOffRoute = false;
+	double OffRouteSince = -1.0;
+	/** 마지막 복귀 안내와 그 시각 (한 바퀴 무효 안내와 한 줄로 합치려고). */
+	FString LastRecoveryNotice;
+	double LastRecoveryNoticeTime = -1.0e9;
 	UPROPERTY() TObjectPtr<ADriveRouteMarkerActor> RouteMarkers;
 	UPROPERTY() TObjectPtr<AStopLineMarkerActor> StopLineMarkers;
 };

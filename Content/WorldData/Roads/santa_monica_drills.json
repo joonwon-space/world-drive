@@ -1,0 +1,43 @@
+{
+  "format": "worlddrive-road-drills-v1",
+  "attribution": [
+    "도로망(노드·엣지): © OpenStreetMap contributors, ODbL 1.0 — santa_monica_network.json 의 파생 데이터"
+  ],
+  "note": "도로망 위의 과제 정의 (WD-048). 엣지 열의 방향은 start_node 에서 따라가며 정해진다. 게임은 읽을 때 방향·닫힘·주행면 위 연결을 검증하고, 실패하면 과제 없이 자유 주행한다. 판정 수치는 Config/DefaultGame.ini [WorldDrive.Guidance] 의 제안값이다.",
+  "network": {
+    "file": "Content/WorldData/Roads/santa_monica_network.json",
+    "sha256": "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e122"
+  },
+  "drills": [
+    {
+      "id": "downtown.loop.a",
+      "kind": "loop",
+      "name": "다운타운 한 바퀴 A",
+      "rule": "Ocean Ave → Wilshire Blvd → 2nd St → Broadway 를 돌아 출발선으로 돌아오세요. 네 번 모두 우회전, 출발하면 시간이 시작됩니다.",
+      "streets": ["Ocean Avenue", "Wilshire Boulevard", "2nd Street", "Broadway"],
+      "start_node": "122738692",
+      "start_station_m": 30.0,
+      "expected_length_m": 1484.0,
+      "edges": [
+        "e662724291_0_0",
+        "e168954641_0_0",
+        "e384314827_0_0",
+        "e397524139_0_0",
+        "e168953781_0_0",
+        "e683382937_0_0",
+        "e397470295_0_0",
+        "e404024406_0_0",
+        "e397489021_0_0",
+        "e404024417_0_0",
+        "e406492653_0_0",
+        "e42562001_0_0",
+        "e517497558_0_0",
+        "e397532370_0_0",
+        "e397532371_0_0",
+        "e397532372_0_0",
+        "e397532369_0_0",
+        "e13306384_0_0"
+      ]
+    }
+  ]
+}

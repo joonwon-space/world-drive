@@ -1,0 +1,760 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include <limits>
+#include "DriveRoute.h"
+#include "Misc/Paths.h"
+#include "RoadGuide.h"
+#include "RoadSurfaceData.h"
+#include "RoadSurfaceIndex.h"
+#include "WorldDriveCore.h"
+
+/**
+ * 도로망 위 안내 (WD-048): 길 이름·방위, 주행면 끝 경고, 한 바퀴 과제의 정의·경로·회전 안내·완주 판정. 물리·월드 없이 도는 순수 시험.
+ * 입력은 커밋된 전체 주행면(santa_monica_surface.json)과 과제 정의(santa_monica_drills.json)다.
+ * 노드·엣지 id 를 시험에 적지 않는다 — 파일에서 읽은 값의 성질(닫힘·길 이름·회전 방향·길이 범위)을 본다.
+ */
+namespace RoadGuideTest
+{
+	static constexpr EAutomationTestFlags Flags = EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter;
+
+	static void Note(FAutomationTestBase& Test, const FString& Message)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("[안내시험] %s"), *Message);
+		Test.AddInfo(Message);
+	}
+
+	struct FWorld
+	{
+		FRoadSurfaceBundle Bundle;
+		FRoadSurfaceIndex Index;
+		FRoadDrillFile Drills;
+	};
+
+	/** 전체 주행면 + 색인 + 과제 정의. 한 번 읽어 여러 시험이 쓴다 (읽기 약 0.1초). */
+	static TSharedPtr<FWorld> Load(FAutomationTestBase& Test)
+	{
+		static TSharedPtr<FWorld> Cached;
+		if (Cached.IsValid())
+		{
+			return Cached;
+		}
+		TSharedPtr<FWorld> W = MakeShared<FWorld>();
+		ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+		FString Message;
+		if (!Test.TestTrue(FString::Printf(TEXT("전체 주행면 읽기 (%s)"), *Message), FRoadSurfaceBundle::Load(RoadSurfaceSelection::NetworkSurfacePath(), W->Bundle, Code, Message))
+			|| !Test.TestTrue(FString::Printf(TEXT("색인 생성 (%s)"), *Message), W->Index.Build(W->Bundle, Message))
+			|| !Test.TestTrue(FString::Printf(TEXT("과제 정의 읽기 (%s)"), *Message), FRoadDrillFile::LoadFromFile(FRoadDrillFile::DefaultPath(), W->Drills, Message)))
+		{
+			return nullptr;
+		}
+		Cached = W;
+		return W;
+	}
+
+	/** 몸통 위 한 점의 위치 검색 결과 (색인을 거친다 — 시험이 엣지·진행거리를 지어내지 않는다). */
+	static bool LocateOnChain(const FRoadSurfaceIndex& Index, int32 ChainIndex, double AlongCm, FRoadSurfaceLocation& Out, FVector& OutDir)
+	{
+		FVector Point;
+		Index.GetChains()[ChainIndex].PointAlong(AlongCm, Point, OutDir);
+		return Index.Locate(Point, Out) && Out.bOnSurface;
+	}
+
+	static FRoadDrillFile ParseOrFail(FAutomationTestBase& Test, const FString& Json)
+	{
+		FRoadDrillFile File;
+		FString Error;
+		Test.TestTrue(FString::Printf(TEXT("JSON 읽기 (%s)"), *Error), FRoadDrillFile::LoadFromString(Json, File, Error));
+		return File;
+	}
+
+	/** 과제 정의 JSON 한 벌 (검증 시험용 최소 형태). */
+	static FString DrillJson(const FString& Format, const FString& Id, const FString& EdgesJson, const FString& Extra = FString())
+	{
+		return FString::Printf(TEXT("{\"format\":\"%s\",\"network\":{\"file\":\"x.json\",\"sha256\":\"%s\"},\"drills\":[{\"id\":\"%s\",\"kind\":\"loop\",\"name\":\"시험\",\"start_node\":\"n1\",\"start_station_m\":10,\"edges\":%s%s}]}"),
+			*Format, *FString::ChrN(64, TEXT('a')), *Id, *EdgesJson, *Extra);
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadGuideTextTest, "WorldDrive.Road.Guide.Text", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadGuideTextTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideText;
+	TestEqual(TEXT("Boulevard → Blvd"), ShortRoadName(TEXT("Wilshire Boulevard")), FString(TEXT("Wilshire Blvd")));
+	TestEqual(TEXT("Avenue → Ave"), ShortRoadName(TEXT("Ocean Avenue")), FString(TEXT("Ocean Ave")));
+	TestEqual(TEXT("Street → St"), ShortRoadName(TEXT("2nd Street")), FString(TEXT("2nd St")));
+	TestEqual(TEXT("끝말이 없는 이름은 그대로"), ShortRoadName(TEXT("Broadway")), FString(TEXT("Broadway")));
+	TestEqual(TEXT("가운데의 Street 는 줄이지 않는다"), ShortRoadName(TEXT("Main Street Court")), FString(TEXT("Main Street Ct")));
+	TestEqual(TEXT("이름 없는 엣지"), ShortRoadName(TEXT("")), FString(TEXT("이름 없는 길")));
+	TestEqual(TEXT("빈칸뿐인 이름"), ShortRoadName(TEXT("  ")), FString(TEXT("이름 없는 길")));
+
+	// 8방위: 언리얼 좌표 +X 동, +Y 남.
+	const TCHAR* const Expected[] = { TEXT("북"), TEXT("북동"), TEXT("동"), TEXT("남동"), TEXT("남"), TEXT("남서"), TEXT("서"), TEXT("북서") };
+	for (int32 k = 0; k < 8; ++k)
+	{
+		const double Bearing = FMath::DegreesToRadians(k * 45.0);
+		const FVector Dir(FMath::Sin(Bearing), -FMath::Cos(Bearing), 0.0);
+		TestEqual(FString::Printf(TEXT("방위 %d°"), k * 45), FString(CompassName(CompassOctant(Dir))), FString(Expected[k]));
+	}
+	auto DirOf = [](double BearingDeg) { const double R = FMath::DegreesToRadians(BearingDeg); return FVector(FMath::Sin(R), -FMath::Cos(R), 0.3); };
+	// 경계(22.5°)에서 버틴다: 북(0)에서 28° 로 가도 버팀 각 8° 안이면 북, 넘으면 북동. 돌아올 때도 같다.
+	TestEqual(TEXT("버팀 없이 28° 는 북동"), CompassOctant(DirOf(28.0)), 1);
+	TestEqual(TEXT("직전이 북이면 28° 는 북"), CompassOctant(DirOf(28.0), 0, 8.0), 0);
+	TestEqual(TEXT("직전이 북이어도 32° 는 북동"), CompassOctant(DirOf(32.0), 0, 8.0), 1);
+	TestEqual(TEXT("직전이 북동이면 16° 는 북동"), CompassOctant(DirOf(16.0), 1, 8.0), 1);
+	TestEqual(TEXT("직전이 북서(7)이고 340° 는 북서 (0° 를 넘나드는 각도 차)"), CompassOctant(DirOf(340.0), 7, 8.0), 7);
+	TestEqual(TEXT("직전이 북서(7)이어도 350° 는 북"), CompassOctant(DirOf(350.0), 7, 8.0), 0);
+	TestEqual(TEXT("수평 성분이 없으면 직전 값"), CompassOctant(FVector(0, 0, 1), 5, 8.0), 5);
+	TestEqual(TEXT("수평 성분도 직전 값도 없으면 북"), CompassOctant(FVector::ZeroVector), 0);
+
+	TestEqual(TEXT("길 이름 줄"), RoadLine(TEXT("Wilshire Blvd"), 2), FString(TEXT("Wilshire Blvd · 동")));
+	TestEqual(TEXT("거리 240 m"), FormatGuideDistance(24400.0), FString(TEXT("240 m")));
+	TestEqual(TEXT("거리의 가장 작은 값은 10 m"), FormatGuideDistance(120.0), FString(TEXT("10 m")));
+	TestEqual(TEXT("거리 1.2 km"), FormatGuideDistance(123000.0), FString(TEXT("1.2 km")));
+	TestEqual(TEXT("끝 경고"), EndWarning(8200.0), FString(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 80 m")));
+	TestEqual(TEXT("복귀 안내"), RecoveryNotice(TEXT("Wilshire Boulevard")), FString(TEXT("Wilshire Blvd 로 복귀했습니다")));
+	TestEqual(TEXT("복귀 안내 (이름 없음)"), RecoveryNotice(TEXT("")), FString(TEXT("도로로 복귀했습니다")));
+	TestEqual(TEXT("경로 이탈 안내"), OffRouteNotice(TEXT("2nd Street")), FString(TEXT("경로를 벗어났습니다 · 2nd St 로 돌아가세요")));
+
+	FRoadLoopTurn Turn;
+	Turn.ToName = TEXT("Wilshire Blvd");
+	Turn.Kind = ERoadTurnKind::Right;
+	TestEqual(TEXT("우회전"), RoadLoopDrill::DescribeTurn(Turn), FString(TEXT("Wilshire Blvd 에서 우회전")));
+	Turn.Kind = ERoadTurnKind::Left;
+	TestEqual(TEXT("좌회전"), RoadLoopDrill::DescribeTurn(Turn), FString(TEXT("Wilshire Blvd 에서 좌회전")));
+	Turn.Kind = ERoadTurnKind::Straight;
+	TestEqual(TEXT("직진"), RoadLoopDrill::DescribeTurn(Turn), FString(TEXT("Wilshire Blvd 방향으로 직진")));
+
+	// 설정: 쓸 수 없는 값은 기본값으로.
+	FRoadGuideConfig Config;
+	TestFalse(TEXT("기본 설정은 그대로"), Config.Sanitize());
+	Config.EndWarningCm = -5.0;
+	Config.TurnAngleDeg = std::numeric_limits<double>::quiet_NaN();
+	TestTrue(TEXT("쓸 수 없는 값을 고친다"), Config.Sanitize());
+	TestEqual(TEXT("끝 경고 거리 기본값 100 m"), Config.EndWarningCm, 10000.0);
+	TestEqual(TEXT("회전 각 기본값 45°"), Config.TurnAngleDeg, 45.0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadGuideNameTest, "WorldDrive.Road.Guide.NameAndHeading", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadGuideNameTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	FString Error;
+	FRoadLoopPlan Plan;
+	const FRoadLoopDrillDef* Def = W->Drills.FindLoop(FString());
+	if (!TestNotNull(TEXT("한 바퀴 과제 정의"), Def) || !TestTrue(FString::Printf(TEXT("경로 (%s)"), *Error), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, Plan, Error)))
+	{
+		return false;
+	}
+	// 고리의 경로를 5 m 간격으로 따라가며 안내를 갱신한다: 길 이름은 띠 위에서만 바뀌고, 교차로 안(엣지 없음)에서는 직전 이름 그대로다.
+	FDriveRoute Route;
+	if (!TestTrue(TEXT("루트 생성"), Route.Build(Plan.Path, Def->Name)))
+	{
+		return false;
+	}
+	FRoadGuide Guide;
+	TestEqual(TEXT("길 위에 서기 전에는 줄이 비어 있다"), Guide.GetRoadLine(), FString());
+	TArray<FString> NameSequence, LineSequence;
+	int32 JunctionSamples = 0, NameChangesInJunction = 0, OffSurface = 0, WarningSamples = 0;
+	for (double S = 0.0; S <= Plan.LengthCm; S += 500.0)
+	{
+		FVector Point, Dir;
+		float Half = 0.0f;
+		Route.PointAtS(S, Point, Dir, Half);
+		FRoadSurfaceLocation Where;
+		const bool bFound = W->Index.Locate(Point, Where);
+		OffSurface += bFound && Where.bOnSurface ? 0 : 1;
+		const FString Before = Guide.GetRoadName();
+		Guide.Update(W->Bundle, W->Index, bFound ? &Where : nullptr, Dir);
+		const bool bInJunction = bFound && Where.bOnSurface && Where.EdgeIndex == INDEX_NONE;
+		JunctionSamples += bInJunction ? 1 : 0;
+		NameChangesInJunction += bInJunction && Guide.GetRoadName() != Before ? 1 : 0;
+		WarningSamples += Guide.IsEndWarningActive() ? 1 : 0;
+		if (NameSequence.IsEmpty() || NameSequence.Last() != Guide.GetRoadName())
+		{
+			NameSequence.Add(Guide.GetRoadName());
+		}
+		if (LineSequence.IsEmpty() || LineSequence.Last() != Guide.GetRoadLine())
+		{
+			LineSequence.Add(Guide.GetRoadLine());
+		}
+	}
+	Note(*this, FString::Printf(TEXT("고리를 따라간 길 이름·방위: %s (교차로 안 표본 %d, 면 밖 %d)"), *FString::Join(LineSequence, TEXT(" → ")), JunctionSamples, OffSurface));
+	TestEqual(TEXT("경로의 모든 표본이 면 위"), OffSurface, 0);
+	TestTrue(TEXT("교차로 안 표본이 있다"), JunctionSamples >= 8);
+	TestEqual(TEXT("교차로 안에서는 길 이름이 바뀌지 않는다"), NameChangesInJunction, 0);
+	TestEqual(TEXT("길 이름 순서"), FString::Join(NameSequence, TEXT(" → ")), FString(TEXT("Ocean Ave → Wilshire Blvd → 2nd St → Broadway → Ocean Ave")));
+	// 방위는 교차로를 도는 동안 바뀌므로 줄 전체의 순서는 고정하지 않는다 — 네 길의 곧은 구간에서 나오는 줄이 있는지 본다.
+	for (const TCHAR* Expected : { TEXT("Ocean Ave · 북서"), TEXT("Wilshire Blvd · 북동"), TEXT("2nd St · 남동"), TEXT("Broadway · 남서") })
+	{
+		TestTrue(FString::Printf(TEXT("길 이름·방위 줄 \"%s\" 가 나온다"), Expected), LineSequence.Contains(FString(Expected)));
+	}
+	TestEqual(TEXT("첫 줄과 마지막 줄 (출발선으로 돌아옴)"), LineSequence[0] + TEXT(" / ") + LineSequence.Last(), FString(TEXT("Ocean Ave · 북서 / Ocean Ave · 북서")));
+	TestEqual(TEXT("고리 위에서는 끝 경고가 한 번도 켜지지 않는다"), WarningSamples, 0);
+
+	// 이름 없는 엣지: 지금 주행면에는 이름이 빈 엣지의 긴 몸통이 없다 — 주행면 묶음의 사본에서 한 엣지의 이름을 지워 본다 (같은 위치·같은 색인).
+	{
+		FRoadSurfaceBundle Unnamed = W->Bundle;
+		FRoadSurfaceLocation Where;
+		FVector Dir = FVector::ForwardVector;
+		if (TestTrue(TEXT("출발선 위치"), W->Index.Locate(Plan.StartPoint, Where) && Where.bOnSurface && Unnamed.Graph.Edges.IsValidIndex(Where.EdgeIndex)))
+		{
+			Unnamed.Graph.Edges[Where.EdgeIndex].Name.Reset();
+			Guide.Reset();
+			Guide.Update(Unnamed, W->Index, &Where, Plan.StartDirection);
+			TestEqual(TEXT("이름 없는 엣지"), Guide.GetRoadName(), FString(TEXT("이름 없는 길")));
+			TestEqual(TEXT("이름 없는 엣지의 줄"), Guide.GetRoadLine(), FString(TEXT("이름 없는 길 · 북서")));
+		}
+	}
+	// 면 밖(위치 없음)에서는 그대로, Reset 하면 비운다.
+	const FString Kept = Guide.GetRoadLine();
+	Guide.Update(W->Bundle, W->Index, nullptr, FVector(1, 0, 0));
+	TestEqual(TEXT("면 밖: 길 이름은 그대로"), Guide.GetRoadName(), FString(TEXT("이름 없는 길")));
+	Guide.Reset();
+	TestEqual(TEXT("Reset 뒤에는 비어 있다"), Guide.GetRoadLine(), FString());
+	TestTrue(TEXT("Reset 전에는 줄이 있었다"), !Kept.IsEmpty());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadGuideEndWarningTest, "WorldDrive.Road.Guide.EndWarning", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	const TArray<FRoadSurfaceChain>& Chains = W->Index.GetChains();
+	const FRoadGuideConfig Config;
+	const double Limit = Config.EndWarningCm + Config.EndWarningHysteresisCm;
+
+	// 1) 막다른 쪽: 한쪽 끝이 주행면의 끝(end)이고 길이가 132 m 넘는 몸통. 끝을 향하면 켜지고, 등지면 꺼진다.
+	int32 DeadEnd = INDEX_NONE;
+	bool bEndAtEnd = false;
+	int32 Ends = 0;
+	for (int32 c = 0; c < Chains.Num(); ++c)
+	{
+		const FRoadSurfaceChain& Chain = Chains[c];
+		const bool bAtEnd = Chain.EndKind != ERoadSurfaceChainEnd::Connected, bAtStart = Chain.StartKind != ERoadSurfaceChainEnd::Connected;
+		Ends += (bAtEnd ? 1 : 0) + (bAtStart ? 1 : 0);
+		if (DeadEnd == INDEX_NONE && bAtEnd != bAtStart && Chain.LengthCm() > 13200.0 && !W->Bundle.Graph.Edges[Chain.EdgeIndex].bOneway)
+		{
+			DeadEnd = c;
+			bEndAtEnd = bAtEnd;
+		}
+	}
+	if (!TestTrue(FString::Printf(TEXT("한쪽만 끝인 132 m 넘는 양방향 몸통이 있다 (끝 %d곳)"), Ends), DeadEnd != INDEX_NONE))
+	{
+		return false;
+	}
+	const FRoadSurfaceChain& Chain = Chains[DeadEnd];
+	const FString Name = RoadGuideText::ShortRoadName(W->Bundle.Graph.Edges[Chain.EdgeIndex].Name);
+	// 끝에서 D cm 떨어진 자리의 AlongCm 과 끝을 향하는 방향.
+	auto AlongFromEnd = [&](double D) { return bEndAtEnd ? Chain.LengthCm() - D : D; };
+	FRoadGuide Guide;
+	auto UpdateAt = [&](double FromEndCm, bool bTowardEnd)
+	{
+		FRoadSurfaceLocation Where;
+		FVector Dir;
+		const bool bFound = LocateOnChain(W->Index, DeadEnd, AlongFromEnd(FromEndCm), Where, Dir);
+		const FVector Toward = bEndAtEnd ? Dir : -Dir;
+		Guide.Update(W->Bundle, W->Index, bFound ? &Where : nullptr, bTowardEnd ? Toward : -Toward);
+		return bFound && Where.EdgeIndex == Chain.EdgeIndex;
+	};
+	TestTrue(TEXT("끝 130 m 앞 위치"), UpdateAt(13000.0, true));
+	TestFalse(TEXT("끝 130 m 앞: 아직 켜지지 않는다"), Guide.IsEndWarningActive());
+	TestEqual(TEXT("꺼져 있으면 줄이 비어 있다"), Guide.GetEndWarningLine(), FString());
+	UpdateAt(10800.0, true);
+	TestFalse(TEXT("끝 108 m 앞: 켜지는 거리(100 m) 밖"), Guide.IsEndWarningActive());
+	UpdateAt(8000.0, true);
+	TestTrue(TEXT("끝 80 m 앞: 켜진다"), Guide.IsEndWarningActive());
+	TestTrue(FString::Printf(TEXT("표시 거리 %.1f m 가 80 m 안팎"), Guide.GetEndDistanceCm() / 100.0), FMath::Abs(Guide.GetEndDistanceCm() - 8000.0) < 300.0);
+	TestEqual(TEXT("끝 경고 문구"), Guide.GetEndWarningLine(), FString(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 80 m")));
+	Note(*this, FString::Printf(TEXT("막다른 쪽: %s (엣지 %s, 몸통 %.0f m) 끝 80 m 앞 → \"%s\""), *Name, *W->Bundle.Graph.Edges[Chain.EdgeIndex].Id, Chain.LengthCm() / 100.0, *Guide.GetEndWarningLine()));
+	UpdateAt(10800.0, true);
+	TestTrue(TEXT("켜진 뒤 108 m: 버팀 거리(15 m) 안이라 그대로 켜져 있다"), Guide.IsEndWarningActive());
+	UpdateAt(12500.0, true);
+	TestFalse(TEXT("125 m: 꺼진다"), Guide.IsEndWarningActive());
+	UpdateAt(6000.0, true);
+	TestTrue(TEXT("끝 60 m 앞: 다시 켜진다"), Guide.IsEndWarningActive());
+	// 교차로 안·면 밖: 직전 판단 그대로.
+	Guide.Update(W->Bundle, W->Index, nullptr, FVector(1, 0, 0));
+	TestTrue(TEXT("위치를 모르면 직전 판단 그대로"), Guide.IsEndWarningActive());
+	UpdateAt(6000.0, false);
+	TestFalse(TEXT("같은 자리에서 끝을 등지면 꺼진다 (이어지는 쪽)"), Guide.IsEndWarningActive());
+	// 순수 함수: 끝을 향하면 남은 거리, 등지면 상한.
+	const double Station = [&]() { FVector P, D; double Mm = 0.0; Chain.PointAlong(AlongFromEnd(5000.0), P, D, &Mm); return Mm; }();
+	TestTrue(TEXT("끝 쪽 거리 ≈ 50 m"), FMath::Abs(FRoadGuide::DistanceToEndCm(W->Bundle, W->Index, Chain.EdgeIndex, Station, bEndAtEnd, Limit) - 5000.0) < 300.0);
+	TestEqual(TEXT("이어지는 쪽은 상한"), FRoadGuide::DistanceToEndCm(W->Bundle, W->Index, Chain.EdgeIndex, Station, !bEndAtEnd, Limit), Limit);
+	TestEqual(TEXT("몸통이 없는 엣지는 상한 (경고하지 않는다)"), FRoadGuide::DistanceToEndCm(W->Bundle, W->Index, 999999, 0.0, true, Limit), Limit);
+
+	// 2) 교차로를 지나 이어지는 길: 이어진 끝 10 m 앞에서 그 끝을 향해도, 한 갈래라도 100 m 넘게 이어지면 경고하지 않는다.
+	//    도로망 전체의 모든 몸통·두 방향을 훑어 "이어진 끝인데 경고가 나는" 자리를 센다 — 그런 자리는 그 너머가 모두 100 m 안에 끝나는 곳뿐이어야 한다.
+	int32 ConnectedEnds = 0, ConnectedWarned = 0, EndWarned = 0, EndTotal = 0;
+	double ShortestBeyond = Limit;
+	for (int32 c = 0; c < Chains.Num(); ++c)
+	{
+		const FRoadSurfaceChain& Each = Chains[c];
+		if (Each.LengthCm() < 2500.0)
+		{
+			continue;
+		}
+		for (const bool bForward : { true, false })
+		{
+			const ERoadSurfaceChainEnd Kind = bForward ? Each.EndKind : Each.StartKind;
+			FVector P, D;
+			double Mm = 0.0;
+			Each.PointAlong(bForward ? Each.LengthCm() - 1000.0 : 1000.0, P, D, &Mm);
+			const double Ahead = FRoadGuide::DistanceToEndCm(W->Bundle, W->Index, Each.EdgeIndex, Mm, bForward, Limit);
+			if (Kind == ERoadSurfaceChainEnd::Connected)
+			{
+				++ConnectedEnds;
+				if (Ahead < Config.EndWarningCm)
+				{
+					++ConnectedWarned;
+					ShortestBeyond = FMath::Min(ShortestBeyond, Ahead);
+					// 그 너머가 정말 짧은가: 10 m 앞에서 잰 값이므로 1,000 cm 보다는 길어야 한다 (이음 자리 너머로 세었다는 뜻).
+					TestTrue(FString::Printf(TEXT("이어진 끝의 경고는 이음 자리 너머까지 센 거리다 (%.0f cm)"), Ahead), Ahead > 1000.0 - 1.0);
+				}
+			}
+			else
+			{
+				++EndTotal;
+				EndWarned += Ahead < Config.EndWarningCm ? 1 : 0;
+				TestTrue(FString::Printf(TEXT("끝 10 m 앞의 거리 %.0f cm ≈ 1,000"), Ahead), FMath::Abs(Ahead - 1000.0) < 100.0);
+			}
+		}
+	}
+	Note(*this, FString::Printf(TEXT("도로망 전체: 이어진 끝 %d곳 가운데 10 m 앞에서 경고가 나는 곳 %d (그 너머가 모두 100 m 안에 끝남, 가장 짧은 %.0f m), 실제 끝 %d곳은 %d곳 모두 경고"),
+		ConnectedEnds, ConnectedWarned, ShortestBeyond / 100.0, EndTotal, EndWarned));
+	TestEqual(TEXT("실제 끝 10 m 앞은 모두 경고"), EndWarned, EndTotal);
+	TestTrue(TEXT("이어진 끝의 대부분은 경고하지 않는다"), ConnectedEnds > 50 && ConnectedWarned * 2 < ConnectedEnds);
+
+	// 3) 끝 경고를 끈 설정.
+	FRoadGuide Off;
+	Off.Config.EndWarningCm = 0.0;
+	{
+		FRoadSurfaceLocation Where;
+		FVector Dir;
+		LocateOnChain(W->Index, DeadEnd, AlongFromEnd(3000.0), Where, Dir);
+		Off.Update(W->Bundle, W->Index, &Where, bEndAtEnd ? Dir : -Dir);
+		TestFalse(TEXT("거리 0 이면 켜지지 않는다"), Off.IsEndWarningActive());
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadDrillDefinitionTest, "WorldDrive.Road.Drill.Definition", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadDrillDefinitionTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	const FRoadGuideConfig Config;
+	FString Error;
+	TestTrue(FString::Printf(TEXT("정의의 그래프 해시가 주행면의 그래프와 같다 (%s)"), *Error), W->Drills.MatchesNetwork(W->Bundle, Error));
+	const FRoadLoopDrillDef* Def = W->Drills.FindLoop(FString());
+	if (!TestNotNull(TEXT("첫 과제"), Def))
+	{
+		return false;
+	}
+	TestEqual(TEXT("과제 id"), Def->Id, FString(TEXT("downtown.loop.a")));
+	TestTrue(TEXT("id 로 찾기"), W->Drills.FindLoop(Def->Id) == Def && W->Drills.FindLoop(TEXT("no.such")) == nullptr);
+	FRoadLoopPlan Plan;
+	if (!TestTrue(FString::Printf(TEXT("경로 생성 (%s)"), *Error), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, Config, -1.0, Plan, Error)))
+	{
+		return false;
+	}
+	// 고리의 성질.
+	TArray<FString> Names;
+	for (const FRoadLoopLeg& Leg : Plan.Legs)
+	{
+		if (Names.IsEmpty() || Names.Last() != Leg.Name)
+		{
+			Names.Add(Leg.Name);
+		}
+	}
+	int32 Oneway = 0;
+	for (const int32 Edge : Plan.EdgeSet)
+	{
+		Oneway += W->Bundle.Graph.Edges[Edge].bOneway ? 1 : 0;
+	}
+	Note(*this, FString::Printf(TEXT("고리 %s: 길이 %.1f m, 엣지 %d개(일방통행 %d), 구간 %d개, 체크포인트 %d개, 노드 열 %s"), *Def->Id, Plan.LengthCm / 100.0, Plan.EdgeSet.Num(), Oneway,
+		Plan.Legs.Num(), Plan.Path.CheckpointSCm.Num(), *FString::Join(Plan.Nodes, TEXT(" → "))));
+	TestEqual(TEXT("지나는 길 순서"), FString::Join(Names, TEXT(" → ")), FString(TEXT("Ocean Ave → Wilshire Blvd → 2nd St → Broadway → Ocean Ave")));
+	TestTrue(FString::Printf(TEXT("길이 %.0f m 가 1,400 ~ 1,560 m"), Plan.LengthCm / 100.0), Plan.LengthCm > 140000.0 && Plan.LengthCm < 156000.0);
+	TestEqual(TEXT("일방통행 엣지 없음"), Oneway, 0);
+	TestEqual(TEXT("노드 수 = 엣지 수"), Plan.Nodes.Num(), Def->Edges.Num());
+	TestEqual(TEXT("첫 노드 = 시작 노드"), Plan.Nodes[0], Def->StartNode);
+	TestTrue(TEXT("끝점 = 시작점 (닫힘)"), Plan.Path.Points.Num() > 50 && Plan.Path.Points[0].Equals(Plan.Path.Points.Last(), 0.01));
+	TestEqual(TEXT("구간 수 = 엣지 수 + 1 (첫 엣지가 출발선에서 둘로)"), Plan.Legs.Num(), Def->Edges.Num() + 1);
+	// 경로의 모든 점이 면 위이고, 이웃한 점 사이가 교차로 너비(60 m)보다 멀지 않다.
+	int32 OffSurface = 0;
+	double LongestGap = 0.0;
+	for (int32 i = 0; i < Plan.Path.Points.Num(); ++i)
+	{
+		FRoadSurfaceLocation Where;
+		OffSurface += W->Index.Locate(Plan.Path.Points[i], Where) && Where.bOnSurface ? 0 : 1;
+		if (i > 0)
+		{
+			LongestGap = FMath::Max(LongestGap, FVector::Dist2D(Plan.Path.Points[i - 1], Plan.Path.Points[i]));
+		}
+	}
+	TestEqual(TEXT("경로의 점이 모두 면 위"), OffSurface, 0);
+	TestTrue(FString::Printf(TEXT("가장 긴 점 간격 %.1f m 가 60 m 안"), LongestGap / 100.0), LongestGap < 6000.0);
+
+	// 회전 넷: 모두 우회전, 들어설 길의 순서, 안내 문구.
+	if (TestEqual(TEXT("안내 지점 4곳"), Plan.Turns.Num(), 4))
+	{
+		const TCHAR* const ToNames[] = { TEXT("Wilshire Blvd"), TEXT("2nd St"), TEXT("Broadway"), TEXT("Ocean Ave") };
+		double PrevS = 0.0;
+		for (int32 t = 0; t < 4; ++t)
+		{
+			const FRoadLoopTurn& Turn = Plan.Turns[t];
+			TestEqual(FString::Printf(TEXT("회전 %d: 들어설 길"), t + 1), Turn.ToName, FString(ToNames[t]));
+			TestTrue(FString::Printf(TEXT("회전 %d: 우회전 (%.0f°)"), t + 1, Turn.AngleDeg), Turn.Kind == ERoadTurnKind::Right && Turn.AngleDeg > 75.0 && Turn.AngleDeg < 105.0);
+			TestTrue(FString::Printf(TEXT("회전 %d: 진행거리 순증가"), t + 1), Turn.S > PrevS && Turn.S < Plan.LengthCm);
+			// 240 m 앞의 문구 (앞 회전에서 240 m 가 안 되는 짧은 구간이면 그 구간의 가운데에서).
+			const double Back = FMath::Min(24000.0, (Turn.S - PrevS) * 0.5);
+			const FString Line = Plan.TurnLine(Turn.S - Back, Config.TurnAnnounceCm);
+			const FString ExpectedLine = FString::Printf(TEXT("다음: %s 에서 우회전 · %s"), ToNames[t], *RoadGuideText::FormatGuideDistance(Back));
+			TestEqual(FString::Printf(TEXT("회전 %d: 안내 문구"), t + 1), Line, ExpectedLine);
+			Note(*this, FString::Printf(TEXT("회전 %d: 진행거리 %.0f m, 노드 %s, %.0f° → \"%s\""), t + 1, Turn.S / 100.0, *Turn.Node, Turn.AngleDeg, *Line));
+			PrevS = Turn.S;
+		}
+		TestEqual(TEXT("첫 회전 240 m 앞의 문구"), Plan.TurnLine(Plan.Turns[0].S - 24000.0, Config.TurnAnnounceCm), FString(TEXT("다음: Wilshire Blvd 에서 우회전 · 240 m")));
+		TestEqual(TEXT("안내 시작 거리(300 m) 밖에서는 비어 있다"), Plan.TurnLine(Plan.Turns[0].S - 31000.0, Config.TurnAnnounceCm), FString());
+		TestEqual(TEXT("안내 시작 거리를 넓히면 보인다"), Plan.TurnLine(Plan.Turns[0].S - 31000.0, 50000.0), FString(TEXT("다음: Wilshire Blvd 에서 우회전 · 310 m")));
+		TestEqual(TEXT("마지막 회전 뒤에는 결승선"), Plan.TurnLine(Plan.Turns[3].S + 100.0, Config.TurnAnnounceCm),
+			FString::Printf(TEXT("다음: 결승선 · %s"), *RoadGuideText::FormatGuideDistance(Plan.LengthCm - Plan.Turns[3].S - 100.0)));
+		TestTrue(TEXT("NextTurn: 출발선에서는 첫 회전, 끝에서는 없음"), Plan.NextTurn(0.0) == &Plan.Turns[0] && Plan.NextTurn(Plan.LengthCm) == nullptr);
+	}
+	const FRoadLoopLeg* MidLeg = Plan.LegAt(Plan.Turns.Num() > 1 ? (Plan.Turns[0].S + Plan.Turns[1].S) * 0.5 : 0.0);
+	TestTrue(TEXT("LegAt: 첫 회전과 둘째 회전 사이는 Wilshire Blvd"), MidLeg && MidLeg->Name == TEXT("Wilshire Blvd"));
+
+	// 체크포인트: 순증가, 마지막 = 결승 = 길이, 서로 20 m 넘게 떨어짐. 루트가 닫힌 순환 루트로 만들어진다.
+	const TArray<double>& Cps = Plan.Path.CheckpointSCm;
+	bool bSpaced = Cps.Num() >= 5;
+	for (int32 i = 0; i < Cps.Num(); ++i)
+	{
+		bSpaced &= Cps[i] - (i > 0 ? Cps[i - 1] : 0.0) >= Config.CheckpointMinGapCm - 1.0;
+	}
+	TestTrue(FString::Printf(TEXT("체크포인트 %d개가 20 m 넘게 떨어져 순증가"), Cps.Num()), bSpaced);
+	TestTrue(TEXT("마지막 체크포인트 = 결승 = 경로 길이"), Cps.Num() > 0 && FMath::IsNearlyEqual(Cps.Last(), Plan.LengthCm, 0.01));
+	FDriveRoute Route;
+	TestTrue(TEXT("루트 생성"), Route.Build(Plan.Path, Def->Name) && Route.IsClosedLoop() && Route.GetCheckpointCount() == Cps.Num());
+	TestTrue(TEXT("루트 길이 = 경로 길이"), FMath::IsNearlyEqual(Route.GetTotalLengthCm(), Plan.LengthCm, 0.5) && FMath::IsNearlyEqual(Route.GetFinishS(), Plan.LengthCm, 0.5));
+
+	// 출발선을 옮겨도(검증된 시작 자세의 진행거리) 같은 고리다.
+	FRoadLoopPlan Shifted;
+	TestTrue(TEXT("출발선을 3 m 옮긴 경로"), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, Config, Plan.StartStationMm + 3000.0, Shifted, Error)
+		&& FMath::Abs(Shifted.LengthCm - Plan.LengthCm) < 5.0 && FMath::Abs(FVector::Dist2D(Shifted.StartPoint, Plan.StartPoint) - 300.0) < 5.0 && Shifted.Turns.Num() == 4);
+
+	// ── 깨진 정의는 거부한다 ──
+	auto Rejects = [&](const TCHAR* What, const FRoadLoopDrillDef& Bad, const TCHAR* ErrorPart)
+	{
+		FRoadLoopPlan Unused;
+		Unused.LengthCm = -7.0;
+		FString Why;
+		const bool bBuilt = RoadLoopDrill::BuildPlan(Bad, W->Bundle, W->Index, Config, -1.0, Unused, Why);
+		TestFalse(FString::Printf(TEXT("거부: %s"), What), bBuilt);
+		TestTrue(FString::Printf(TEXT("거부 %s: 이유에 \"%s\" (%s)"), What, ErrorPart, *Why), Why.Contains(ErrorPart));
+		TestEqual(FString::Printf(TEXT("거부 %s: 결과를 건드리지 않는다"), What), Unused.LengthCm, -7.0);
+	};
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.Edges[3] = TEXT("e_no_such_edge");
+		Rejects(TEXT("그래프에 없는 엣지"), Bad, TEXT("그래프에 없습니다"));
+	}
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.StartNode = TEXT("0");
+		Rejects(TEXT("그래프에 없는 시작 노드"), Bad, TEXT("시작 노드"));
+	}
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.Edges.RemoveAt(5);
+		Rejects(TEXT("가운데 엣지가 빠져 이어지지 않음"), Bad, TEXT("이어지지 않습니다"));
+	}
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.Edges.Pop();
+		Rejects(TEXT("시작 노드로 돌아오지 않음"), Bad, TEXT("닫히지 않음"));
+	}
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.Edges.Swap(1, 2);
+		Rejects(TEXT("순서가 바뀐 엣지"), Bad, TEXT("이어지지 않습니다"));
+	}
+	{
+		// 같은 엣지를 두 번: 첫 엣지를 갔다가 되돌아오는 열 (양방향이라 노드로는 이어진다).
+		FRoadLoopDrillDef Bad = *Def;
+		const FString FirstEdge = Bad.Edges[0]; // 같은 배열의 원소를 그대로 넣으면 안 된다 (복사해 둔다)
+		Bad.Edges.Insert(FirstEdge, 1);
+		Rejects(TEXT("같은 엣지 두 번"), Bad, TEXT("두 번"));
+	}
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.StartStationM = 1.0;
+		Rejects(TEXT("출발선이 몸통 밖(교차로 쪽)"), Bad, TEXT("출발선"));
+		Bad.StartStationM = 5000.0;
+		Rejects(TEXT("출발선이 엣지 길이 밖"), Bad, TEXT("출발선"));
+	}
+	{
+		FRoadLoopDrillDef Bad = *Def;
+		Bad.ExpectedLengthM = Plan.LengthCm / 100.0 * 1.2;
+		Rejects(TEXT("정의의 길이와 다름"), Bad, TEXT("길이"));
+	}
+	{
+		// 일방통행을 거스르는 방향: 그래프의 일방통행 엣지 하나를 to → from 으로 지나게 한다.
+		const FRoadGraphEdge* OnewayEdge = W->Bundle.Graph.Edges.FindByPredicate([&](const FRoadGraphEdge& E) { return E.bOneway && !W->Bundle.Surface.IsEdgeExcluded(E.Id); });
+		if (TestNotNull(TEXT("일방통행 엣지"), OnewayEdge))
+		{
+			FRoadLoopDrillDef Bad = *Def;
+			Bad.StartNode = OnewayEdge->To;
+			Bad.Edges = { OnewayEdge->Id, Def->Edges[0], Def->Edges[1] };
+			Rejects(TEXT("일방통행 역방향"), Bad, TEXT("일방통행"));
+		}
+	}
+	if (TestTrue(TEXT("만들지 않은 엣지가 있다"), W->Bundle.Surface.ExcludedEdges.Num() > 0))
+	{
+		const int32 ExcludedIndex = W->Bundle.Graph.FindEdge(W->Bundle.Surface.ExcludedEdges[0].Edge);
+		if (TestTrue(TEXT("만들지 않은 엣지가 그래프에 있다"), ExcludedIndex != INDEX_NONE))
+		{
+			const FRoadGraphEdge& Excluded = W->Bundle.Graph.Edges[ExcludedIndex];
+			FRoadLoopDrillDef Bad = *Def;
+			Bad.StartNode = Excluded.From;
+			Bad.Edges = { Excluded.Id, Def->Edges[0], Def->Edges[1] };
+			Rejects(TEXT("주행면을 만들지 않은 엣지"), Bad, TEXT("만들지 않은"));
+		}
+	}
+	{
+		// 다른 그래프로 만든 정의 (그래프 파일의 해시가 다르다): 엣지 id 의 뜻이 달라졌을 수 있으므로 걸지 않는다.
+		FRoadDrillFile Other = W->Drills;
+		Other.NetworkSha256 = FString::ChrN(64, TEXT('0'));
+		FString Why;
+		TestFalse(TEXT("거부: 다른 그래프(해시)를 가리키는 정의"), Other.MatchesNetwork(W->Bundle, Why));
+		TestTrue(TEXT("해시 불일치의 이유"), Why.Contains(TEXT("sha256")));
+	}
+
+	// ── 정의 파일(JSON) 검증 ──
+	const FString GoodEdges = TEXT("[\"a\",\"b\",\"c\"]");
+	{
+		const FRoadDrillFile File = ParseOrFail(*this, DrillJson(FRoadDrillFile::FormatName, TEXT("loop.x"), GoodEdges, TEXT(",\"expected_length_m\":120,\"unknown_field\":[1,2]")));
+		TestTrue(TEXT("최소 형태를 읽는다"), File.Loops.Num() == 1 && File.Loops[0].Id == TEXT("loop.x") && File.Loops[0].Edges.Num() == 3
+			&& File.Loops[0].StartNode == TEXT("n1") && File.Loops[0].StartStationM == 10.0 && File.Loops[0].ExpectedLengthM == 120.0);
+	}
+	auto RejectsJson = [&](const TCHAR* What, const FString& Json)
+	{
+		FRoadDrillFile File;
+		File.NetworkFile = TEXT("그대로");
+		FString Why;
+		TestFalse(FString::Printf(TEXT("JSON 거부: %s"), What), FRoadDrillFile::LoadFromString(Json, File, Why));
+		TestTrue(FString::Printf(TEXT("JSON 거부 %s: 이유가 있고 결과를 건드리지 않는다 (%s)"), What, *Why), !Why.IsEmpty() && File.NetworkFile == TEXT("그대로") && File.Loops.IsEmpty());
+	};
+	RejectsJson(TEXT("JSON 이 아님"), TEXT("이것은 JSON 이 아니다"));
+	RejectsJson(TEXT("다른 format"), DrillJson(TEXT("worlddrive-road-drills-v2"), TEXT("loop.x"), GoodEdges));
+	RejectsJson(TEXT("network 없음"), TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"drills\":[]}"));
+	RejectsJson(TEXT("drills 없음"), FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"network\":{\"file\":\"x\",\"sha256\":\"%s\"}}"), *FString::ChrN(64, TEXT('a'))));
+	RejectsJson(TEXT("id 에 허용하지 않는 글자"), DrillJson(FRoadDrillFile::FormatName, TEXT("Loop A|x"), GoodEdges));
+	RejectsJson(TEXT("edges 가 글자가 아님"), DrillJson(FRoadDrillFile::FormatName, TEXT("loop.x"), TEXT("[1,2,3]")));
+	RejectsJson(TEXT("edges 가 3개 미만"), DrillJson(FRoadDrillFile::FormatName, TEXT("loop.x"), TEXT("[\"a\",\"b\"]")));
+	RejectsJson(TEXT("expected_length_m 이 음수"), DrillJson(FRoadDrillFile::FormatName, TEXT("loop.x"), GoodEdges, TEXT(",\"expected_length_m\":-1")));
+	{
+		FString Deep;
+		for (int32 i = 0; i < 40; ++i) { Deep += TEXT("["); }
+		RejectsJson(TEXT("지나치게 깊은 중첩"), FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"x\":%s"), *Deep));
+	}
+	{
+		// 같은 id 두 번.
+		const FString One = TEXT("{\"id\":\"loop.x\",\"kind\":\"loop\",\"name\":\"시험\",\"start_node\":\"n1\",\"start_station_m\":10,\"edges\":[\"a\",\"b\",\"c\"]}");
+		RejectsJson(TEXT("id 가 겹침"), FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"network\":{\"file\":\"x\",\"sha256\":\"%s\"},\"drills\":[%s,%s]}"),
+			*FString::ChrN(64, TEXT('a')), *One, *One));
+		// 모르는 종류는 건너뛴다.
+		const FRoadDrillFile File = ParseOrFail(*this, FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"network\":{\"file\":\"x\",\"sha256\":\"%s\"},\"drills\":[{\"id\":\"future\",\"kind\":\"destination\"},%s]}"),
+			*FString::ChrN(64, TEXT('a')), *One));
+		TestEqual(TEXT("모르는 종류는 건너뛰고 아는 것만 읽는다"), File.Loops.Num(), 1);
+	}
+	{
+		FRoadDrillFile File;
+		FString Why;
+		TestFalse(TEXT("없는 파일"), FRoadDrillFile::LoadFromFile(FPaths::ProjectContentDir() / TEXT("WorldData/Roads/no_such_drills.json"), File, Why));
+		TestTrue(TEXT("없는 파일의 이유"), Why.Contains(TEXT("읽지 못했습니다")));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadDrillLoopJudgeTest, "WorldDrive.Road.Drill.LoopJudge", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadDrillLoopJudgeTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	const FRoadGuideConfig Config;
+	FString Error;
+	FRoadLoopPlan Plan;
+	const FRoadLoopDrillDef* Def = W->Drills.FindLoop(FString());
+	if (!TestNotNull(TEXT("한 바퀴 과제 정의"), Def) || !TestTrue(FString::Printf(TEXT("경로 (%s)"), *Error), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, Config, -1.0, Plan, Error)))
+	{
+		return false;
+	}
+	// 합성 궤적: 고리의 가운데 선을 40 km/h 로 따라간 위치 열 (0.1초 간격 = 약 1.1 m). 실제 차량의 완주가 아니다 — 판정기만 본다.
+	const double SpeedCmS = 40.0 / 0.036;
+	const double Dt = 0.1;
+	/** Run(벗어나는 구간의 시작·끝 진행거리, 절반쯤에서 도로 복귀를 알릴지): 그 구간에서는 옆으로 40 m 벗어났다가 돌아온다. */
+	struct FRun
+	{
+		bool bArrived = false;
+		int32 Passed = 0;
+		int32 Checkpoints = 0;
+		int32 Resets = 0;
+		double Elapsed = 0.0;
+		double ClockStartS = -1.0;
+		TArray<FString> TurnLines;
+		bool bWrongWay = false;
+	};
+	auto Run = [&](double DetourFromS, double DetourToS, bool bRecoverHalfway) -> FRun
+	{
+		FRun Out;
+		FDriveRoute Route;
+		if (!Route.Build(Plan.Path, Def->Name))
+		{
+			return Out;
+		}
+		Out.Checkpoints = Route.GetCheckpointCount();
+		double Time = 0.0;
+		bool bRecovered = false;
+		// 출발선에 선 표본 하나 (속도 0) 뒤에 달린다.
+		for (double S = 0.0; S <= Plan.LengthCm + SpeedCmS * Dt * 3.0; S += SpeedCmS * Dt, Time += Dt)
+		{
+			FVector Point, Dir;
+			float Half = 0.0f;
+			Route.PointAtS(FMath::Min(S, Plan.LengthCm), Point, Dir, Half);
+			// 끝을 지나서는 출발선 너머로 곧게 조금 더 간다 (결승선을 가로지르게).
+			Point += Dir * FMath::Max(0.0, S - Plan.LengthCm);
+			if (S >= DetourFromS && S <= DetourToS)
+			{
+				// 진행 방향의 왼쪽으로 40 m 까지 (도로 폭 + 여유 3 m 밖). 20 m 에 걸쳐 벗어나고 돌아온다 — 한 번에 옮기면 순간이동(무효)이다.
+				const double Ramp = FMath::Clamp(FMath::Min(S - DetourFromS, DetourToS - S) / 2000.0, 0.0, 1.0);
+				Point += FVector(Dir.Y, -Dir.X, 0.0) * 4000.0 * Ramp;
+			}
+			FDriveRouteSample Sample;
+			Sample.Location = Point;
+			Sample.Forward = Dir;
+			Sample.ForwardSpeedKmh = S <= 0.0 ? 0.0f : 40.0f;
+			if (bRecoverHalfway && !bRecovered && S > Plan.LengthCm * 0.5)
+			{
+				bRecovered = true;
+				Route.NotifyRecovered();
+			}
+			Route.Update(Sample, Time);
+			Out.bWrongWay |= Route.IsWrongWay();
+			const FString Line = Plan.TurnLine(Route.GetProgressS(), Config.TurnAnnounceCm);
+			const int32 Dot = Line.Find(TEXT(" · "));
+			const FString Head = Dot != INDEX_NONE ? Line.Left(Dot) : Line;
+			if (!Head.IsEmpty() && Route.GetState() == EDriveRouteState::Driving && (Out.TurnLines.IsEmpty() || Out.TurnLines.Last() != Head))
+			{
+				Out.TurnLines.Add(Head);
+			}
+			if (Route.GetState() == EDriveRouteState::Arrived)
+			{
+				break;
+			}
+		}
+		Out.bArrived = Route.GetState() == EDriveRouteState::Arrived;
+		Out.Passed = Route.GetPassedCount();
+		Out.Resets = Route.GetAttemptResetCount();
+		Out.Elapsed = Route.GetElapsedSeconds(Time);
+		Out.ClockStartS = Route.GetClockStartS();
+		return Out;
+	};
+
+	// 1) 그대로 한 바퀴: 도착, 체크포인트 전부, 시간 ≈ 길이 / 속도, 회전 안내 넷이 순서대로, 그 뒤 결승선.
+	const FRun Clean = Run(-1.0, -2.0, false);
+	Note(*this, FString::Printf(TEXT("합성 궤적 한 바퀴: 도착 %d, 통과 %d/%d, %.1f초 (길이/속도 %.1f초), 시계 시작 %.1f m, 안내: %s"), Clean.bArrived ? 1 : 0, Clean.Passed, Clean.Checkpoints,
+		Clean.Elapsed, Plan.LengthCm / SpeedCmS, Clean.ClockStartS / 100.0, *FString::Join(Clean.TurnLines, TEXT(" / "))));
+	TestTrue(TEXT("한 바퀴: 도착"), Clean.bArrived && Clean.Passed == Clean.Checkpoints && Clean.Checkpoints >= 5);
+	TestTrue(FString::Printf(TEXT("한 바퀴: 걸린 시간 %.1f초 ≈ %.1f초"), Clean.Elapsed, Plan.LengthCm / SpeedCmS), FMath::Abs(Clean.Elapsed - Plan.LengthCm / SpeedCmS) < 1.0);
+	TestTrue(TEXT("한 바퀴: 시계가 출발 구역(3 m) 안에서 시작"), Clean.ClockStartS >= 0.0 && Clean.ClockStartS <= 300.0);
+	TestEqual(TEXT("한 바퀴: 무효 없음"), Clean.Resets, 0);
+	TestFalse(TEXT("한 바퀴: 반대 방향 안내 없음"), Clean.bWrongWay);
+	TestEqual(TEXT("한 바퀴: 회전 안내의 순서"), FString::Join(Clean.TurnLines, TEXT(" / ")),
+		FString(TEXT("다음: Wilshire Blvd 에서 우회전 / 다음: 2nd St 에서 우회전 / 다음: Broadway 에서 우회전 / 다음: Ocean Ave 에서 우회전 / 다음: 결승선")));
+
+	// 2) 경로를 벗어났다 돌아옴 (체크포인트를 건너뛰지 않는 구간): 무효가 아니고 이어져 도착한다 — 연습 코스의 한 바퀴와 같은 규칙.
+	const TArray<double>& Cps = Plan.Path.CheckpointSCm;
+	if (TestTrue(TEXT("체크포인트 셋 이상"), Cps.Num() >= 3))
+	{
+		// 첫째와 둘째 체크포인트 사이의 가운데 1/3 구간.
+		const double A = Cps[0] + (Cps[1] - Cps[0]) / 3.0, B = Cps[0] + (Cps[1] - Cps[0]) * 2.0 / 3.0;
+		const FRun Detour = Run(A, B, false);
+		TestTrue(FString::Printf(TEXT("벗어났다 돌아옴(%.0f ~ %.0f m): 무효가 아니고 도착 (통과 %d/%d)"), A / 100.0, B / 100.0, Detour.Passed, Detour.Checkpoints),
+			Detour.bArrived && Detour.Resets == 0);
+		// 3) 체크포인트를 비켜 지나감: 그 체크포인트가 소급되지 않아 한 바퀴를 돌아도 도착이 아니다.
+		const FRun Skipped = Run(Cps[1] - 3000.0, Cps[1] + 3000.0, false);
+		TestTrue(FString::Printf(TEXT("체크포인트 2 를 비켜 감: 도착 아님 (통과 %d/%d)"), Skipped.Passed, Skipped.Checkpoints), !Skipped.bArrived && Skipped.Passed == 1);
+	}
+	// 4) 도중에 도로 복귀: 그 바퀴는 무효 (처음부터 다시 센다).
+	const FRun Recovered = Run(-1.0, -2.0, true);
+	TestTrue(FString::Printf(TEXT("도중 복귀: 무효 1회, 도착 아님 (통과 %d)"), Recovered.Passed), !Recovered.bArrived && Recovered.Resets == 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRouteExplicitCheckpointsTest, "WorldDrive.Road.Route.ExplicitCheckpoints", RoadGuideTest::Flags)
+
+bool FWorldDriveRouteExplicitCheckpointsTest::RunTest(const FString& Parameters)
+{
+	// 직접 정한 체크포인트 (WD-048): 순증가, 마지막 = 결승. 비어 있으면 예전 그대로 같은 간격.
+	FDriveRoutePath Path;
+	Path.Points = { FVector(0, 0, 0), FVector(10000, 0, 0), FVector(10000, 10000, 0) };
+	Path.HalfWidthCm = { 350.0f, 350.0f, 350.0f };
+	Path.FinishInsetCm = 0.0;
+	Path.CheckpointCount = 4;
+	FDriveRoute Even;
+	TestTrue(TEXT("비어 있으면 같은 간격"), Even.Build(Path, TEXT("시험")) && Even.GetCheckpointCount() == 4 && FMath::IsNearlyEqual(Even.GetCheckpointS(0), 5000.0));
+	Path.CheckpointSCm = { 1200.0, 9000.0, 20000.0 };
+	FDriveRoute Explicit;
+	TestTrue(TEXT("직접 정한 체크포인트"), Explicit.Build(Path, TEXT("시험")) && Explicit.GetCheckpointCount() == 3
+		&& Explicit.GetCheckpointS(0) == 1200.0 && Explicit.GetCheckpointS(1) == 9000.0 && Explicit.GetFinishS() == 20000.0);
+	// 통과는 순서대로: 1,200 → 9,000 → 결승.
+	FDriveRouteSample Sample;
+	Sample.Forward = FVector(1, 0, 0);
+	Sample.ForwardSpeedKmh = 40.0f;
+	double Time = 0.0;
+	for (double X = 0.0; X <= 10000.0; X += 100.0, Time += 0.1)
+	{
+		Sample.Location = FVector(X, 0, 0);
+		Explicit.Update(Sample, Time);
+	}
+	TestEqual(TEXT("첫 구간 끝: 둘 통과"), Explicit.GetPassedCount(), 2);
+	for (const TArray<double>& Bad : { TArray<double>{ 1200.0, 1200.0, 20000.0 }, TArray<double>{ 9000.0, 1200.0, 20000.0 }, TArray<double>{ 0.0, 20000.0 },
+		TArray<double>{ 1200.0, 19000.0 }, TArray<double>{ 1200.0, 21000.0 }, TArray<double>{ -5.0, 20000.0 } })
+	{
+		FDriveRoutePath BadPath = Path;
+		BadPath.CheckpointSCm = Bad;
+		FDriveRoute Route;
+		TestFalse(FString::Printf(TEXT("거부: 체크포인트 %d개 (첫 값 %.0f)"), Bad.Num(), Bad[0]), Route.Build(BadPath, TEXT("시험")));
+		TestFalse(TEXT("거부한 루트는 유효하지 않다"), Route.IsValid());
+	}
+	return true;
+}
+
+#endif
