@@ -483,6 +483,12 @@ namespace WorldDriveSurfaceIT
 		ELaneChoice AfterRightTurn = ELaneChoice::Rightmost;
 		/** 폭·차로 수가 바뀌는 곧은 이음에서 차로 거리를 미리 옮긴다. false 면 이음까지 자기 차로를 지킨다 (폭 계단 시험) */
 		bool bMergeEarly = true;
+		/**
+		 * 차로를 지킨다 (WD-050): 곧게 이어지는 구간에서 차로 거리를 안쪽으로 옮기지 않는다 — 넓은 길의 바깥 차로에 있던 차가
+		 * 좁아진 길에서도 중심선에서 같은 거리를 지키며 길을 따라간다(길이 굽으면 따라 굽는다). bMergeEarly 와 함께 쓰지 않는다.
+		 * 생성기의 차로 유지 검사(road_surface.check_lane_keep)와 같은 운전자다.
+		 */
+		bool bHoldLaneOffset = false;
 		/** 시작·끝을 경로 끝에서 들이는 거리 (cm): 차의 발자국이 면 위에 놓이게 */
 		double EndInsetCm = 350.0;
 	};
@@ -717,8 +723,15 @@ namespace WorldDriveSurfaceIT
 		TArray<TArray<FLaneSample>> Samples;
 		Samples.SetNum(LegCount);
 		TArray<FLaneSample*> Run;
-		auto SmoothRun = [&Run]()
+		auto SmoothRun = [&Run, &Options]()
 		{
+			if (Options.bHoldLaneOffset)
+			{
+				// 차로 유지: 앞에서 지키던 거리보다 안쪽으로 들어가지 않는다
+				for (int32 k = 1; k < Run.Num(); ++k) { Run[k]->Offset = FMath::Max(Run[k]->Offset, Run[k - 1]->Offset); }
+				Run.Reset();
+				return;
+			}
 			for (int32 k = 1; k < Run.Num(); ++k)
 			{
 				Run[k]->Offset = FMath::Min(Run[k]->Offset, Run[k - 1]->Offset + (Run[k]->RunS - Run[k - 1]->RunS) / 8.0);
@@ -757,7 +770,7 @@ namespace WorldDriveSurfaceIT
 				Sample.Right = RightOf(Dir * (Leg.IsForward() ? 1.0 : -1.0));
 				Sample.Offset = FMath::Abs(Offsets[i]); // 크기만 다듬는다 (부호는 다리의 것)
 				Sample.RunS = RunS + FMath::Abs(Station - Leg.FromCm);
-				if (Options.bMergeEarly) { Run.Add(&Sample); }
+				if (Options.bMergeEarly || Options.bHoldLaneOffset) { Run.Add(&Sample); }
 			}
 			RunS += FMath::Abs(To - Leg.FromCm);
 		}

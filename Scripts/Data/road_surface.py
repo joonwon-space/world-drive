@@ -54,6 +54,7 @@ P = {
     "miter_max_span_deg": 60.0,          # 폭이 같은 바깥 모서리: 이 각까지는 마이터, 넘으면 둥근 이음
     "round_step_deg": 15.0,              # 둥근 이음의 각 간격
     "simplify_tol_m": 0.02,              # 외곽에서 이 거리 안의 거의 일직선 정점은 뺀다 (절단 단면 끝점은 유지)
+    "outline_weld_m": 0.09,              # 교차로 외곽에서 이보다 짧은 변은 한 점으로 합친다 (WD-050 — 검사의 경계 여유 0.05 m 의 두 배보다 작게)
     "snap_tol_mm": 5,                    # 이 거리 안의 점은 같은 점으로 본다
     "core_grid_m": 3.0,                  # 여러 노드가 합쳐진 군집(높이가 한 평면이 아님)의 내부 격자 점 간격
     "core_grid_clearance_m": 1.2,        # 내부 격자 점과 외곽 사이 최소 거리
@@ -64,7 +65,7 @@ P = {
     "through_min_angle_deg": 135.0,      # 두 갈래 사이 각이 이 이상이면 "거의 직선으로 이어진다" (통과 도로 후보, D-17)
     "through_cross_slope_max": 0.01,     # 통과 도로 코어의 횡단 기울기 상한. D-18: UE 실측(전이 구간의 잔물결)으로 3% → 1%
     "width_taper_ratio": 10.0,           # 차로 이음(WD-050): 넓은 폭을 유지한 뒤 가장자리를 1 m 좁히는 데 쓰는 길이 (1:10 — 40 km/h 의 차로 감소 구간)
-    "width_level_insets_m": [0.0, 1.0, 1.25],  # 차로 이음의 단계: A 의 가장자리에서 이만큼 안쪽 선까지 넓힌다. 0 = 갓길 포함 가장자리, 1.0 = 차도 가장자리(갓길 제외), 1.25 = 차도 가장자리에서 0.25 m 안(바깥 차로의 바깥 바퀴 밖 0.55 m — 검사의 여유 0.3 m + 0.25 m)
+    "width_level_insets_m": [1.0, 1.25],  # 차로 이음의 단계: A 의 가장자리에서 이만큼 안쪽 선까지 넓힌다. 1.0 = 차도 가장자리(갓길 제외) — 바깥 차로의 바깥 바퀴 밖 0.8 m, 1.25 = 차도 가장자리에서 0.25 m 안 — 바퀴 밖 0.55 m (검사의 여유 0.3 m + 0.25 m). 갓길까지(0) 넓히면 UE 에서 교차로 면이 거칠어졌다(13.9)
     "width_cut_growth_max_m": 5.0,       # 차로 이음: 넓혀서 절단 단면이 이보다 더 밀리는 후보는 낮추거나 뺀다 (비스듬한 교차로에서는 2~3 m 밀린다. 나란한 차도와 겹치면 수십 m)
     "width_hold_m": 30.0,                # 차로 이음: 넓은 길에서 좁은 길로 들어간 뒤 넓은 쪽 가장자리를 그대로 유지하는 거리 (검사의 lane_keep_after_m 과 같은 값)
     "exclude_max_grade": 0.20,           # 엣지 최대 종단 경사(그래프 max_grade)가 이보다 크면 만들지 않는다 (DEM 의심 — 경사 상한 20% 를 지형으로 만들 수 없다)
@@ -461,25 +462,31 @@ class Network:
         eps = 1e-6
         tol = 0.02   # 표본점 사이의 직선이 요구에 이만큼 못 미치는 것은 둔다 (단면 방향을 보간해서 생기는 mm 단위의 차)
 
-        def chain(nid, e_in, at_in, e_out, at_out, r0):
+        def chain(nid, e_in, at_in, e_out, at_out, r0, ang0):
             """한 직진(e_in → e_out)의 조각들: A 의 가장자리 선이 중심선에서 r0 일 때."""
             d_in = e_in.end_dir(at_in)
             n0 = (-d_in[1], d_in[0])  # 진행 방향(-d_in)의 오른쪽
             x0, y0 = self.pos[nid][:2]
             pieces = []
             # 사슬: (엣지, 들어가는 끝, 시작 노드, 노드까지의 누적 거리, 곧게 이은 선의 한 점, 선의 오른쪽 법선, 지나온 엣지)
-            stack = [(e_out, at_out, nid, 0.0, (x0 + n0[0] * r0, y0 + n0[1] * r0), n0, None, frozenset((e_in.id,)), None)]
+            stack = [(e_out, at_out, nid, 0.0, (x0 + n0[0] * r0, y0 + n0[1] * r0), n0, None, frozenset((e_in.id,)), None, ang0)]
             while stack:
-                e, at_a, start, d0, p0, n_line, taper_from, seen, h_prev = stack.pop()
+                e, at_a, start, d0, p0, n_line, taper_from, seen, h_prev, ang = stack.pop()
+                # 곧게 이은 선은 갈림·꺾이는 이음(단순 이음보다 크게 꺾이는 곳)에서만 본다. 거의 곧은 이음에서는 차가 중심선에서 같은 거리를
+                # 지키며 길을 따라간다고 본다 — 두 중심선이 조금 어긋나 있어도(차로가 늘면서 OSM 중심선이 옆으로 밀린 곳) 넓은 쪽 폭을 유지한다
+                forks = ang < P["simple_joint_min_angle_deg"]
                 dist = e.cum if at_a else [e.L - c for c in reversed(e.cum)]  # 노드에서 표본점까지 (늘어나는 순)
                 if taper_from is None and d0 + e.L >= hold_m - eps:
                     # 좁히기 시작하는 곳은 표본점에 맞춘다 (표본점 사이의 직선이 요구 아래로 내려가지 않게)
                     taper_from = d0 + next(d for d in dist if d0 + d >= hold_m - eps)
 
-                def need(d, e=e, at_a=at_a, d0=d0, p0=p0, n_line=n_line, taper_from=taper_from):
+                def need(d, e=e, at_a=at_a, d0=d0, p0=p0, n_line=n_line, taper_from=taper_from, forks=forks, h_prev=h_prev):
                     c, u = _lane_frame(e, at_a, d)
                     den = u[0] * n_line[0] + u[1] * n_line[1]
-                    line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if den > 0.2 else float("inf")
+                    if forks:
+                        line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if den > 0.2 else float("inf")
+                    else:
+                        line = h_prev if h_prev is not None else float("inf")   # 앞 엣지의 끝에서 지키던 거리를 넘지 않는다
                     follow = r0 - (max(0.0, d0 + d - taper_from) / ratio if taper_from is not None else 0.0)
                     return min(line, follow)
 
@@ -540,10 +547,10 @@ class Network:
                     continue
                 c_end, u_end = _lane_frame(e, at_a, e.L)
                 d_end = e.end_dir(not at_a)
-                for f, at_f, _a in straight_exits(self, e, far):
+                for f, at_f, ang_f in straight_exits(self, e, far):
                     if f.id not in seen and f.id != e.id:
                         stack.append((f, at_f, far, d0 + e.L, (c_end[0] + u_end[0] * hs[-1], c_end[1] + u_end[1] * hs[-1]),
-                                      (-d_end[1], d_end[0]), taper_from, seen | {e.id}, hs[-1]))
+                                      (-d_end[1], d_end[0]), taper_from, seen | {e.id}, hs[-1], ang_f))
             pieces.sort(key=lambda x: (x["edge"], x["at_a"]))
             return pieces
 
@@ -551,8 +558,8 @@ class Network:
             for e_in, at_in in sorted(self.inc[nid], key=lambda it: it[0].id):
                 if not legal_in(e_in, nid):
                     continue
-                for e_out, at_out, _ang in straight_exits(self, e_in, nid):
-                    levels = [chain(nid, e_in, at_in, e_out, at_out, e_in.half - inset) for inset in P["width_level_insets_m"]]
+                for e_out, at_out, ang in straight_exits(self, e_in, nid):
+                    levels = [chain(nid, e_in, at_in, e_out, at_out, e_in.half - inset, ang) for inset in P["width_level_insets_m"]]
                     if levels[0]:
                         self.taper_candidates.append({"node": nid, "edge_in": e_in.id, "edge": e_out.id, "extra": e_in.half - e_out.half,
                                                       "levels": levels, "level": 0, "pieces": levels[0]})
@@ -1323,6 +1330,30 @@ def simplify_loop(loop, required):
     return pts
 
 
+def weld_loop(loop, required):
+    """외곽의 아주 짧은 변(outline_weld_m 미만 — 두 띠의 가장자리가 얕은 각으로 만나 생긴 몇 cm 의 턱)을 없앤다: 그 변의 두 끝 가운데
+    required 가 아닌 쪽을 뺀다(둘 다 아니면 빼도 넓이가 덜 달라지는 쪽). 달라지는 넓이는 폭이 그 길이보다 좁은 조각이라
+    구멍·삐져나옴 검사(경계에서 coverage_margin_m 안은 판정하지 않는다)가 보는 크기보다 작다."""
+    tol2 = (P["outline_weld_m"] * 1000.0) ** 2
+    pts = list(loop)
+    changed = True
+    while changed and len(pts) > 3:
+        changed = False
+        for i in range(len(pts)):
+            a, b = pts[i - 1], pts[i]
+            if (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 >= tol2:
+                continue
+            cands = []
+            for k in ((i - 1) % len(pts), i):
+                if pts[k] not in required:
+                    cands.append((abs(orient(pts[k - 1], pts[k], pts[(k + 1) % len(pts)])), k))
+            if cands:
+                del pts[min(cands)[1]]
+                changed = True
+                break
+    return pts
+
+
 def densify_loop(loop, keep_edges, spacing_m, snapper):
     """외곽의 긴 변을 spacing 안팎의 조각으로 나눈다 (안쪽 격자 점과 크기를 맞춰 길고 얇은 삼각형을 줄인다).
     keep_edges(절단 단면·끝 단면 — 띠와 공유하거나 끝으로 분류하는 변)는 나누지 않는다."""
@@ -1770,8 +1801,8 @@ def build_core(mesh, an, cluster):
     holes = [lp for lp in loops if poly_area2(lp) <= 0]
     if len(outer) != 1:
         raise SurfaceError("군집 %s: 교차로 외곽이 %d개 (하나여야 한다)" % (cluster, len(outer)))
-    loop = simplify_loop(outer[0], required)
-    holes = sorted(simplify_loop(h, required) for h in holes)
+    loop = weld_loop(simplify_loop(outer[0], required), required)
+    holes = sorted(weld_loop(simplify_loop(h, required), required) for h in holes)
     kind = an.kind[cluster]
     tp = an.through.get(cluster)
     if kind == "blend" or tp:
@@ -1982,7 +2013,8 @@ def build_body(mesh, an, e, lo, hi, open_lo, open_hi):
             zl, zr = zc_b(lxy[0] / 1000.0, lxy[1] / 1000.0), zc_b(rxy[0] / 1000.0, rxy[1] / 1000.0)
         return zl, zr
 
-    tstep = max(P["transition_step_m"], e.span * P["transition_step_width_ratio"])
+    # 전이의 단면 간격은 엣지의 기본 폭으로 잡는다 (넓힌 폭으로 잡으면 칸이 길어져 전이가 거칠어진다 — UE 실측, 13.9)
+    tstep = max(P["transition_step_m"], e.half * 2 * P["transition_step_width_ratio"])
     gap = station_gap(e)
     for seg in plan:
         p0, p1, kind, info = seg
@@ -2066,6 +2098,14 @@ def build_case(an, seeds, name, title=""):
                     lo = max(s0, clear_of_samples(e, (last[0] if last[2] == KIND_TRANSITION else s1) - P["stub_m"], -1.0))
                     if lo - s0 < 3.0:
                         lo = s0
+
+                # 구간(일반 띠 ↔ 전이)의 경계 바로 옆도 피한다: 경계에서 단면 간격 안이면 경계에서 자른다 (넓힌 띠에서 얇은 조각이 남는다 — WD-050)
+                near = max(station_gap(e), P["transition_step_m"])
+                for bound in sorted({seg[0] for seg in plan} | {seg[1] for seg in plan}):
+                    if 1e-6 < abs(hi - bound) < near and hi != s1:
+                        hi = bound
+                    if 1e-6 < abs(lo - bound) < near and lo != s0:
+                        lo = bound
 
                 def end_kind(node, at_cut, inside):
                     if not at_cut:
@@ -2803,6 +2843,7 @@ def lane_keep_routes(nw):
                 d_in = e_in.end_dir(at_in)
                 n_line = (-d_in[1], d_in[0])       # 진행 방향(-d_in)의 오른쪽
                 e, at_a, left = e_out, at_out, LIMITS["lane_keep_after_m"]
+                forks = ang < P["simple_joint_min_angle_deg"]
                 seen = {e_in.id}
                 while True:
                     off_e = min(o_prev, lane_offset(e))
@@ -2814,7 +2855,7 @@ def lane_keep_routes(nw):
                     for k in range(0 if e is not e_out else 1, n + 1):
                         c, u = _lane_frame(e, at_a, length * k / n)
                         den = u[0] * n_line[0] + u[1] * n_line[1]
-                        t_line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if den > 0.2 else float("inf")
+                        t_line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if forks and den > 0.2 else float("inf")
                         o = max(off_e, min(o_prev, t_line))
                         pt = (c[0] + u[0] * o, c[1] + u[1] * o)
                         # 나가는 길이 오른쪽으로 꺾이면 그 길의 첫 단면들은 지나온 자리(p0)보다 뒤에 놓인다: 뒤로 가는 점은 뺀다
@@ -2830,7 +2871,7 @@ def lane_keep_routes(nw):
                     d_e = e.end_dir(not at_a)
                     n_line = (-d_e[1], d_e[0])
                     o_prev, p0 = o, pts[-1]
-                    e, at_a = nxt[0][0], nxt[0][1]
+                    e, at_a, forks = nxt[0][0], nxt[0][1], nxt[0][2] < P["simple_joint_min_angle_deg"]
                 routes.append({"node": nid, "edge_in": e_in.id, "edge_out": e_out.id, "offset_m": round(off0, 3),
                                "angle_deg": round(ang, 1), "pts": pts, "after_from": after_from})
     return routes
