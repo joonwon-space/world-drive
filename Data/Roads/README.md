@@ -1,4 +1,4 @@
-# 주행용 도로 데이터 (Ocean Avenue)
+# 주행용 도로 데이터 (Ocean Avenue · 다운타운 산타모니카)
 
 이 폴더와 `Content/WorldData/Roads/` 의 데이터는 **차량이 달리는 보이지 않는 주행면(충돌)** 을 만드는 데만 쓴다.
 화면에 지도로 그리지 않는다. 화면의 도시는 Google Photorealistic 3D Tiles(Cesium ion 경유)이고, 이 데이터는 그것과 독립이다.
@@ -7,13 +7,15 @@
 |---|---|---|
 | `ocean_ave_osm.json` | Overpass API 원본 (Ocean Avenue `highway` way 35개 + 그 노드를 공유하는 교차 도로 32개 = 67개) | © OpenStreetMap contributors, **ODbL 1.0** |
 | `usgs_3dep_elevation_cache.json` | 도로 중심선 10 m 간격 지반고(NAVD88, m) | U.S. Geological Survey 3DEP (EPQS), 미국 퍼블릭 도메인 |
+| `santa_monica_downtown_osm.json` | Overpass API 원본 (WD-042). **받은 날짜 2026-12-23** (OSM 기준 시각 2026-12-23T07:46:47Z), bbox 남 34.0100, 서 -118.5030, 북 34.0220, 동 -118.4890 (다운타운 산타모니카: 해안 PCH ~ 6th St 부근, 부두·I-10 끝 ~ California Ave 북쪽. 도로망에는 이 중 Ocean Ave·Colorado·4th St·Wilshire 사각형만 쓴다). 차량용 `highway` way 268개(motorway~living_street, service·pedestrian 제외) + 그 위의 신호·정지·양보 노드 110개. 질의문·요청 수는 파일 안 `worlddrive_source` | © OpenStreetMap contributors, **ODbL 1.0** |
+| `usgs_3dep_elevation_cache_downtown.json` | 위 원본으로 넓힌 도로망의 새 고도 점만 (기존 캐시에 있는 점은 다시 묻지 않음. 형식은 기존 캐시와 같음). 기존 캐시 파일은 바이트 단위로 그대로 둔다 | U.S. Geological Survey 3DEP (EPQS), 미국 퍼블릭 도메인 |
 | `Content/WorldData/Roads/ocean_ave_roads.json` | 가공 결과 (중심선, 차로 수, 폭, 타원체고) | OSM 파생 데이터베이스 → **ODbL 1.0** |
-| `Content/WorldData/Roads/santa_monica_network.json` | 도로망 그래프 (노드=교차점, 엣지=도로 구간, 차로 수·폭·이름·제한속도·고도). 위 두 원본 캐시만으로 생성, 게임은 아직 읽지 않음 (WD-031, `docs/ROAD_NETWORK_PLAN.md`) | OSM 파생 데이터베이스 → **ODbL 1.0** |
+| `Content/WorldData/Roads/santa_monica_network.json` | 도로망 그래프 (노드=교차점, 엣지=도로 구간, 차로 수·폭·이름·제한속도·신호·고도). 위 네 원본 캐시만으로 생성(Ocean Ave 범위 + 다운타운 블록), 게임은 아직 읽지 않음 (WD-031·WD-042, `docs/ROAD_NETWORK_PLAN.md`) | OSM 파생 데이터베이스 → **ODbL 1.0** |
 
 ## 라이선스 고지
 
 - 도로 기하·차로 수: © OpenStreetMap contributors. Open Database License(ODbL) 1.0 — https://www.openstreetmap.org/copyright , https://opendatacommons.org/licenses/odbl/1-0/
-- `ocean_ave_osm.json`, `ocean_ave_roads.json`, `santa_monica_network.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
+- `ocean_ave_osm.json`, `santa_monica_downtown_osm.json`, `ocean_ave_roads.json`, `santa_monica_network.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
 - 고도: U.S. Geological Survey, 3D Elevation Program. USGS 데이터는 미국 퍼블릭 도메인 (https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits).
 - 게임 화면에는 실제 지도 모드에서 "도로: © OpenStreetMap contributors (ODbL) · 고도: USGS 3DEP" 를 오른쪽 위에 표시한다 (Google 로고·크레딧과 겹치지 않게).
 
@@ -22,7 +24,10 @@
 ```bash
 python3 -I Scripts/Data/build_roads.py fetch   # OSM 원본 다시 받기 (Overpass)
 python3 -I Scripts/Data/build_roads.py build   # 고도 샘플링(캐시 사용) + 가공
-python3 -I Scripts/Data/build_road_network.py  # 도로망 그래프 (캐시된 원본만, 네트워크 요청 없음)
+python3 -I Scripts/Data/build_road_network.py  # 도로망 그래프 (캐시된 원본만, 네트워크 요청 없음 — 소켓 차단)
+# 원본을 새로 받을 때만 (외부 요청 — 승인 필요. 예정 요청 수를 먼저 출력하고 상한을 코드로 강제):
+#   python3 -I Scripts/Data/build_road_network.py --fetch-osm [--dry-run]                       # Overpass 1회
+#   python3 -I Scripts/Data/build_road_network.py --fetch-elevation --max-requests N [--dry-run] # 빠진 고도 점만 EPQS
 python3 -I Scripts/Data/test_road_network.py   # 도로망 검증 (연결성·높이 차·중복·범위·기존 출력 불변)
 ```
 
