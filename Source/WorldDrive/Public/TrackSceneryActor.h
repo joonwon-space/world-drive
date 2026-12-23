@@ -1,0 +1,83 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "TrackSceneryActor.generated.h"
+
+class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UPrimitiveComponent;
+class UProceduralMeshComponent;
+class UStaticMesh;
+
+/** 장식을 놓을 트랙의 치수 (cm). ATestTrackActor 가 충돌을 만들 때 쓴 값과 같은 것을 넘긴다. */
+struct FTrackSceneryLayout
+{
+	float GroundHalfSize = 60000.0f;
+	float StraightHalfLength = 15000.0f;
+	float CurveRadius = 6000.0f;
+	float TrackWidth = 1400.0f;
+	/**
+	 * 충돌용 방호벽 큐브 하나하나의 변환(트랙 액터 로컬, 스케일 포함 — 엔진 기본 큐브 100 cm 기준).
+	 * 겉모습은 이 값에서 만든다: 보이는 벽과 부딪히는 벽이 같은 자리·같은 크기다.
+	 */
+	TArray<FTransform> BarrierPieces;
+};
+
+/**
+ * 테스트 트랙 주변의 보이기만 하는 장식 (WD-033, 그래픽 개편 2차).
+ *  - 방호벽 겉모습: 충돌용 큐브와 같은 자리·같은 크기의 콘크리트 블록(틈도 그대로 틈). 윗모서리만 2 cm 안쪽으로
+ *    깎았다 — 모든 면이 충돌 상자의 2 cm 안에 있다. 곡선은 블록마다 적·백 칠
+ *  - 가드레일(자갈 런오프 바깥), 잔디 둔덕, 조명탑, 출발선 문형 구조물
+ *  - 땅 가장자리 밖: 완만한 지형, 바다 쪽(-Y) 절벽과 바다 면, 겹겹의 먼 산 윤곽
+ * 전부 충돌이 없다(NoCollision) — 주행·물리·자동화 시험의 수치에 영향을 주지 않는다.
+ * ATestTrackActor 가 BeginPlay 에서 만들고(맵에 저장하지 않는다), 실제 지도에서는 만들지 않거나 없앤다.
+ * 머티리얼 에셋(/Game/Track/Materials)이 없으면 그 재질을 쓰는 장식만 빼고 로그로 알린다.
+ */
+UCLASS(NotPlaceable, Transient)
+class WORLDDRIVE_API ATrackSceneryActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ATrackSceneryActor();
+
+	/** 장식을 만든다. 한 번만 부른다. */
+	void Build(const FTrackSceneryLayout& Layout);
+
+	/** 방호벽 겉모습을 만들었는지 (만들었으면 트랙이 충돌용 큐브를 감춘다). */
+	bool HasBarrierSkin() const { return bHasBarrierSkin; }
+	/** 만든 장식 컴포넌트들. */
+	const TArray<TObjectPtr<UPrimitiveComponent>>& GetPieces() const { return Pieces; }
+	/** 찾지 못한 머티리얼 에셋 수 (0 이어야 정상). */
+	int32 GetMissingMaterialCount() const { return MissingMaterials; }
+	/** 방호벽 겉모습 메시 (없으면 nullptr). 시험이 실제 정점을 충돌과 대조한다. */
+	UProceduralMeshComponent* GetBarrierSkin() const { return BarrierSkin; }
+
+private:
+	UProceduralMeshComponent* AddMesh(const TCHAR* Name, bool bCastShadow);
+	UInstancedStaticMeshComponent* AddInstances(const TCHAR* Name, UStaticMesh* Mesh, UMaterialInterface* Material, bool bCastShadow);
+	UMaterialInstanceDynamic* MakeProp(const FLinearColor& Color, float Metallic, float Roughness, float Emissive);
+	void SetUpPiece(UPrimitiveComponent* Piece, bool bCastShadow);
+
+	void BuildBarriers(const FTrackSceneryLayout& Layout);
+	void BuildGuardrail(const FTrackSceneryLayout& Layout);
+	void BuildBerm(const FTrackSceneryLayout& Layout);
+	void BuildTowersAndGantry(const FTrackSceneryLayout& Layout);
+	void BuildFarField(const FTrackSceneryLayout& Layout);
+
+	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BarrierMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> PropMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> TerrainMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> RidgeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> SeaMaterial;
+	UPROPERTY(Transient) TArray<TObjectPtr<UPrimitiveComponent>> Pieces;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> PropInstances;
+	int32 MissingMaterials = 0;
+	UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> BarrierSkin;
+	bool bHasBarrierSkin = false;
+	bool bBuilt = false;
+};
