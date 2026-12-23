@@ -29,7 +29,7 @@ sys.dont_write_bytecode = True
 import build_road_network as net  # noqa: E402  (import 하면서 소켓 연결을 막는다)
 
 FORMAT = "worlddrive-road-surface-v1"
-GENERATOR_VERSION = 2  # 2: 통과 도로 높이 모델(D-17)·폭 전환·구멍 있는 군집·엣지 제외 (WD-045)
+GENERATOR_VERSION = 3  # 2: 통과 도로 높이 모델(D-17)·폭 전환·구멍 있는 군집·엣지 제외 (WD-045). 3: 폭 전환을 "차로 이음" 규칙으로 바꿈 — 넓은 폭을 유지한 뒤 좁힘, 여러 엣지에 걸쳐, 갈림의 쐐기 (WD-050)
 ROOT = net.ROOT
 CASES_DIR = os.path.join(ROOT, "Data", "Roads", "SurfaceCases")
 SURFACE_OUT = os.path.join(ROOT, "Content", "WorldData", "Roads", "santa_monica_surface.json")
@@ -57,13 +57,16 @@ P = {
     "snap_tol_mm": 5,                    # 이 거리 안의 점은 같은 점으로 본다
     "core_grid_m": 3.0,                  # 여러 노드가 합쳐진 군집(높이가 한 평면이 아님)의 내부 격자 점 간격
     "core_grid_clearance_m": 1.2,        # 내부 격자 점과 외곽 사이 최소 거리
+    "core_fan_min_deg": 5.0,             # 통과 도로 격자의 횡단 줄 점: 절단 단면의 끝점에서 본 부채꼴 각이 이보다 작아지는 점은 놓지 않는다 (WD-050 — 넓힌 띠의 긴 단면 옆)
     "core_center_clearance_m": 0.45,     # 통과 도로 중심선 위의 점과 외곽 사이 최소 거리 (절단 단면 옆 표본점을 살리려 작게)
     "plane_grade_span_m": 20.0,          # 평면 경사 맞춤에 쓰는 진입부 길이
     "plane_class_weight": {"primary": 4.0, "secondary": 3.0, "tertiary": 2.0, "other": 1.0},  # 평면 맞춤의 도로 등급별 가중 (legacy_role 을 쓰지 않는다)
     "through_min_angle_deg": 135.0,      # 두 갈래 사이 각이 이 이상이면 "거의 직선으로 이어진다" (통과 도로 후보, D-17)
     "through_cross_slope_max": 0.01,     # 통과 도로 코어의 횡단 기울기 상한. D-18: UE 실측(전이 구간의 잔물결)으로 3% → 1%
-    "width_taper_ratio": 10.0,           # 폭이 다른 두 엣지의 이음(차수 2, 거의 직선): 좁은 쪽을 반폭 차 × 이 값의 길이로 넓혀 맞춘다
-    "width_taper_min_m": 10.0,           # 폭 전환 길이 하한
+    "width_taper_ratio": 10.0,           # 차로 이음(WD-050): 넓은 폭을 유지한 뒤 가장자리를 1 m 좁히는 데 쓰는 길이 (1:10 — 40 km/h 의 차로 감소 구간)
+    "width_level_insets_m": [0.0, 1.0, 1.25],  # 차로 이음의 단계: A 의 가장자리에서 이만큼 안쪽 선까지 넓힌다. 0 = 갓길 포함 가장자리, 1.0 = 차도 가장자리(갓길 제외), 1.25 = 차도 가장자리에서 0.25 m 안(바깥 차로의 바깥 바퀴 밖 0.55 m — 검사의 여유 0.3 m + 0.25 m)
+    "width_cut_growth_max_m": 5.0,       # 차로 이음: 넓혀서 절단 단면이 이보다 더 밀리는 후보는 낮추거나 뺀다 (비스듬한 교차로에서는 2~3 m 밀린다. 나란한 차도와 겹치면 수십 m)
+    "width_hold_m": 30.0,                # 차로 이음: 넓은 길에서 좁은 길로 들어간 뒤 넓은 쪽 가장자리를 그대로 유지하는 거리 (검사의 lane_keep_after_m 과 같은 값)
     "exclude_max_grade": 0.20,           # 엣지 최대 종단 경사(그래프 max_grade)가 이보다 크면 만들지 않는다 (DEM 의심 — 경사 상한 20% 를 지형으로 만들 수 없다)
     "stub_m": 10.0,                      # 국소 형태에서 전이 뒤에 남기는 일반 띠 길이
     "min_station_gap_m": 0.5,            # 띠 단면 사이 최소 간격 (가까운 표본점은 생략 — 조건은 build_body)
@@ -238,31 +241,26 @@ class Edge:
         self.name = e.get("name", "")
         self.highway = e.get("highway", "")
         self.rank = class_rank(self.highway)
+        self.oneway = bool(e.get("oneway"))   # True = from → to 로만 달린다. 생성 규칙은 차로 이음의 방향(넓은 쪽 → 좁은 쪽으로 달릴 수 있는가)에만 쓴다
+        self.lanes = int(e.get("lanes") or 1)
         self.pts = [enu(p[0], p[1], p[3]) for p in e["points"]]
         n = len(self.pts)
         self.cum = [0.0]
         for i in range(1, n):
             self.cum.append(self.cum[-1] + math.hypot(self.pts[i][0] - self.pts[i - 1][0], self.pts[i][1] - self.pts[i - 1][1]))
         self.L = self.cum[-1]
-        self.taper = {}  # 끝(True = from 쪽) → (더하는 반폭 m, 유지 거리 m, 전환 길이 m): 폭이 다른 이음에서 좁은 쪽을 넓혀 맞춘다
+        # 표본점마다의 반폭(갓길 포함). 차로 이음(WD-050)이 넓힌 곳이 아니면 어디서나 self.half.
+        # **좌우가 같다**: 런타임(RoadSurfaceIndex)이 단면의 좌우 정점의 중점을 엣지의 중심선으로 쓴다 — 한쪽만 넓히면 중심선이 밀린다.
+        self.halves = [self.half] * n
         self._offsets()
 
-    def half_at(self, s):
-        """진행거리 s 의 반폭(갓길 포함). 폭 전환이 없으면 어디서나 self.half."""
-        h = self.half
-        for at_a, (extra, hold, length) in self.taper.items():
-            d = s if at_a else self.L - s
-            if d < hold + length:
-                h = max(h, self.half + extra * (1.0 - max(0.0, d - hold) / length))
-        return h
-
     def half_end(self, at_a):
-        return self.half_at(0.0 if at_a else self.L)
+        return self.halves[0 if at_a else -1]
 
     def _offsets(self):
         n = len(self.pts)
         self.left, self.right = [], []
-        self.halves = [self.half_at(c) for c in self.cum]
+        self.span = 2.0 * max(self.halves)     # 띠의 가장 넓은 곳의 폭 (단면 간격·절단 여유의 기준)
         for i in range(n):
             p0, p1 = self.pts[max(i - 1, 0)], self.pts[min(i + 1, n - 1)]
             tx, ty = p1[0] - p0[0], p1[1] - p0[1]
@@ -324,7 +322,7 @@ class Edge:
 
 def station_gap(e):
     """띠 단면 사이 최소 간격: 폭에 비례 (얇은 삼각형 방지)."""
-    return max(P["min_station_gap_m"], e.half * 2 * P["transition_step_width_ratio"])
+    return max(P["min_station_gap_m"], e.span * P["transition_step_width_ratio"])
 
 
 def clear_of_samples(e, s, sgn):
@@ -341,6 +339,49 @@ def clear_of_samples(e, s, sgn):
         else:
             s = max(near, key=lambda c: (c - s) * sgn) + sgn * g
     return max(0.0, min(e.L, s))
+
+
+# ── 차로 (WD-050): 바깥 차로의 자리, 합법적인 방향, 직진 출구
+
+def lane_offset(e):
+    """엣지의 가장 바깥(진행 방향 오른쪽) 차로 중심: 중심선에서 오른쪽으로의 거리 m. 우측 통행, 차로 폭 = 폭 / 차로 수.
+    (게임의 시험 운전자 — SurfaceRouteDriver 의 LaneOffsetCm(Rightmost) — 와 같은 규칙)"""
+    return 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * 0.5
+
+
+def legal_in(e, nid):
+    """엣지 e 를 노드 nid 쪽으로 달릴 수 있는가 (일방통행은 from → to)."""
+    return not e.oneway or e.b == nid
+
+
+def legal_out(e, nid):
+    return not e.oneway or e.a == nid
+
+
+def straight_exits(nw, e_in, nid):
+    """e_in 으로 nid 에 들어온 차가 '거의 직진' 으로 나갈 수 있는 엣지들 [(엣지, 노드가 from 쪽인가, 두 갈래 사이 각)] — 곧은 순.
+    직진 = 두 갈래 사이 각이 through_min_angle_deg 이상(통과 도로 판정과 같은 값). 일방통행을 거스르는 출구는 없다."""
+    at_in = next(a for f, a in nw.inc[nid] if f is e_in)
+    d1 = e_in.end_dir(at_in)
+    out = []
+    for f, at_a in nw.inc[nid]:
+        if f is e_in or not legal_out(f, nid):
+            continue
+        d2 = f.end_dir(at_a)
+        ang = math.degrees(math.acos(max(-1.0, min(1.0, d1[0] * d2[0] + d1[1] * d2[1]))))
+        if ang >= P["through_min_angle_deg"]:
+            out.append((f, at_a, ang))
+    out.sort(key=lambda it: (-it[2], it[0].id))
+    return out
+
+
+def _lane_frame(e, at_a, d):
+    """노드(at_a 쪽 끝)에서 d 만큼 떨어진 단면의 (중심 xy, 노드에서 멀어지는 방향 기준 오른쪽 단위 벡터)."""
+    c, l, r = e.section(e.from_node(at_a, d))
+    ux, uy = r[0] - l[0], r[1] - l[1]
+    ln = math.hypot(ux, uy)
+    sgn = 1.0 if at_a else -1.0   # 노드가 from 쪽이면 멀어지는 방향 = 엣지의 진행 방향
+    return (c[0], c[1]), (ux / ln * sgn, uy / ln * sgn)
 
 
 class Network:
@@ -391,42 +432,188 @@ class Network:
         return math.degrees(math.acos(max(-1.0, min(1.0, d1[0] * d2[0] + d1[1] * d2[1]))))
 
     def _tapers(self):
-        """폭 전환 후보: 차수 2 이고 거의 직선인 이음에서 두 엣지의 폭이 다르면, 좁은 쪽을 노드에서 넓은 쪽 폭으로 시작해
-        제 폭으로 돌아가게 한다. 노드에서 폭이 계단으로 바뀌지 않는다.
-        넓은 폭을 유지하는 거리 = 노드에서 넓은 쪽 반폭 이상 떨어진 첫 중심선 표본점까지 (이음의 면 = 노드~절단 단면 안에서는
-        두 엣지의 폭이 같아, 폭이 같은 이음과 똑같이 만들어진다). 그 뒤 (반폭 차 × width_taper_ratio) 길이에 걸쳐 좁힌다.
-        넓히는 쪽으로만 맞춘다(주행면을 줄이지 않는다). 폭 자체가 추정값(차로 수 × 3.5 m)이라 어느 쪽이 맞는지는 모른다.
-        실제 적용은 Analysis 가 한다: 넓힌 띠가 이웃 도로와 새로 겹쳐 흡수·군집 결과를 바꾸는 곳은 전환하지 않는다(계단이 남는다).
-        전환하지 않은 곳과 이유는 taper_skipped 에 적는다."""
+        """차로 이음 후보 (WD-050 — WD-045 의 "폭 전환" 을 대신한다).
+        원칙: **넓은 길의 바깥 차로를 그대로 가는 차가, 좁아지는 곳에서 면 밖으로 나가지 않는다.**
+        모든 노드의 모든 합법적인 직진(들어오는 엣지 A → 두 갈래 사이 각 ≥ through_min_angle_deg 인 나가는 엣지 B, 일방통행을 거스르지 않는 것)
+        마다, A 의 진행 방향 오른쪽 가장자리(중심선에서 A 의 반폭)를 노드 뒤로 이어 간 선을 B 의 띠가 덮게 한다:
+          요구 반폭 g(d) = min( 곧게 이은 선까지의 거리, A 의 반폭 − max(0, 노드에서의 거리 − width_hold_m) / width_taper_ratio )
+          · 앞의 항: 차도가 갈라지는 곳처럼 B 가 그 선 쪽으로 다가오면(갈라진 차도의 중심선은 넓은 길의 중심에서 시작한다) 선이 B 의
+            제 폭 안으로 들어올 때까지만 메운다 — 쐐기.
+          · 뒤의 항: 폭만 줄어드는 이음은 넓은 쪽 가장자리를 width_hold_m 동안 그대로 두고, 그 뒤 1 : width_taper_ratio 로 좁힌다.
+        g 가 B 의 제 반폭으로 내려오면 끝난다. B 가 짧아 그 전에 끝나면 **다음 엣지로 이어 간다**(B 의 끝에서 다시 직진 출구들로 —
+        교차로를 건너서도). 직진 출구가 없으면(T 자·끝) B 는 끝까지 넓다. 주행면을 줄이는 일은 없다(제 반폭이 하한).
+        **띠는 좌우를 같이 넓힌다** — 필요한 것은 진행 방향 오른쪽뿐이지만, 런타임이 단면의 좌우 정점의 중점을 엣지의 중심선으로 쓰므로
+        한쪽만 넓히면 중심선(복귀 자리·차로)이 밀린다. 그래서 분리 차도에서는 넓힌 띠가 마주 보는 차도와 겹칠 수 있다(아래의 단계).
+        넓힌 폭의 상한은 A 의 반폭이고, 길이의 상한은 width_hold_m + 반폭 차 × width_taper_ratio (+ 표본점 간격)이다.
+        반폭은 중심선 표본점에서만 정해지고 그 사이는 직선이다. 표본점 사이에서 요구에 못 미치는 곳: 첫 구간의 쐐기는 삼각형 하나를
+        교차로 면에 더해 메우고(fills), 그 밖에는 표본점의 값을 올린다.
+        후보마다 **단계**를 만든다(width_level_insets_m): A 의 가장자리(갓길 포함)까지 → 차도 가장자리(갓길 1 m 를 뺀 선)까지 →
+        차도 가장자리에서 0.25 m 안쪽 선까지. 마지막 단계에서도 바깥 차로의 바깥 바퀴 밖으로 0.55 m 가 남는다(검사의 여유 0.3 m 보다 크다).
+        실제 적용은 Analysis 가 한다: 넓힌 띠가 이웃 도로와 새로 겹쳐 흡수·군집 결과를 바꾸거나 절단 단면을 크게 밀면 한 단계씩 낮추고,
+        마지막 단계로도 안 되면 뺀다(계단이 남는다 — taper_skipped, 그리고 차로 유지 검사가 잡는다).
+        노드 id·엣지 id 로 갈리는 규칙은 없다."""
         self.taper_candidates = []
         self.taper_skipped = []
+        self.taper_applied = []
+        self.fills = collections.OrderedDict()
         self.tapers_resolved = False
+        hold_m, ratio, fine = P["width_hold_m"], P["width_taper_ratio"], 0.25
+        eps = 1e-6
+        tol = 0.02   # 표본점 사이의 직선이 요구에 이만큼 못 미치는 것은 둔다 (단면 방향을 보간해서 생기는 mm 단위의 차)
+
+        def chain(nid, e_in, at_in, e_out, at_out, r0):
+            """한 직진(e_in → e_out)의 조각들: A 의 가장자리 선이 중심선에서 r0 일 때."""
+            d_in = e_in.end_dir(at_in)
+            n0 = (-d_in[1], d_in[0])  # 진행 방향(-d_in)의 오른쪽
+            x0, y0 = self.pos[nid][:2]
+            pieces = []
+            # 사슬: (엣지, 들어가는 끝, 시작 노드, 노드까지의 누적 거리, 곧게 이은 선의 한 점, 선의 오른쪽 법선, 지나온 엣지)
+            stack = [(e_out, at_out, nid, 0.0, (x0 + n0[0] * r0, y0 + n0[1] * r0), n0, None, frozenset((e_in.id,)), None)]
+            while stack:
+                e, at_a, start, d0, p0, n_line, taper_from, seen, h_prev = stack.pop()
+                dist = e.cum if at_a else [e.L - c for c in reversed(e.cum)]  # 노드에서 표본점까지 (늘어나는 순)
+                if taper_from is None and d0 + e.L >= hold_m - eps:
+                    # 좁히기 시작하는 곳은 표본점에 맞춘다 (표본점 사이의 직선이 요구 아래로 내려가지 않게)
+                    taper_from = d0 + next(d for d in dist if d0 + d >= hold_m - eps)
+
+                def need(d, e=e, at_a=at_a, d0=d0, p0=p0, n_line=n_line, taper_from=taper_from):
+                    c, u = _lane_frame(e, at_a, d)
+                    den = u[0] * n_line[0] + u[1] * n_line[1]
+                    line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if den > 0.2 else float("inf")
+                    follow = r0 - (max(0.0, d0 + d - taper_from) / ratio if taper_from is not None else 0.0)
+                    return min(line, follow)
+
+                steps = max(1, int(math.ceil(e.L / fine)))
+                ds = [e.L * k / steps for k in range(steps + 1)]
+                gs = [need(d) for d in ds]
+                stop = next((k for k, g in enumerate(gs) if g <= e.half + eps), None)
+                if stop == 0:
+                    continue
+                if stop is not None:
+                    gs = gs[:stop] + [e.half] * (len(gs) - stop)
+                hs = [max(e.half, need(d)) if stop is None or d < ds[stop] else e.half for d in dist]
+                hs[0] = max(e.half, gs[0])
+                if h_prev is not None and abs(hs[0] - h_prev) < tol:
+                    hs[0] = h_prev   # 거의 곧은 이음: 앞 엣지의 끝 값과 정확히 같게 (가장자리가 한 점에서 만난다)
+                # 표본점 사이: 직선이 요구 아래로 내려가는 곳(요구가 꺾이는 곳)이 있으면 — 첫 구간은 쐐기 삼각형으로 메우고,
+                # 그 밖에는 먼 쪽 표본점을, 그래도 모자라면 가까운 쪽도 그 구간의 최대 요구까지 올린다
+                # (요구의 최대는 A 의 반폭이라 그보다 넓어지지 않는다).
+                fill = None
+                for i in range(len(dist) - 1):
+                    da, db = dist[i], dist[i + 1]
+                    inner = [(d, g) for d, g in zip(ds, gs) if da + eps < d < db - eps]
+
+                    def covered(i=i, da=da, db=db, inner=inner):
+                        return all(hs[i] + (hs[i + 1] - hs[i]) * (d - da) / (db - da) >= g - tol for d, g in inner)
+
+                    if covered():
+                        continue
+                    if i == 0:
+                        # 쐐기: 첫 구간에서 모자라는 곳은 곧게 이은 선과 B 의 가장자리 사이다 (B 가 그 선 쪽으로 꺾이는 갈림).
+                        # 표본점을 올리면 갈림 앞의 띠가 A 의 폭만큼 뚱뚱해져 옆 갈래의 절단 단면까지 민다. 그러지 않고
+                        # 노드 · 선의 시작점(앞 엣지의 가장자리 끝) · B 의 첫 표본점 가장자리를 잇는 삼각형을 교차로 면에 더한다.
+                        # 모자라는 점이 모두 그 안(또는 선의 시작점보다 뒤 — 앞 엣지의 띠 안)이어야 한다. 아니면 아래의 방법으로.
+                        c1, u1 = _lane_frame(e, at_a, db)
+                        nx, ny = self.pos[start][:2]
+                        tri = [(nx, ny), p0, (c1[0] + u1[0] * hs[1], c1[1] + u1[1] * hs[1])]
+                        ok = poly_area2(tri) > 1e-6
+                        for d, g in inner:
+                            if not ok or hs[0] + (hs[1] - hs[0]) * (d - da) / (db - da) >= g - tol:
+                                continue
+                            c, u = _lane_frame(e, at_a, d)
+                            pt = (c[0] + u[0] * (g - tol), c[1] + u[1] * (g - tol))
+                            behind = (pt[0] - p0[0]) * -n_line[1] + (pt[1] - p0[1]) * n_line[0] < 0.0
+                            ok = behind or point_in_poly(pt, tri)
+                        if ok:
+                            fill = {"node": start, "edge": e.id, "poly": [(round(x, 6), round(y, 6)) for x, y in tri]}
+                            continue
+                    top = max(g for _, g in inner)
+                    hs[i + 1] = max(hs[i + 1], top)
+                    if not covered():
+                        hs[i] = max(hs[i], top)
+                hs = [round(h, 6) for h in hs]
+                if max(hs) <= e.half + eps:
+                    continue
+                pieces.append({"edge": e.id, "at_a": at_a, "node": start, "halves": hs, "dist": list(dist), "fill": fill})
+                far = e.b if at_a else e.a
+                if stop is not None or hs[-1] <= e.half + eps or len(self.inc[far]) <= 1:
+                    continue
+                c_end, u_end = _lane_frame(e, at_a, e.L)
+                d_end = e.end_dir(not at_a)
+                for f, at_f, _a in straight_exits(self, e, far):
+                    if f.id not in seen and f.id != e.id:
+                        stack.append((f, at_f, far, d0 + e.L, (c_end[0] + u_end[0] * hs[-1], c_end[1] + u_end[1] * hs[-1]),
+                                      (-d_end[1], d_end[0]), taper_from, seen | {e.id}, hs[-1]))
+            pieces.sort(key=lambda x: (x["edge"], x["at_a"]))
+            return pieces
+
         for nid in sorted(self.inc):
-            arms = self.inc[nid]
-            if len(arms) != 2 or self.joint_angle(nid) < P["through_min_angle_deg"]:
-                continue
-            (e1, a1), (e2, a2) = arms
-            if abs(e1.half - e2.half) < 1e-9:
-                continue
-            (narrow, at_a), wide = ((e1, a1), e2) if e1.half < e2.half else ((e2, a2), e1)
-            extra = wide.half - narrow.half
-            dist = narrow.cum if at_a else [narrow.L - c for c in reversed(narrow.cum)]
-            hold = next((d for d in dist[1:-1] if d >= wide.half), None)
-            length = max(P["width_taper_min_m"], extra * P["width_taper_ratio"])
-            if hold is None or hold + length > narrow.L:
-                self.taper_skipped.append({"node": nid, "edge": narrow.id, "step_m": round(2 * extra, 3),
-                                           "reason": "엣지가 짧아 폭 전환(유지 거리 + 전환 길이)이 들어가지 않는다"})
-                continue
-            self.taper_candidates.append({"node": nid, "edge": narrow.id, "at_a": at_a, "extra": extra, "hold": hold, "length": length})
+            for e_in, at_in in sorted(self.inc[nid], key=lambda it: it[0].id):
+                if not legal_in(e_in, nid):
+                    continue
+                for e_out, at_out, _ang in straight_exits(self, e_in, nid):
+                    levels = [chain(nid, e_in, at_in, e_out, at_out, e_in.half - inset) for inset in P["width_level_insets_m"]]
+                    if levels[0]:
+                        self.taper_candidates.append({"node": nid, "edge_in": e_in.id, "edge": e_out.id, "extra": e_in.half - e_out.half,
+                                                      "levels": levels, "level": 0, "pieces": levels[0]})
 
     def apply_tapers(self, cands):
-        touched = {e.id for e in self.edges.values() if e.taper} | {c["edge"] for c in cands}
+        """후보(사슬)들을 엣지의 반폭에 반영한다. 같은 엣지에 여러 사슬이 걸리면 표본점마다 큰 값."""
+        touched = {e.id for e in self.edges.values() if max(e.halves) > e.half} | {p["edge"] for c in cands for p in c["pieces"]}
         for eid in touched:
-            self.edges[eid].taper = {}
+            e = self.edges[eid]
+            e.halves = [e.half] * len(e.pts)
         for c in cands:
-            self.edges[c["edge"]].taper[c["at_a"]] = (c["extra"], c["hold"], c["length"])
+            for p in c["pieces"]:
+                e = self.edges[p["edge"]]
+                hs = p["halves"] if p["at_a"] else p["halves"][::-1]   # 조각의 값은 노드에서 멀어지는 순
+                e.halves = [max(a, b) for a, b in zip(e.halves, hs)]
+        # 단순 이음(차수 2, 거의 직선)의 앞뒤 한 구간은 폭을 일정하게 둔다: 이음의 면(노드 ~ 절단 단면)에서 두 띠의 가장자리가
+        # 중심선과 나란해야 폭이 같은 이음과 똑같이 만들어진다 (비스듬한 가장자리끼리 아주 얕은 각으로 만나면 합집합이 깨진다).
+        folds = [nid for nid in sorted(self.inc) if len(self.inc[nid]) == 2 and self.joint_angle(nid) >= P["simple_joint_min_angle_deg"]]
+        changed = True
+        while changed:
+            changed = False
+            for nid in folds:
+                # 넓힌 엣지끼리만 맞춘다. 넓히지 않은 쪽(계단의 넓은 엣지)의 폭으로 끌어올리지 않는다
+                ends = [(f, (0, 1) if at else (len(f.pts) - 1, len(f.pts) - 2)) for f, at in self.inc[nid] if f.half_end(at) > f.half]
+                if not ends:
+                    continue
+                v = max(f.halves[i] for f, idx in ends for i in idx)
+                for f, idx in ends:
+                    for i in idx:
+                        if f.halves[i] < v:
+                            f.halves[i] = v
+                            touched.add(f.id)
+                            changed = True
         for eid in sorted(touched):
             self.edges[eid]._offsets()
+        self.taper_applied = list(cands)
+        # 쐐기 삼각형 (노드 → [다각형]): 교차로 면의 합집합에 들어간다. 같은 것이 두 사슬에서 나오면 한 번만
+        self.fills = collections.OrderedDict()
+        for c in cands:
+            for p in c["pieces"]:
+                if p["fill"] and p["fill"]["poly"] not in self.fills.setdefault(p["fill"]["node"], []):
+                    self.fills[p["fill"]["node"]].append(p["fill"]["poly"])
+
+    def taper_doc(self):
+        """주행면 파일의 width_tapers.applied: 넓힌 조각마다 하나 (사슬이 여러 엣지에 걸치면 엣지마다)."""
+        out = []
+        for c in self.taper_applied:
+            for p in c["pieces"]:
+                e = self.edges[p["edge"]]
+                hs, dist = p["halves"], p["dist"]
+                hold_i = 0
+                while hold_i + 1 < len(hs) and hs[hold_i + 1] >= hs[0] - 1e-6:
+                    hold_i += 1
+                end_i = next((i for i in range(hold_i, len(hs)) if hs[i] <= e.half + 1e-6), len(hs) - 1)
+                out.append({"node": p["node"], "edge": e.id,
+                            "extra_half_m": round(hs[0] - e.half, 3), "hold_m": round(dist[hold_i], 3),
+                            "length_m": round(dist[end_i] - dist[hold_i], 3), "to_edge_end": hs[-1] > e.half + 1e-6,
+                            "max_extra_half_m": round(max(hs) - e.half, 3),
+                            "from_node": c["node"], "from_edge": c["edge_in"], "inset_m": P["width_level_insets_m"][c["level"]]})
+        out.sort(key=lambda x: (x["node"], x["edge"], x["from_node"], x["from_edge"]))
+        return out
 
 
 class ThroughPath:
@@ -563,6 +750,14 @@ class ThroughPath:
 
 # ── 도로망 전체 분석: 겹침 → 절단 거리 → 흡수 엣지 → 군집 → 노드 평면 → 통과 도로
 
+class _FillPiece:
+    """겹침 탐색에서 쐐기 삼각형을 엣지의 띠 조각처럼 다루기 위한 껍데기 (양 끝이 같은 노드인 엣지처럼 보인다)."""
+
+    def __init__(self, fid, nid, pos):
+        self.id, self.a, self.b = fid, nid, nid
+        self.pts = [pos, pos]
+
+
 class Analysis:
     def __init__(self, nw):
         self.nw = nw
@@ -574,23 +769,41 @@ class Analysis:
         self._through()
 
     def _resolve_tapers(self):
-        """폭 전환(Network._tapers 의 후보)을 적용한다. 넓힌 띠 때문에 흡수되는 엣지나 군집의 구성이 달라지면,
-        달라진 군집에 닿는 후보를 빼고 다시 한다 — 폭 전환은 겹침 분석의 결과를 바꾸지 않는 곳에만 남는다."""
+        """차로 이음(Network._tapers 의 후보)을 적용한다. 넓힌 띠 때문에 흡수되는 엣지나 군집의 구성이 달라지거나 절단 단면이
+        width_cut_growth_max_m 넘게 밀리면, 그 자리에 닿는 후보를 한 단계씩 낮추고(width_level_insets_m), 더 낮출 수 없으면 뺀다 —
+        차로 이음은 겹침 분석의 결과를 바꾸지 않는 곳에만 남는다.
+        하나만 낮춰서 풀리면 그것만 낮춘다. 끝에 낮춘 것들을 다시 올려 본다(함께 낮아졌을 뿐인 것을 되돌린다). 순서는 id 순 — 결정적."""
         nw = self.nw
         if nw.tapers_resolved or not nw.taper_candidates:
             nw.tapers_resolved = True
             return
 
-        def state():
-            return frozenset(self.absorbed), frozenset(frozenset(m) for m in self.members.values())
+        base_cut = dict(self.cut)
 
-        base = state()
-        allowed = list(nw.taper_candidates)
-        while allowed:
-            nw.apply_tapers(allowed)
+        def state():
+            # 흡수된 엣지, 군집의 구성, 그리고 절단 단면이 크게 밀린 엣지 끝(넓힌 띠가 나란한 차도와 길게 겹친 것 — 군집은 그대로여도
+            # 교차로 면이 그 차도를 따라 길게 늘어나고 두 띠 사이에 가는 틈이 남는다)
+            far = frozenset(k for k, d in self.cut.items() if d > base_cut[k] + P["width_cut_growth_max_m"])
+            return frozenset(self.absorbed), frozenset(frozenset(m) for m in self.members.values()), far
+
+        def touches(c, bad):
+            return c["node"] in bad or any(nw.edges[p["edge"]].a in bad or nw.edges[p["edge"]].b in bad for p in c["pieces"])
+
+        def set_level(c, level):
+            c["level"], c["pieces"] = level, c["levels"][level]
+
+        def run(cands):
+            nw.apply_tapers(cands)
             self._scan()
             self._clusters()
-            now = state()
+            return state()
+
+        base = state()
+        order = lambda c: (c["node"], c["edge_in"], c["edge"])  # noqa: E731
+        allowed = sorted(nw.taper_candidates, key=order)
+        last = len(P["width_level_insets_m"]) - 1
+        while allowed:
+            now = run(allowed)
             if now == base:
                 break
             bad = set()
@@ -598,16 +811,35 @@ class Analysis:
                 bad |= group
             for eid in now[0] ^ base[0]:
                 bad |= {nw.edges[eid].a, nw.edges[eid].b}
-            drop = [c for c in allowed if c["node"] in bad or nw.edges[c["edge"]].a in bad or nw.edges[c["edge"]].b in bad] or list(allowed)
-            for c in drop:
-                nw.taper_skipped.append({"node": c["node"], "edge": c["edge"], "step_m": round(2 * c["extra"], 3),
-                                         "reason": "넓히면 이웃 도로와 새로 겹쳐 흡수·군집 결과가 달라진다"})
-            allowed = [c for c in allowed if c not in drop]
-        if not allowed:
-            nw.apply_tapers([])
-            self._scan()
-            self._clusters()
-        nw.taper_skipped.sort(key=lambda x: (x["node"], x["edge"]))
+            for eid, _nid in now[2]:
+                bad |= {nw.edges[eid].a, nw.edges[eid].b}
+            hit = [c for c in allowed if touches(c, bad)] or list(allowed)
+            solved = False
+            for c in hit:
+                if c["level"] < last:
+                    set_level(c, c["level"] + 1)
+                    if run(allowed) == base:
+                        solved = True
+                        break
+                    set_level(c, c["level"] - 1)
+            if solved:
+                break
+            lower = [c for c in hit if c["level"] < last]
+            for c in lower:
+                set_level(c, c["level"] + 1)
+            if not lower:
+                for c in hit:
+                    nw.taper_skipped.append({"node": c["node"], "edge": c["edge"], "from_edge": c["edge_in"], "step_m": round(2 * c["extra"], 3),
+                                             "reason": "넓히면 이웃 도로와 새로 겹쳐 흡수·군집 결과가 달라진다"})
+                allowed = [c for c in allowed if c not in hit]
+        for c in allowed:
+            while c["level"] > 0:
+                set_level(c, c["level"] - 1)
+                if run(allowed) != base:
+                    set_level(c, c["level"] + 1)
+                    break
+        run(allowed)
+        nw.taper_skipped.sort(key=lambda x: (x["node"], x["edge"], x["from_edge"]))
         nw.tapers_resolved = True
 
     def _scan(self):
@@ -623,6 +855,17 @@ class Analysis:
                     self.fold_quads.append((e.id, i))
                 xs, ys = [p[0] for p in quad], [p[1] for p in quad]
                 item = (e, quad, min(xs), min(ys), max(xs), max(ys))
+                for gx in range(int(math.floor(min(xs) / cell)), int(math.floor(max(xs) / cell)) + 1):
+                    for gy in range(int(math.floor(min(ys) / cell)), int(math.floor(max(ys) / cell)) + 1):
+                        grid[(gx, gy)].append(item)
+        # 차로 이음의 쐐기 삼각형도 겹침 탐색에 넣는다: 그 노드에 닿는 엣지의 절단 단면이 쐐기 밖으로 밀리고,
+        # 노드를 공유하지 않는 엣지가 닿으면 한 군집이 된다 (띠의 조각과 같은 취급).
+        for nid, polys in nw.fills.items():
+            for k, poly in enumerate(polys):
+                f = _FillPiece("fill:%s:%d" % (nid, k), nid, nw.pos[nid])
+                quad = (poly[0], poly[1], poly[2], poly[2])
+                xs, ys = [p[0] for p in quad], [p[1] for p in quad]
+                item = (f, quad, min(xs), min(ys), max(xs), max(ys))
                 for gx in range(int(math.floor(min(xs) / cell)), int(math.floor(max(xs) / cell)) + 1):
                     for gy in range(int(math.floor(min(ys) / cell)), int(math.floor(max(ys) / cell)) + 1):
                         grid[(gx, gy)].append(item)
@@ -667,7 +910,7 @@ class Analysis:
                                 reach[end] = max(reach[end], d)
             for nid in (e.a, e.b):
                 deg = len(nw.inc[nid])
-                margin = max(P["cut_margin_m"], e.half * 2 * P["cut_margin_width_ratio"])
+                margin = max(P["cut_margin_m"], e.span * P["cut_margin_width_ratio"])
                 d = 0.0 if deg <= 1 else min(e.L, reach[nid] + margin)
                 if 0.0 < d < e.L:
                     sgn = 1.0 if nid == e.a else -1.0
@@ -1317,6 +1560,36 @@ def insert_points(tris, pts, fixed=frozenset()):
     return delaunay_flips(tris, fixed)
 
 
+def relieve_short_edges(tris, loop_edges, fixed, min_deg):
+    """외곽의 아주 짧은 변(두 띠의 가장자리가 얕은 각으로 만나 생긴 작은 턱·홈의 끝)에 붙은 얇은 삼각형을 푼다:
+    그 변 가까이(변 길이의 4배 안쪽)에 점을 하나 넣고 내부 변을 뒤집는다. 외곽은 건드리지 않는다.
+    고치는 것은 '가장 짧은 변만 외곽이고 나머지 두 변은 내부' 인 삼각형뿐이다 (다른 모양은 그대로 — 기준 미달이면 생성이 거부된다)."""
+    tris = list(tris)
+    for _ in range(4):
+        add = []
+        for t in sorted(tris):
+            if min_angle_deg(*t) >= min_deg:
+                continue
+            k = min(range(3), key=lambda i: (t[i][0] - t[(i + 1) % 3][0]) ** 2 + (t[i][1] - t[(i + 1) % 3][1]) ** 2)
+            u, v, w = t[k], t[(k + 1) % 3], t[(k + 2) % 3]
+            if (frozenset((u, v)) not in loop_edges or frozenset((v, w)) in loop_edges or frozenset((w, u)) in loop_edges
+                    or frozenset((v, w)) in fixed or frozenset((w, u)) in fixed):
+                continue
+            ln = math.hypot(v[0] - u[0], v[1] - u[1])
+            mx, my = (u[0] + v[0]) * 0.5, (u[1] + v[1]) * 0.5
+            far = math.hypot(w[0] - mx, w[1] - my)
+            if far <= 6.0 * ln:
+                continue
+            f = 4.0 * ln / far
+            pnt = (int(round(mx + (w[0] - mx) * f)), int(round(my + (w[1] - my) * f)))
+            if pnt not in (u, v, w) and orient(u, v, pnt) > 0 and orient(v, w, pnt) > 0 and orient(w, u, pnt) > 0:
+                add.append(pnt)
+        if not add:
+            break
+        tris = insert_points(tris, add, fixed)
+    return tris
+
+
 # ── 삼각망 조립
 
 class Mesh:
@@ -1371,7 +1644,26 @@ def _wedge(node_xy, arm_a, arm_b):
     return [(x0, y0), p_a] + arc + [p_b]
 
 
-def through_points(an, cluster, loops, snapper):
+def _fan_angle_deg(p, sections, g_mm):
+    """격자 점 p 를 절단 단면(한 변으로 남는 긴 변)의 가까운 끝점에서 볼 때, p 와 그 안쪽 이웃(g_mm 더 먼 점)이 이루는 각.
+    단면에 가깝고 끝에서 먼 점은 끝점에서 펼친 부채꼴에 얇은 삼각형을 만든다. 단면이 여럿이면 가장 작은 각."""
+    worst = 180.0
+    for a, b in sections:
+        ux, uy = b[0] - a[0], b[1] - a[1]
+        ln = math.hypot(ux, uy)
+        if ln <= 0.0:
+            continue
+        ux, uy = ux / ln, uy / ln
+        along = (p[0] - a[0]) * ux + (p[1] - a[1]) * uy
+        if along <= 0.0 or along >= ln:
+            continue
+        d = abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux)
+        x = min(along, ln - along)
+        worst = min(worst, math.degrees(math.atan2(d, x) - math.atan2(d, x + g_mm)))
+    return worst
+
+
+def through_points(an, cluster, loops, snapper, sections=()):
     """통과 도로가 있는 군집의 내부 점: 통과 도로 좌표계의 격자 (진행 방향은 표본점 + core_grid_m 이하 간격, 횡단은 core_grid_m 간격,
     띠 안에서만). 표본점(종단 꺾임)의 줄이 삼각형의 변이 되어, 띠 안에서는 삼각망이 "중심선 종단 형상 + 횡단 기울기" 를 그대로 나타낸다.
     돌려주는 것: (점 목록, 중심선 점의 사슬) — 사슬의 이웃한 점 사이 변은 고정한다(중심선이 삼각형 변이 되게)."""
@@ -1412,7 +1704,8 @@ def through_points(an, cluster, loops, snapper):
             for sign in (1.0, -1.0):
                 p = snapper.snap(qp(tp.point(s_, sign * k * g)))
                 if p not in seen and region_clear(p, loops, clear2) and all(
-                        (p[0] - o[0]) ** 2 + (p[1] - o[1]) ** 2 >= clear2 for o in pts):
+                        (p[0] - o[0]) ** 2 + (p[1] - o[1]) ** 2 >= clear2 for o in pts) and (
+                        _fan_angle_deg(p, sections, g * 1000.0) >= P["core_fan_min_deg"]):
                     pts.append(p)
                     seen.add(p)
             k += 1
@@ -1460,6 +1753,8 @@ def build_core(mesh, an, cluster):
             w = _wedge(nw.pos[nid][:2], arms[k], arms[(k + 1) % len(arms)])
             if w:
                 raw.append(w)
+    for nid in members:
+        raw.extend(nw.fills.get(nid, ()))   # 차로 이음의 쐐기 삼각형 (WD-050)
     for poly in raw:
         pts = []
         for p in poly:
@@ -1499,7 +1794,8 @@ def build_core(mesh, an, cluster):
     fixed = set()
     taken = []
     if tp:
-        taken, chain = through_points(an, cluster, all_loops, snapper)
+        # 절단 단면은 띠와 공유하는 한 변이라 그 위에 점을 놓을 수 없다: 그 옆의 횡단 줄 점은 얇은 부채꼴을 만들지 않는 것만
+        taken, chain = through_points(an, cluster, all_loops, snapper, [(a["left"], a["right"]) for a in arms_out])
         tris = insert_points(tris, taken)
         for u, v in zip(chain, chain[1:]):
             if u is not None and v is not None and u != v:
@@ -1511,6 +1807,7 @@ def build_core(mesh, an, cluster):
             # 통과 도로의 띠 안은 위의 격자가 덮는다. 일반 격자는 띠 밖에만 (고정한 중심선 변 옆에 점이 놓이지 않게)
             extra = [p for p in extra if tp.band_distance(p[0] / 1000.0, p[1] / 1000.0) >= P["core_grid_clearance_m"]]
         tris = insert_points(tris, extra, fixed)
+    tris = relieve_short_edges(tris, loop_edges, fixed, P["core_fan_min_deg"])
     zc = an.zcore(cluster)
     gi = len(mesh.groups)
     ri = len(mesh.regions)
@@ -1685,7 +1982,7 @@ def build_body(mesh, an, e, lo, hi, open_lo, open_hi):
             zl, zr = zc_b(lxy[0] / 1000.0, lxy[1] / 1000.0), zc_b(rxy[0] / 1000.0, rxy[1] / 1000.0)
         return zl, zr
 
-    tstep = max(P["transition_step_m"], e.half * 2 * P["transition_step_width_ratio"])
+    tstep = max(P["transition_step_m"], e.span * P["transition_step_width_ratio"])
     gap = station_gap(e)
     for seg in plan:
         p0, p1, kind, info = seg
@@ -1842,12 +2139,12 @@ def assemble(an, mesh, name, title, seeds, coverage, kind="case"):
     doc["boundary_edges"] = {"side": side, "end": end, "open": opn}
     doc["excluded_edges"] = [dict(x) for x in nw.excluded] if kind == "network" else []
     if kind == "network":
-        # 추가 필드 (WD-045): 폭 전환을 한 이음과 하지 않은 이음(계단이 남은 곳). 정점에는 이미 반영돼 있다 — 추적용
+        # 추가 필드 (WD-045, 항목은 WD-050 에서 바뀜): 차로 이음으로 넓힌 조각과 하지 못한 곳(계단이 남은 곳). 정점에는 이미 반영돼 있다 — 추적용
         doc["width_tapers"] = {
-            "applied": [{"node": c["node"], "edge": c["edge"], "extra_half_m": round(c["extra"], 3), "hold_m": round(c["hold"], 3),
-                         "length_m": round(c["length"], 3)} for c in nw.taper_candidates
-                        if nw.edges[c["edge"]].taper.get(c["at_a"]) == (c["extra"], c["hold"], c["length"])],
-            "skipped": [dict(x) for x in nw.taper_skipped]}
+            "applied": nw.taper_doc(),
+            "skipped": [dict(x) for x in nw.taper_skipped],
+            # +WD-050: 갈림의 쐐기 삼각형 (교차로 면에 더한 것). 노드 · 선의 시작점 · 나가는 엣지의 첫 표본점 가장자리
+            "fills": [{"node": nid, "polygon_mm": [list(qp(pt)) for pt in poly]} for nid, polys in sorted(nw.fills.items()) for poly in polys]}
     doc["quality_summary"] = quality_summary(doc)
     return doc
 
@@ -1976,6 +2273,11 @@ LIMITS = collections.OrderedDict([
     ("wheel_turn_radius_m", 6.0),            # 교차로에서 도는 경로의 모깎기 반경
     ("wheel_max_turn_deg", 135.0),           # 이보다 크게 꺾는 진입부 쌍은 따라갈 수 없는 경로라 시험하지 않는다
     ("through_dem_dev_mm", 20.0),            # D-17: 통과 도로 중심선의 코어 안 높이와 그래프(DEM) 중심선의 차
+    ("lane_keep_track_m", 1.9),              # 차로 유지 검사: 좌우 바퀴선 간격 = 차 폭 (WD-050. 차의 윤거 1.8 m 보다 조금 넓게)
+    ("lane_keep_margin_m", 0.3),             # 차로 유지 검사: 바깥(오른쪽) 바퀴 밖으로 이만큼 더 면이 있어야 한다. 폭이 같은 길에서는 1.8 m 가 남고(갓길 1 m + 차로 안 0.8 m), 한 차로(3.5 m)가 계단으로 줄면 0.05 m 가 남는다 — 그 사이의 값
+    ("lane_keep_after_m", 30.0),             # 차로 유지 검사: 노드를 지난 뒤 이 거리까지 본다 (40 km/h 로 2.7 초 — 차로가 줄어드는 것을 보고 옮기기 전까지)
+    ("lane_keep_approach_m", 10.0),          # 차로 유지 검사: 노드 앞 이 거리에서 출발한다
+    ("lane_keep_step_m", 0.1),               # 차로 유지 검사: 바퀴선 표본 간격
 ])
 
 
@@ -2081,6 +2383,7 @@ def intended_area(nw, doc):
                 w = _wedge(nw.pos[nid][:2], arms[k], arms[(k + 1) % len(arms)])
                 if w:
                     polys.append(w)
+            polys.extend(list(p) for p in nw.fills.get(nid, ()))   # 차로 이음의 쐐기 삼각형 (WD-050)
     return polys
 
 
@@ -2468,6 +2771,115 @@ def check_wheels(sf, nw):
     return res
 
 
+# ── 차로 유지 검사 (WD-050): 넓은 길의 바깥 차로를 그대로 가도 면 밖으로 나가지 않는가
+
+def lane_keep_routes(nw):
+    """차로 유지 경로의 목록. 모든 노드의 모든 합법적인 직진(들어오는 엣지 → 거의 직선으로 이어지는 나가는 엣지)마다 하나.
+    운전자의 모형: 들어오는 엣지의 가장 바깥 차로 중심을 달리다가, 노드를 지난 뒤에도 **안쪽으로 옮기지 않는다** —
+      · 나가는 길이 그 차로 쪽으로 다가오면(차도가 갈라지는 곳: 갈라진 차도의 중심선은 넓은 길의 중심에서 시작한다)
+        그 길의 바깥 차로에 들 때까지 곧게 간다,
+      · 그렇지 않으면 나가는 길의 중심선에서 같은 거리를 지킨다(길이 굽으면 따라 굽는다).
+    곧, 나가는 길의 중심선 기준 오른쪽 거리 o(d) = max( min(o₀, 그 길의 바깥 차로), min(o₀, 곧게 간 선의 거리) ).
+    노드를 지난 뒤 lane_keep_after_m 까지 본다. 그 안에 다음 노드가 오면 가장 곧은 합법 출구로 같은 규칙을 이어 가고,
+    곧은 출구가 없으면(T 자·끝) 거기서 멈춘다. 주행면의 끝(차수 1)에서는 0.5 m 앞에서 멈춘다(끝 단면은 경로에 수직이 아닐 수 있다).
+    돌려주는 것: [{node, edge_in, edge_out, offset_m, pts, after_from}] — after_from = pts 에서 노드를 지난 뒤가 시작하는 번호."""
+    routes = []
+    step = 0.25
+    for nid in sorted(nw.inc):
+        for e_in, at_in in sorted(nw.inc[nid], key=lambda it: it[0].id):
+            if not legal_in(e_in, nid):
+                continue
+            off0 = lane_offset(e_in)
+            for e_out, at_out, ang in straight_exits(nw, e_in, nid):
+                # 접근: 들어오는 엣지의 바깥 차로 (노드에서 멀어지는 방향의 왼쪽 = 노드로 가는 방향의 오른쪽)
+                n_ap = max(1, int(min(e_in.L, LIMITS["lane_keep_approach_m"]) / step))
+                d_ap = min(e_in.L, LIMITS["lane_keep_approach_m"])
+                pts = []
+                for k in range(n_ap, -1, -1):
+                    c, u = _lane_frame(e_in, at_in, d_ap * k / n_ap)
+                    pts.append((c[0] - u[0] * off0, c[1] - u[1] * off0))
+                after_from = len(pts)
+                o_prev, p0 = off0, pts[-1]
+                d_in = e_in.end_dir(at_in)
+                n_line = (-d_in[1], d_in[0])       # 진행 방향(-d_in)의 오른쪽
+                e, at_a, left = e_out, at_out, LIMITS["lane_keep_after_m"]
+                seen = {e_in.id}
+                while True:
+                    off_e = min(o_prev, lane_offset(e))
+                    far = e.b if at_a else e.a
+                    reach = e.L - (0.5 if len(nw.inc[far]) <= 1 else 0.0)
+                    length = min(left, max(0.0, reach))
+                    n = max(1, int(length / step))
+                    o = o_prev
+                    for k in range(0 if e is not e_out else 1, n + 1):
+                        c, u = _lane_frame(e, at_a, length * k / n)
+                        den = u[0] * n_line[0] + u[1] * n_line[1]
+                        t_line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if den > 0.2 else float("inf")
+                        o = max(off_e, min(o_prev, t_line))
+                        pt = (c[0] + u[0] * o, c[1] + u[1] * o)
+                        # 나가는 길이 오른쪽으로 꺾이면 그 길의 첫 단면들은 지나온 자리(p0)보다 뒤에 놓인다: 뒤로 가는 점은 뺀다
+                        if (pt[0] - p0[0]) * -n_line[1] + (pt[1] - p0[1]) * n_line[0] >= 0.0:
+                            pts.append(pt)
+                    left -= length
+                    seen.add(e.id)
+                    if left <= 1e-6 or length < e.L - 1e-6:
+                        break
+                    nxt = [x for x in straight_exits(nw, e, far) if x[0].id not in seen]
+                    if not nxt:
+                        break
+                    d_e = e.end_dir(not at_a)
+                    n_line = (-d_e[1], d_e[0])
+                    o_prev, p0 = o, pts[-1]
+                    e, at_a = nxt[0][0], nxt[0][1]
+                routes.append({"node": nid, "edge_in": e_in.id, "edge_out": e_out.id, "offset_m": round(off0, 3),
+                               "angle_deg": round(ang, 1), "pts": pts, "after_from": after_from})
+    return routes
+
+
+def check_lane_keep(sf, nw):
+    """차로 유지 검사: lane_keep_routes 의 경로마다 좌우 바퀴선(lane_keep_track_m)을 표본해 면 위에 있는지 본다.
+    면 밖 표본이 하나라도 있는 경로를 off 에 적는다 — (노드, 들어오는 엣지, 나가는 엣지, 면 밖 표본 수, 처음 면 밖으로 나간 자리와
+    노드를 지난 뒤의 거리). 국소 형태(case) 파일에는 쓰지 않는다 — 형태를 자른 곳 밖으로 나가는 경로가 있다."""
+    half = LIMITS["lane_keep_track_m"] * 0.5
+    ds = LIMITS["lane_keep_step_m"]
+    routes = lane_keep_routes(nw)
+    off = []
+    samples = 0
+    for rt in routes:
+        pts = rt["pts"]
+        dense, mark = [pts[0]], None
+        carry = 0.0
+        for i, (a, b) in enumerate(zip(pts, pts[1:])):
+            if i + 1 == rt["after_from"]:
+                mark = len(dense)
+            seg = math.hypot(b[0] - a[0], b[1] - a[1])
+            pos = ds - carry
+            while pos <= seg:
+                dense.append((a[0] + (b[0] - a[0]) * pos / seg, a[1] + (b[1] - a[1]) * pos / seg))
+                pos += ds
+            carry = (carry + seg) % ds if seg else carry
+        misses, first = 0, None
+        for k in range(1, len(dense) - 1):
+            tx, ty = dense[k + 1][0] - dense[k - 1][0], dense[k + 1][1] - dense[k - 1][1]
+            ln = math.hypot(tx, ty) or 1.0
+            hit = False
+            for side in (half, -half, -half - LIMITS["lane_keep_margin_m"]):   # 왼쪽 바퀴, 오른쪽 바퀴, 오른쪽 바퀴 밖 여유
+                x, y = dense[k][0] - ty / ln * side, dense[k][1] + tx / ln * side
+                samples += 1
+                if sf.height(x, y) is None and not hit:
+                    hit = True
+                    misses += 1
+                    if first is None:
+                        first = (round(x, 2), round(y, 2), round((k - (mark or 0)) * ds, 1))
+        if misses:
+            off.append(collections.OrderedDict([("node", rt["node"]), ("edge_in", rt["edge_in"]), ("edge_out", rt["edge_out"]),
+                                                ("offset_m", rt["offset_m"]), ("angle_deg", rt["angle_deg"]), ("misses", misses),
+                                                ("off_m", round(misses * ds, 1)), ("first_xy_m", list(first[:2])),
+                                                ("first_after_node_m", first[2])]))
+    return collections.OrderedDict([("routes", len(routes)), ("samples", samples), ("routes_off", len(off)),
+                                    ("nodes_off", len({o["node"] for o in off})), ("off", off)])
+
+
 def _dev_stats(vals):
     if not vals:
         return collections.OrderedDict([("n", 0)])
@@ -2584,6 +2996,8 @@ def check_all(doc, nw):
     res["slopes"] = check_slopes(sf, nw)
     res["wheels"] = check_wheels(sf, nw)
     res["dem"] = check_dem(sf, nw)
+    # 차로 유지 (WD-050): 전체 면에서만. 국소 형태는 자른 곳 밖으로 나가는 경로가 있어 보지 않는다
+    res["lane_keep"] = check_lane_keep(sf, nw) if doc["coverage"]["kind"] == "network" else None
     res["worst_at"] = worst_locations(sf)
     return res
 
@@ -2640,13 +3054,17 @@ def verdict(res):
         fails.append("통과 도로 중심선 DEM 편차 %.1f mm > %.0f mm" % (dem["through_core"]["max_mm"], LIMITS["through_dem_dev_mm"]))
     if dem and dem["unsampled_interior"]:
         fails.append("DEM 대조에서 삼각형 위에 없는 중심선 표본 %d (구간 안쪽)" % dem["unsampled_interior"])
+    lk = res.get("lane_keep")
+    if lk and lk["routes_off"]:
+        fails.append("바깥 차로를 그대로 가면 면 밖으로 나가는 직진 %d개 (노드 %d곳)" % (lk["routes_off"], lk["nodes_off"]))
     return fails, below_goal
 
 
 # ── 개발용 증거 그림 (위에서 본 삼각망, 높이를 색으로). 게임 화면에 쓰지 않는다.
 
-def to_svg(doc, nw, title="", size=1100.0, labels=True, window=None):
-    """window = (중심 x m, 중심 y m, 반경 m) 를 주면 그 안에 중심이 드는 삼각형만 그린다 (전체 주행면의 한 곳을 볼 때)."""
+def to_svg(doc, nw, title="", size=1100.0, labels=True, window=None, overlay=()):
+    """window = (중심 x m, 중심 y m, 반경 m) 를 주면 그 안에 중심이 드는 삼각형만 그린다 (전체 주행면의 한 곳을 볼 때).
+    overlay = [(점들 m, 색, 굵기)] 는 그 위에 그리는 선 (차로 유지 경로 등 — 증거 그림용)."""
     sf = Surface(doc)
     show = list(range(len(sf.t)))
     if window:
@@ -2713,5 +3131,7 @@ def to_svg(doc, nw, title="", size=1100.0, labels=True, window=None):
                        % " ".join(px((p[0] * 1000, p[1] * 1000)) for p in pts))
             out.append('<text x="%s" y="%s" font-size="10" fill="#d00000" dx="6">제외: %s (max_grade %.1f%%)</text>'
                        % (tuple(px((pts[0][0] * 1000, pts[0][1] * 1000)).split(",")) + (x["name"], x["max_grade"] * 100)))
+    for pts, col, wd in overlay:
+        out.append('<polyline points="%s" fill="none" stroke="%s" stroke-width="%s"/>' % (" ".join(px((p[0] * 1000, p[1] * 1000)) for p in pts), col, wd))
     out.append("</svg>")
     return "\n".join(out) + "\n"
