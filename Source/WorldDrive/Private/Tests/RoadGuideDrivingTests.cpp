@@ -24,7 +24,7 @@ using namespace WorldDriveTest;
 /**
  * 도로망 위 안내의 게임 모드 연결과 실제 주행 (WD-048). 전체 주행면(santa_monica_surface)을 연습 코스 맵 위 500 m 에 띄워 본다 —
  * 맵 파일은 건드리지 않고, 네트워크·토큰·Cesium 이 필요 없다 (WD-046 의 주행면 시험과 같은 방법).
- * 실제 차량의 **한 바퀴 완주**는 여기서 보지 않는다: 시험 전용 경로 추종 운전자(WD-047)가 병합되면 연결한다.
+ * 실제 차량의 **한 바퀴 완주**는 WorldDrive.Functional.Guide.LoopFullDrive (RoadSurfaceIntegrationTests.cpp, WD-047 의 운전자)가 본다.
  * 여기서는 첫 직선 구간(Ocean Ave)을 첫 회전 직전까지 달려 진행·통과·안내가 바뀌는 것을 본다. 완주 판정 자체는
  * WorldDrive.Road.Drill.LoopJudge 가 합성 궤적으로 본다.
  */
@@ -274,7 +274,7 @@ bool FWorldDriveGuideLoopFirstLegTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	C->FirstTurnS = Plan->Turns[0].S;
-	C->StopS = C->FirstTurnS - 4000.0; // 첫 회전 40 m 앞까지 (회전 자체는 WD-047 의 운전자가 병합된 뒤 본다)
+	C->StopS = C->FirstTurnS - 4000.0; // 첫 회전 40 m 앞까지 (완주는 WorldDrive.Functional.Guide.LoopFullDrive 가 본다)
 	C->RecoveriesBefore = Gm->GetOffRoadRecovery().GetRecoveryCount();
 	// 출발선에 놓는다 (다시 시작과 같은 경로).
 	TestTrue(TEXT("출발선에서 대기"), Gm->RestartDriveRoute(C->Drive->Vehicle.Get()) && Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting);

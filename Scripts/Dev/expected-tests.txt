@@ -25,6 +25,7 @@ WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.Drill.StopLineMarkers
 WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Guide.LoopFirstLeg
+WorldDrive.Functional.Guide.LoopFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.NetworkDrill
 WorldDrive.Functional.Pause.FreezeAndResume
