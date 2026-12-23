@@ -27,6 +27,10 @@
 #include "WorldDriveHUDWidget.h"
 #include "EngineUtils.h"
 #include "TestTrackActor.h"
+#include "DriveDrill.h"
+#include "DriveRoute.h"
+#include "Misc/Guid.h"
+#include "Components/StaticMeshComponent.h"
 
 namespace
 {
@@ -331,7 +335,19 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 			return true;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.5f));
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Shot]() { return Shot(TEXT("07_vehicle_side")); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, WeakVehicle, SideCamera, Shot]()
+		{
+			// 촬영 직전: 시점이 옆모습 카메라인지 본다 (다른 시점이 이 이름으로 저장되지 않게).
+			const AWorldDriveVehiclePawn* V = WeakVehicle.Get();
+			const APlayerController* Pc = V ? Cast<APlayerController>(V->GetController()) : nullptr;
+			if (!SideCamera->IsValid() || !Pc || Pc->GetViewTarget() != SideCamera->Get())
+			{
+				AddError(FString::Printf(TEXT("07_vehicle_side: 뷰 타깃이 옆모습 카메라가 아닙니다 (%s). 찍지 않습니다."),
+					Pc ? *GetNameSafe(Pc->GetViewTarget()) : TEXT("?")));
+				return true;
+			}
+			return Shot(TEXT("07_vehicle_side"));
+		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([WeakVehicle, SideCamera]()
 		{
@@ -729,10 +745,16 @@ bool FWorldDriveVehicleCloseupCaptureTest::RunTest(const FString& Parameters)
 			return Cam->IsValid() ? true : Fail(TEXT("근접 촬영 카메라를 세우지 못했습니다."));
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, File, Scene]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Cam, bFailed, Fail, File, Scene]()
 		{
 			if (!*bFailed)
 			{
+				// 촬영 직전: 시점이 이 장면의 근접 카메라인지 본다.
+				const APlayerController* Pc = C->Vehicle.IsValid() ? Cast<APlayerController>(C->Vehicle->GetController()) : nullptr;
+				if (!Cam->IsValid() || !Pc || Pc->GetViewTarget() != Cam->Get())
+				{
+					return Fail(TEXT("근접 장면: 촬영 직전 뷰 타깃이 근접 카메라가 아닙니다. 찍지 않습니다."));
+				}
 				LogVehicleState(*Scene, C->Vehicle.Get());
 				FScreenshotRequest::RequestScreenshot(File, true, false);
 			}
@@ -964,6 +986,840 @@ bool FWorldDriveDrivingCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm]()
 	{
 		C->Keys.ReleaseAll();
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+		return true;
+	}));
+	return true;
+}
+
+namespace
+{
+	const TCHAR* CapRouteStateName(EDriveRouteState S)
+	{
+		switch (S)
+		{
+		case EDriveRouteState::Waiting: return TEXT("대기");
+		case EDriveRouteState::Driving: return TEXT("주행");
+		case EDriveRouteState::Arrived: return TEXT("도착");
+		default: return TEXT("?");
+		}
+	}
+
+	const TCHAR* CapStopLineStateName(EStopLineState S)
+	{
+		switch (S)
+		{
+		case EStopLineState::Waiting: return TEXT("대기");
+		case EStopLineState::Approaching: return TEXT("접근");
+		case EStopLineState::Stopped: return TEXT("정지");
+		case EStopLineState::Overran: return TEXT("초과");
+		case EStopLineState::Voided: return TEXT("무효");
+		default: return TEXT("?");
+		}
+	}
+
+	/**
+	 * 검수자가 사진과 대조할 장면 상태 한 줄 (WD-039): 속도·조향·페달·기어(화면 표시 문자)·후미등·접지·과제 상태.
+	 * 기어 표시는 HUD 와 같은 변환(FormatGear)을 차량의 현재 기어에 적용한 값이다 — 화면 글자를 직접 읽은 것이 아니다.
+	 */
+	void LogCaptureScene(const TCHAR* Scene, const AWorldDriveVehiclePawn* V, const AWorldDriveGameMode* Gm)
+	{
+		if (!V)
+		{
+			return;
+		}
+		const FVehicleControlInput& In = V->GetLastAppliedInput();
+		FString Drill = TEXT("없음");
+		if (Gm && Gm->GetCurrentDrill().IsValid())
+		{
+			Drill = FString::Printf(TEXT("%s, 루트 %s, 통과 %d"), *Gm->GetCurrentDrill().Id, CapRouteStateName(Gm->GetDriveRoute().GetState()),
+				Gm->GetDriveRoute().GetPassedCount());
+			if (Gm->GetStopLineJudge().IsValid())
+			{
+				Drill += FString::Printf(TEXT(", 정지선 %s %.2f m"), CapStopLineStateName(Gm->GetStopLineJudge().GetState()),
+					Gm->GetStopLineJudge().GetResultCm() / 100.0);
+			}
+		}
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s: 속도 %.1f km/h, 조향 입력 %.2f, 스로틀 %.2f, 브레이크 %.2f, 핸드브레이크 %d, 기어 %s(%d), 후미등 %.2f(발광 %.2f), 접지 바퀴 %d, 과제 %s, 위치 %s, 회전 %s"),
+			Scene, V->GetForwardSpeedKmh(), In.Steering, In.Throttle, In.Brake, In.bHandbrake ? 1 : 0,
+			*UWorldDriveHUDWidget::FormatGear(V->GetCurrentGear()), V->GetCurrentGear(), V->GetBrakeLightLevel(), V->GetTailLightEmissive(),
+			V->GetWheelsInContactCount(), *Drill, *V->GetActorLocation().ToCompactString(), *V->GetActorRotation().ToCompactString());
+	}
+
+	/** 촬영 직전 시점 확인: 뷰 타깃이 Expected 가 아니면(추적 카메라 장면이면 카메라 모드도) 오류를 남기고 false — 찍지 않는다. */
+	bool CapCheckViewTarget(FAutomationTestBase& Test, const AWorldDriveVehiclePawn* V, const AActor* Expected, const TCHAR* Scene, bool bRequireChase)
+	{
+		const APlayerController* Pc = V ? Cast<APlayerController>(V->GetController()) : nullptr;
+		const bool bTarget = Pc && Expected && Pc->GetViewTarget() == Expected;
+		const bool bMode = !bRequireChase || (V && V->GetCameraMode() == EWorldDriveCameraMode::Chase);
+		if (!bTarget || !bMode)
+		{
+			Test.AddError(FString::Printf(TEXT("%s: 촬영 직전 시점이 의도한 카메라가 아닙니다 (뷰 타깃 %s, 기대 %s, 추적 카메라 필요 %d). 찍지 않습니다."),
+				Scene, Pc ? *GetNameSafe(Pc->GetViewTarget()) : TEXT("?"), *GetNameSafe(Expected), bRequireChase ? 1 : 0));
+			return false;
+		}
+		return true;
+	}
+
+	/** 조향 키만 움직여 목표점을 향한다 (DriveTowards 의 조향 규칙과 같다). 페달은 건드리지 않는다. */
+	void CapSteerToward(WorldDriveTest::FContext& D, const FVector& Target)
+	{
+		AWorldDriveVehiclePawn* V = D.Vehicle.Get();
+		UWorldDriveInputActions* A = D.Keys.Actions();
+		if (!V || !A)
+		{
+			return;
+		}
+		const float Desired = FMath::Clamp(WorldDriveTest::HeadingErrorDeg(V, Target) / 25.0f, -1.0f, 1.0f);
+		const float Steer = V->GetLastAppliedInput().Steering;
+		D.Keys.Set(A->SteerRight, Desired - Steer > 0.08f);
+		D.Keys.Set(A->SteerLeft, Desired - Steer < -0.08f);
+	}
+
+	/** 차를 세운다: 브레이크로 줄이다가 2 km/h 아래면 브레이크를 떼고 핸드브레이크 (서서 브레이크를 계속 누르면 후진이 걸린다). */
+	void CapHoldStopped(WorldDriveTest::FContext& D)
+	{
+		const UWorldDriveInputActions* A = D.Keys.Actions();
+		const AWorldDriveVehiclePawn* V = D.Vehicle.Get();
+		if (!A || !V)
+		{
+			return;
+		}
+		const bool bSlow = FMath::Abs(V->GetForwardSpeedKmh()) < 2.0f;
+		D.Keys.Set(A->Throttle, false);
+		D.Keys.Set(A->SteerLeft, false);
+		D.Keys.Set(A->SteerRight, false);
+		D.Keys.Set(A->Brake, !bSlow);
+		D.Keys.Set(A->Handbrake, bSlow);
+	}
+
+	/** 차량 기준 좌표의 카메라를 세우고 차량에 붙인다 — 달리는 동안 같은 자리에서 따라간다. */
+	ACameraActor* SpawnAttachedVehicleCamera(AWorldDriveVehiclePawn* V, const FVector& EyeLocal, const FVector& TargetLocal, float Fov)
+	{
+		ACameraActor* Cam = SpawnVehicleViewCamera(V, EyeLocal, TargetLocal, Fov);
+		if (Cam)
+		{
+			Cam->AttachToActor(V, FAttachmentTransformRules::KeepWorldTransform);
+		}
+		return Cam;
+	}
+
+	/** 키 하나를 눌러 둔다 / 뗀다 (입력 액션 이름으로). */
+	void CapSetKey(WorldDriveTest::FContext& D, TObjectPtr<UInputAction> UWorldDriveInputActions::*Action, bool bDown)
+	{
+		if (UWorldDriveInputActions* A = D.Keys.Actions())
+		{
+			D.Keys.Set(A->*Action, bDown);
+		}
+	}
+}
+
+/**
+ * 조향 장면 (WD-039): 조향 왼쪽 끝을 차 정면 약간 위에서 본 장면(두 앞바퀴가 같은 방향으로 꺾였는지), 조향 오른쪽 끝의 앞바퀴 근접(10_steer_left 의 반대쪽).
+ * 테스트 트랙(오프라인)에서만, 정지 상태. 조향은 키 입력 주입. 찍은 뒤 키를 떼고 조향이 0 으로 돌아오기를 기다리고, 시점·차량을 처음 상태로 돌린다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSteeringCaptureTest, "WorldDrive.Capture.TestTrackSteering",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSteeringCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	TWeakObjectPtr<AWorldDriveGameMode> Gm;
+	switch (BeginOfflineCapture(*this, Gm))
+	{
+	case EOfflineCaptureStart::Skip: return true;
+	case EOfflineCaptureStart::Fail: return false;
+	default: break;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
+		return false;
+	}
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("14_steer_front.png"), Dir / TEXT("15_steer_right.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<TWeakObjectPtr<ACameraActor>> Cam = MakeShared<TWeakObjectPtr<ACameraActor>>();
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	auto Fail = [this, C, bFailed](const TCHAR* Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+	// 조향 키를 누른 채 입력이 끝(±1)에 닿기를 기다리고, 바퀴가 실제로 꺾일 시간을 준다.
+	auto AddSteerTo = [C, bFailed, Deadline, Fail](bool bLeft)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Deadline, bLeft]()
+		{
+			if (!*bFailed)
+			{
+				*Deadline = FDeadline();
+				CapSetKey(*C, bLeft ? &UWorldDriveInputActions::SteerLeft : &UWorldDriveInputActions::SteerRight, true);
+			}
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Deadline, Fail, bLeft]()
+		{
+			if (*bFailed) { return true; }
+			if (!C->Vehicle.IsValid()) { return Fail(TEXT("차량이 사라졌습니다.")); }
+			const float Steer = C->Vehicle->GetLastAppliedInput().Steering;
+			if (bLeft ? Steer <= -0.98f : Steer >= 0.98f)
+			{
+				return true;
+			}
+			return Deadline->Expired(5.0) ? Fail(TEXT("5초 안에 조향 입력이 끝(±1)에 닿지 않았습니다.")) : false;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	};
+	auto AddReleaseSteer = [C, bFailed, Deadline, Fail]()
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Deadline]()
+		{
+			C->Keys.ReleaseAll();
+			*Deadline = FDeadline();
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Deadline, Fail]()
+		{
+			if (*bFailed || !C->Vehicle.IsValid()) { return true; }
+			if (FMath::Abs(C->Vehicle->GetLastAppliedInput().Steering) < 0.02f)
+			{
+				return true;
+			}
+			return Deadline->Expired(5.0) ? Fail(TEXT("키를 뗀 뒤 5초 안에 조향이 0 으로 돌아오지 않았습니다.")) : false;
+		}));
+	};
+	// 카메라를 세우고, 30 프레임 뒤 시점을 확인해 찍고, 시점을 돌려놓는다. 조향 키는 그동안 계속 눌려 있다.
+	auto AddShot = [this, C, Cam, bFailed, Fail, Gm, Dir](const TCHAR* Name, const FVector& EyeLocal, const FVector& TargetLocal, float Fov, bool bWantLeft)
+	{
+		const FString File = Dir / FString(Name) + TEXT(".png");
+		const FString Scene(Name);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Cam, bFailed, Fail, EyeLocal, TargetLocal, Fov]()
+		{
+			if (*bFailed) { return true; }
+			*Cam = SpawnVehicleViewCamera(C->Vehicle.Get(), EyeLocal, TargetLocal, Fov);
+			return Cam->IsValid() ? true : Fail(TEXT("조향 장면 카메라를 세우지 못했습니다."));
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Cam, bFailed, Fail, Gm, File, Scene, bWantLeft]()
+		{
+			if (*bFailed) { return true; }
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), Cam->Get(), *Scene, false))
+			{
+				*bFailed = true;
+				C->Keys.ReleaseAll();
+				return true;
+			}
+			const float Steer = C->Vehicle->GetLastAppliedInput().Steering;
+			if (bWantLeft ? Steer > -0.98f : Steer < 0.98f)
+			{
+				return Fail(TEXT("조향 장면: 촬영 직전 조향 입력이 끝에 있지 않습니다."));
+			}
+			LogCaptureScene(*Scene, C->Vehicle.Get(), Gm.Get());
+			FScreenshotRequest::RequestScreenshot(File, true, false);
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Cam]()
+		{
+			RestoreVehicleView(C->Vehicle.Get(), *Cam);
+			return true;
+		}));
+	};
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+	// 14: 왼쪽 끝. 차 정면 약간 위(앞 6.5 m, 높이 2.6 m)에서 앞범퍼 아래쪽을 내려다본다 — 두 앞바퀴가 차체 양옆에 함께 보이게.
+	AddSteerTo(true);
+	AddShot(TEXT("14_steer_front"), FVector(650.0f, 0.0f, 260.0f), FVector(120.0f, 0.0f, 20.0f), 55.0f, true);
+	AddReleaseSteer();
+	// 15: 오른쪽 끝. 10_steer_left 를 좌우로 뒤집은 자리 — 차의 오른쪽 앞, 낮은 눈높이에서 오른쪽 앞바퀴(가깝게)와 왼쪽 앞바퀴(멀리).
+	AddSteerTo(false);
+	AddShot(TEXT("15_steer_right"), FVector(560.0f, 330.0f, 80.0f), FVector(130.0f, 40.0f, 35.0f), 55.0f, false);
+	AddReleaseSteer();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	// 성공·실패 모두 시점·입력·차량을 처음 상태로 돌린다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Cam]()
+	{
+		C->Keys.ReleaseAll();
+		RestoreVehicleView(C->Vehicle.Get(), *Cam);
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+		return true;
+	}));
+	return true;
+}
+
+/**
+ * 주행·제동·후진 장면 (WD-039). 테스트 트랙(오프라인)에서만. 운전은 키 입력 주입.
+ * - 16_driving_side: 약 60 km/h 직진 중 차의 왼쪽 옆에서 따라가며(카메라를 차량에 붙임) — 구르는 바퀴가 서 있는지, 차체가 떠 있지 않은지.
+ * - 18_coasting_rear: 같은 주행에서 페달을 모두 뗀 상태(제동 없음), 뒤 왼쪽 3/4 근접 — 17 과 비교용.
+ * - 17_braking_rear: 이어서 브레이크를 누른 순간, 같은 각도 — 후미등이 밝아지는지.
+ * - 19_reverse: 브레이크를 계속 눌러 멈춘 뒤 후진이 걸린 상태, 추적 카메라 — 기어 표시 R.
+ * 직선 끝(180 m 결승)의 도착 화면이 가리지 않게 루트를 지우고, 아래 직선의 서쪽 끝 가까이에서 출발한다. 끝나면 루트·차량·카메라를 처음 상태로 돌린다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveBrakingReverseCaptureTest, "WorldDrive.Capture.TestTrackBrakingAndReverse",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveBrakingReverseCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	TWeakObjectPtr<AWorldDriveGameMode> Gm;
+	switch (BeginOfflineCapture(*this, Gm))
+	{
+	case EOfflineCaptureStart::Skip: return true;
+	case EOfflineCaptureStart::Fail: return false;
+	default: break;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
+		return false;
+	}
+	TActorIterator<ATestTrackActor> Track(FindGameWorld());
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("16_driving_side.png"), Dir / TEXT("17_braking_rear.png"), Dir / TEXT("18_coasting_rear.png"),
+		Dir / TEXT("19_reverse.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+
+	const FTransform T = Track->GetActorTransform();
+	const float L = Track->StraightHalfLength;
+	const float R = Track->CurveRadius;
+	// 아래 직선(+X 방향)의 서쪽 끝 가까이에서 출발해 동쪽 끝을 향한다 — 가속·타력·제동에 쓸 직선이 약 280 m.
+	const FVector RunStart = T.TransformPosition(FVector(-L * 0.85f, -R, 80.0f));
+	const FVector StraightEnd = T.TransformPosition(FVector(L, -R, 0.0f));
+	const float RunYaw = T.Rotator().Yaw;
+
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	TSharedRef<TWeakObjectPtr<ACameraActor>> Cam = MakeShared<TWeakObjectPtr<ACameraActor>>();
+	TSharedRef<double> PhaseAt = MakeShared<double>(-1.0);
+	auto Alive = [C]() { return C->Vehicle.IsValid() && C->Controller.IsValid(); };
+	auto Fail = [this, C, bFailed](const TCHAR* Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+	// 뒤 왼쪽 3/4 근접 (17·18 같은 자리): 후미등 둘과 왼쪽 뒷바퀴가 크게 보이게.
+	const FVector RearEye(-560.0f, -300.0f, 140.0f);
+	const FVector RearTarget(-170.0f, 0.0f, 50.0f);
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, RunStart, RunYaw, Deadline]()
+	{
+		if (Gm.IsValid()) { Gm->ClearDriveRoute(); }
+		if (C->Vehicle.IsValid()) { PlaceVehicle(C->Vehicle.Get(), RunStart, RunYaw); }
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
+	// 16: 옆 카메라를 차에 붙이고 달린다. 55 km/h 를 넘으면 2초 더 60 km/h 를 유지한 뒤 한 장.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Cam, Fail]()
+	{
+		*Cam = SpawnAttachedVehicleCamera(C->Vehicle.Get(), FVector(40.0f, -620.0f, 120.0f), FVector(20.0f, 0.0f, 35.0f), 50.0f);
+		return Cam->IsValid() ? true : Fail(TEXT("옆 카메라를 세우지 못했습니다."));
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Cam, StraightEnd, Deadline, PhaseAt, bFailed, Alive, Fail, Dir]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량 또는 컨트롤러가 사라졌습니다.")); }
+		DriveTowards(*C, StraightEnd, 60.0f);
+		if (*PhaseAt < 0.0 && C->Vehicle->GetForwardSpeedKmh() >= 55.0f)
+		{
+			*PhaseAt = WorldNow();
+		}
+		if (*PhaseAt >= 0.0 && WorldNow() - *PhaseAt >= 2.0)
+		{
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), Cam->Get(), TEXT("16_driving_side"), false))
+			{
+				*bFailed = true;
+				C->Keys.ReleaseAll();
+				return true;
+			}
+			LogCaptureScene(TEXT("16_driving_side"), C->Vehicle.Get(), Gm.Get());
+			FScreenshotRequest::RequestScreenshot(Dir / TEXT("16_driving_side.png"), true, false);
+			return true;
+		}
+		return Deadline->Expired(30.0) ? Fail(TEXT("30초 안에 55 km/h 에 닿지 못했습니다.")) : false;
+	}));
+	// 스크린샷은 다음 그리기에서 저장된다 — 그동안 키를 그대로 두고 몇 프레임 기다린 뒤 시점을 바꾼다.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	// 18: 뒤 3/4 카메라로 바꾸고 페달을 모두 뗀다(조향만). 1초 뒤 후미등이 평소 밝기로 돌아와 있으면 한 장.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Cam, bFailed, Fail, PhaseAt, RearEye, RearTarget]()
+	{
+		if (*bFailed) { return true; }
+		RestoreVehicleView(C->Vehicle.Get(), *Cam);
+		*Cam = SpawnAttachedVehicleCamera(C->Vehicle.Get(), RearEye, RearTarget, 50.0f);
+		CapSetKey(*C, &UWorldDriveInputActions::Throttle, false);
+		CapSetKey(*C, &UWorldDriveInputActions::Brake, false);
+		*PhaseAt = WorldNow();
+		return Cam->IsValid() ? true : Fail(TEXT("뒤 3/4 카메라를 세우지 못했습니다."));
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Cam, StraightEnd, PhaseAt, bFailed, Alive, Fail, Dir]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량 또는 컨트롤러가 사라졌습니다.")); }
+		CapSteerToward(*C, StraightEnd);
+		if (WorldNow() - *PhaseAt < 1.0)
+		{
+			return false;
+		}
+		if (C->Vehicle->GetBrakeLightLevel() > 0.05f || C->Vehicle->GetLastAppliedInput().Brake > 0.0f)
+		{
+			return Fail(TEXT("18_coasting_rear: 페달을 뗐는데 제동 입력 또는 후미등 제동 밝기가 남아 있습니다."));
+		}
+		if (C->Vehicle->GetForwardSpeedKmh() < 30.0f)
+		{
+			return Fail(TEXT("18_coasting_rear: 속도가 30 km/h 아래로 떨어졌습니다."));
+		}
+		if (!CapCheckViewTarget(*this, C->Vehicle.Get(), Cam->Get(), TEXT("18_coasting_rear"), false))
+		{
+			*bFailed = true;
+			C->Keys.ReleaseAll();
+			return true;
+		}
+		LogCaptureScene(TEXT("18_coasting_rear"), C->Vehicle.Get(), Gm.Get());
+		FScreenshotRequest::RequestScreenshot(Dir / TEXT("18_coasting_rear.png"), true, false);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	// 17: 브레이크를 누른다. 0.3초 뒤(후미등이 제동 밝기에 닿은 뒤, 아직 달리는 중) 같은 각도로 한 장.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, PhaseAt, Deadline]()
+	{
+		if (*bFailed) { return true; }
+		CapSetKey(*C, &UWorldDriveInputActions::Brake, true);
+		*PhaseAt = WorldNow();
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Cam, StraightEnd, PhaseAt, Deadline, bFailed, Alive, Fail, Dir]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량 또는 컨트롤러가 사라졌습니다.")); }
+		CapSteerToward(*C, StraightEnd);
+		if (WorldNow() - *PhaseAt < 0.3)
+		{
+			return false;
+		}
+		if (C->Vehicle->GetBrakeLightLevel() < 0.9f)
+		{
+			return Deadline->Expired(3.0) ? Fail(TEXT("17_braking_rear: 브레이크를 눌렀는데 후미등이 제동 밝기에 닿지 않았습니다.")) : false;
+		}
+		if (C->Vehicle->GetForwardSpeedKmh() < 10.0f)
+		{
+			return Fail(TEXT("17_braking_rear: 찍기 전에 차가 거의 멈췄습니다 (주행 중 제동 장면이 아님)."));
+		}
+		if (!CapCheckViewTarget(*this, C->Vehicle.Get(), Cam->Get(), TEXT("17_braking_rear"), false))
+		{
+			*bFailed = true;
+			C->Keys.ReleaseAll();
+			return true;
+		}
+		LogCaptureScene(TEXT("17_braking_rear"), C->Vehicle.Get(), Gm.Get());
+		FScreenshotRequest::RequestScreenshot(Dir / TEXT("17_braking_rear.png"), true, false);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	// 19: 추적 카메라로 돌리고 브레이크를 계속 누른다 — 멈춘 뒤 후진이 걸린다(키보드의 "서서 브레이크 = 후진").
+	// 후진 기어이고 뒤로 5 km/h 넘게 가는 상태가 1초 이어지면 한 장.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Cam, bFailed, PhaseAt, Deadline]()
+	{
+		if (*bFailed) { return true; }
+		RestoreVehicleView(C->Vehicle.Get(), *Cam);
+		if (C->Vehicle.IsValid() && C->Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase)
+		{
+			C->Vehicle->ToggleCamera();
+		}
+		CapSetKey(*C, &UWorldDriveInputActions::SteerLeft, false);
+		CapSetKey(*C, &UWorldDriveInputActions::SteerRight, false);
+		*PhaseAt = -1.0;
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, PhaseAt, Deadline, bFailed, Alive, Fail, Dir]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량 또는 컨트롤러가 사라졌습니다.")); }
+		const bool bReversing = C->Vehicle->GetCurrentGear() < 0 && C->Vehicle->GetForwardSpeedKmh() <= -5.0f;
+		if (!bReversing)
+		{
+			*PhaseAt = -1.0;
+			return Deadline->Expired(20.0) ? Fail(TEXT("19_reverse: 20초 안에 후진(기어 R, 뒤로 5 km/h 넘게)이 걸리지 않았습니다.")) : false;
+		}
+		if (*PhaseAt < 0.0)
+		{
+			*PhaseAt = WorldNow();
+		}
+		if (WorldNow() - *PhaseAt < 1.0)
+		{
+			return false;
+		}
+		if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("19_reverse"), true))
+		{
+			*bFailed = true;
+			C->Keys.ReleaseAll();
+			return true;
+		}
+		LogCaptureScene(TEXT("19_reverse"), C->Vehicle.Get(), Gm.Get());
+		FScreenshotRequest::RequestScreenshot(Dir / TEXT("19_reverse.png"), true, false);
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
+	{
+		C->Keys.ReleaseAll();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	// 성공·실패 모두 입력·시점·루트·차량·카메라를 처음 상태로 돌린다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Cam]()
+	{
+		C->Keys.ReleaseAll();
+		RestoreVehicleView(C->Vehicle.Get(), *Cam);
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+		return true;
+	}));
+	return true;
+}
+
+namespace
+{
+	/**
+	 * 과제 캡처의 기록 저장소 격리 (DrillDrivingTests 와 같은 방식, 이름이 겹치지 않게 따로 둔다):
+	 * 시험만의 임시 경로로 바꾸고, 끝나면 이전 경로·메모리 기록을 그대로 되돌리고 임시 폴더를 지운다.
+	 */
+	struct FCapDrillRecords
+	{
+		AWorldDriveGameMode::FRouteRecordsState Prev;
+		FString Dir;
+		bool bCaptured = false;
+	};
+
+	void CapIsolateRecords(AWorldDriveGameMode* Gm, FCapDrillRecords& Out)
+	{
+		Out.Prev = Gm->CaptureRouteRecordsStateForTest();
+		Out.bCaptured = true;
+		Out.Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("CaptureDrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		Gm->SetRouteRecordsPath(Out.Dir / TEXT("drill-best-v2.tsv"));
+	}
+
+	void CapRestoreRecords(AWorldDriveGameMode* Gm, FCapDrillRecords& R)
+	{
+		if (Gm && R.bCaptured)
+		{
+			Gm->RestoreRouteRecordsStateForTest(R.Prev);
+			R.bCaptured = false;
+		}
+		if (!R.Dir.IsEmpty())
+		{
+			IFileManager::Get().DeleteDirectory(*R.Dir, false, true);
+			R.Dir.Reset();
+		}
+	}
+}
+
+/**
+ * 과제 결과 화면 (WD-039). 테스트 트랙(오프라인)에서만. 운전은 키 입력 주입(순간이동 없음 — 순간이동은 그 시도를 무효로 만든다).
+ * - 20_lap_arrived: 한 바퀴 과제(track.lap)를 출발선에서 시작해 실제로 한 바퀴(약 1.3 km) 달린 뒤 도착 화면. 시간을 줄이는 정당한 방법이 없어
+ *   (월드 시간 배율은 물리를 바꾸고, 순간이동은 바퀴를 무효로 만든다) WorldDrive.Functional.Drill.LapTrack 과 같은 50 km/h 운전자로 그대로 돈다.
+ * - 21_stopline_result: 정지선 과제(track.stopline)에서 선 앞에 세운 결과 화면.
+ * - 22_stopline_overrun: Backspace 로 다시 시작해 선을 35 m 넘겨 세운 실패 화면.
+ * 개인 기록 파일을 건드리지 않게 기록 저장소를 임시 경로로 격리하고 끝나면 되돌린다. 사람이 켜 둔 주행 기록기가 있으면 아무것도 바꾸지 않고 실패한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveDrillCaptureTest, "WorldDrive.Capture.TestTrackDrills",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	TWeakObjectPtr<AWorldDriveGameMode> Gm;
+	switch (BeginOfflineCapture(*this, Gm))
+	{
+	case EOfflineCaptureStart::Skip: return true;
+	case EOfflineCaptureStart::Fail: return false;
+	default: break;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
+		return false;
+	}
+	if (C->Controller->GetDriveLog().IsRecording())
+	{
+		AddError(TEXT("주행 기록기가 켜져 있어 과제 캡처를 하지 않습니다 (아무것도 바꾸지 않음)."));
+		return false;
+	}
+	TActorIterator<ATestTrackActor> Track(FindGameWorld());
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("20_lap_arrived.png"), Dir / TEXT("21_stopline_result.png"), Dir / TEXT("22_stopline_overrun.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+
+	const FTransform StartTransform = Track->GetStartTransform();
+	const FTransform TrackTransform = Track->GetActorTransform();
+	const FVector Start = StartTransform.GetLocation();
+	const FVector Forward = StartTransform.GetRotation().GetForwardVector().GetSafeNormal2D();
+	const double L = Track->StraightHalfLength;
+	const double R = Track->CurveRadius;
+	const double StartX = TrackTransform.InverseTransformPosition(Start).X;
+	auto Local = [TrackTransform](double X, double Y) { return TrackTransform.TransformPosition(FVector(X, Y, 0.0)); };
+	// 한 바퀴 웨이포인트 (DrillDrivingTests 의 LapTrack 과 같은 중심선): 아래 직선 → 동쪽 반원 → 위 직선 → 서쪽 반원 → 출발선 너머
+	TArray<FVector> Lap;
+	Lap.Add(Local(L * 0.8, -R));
+	for (int32 Deg = -60; Deg <= 60; Deg += 30)
+	{
+		const double A = FMath::DegreesToRadians(static_cast<double>(Deg));
+		Lap.Add(Local(L + R * FMath::Cos(A), R * FMath::Sin(A)));
+	}
+	Lap.Add(Local(L * 0.8, R));
+	Lap.Add(Local(0.0, R));
+	Lap.Add(Local(-L * 0.8, R));
+	for (int32 Deg = 120; Deg <= 240; Deg += 30)
+	{
+		const double A = FMath::DegreesToRadians(static_cast<double>(Deg));
+		Lap.Add(Local(-L + R * FMath::Cos(A), R * FMath::Sin(A)));
+	}
+	Lap.Add(Local(-L * 0.8, -R));
+	Lap.Add(Local(StartX + 6000.0, -R));
+
+	TSharedRef<FCapDrillRecords> Records = MakeShared<FCapDrillRecords>();
+	CapIsolateRecords(Gm.Get(), *Records);
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	TSharedRef<int32> WaypointIndex = MakeShared<int32>(0);
+	TSharedRef<bool> bBraking = MakeShared<bool>(false);
+	auto Alive = [C, Gm]() { return C->Vehicle.IsValid() && C->Controller.IsValid() && Gm.IsValid(); };
+	auto Fail = [this, C, bFailed](const FString& Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+	auto Gap = [C, Gm, Start, Forward]()
+	{
+		return AWorldDriveGameMode::StopLineDistanceCm
+			- (FVector::DotProduct(C->Vehicle->GetActorLocation() - Start, Forward) + Gm->GetVehicleFrontCm());
+	};
+	// 결과 화면이 떠 있고 문구가 Prefix 로 시작하는지, 시점이 추적 카메라인지 본 뒤 찍는다.
+	auto AddResultShot = [this, C, Gm, bFailed, Fail, Dir](const TCHAR* Name, const FString& Prefix)
+	{
+		const FString File = Dir / FString(Name) + TEXT(".png");
+		const FString Scene(Name);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, bFailed, Fail, File, Scene, Prefix]()
+		{
+			if (*bFailed) { return true; }
+			const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+			if (!Hud || !Hud->IsBuilt() || !Hud->IsArrivalPanelVisible() || !Hud->GetArrivalText().StartsWith(Prefix))
+			{
+				return Fail(FString::Printf(TEXT("%s: 결과 화면이 없거나 문구가 다릅니다 (보임 %d, 문구 \"%s\")."), *Scene,
+					Hud && Hud->IsArrivalPanelVisible() ? 1 : 0, Hud ? *Hud->GetArrivalText().Replace(TEXT("\n"), TEXT(" / ")) : TEXT("?")));
+			}
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), *Scene, true))
+			{
+				*bFailed = true;
+				C->Keys.ReleaseAll();
+				return true;
+			}
+			LogCaptureScene(*Scene, C->Vehicle.Get(), Gm.Get());
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s: 결과 화면 문구 \"%s\", 기록 줄 \"%s\""), *Scene,
+				*Hud->GetArrivalText().Replace(TEXT("\n"), TEXT(" / ")), *Gm->GetRouteRecordLine());
+			FScreenshotRequest::RequestScreenshot(File, true, false);
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	};
+	// 키 하나를 0.2초 누르고 뗀다 (단발 키).
+	auto AddKeyTap = [C, bFailed](TObjectPtr<UInputAction> UWorldDriveInputActions::*Action)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Action]()
+		{
+			if (!*bFailed) { CapSetKey(*C, Action, true); }
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.2f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	};
+
+	// 20: 한 바퀴 과제를 출발선에서 시작한다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Start, StartTransform, Fail]()
+	{
+		if (!Gm.IsValid() || !Gm->StartTestTrackDrill(TEXT("track.lap")))
+		{
+			return Fail(TEXT("한 바퀴 과제를 시작하지 못했습니다."));
+		}
+		PlaceVehicle(C->Vehicle.Get(), Start, StartTransform.Rotator());
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Gm, Deadline, WaypointIndex, bFailed, Fail]()
+	{
+		if (*bFailed) { return true; }
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		if (Gm->GetCurrentDrill().Id != TEXT("track.lap") || !Route.IsClosedLoop() || Route.GetState() != EDriveRouteState::Waiting)
+		{
+			return Fail(TEXT("한 바퀴 과제가 출발선 대기 상태가 아닙니다."));
+		}
+		*WaypointIndex = 0;
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Lap, Deadline, WaypointIndex, bFailed, Alive, Fail]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량·컨트롤러·게임모드가 사라졌습니다.")); }
+		AWorldDriveVehiclePawn* V = C->Vehicle.Get();
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		if (Route.GetState() == EDriveRouteState::Arrived)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 한 바퀴 도착: %.2f초, 통과 %d/%d"), Route.GetElapsedSeconds(WorldNow()), Route.GetPassedCount(),
+				Route.GetCheckpointCount());
+			return true;
+		}
+		if (Deadline->Expired(180.0))
+		{
+			return Fail(FString::Printf(TEXT("180초 안에 한 바퀴를 돌지 못했습니다 (웨이포인트 %d/%d, 통과 %d)."), *WaypointIndex, Lap.Num(), Route.GetPassedCount()));
+		}
+		if (!IsUpright(V))
+		{
+			return Fail(TEXT("한 바퀴 주행 중 전복"));
+		}
+		if (*WaypointIndex < Lap.Num() - 1 && FVector::Dist2D(V->GetActorLocation(), Lap[*WaypointIndex]) < 900.0)
+		{
+			++*WaypointIndex;
+		}
+		DriveTowards(*C, Lap[*WaypointIndex], 50.0f);
+		return false;
+	}));
+	// 도착 뒤 세운다 (도착은 유지된다). 1.5초 뒤 도착 화면을 찍는다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Deadline]()
+	{
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Deadline]()
+	{
+		if (*bFailed) { return true; }
+		CapHoldStopped(*C);
+		return Deadline->Expired(1.5);
+	}));
+	AddResultShot(TEXT("20_lap_arrived"), TEXT("도착\n연습 코스 한 바퀴\n"));
+	// 21: 정지선 과제. 40 km/h 로 가다가 앞끝이 선 25 m 앞에 오면 세운다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Start, StartTransform, bFailed, bBraking, Fail]()
+	{
+		C->Keys.ReleaseAll();
+		if (*bFailed) { return true; }
+		if (!Gm->StartTestTrackDrill(TEXT("track.stopline")))
+		{
+			return Fail(TEXT("정지선 과제를 시작하지 못했습니다."));
+		}
+		PlaceVehicle(C->Vehicle.Get(), Start, StartTransform.Rotator());
+		*bBraking = false;
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Gm, Deadline, bFailed, Fail]()
+	{
+		if (*bFailed) { return true; }
+		if (Gm->GetStopLineJudge().GetState() != EStopLineState::Waiting)
+		{
+			return Fail(TEXT("정지선 과제가 대기 상태가 아닙니다."));
+		}
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Start, Forward, Deadline, bFailed, bBraking, Alive, Fail, Gap]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량·컨트롤러·게임모드가 사라졌습니다.")); }
+		const EStopLineState S = Gm->GetStopLineJudge().GetState();
+		if (S == EStopLineState::Stopped || S == EStopLineState::Overran)
+		{
+			return S == EStopLineState::Stopped ? true : Fail(TEXT("정지선 앞에 세우려 했는데 선을 넘었습니다."));
+		}
+		if (Deadline->Expired(60.0))
+		{
+			return Fail(FString::Printf(TEXT("60초 안에 정지 판정이 나지 않았습니다 (선까지 %.1f m)."), Gap() / 100.0));
+		}
+		*bBraking |= Gap() < 2500.0;
+		if (*bBraking)
+		{
+			CapHoldStopped(*C);
+		}
+		else
+		{
+			DriveTowards(*C, Start + Forward * 30000.0, 40.0f);
+		}
+		return false;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { CapHoldStopped(*C); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
+	AddResultShot(TEXT("21_stopline_result"), TEXT("정지\n정지선 정지\n정지선 앞 "));
+	// 22: Backspace 로 다시 시작하고, 앞끝이 선 35 m 너머에 갈 때까지 달린 뒤 세운다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	AddKeyTap(&UWorldDriveInputActions::RestartRoute);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Start, Deadline, bFailed, bBraking, Fail]()
+	{
+		if (*bFailed) { return true; }
+		if (Gm->GetStopLineJudge().GetState() != EStopLineState::Waiting || FVector::Dist2D(C->Vehicle->GetActorLocation(), Start) > 50.0)
+		{
+			return Fail(TEXT("Backspace 뒤 정지선 과제가 출발 자세의 대기 상태가 아닙니다."));
+		}
+		*bBraking = false;
+		*Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Start, Forward, Deadline, bFailed, bBraking, Alive, Fail, Gap]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive()) { return Fail(TEXT("차량·컨트롤러·게임모드가 사라졌습니다.")); }
+		const FStopLineJudge& J = Gm->GetStopLineJudge();
+		if (J.IsSettled())
+		{
+			return J.GetState() == EStopLineState::Overran ? true : Fail(TEXT("선을 넘기려 했는데 실패로 확정되지 않았습니다."));
+		}
+		if (Deadline->Expired(60.0))
+		{
+			return Fail(FString::Printf(TEXT("60초 안에 실패가 확정되지 않았습니다 (선까지 %.1f m)."), Gap() / 100.0));
+		}
+		*bBraking |= Gap() < -3500.0;
+		if (*bBraking)
+		{
+			CapHoldStopped(*C);
+		}
+		else
+		{
+			DriveTowards(*C, Start + Forward * 30000.0, 40.0f);
+		}
+		return false;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { CapHoldStopped(*C); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
+	AddResultShot(TEXT("22_stopline_overrun"), TEXT("실패\n정지선 정지\n선 초과 "));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	// 성공·실패 모두: 키를 떼고, 기록 저장소를 되돌리고, 기본 과제·시작 위치·추적 카메라로 돌린다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Records]()
+	{
+		C->Keys.ReleaseAll();
+		CapRestoreRecords(Gm.Get(), *Records);
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;
 	}));
