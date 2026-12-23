@@ -4,6 +4,7 @@
 
 #include "DriveTestUtils.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "TestTrackActor.h"
 #include "TrackAssets.h"
 #include "TrackSceneryActor.h"
@@ -141,15 +142,101 @@ bool FWorldDriveTrackSceneryDetailsTest::RunTest(const FString& Parameters)
 		if (Piece)
 		{
 			Names.Add(Piece->GetName());
+			// 계층형 인스턴스는 나무 말고도 있다(WD-040: 덤불·관목·바위·타이어) — 이름으로 고른다.
 			if (const UHierarchicalInstancedStaticMeshComponent* Hism = Cast<UHierarchicalInstancedStaticMeshComponent>(Piece))
 			{
-				Trees = Hism;
+				if (Hism->GetName() == TEXT("Trees"))
+				{
+					Trees = Hism;
+				}
 			}
 		}
 	}
 	for (const TCHAR* Expected : { TEXT("GantryTruss"), TEXT("GantrySign"), TEXT("TowerLamps"), TEXT("PaddockConcrete"), TEXT("StandSeatsA"), TEXT("SkylineSlate") })
 	{
 		TestTrue(*FString::Printf(TEXT("장식 컴포넌트 %s"), Expected), Names.Contains(Expected));
+	}
+
+	// WD-040: CC0 공개 에셋(저장소에 커밋돼 있다)으로 만든 장식. 덤불·관목·바위는 나무와 같은 규칙으로 주행 구역 밖에만,
+	// 타이어 더미는 방호벽 바깥의 자갈 끝(가드레일 앞)에만 있어야 한다. 전부 충돌이 없다.
+	// 기대는 "장식을 만든 순간 적용된 설정" 을 따른다 (CONSULT-038): 낮음 단계(TyreWalls=0, PlantDensity=0.5)나
+	// PlantDensity=0 에서 타이어·식생이 없는 것은 정상이다. 지금의 콘솔 변수가 아니라 액터가 적어 둔 값을 본다.
+	const FTrackScenerySettings Applied = Scenery->GetAppliedSettings();
+	AddInfo(FString::Printf(TEXT("적용된 장식 설정: 나무 %.2f(그림자 %d), 식생 %.2f, 타이어 %d단, 소품 그림자 %d, 소품 컬 %.0f m"),
+		Applied.TreeDensity, Applied.bTreeShadows ? 1 : 0, Applied.PlantDensity, Applied.TyreRows, Applied.bPropShadows ? 1 : 0, Applied.PropCullMeters));
+	TestEqual(TEXT("없는 CC0 에셋 수"), Scenery->GetMissingThirdPartyCount(), 0);
+	for (const TCHAR* Expected : { TEXT("PaddockRoof"), TEXT("PaddockMetal") })
+	{
+		TestTrue(*FString::Printf(TEXT("장식 컴포넌트 %s"), Expected), Names.Contains(Expected));
+	}
+	for (const TCHAR* Expected : { TEXT("PlantBush0"), TEXT("PlantShrub0"), TEXT("PlantBoulder0") })
+	{
+		TestEqual(*FString::Printf(TEXT("장식 컴포넌트 %s 는 식생이 켜졌을 때만"), Expected), Names.Contains(Expected), Applied.PlantDensity > 0.0f);
+	}
+	TestEqual(TEXT("장식 컴포넌트 TyreWalls 는 타이어가 켜졌을 때만"), Names.Contains(TEXT("TyreWalls")), Applied.TyreRows > 0);
+	{
+		const float TrackL = Track->StraightHalfLength;
+		const float TrackR = Track->CurveRadius;
+		const float TrackHalf = Track->TrackWidth * 0.5f;
+		auto CenterlineDistance = [TrackL, TrackR](const FVector& P)
+		{
+			const FVector2D Q(FMath::Max(FMath::Abs(P.X) - TrackL, 0.0), P.Y);
+			return Q.Size() - TrackR;
+		};
+		int32 Plants = 0;
+		double NearestPlant = BIG_NUMBER;
+		for (const UHierarchicalInstancedStaticMeshComponent* Hism : Scenery->GetPlantComponents())
+		{
+			TestTrue(TEXT("덤불·관목·바위: 충돌 없음"), Hism->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			for (int32 Index = 0; Index < Hism->GetInstanceCount(); ++Index)
+			{
+				FTransform Plant;
+				Hism->GetInstanceTransform(Index, Plant, /*bWorldSpace*/ false);
+				NearestPlant = FMath::Min(NearestPlant, FMath::Abs(CenterlineDistance(Plant.GetLocation())));
+				++Plants;
+			}
+		}
+		TestEqual(TEXT("덤불·관목·바위 수 = 인스턴스 수"), Scenery->GetPlantCount(), Plants);
+		if (Applied.PlantDensity <= 0.0f)
+		{
+			TestEqual(TEXT("식생을 끄면 덤불·관목·바위 0개"), Plants, 0);
+			TestEqual(TEXT("식생을 끄면 컴포넌트도 없다"), Scenery->GetPlantComponents().Num(), 0);
+		}
+		else
+		{
+			// 기본 밀도(1.0)에서 약 300개. 밀도에 비례하는 하한: 1.0 이면 60, 0.5 면 30.
+			const int32 Floor = FMath::Max(1, FMath::FloorToInt(60.0f * FMath::Min(Applied.PlantDensity, 1.0f)));
+			TestTrue(*FString::Printf(TEXT("덤불·관목·바위 %d개 > %d (밀도 %.2f)"), Plants, Floor, Applied.PlantDensity), Plants > Floor);
+			TestTrue(*FString::Printf(TEXT("가장 가까운 덤불·관목·바위가 중심선에서 %.0f cm ≥ 폭/2 + 12 m"), NearestPlant), NearestPlant >= TrackHalf + 1200.0);
+		}
+		int32 Tyres = 0;
+		double NearestTyre = BIG_NUMBER;
+		for (const UPrimitiveComponent* Piece : Scenery->GetPieces())
+		{
+			const UHierarchicalInstancedStaticMeshComponent* Hism = Cast<UHierarchicalInstancedStaticMeshComponent>(Piece);
+			if (Hism && Hism->GetName() == TEXT("TyreWalls"))
+			{
+				TestTrue(TEXT("타이어 더미: 충돌 없음"), Hism->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+				for (int32 Index = 0; Index < Hism->GetInstanceCount(); ++Index)
+				{
+					FTransform Tyre;
+					Hism->GetInstanceTransform(Index, Tyre, /*bWorldSpace*/ false);
+					// 바깥쪽(+)으로 잰다: 방호벽(폭/2)보다 7 m 이상 밖이어야 한다 — 차가 닿는 곳에 부딪히지 않는 물체를 두지 않는다
+					NearestTyre = FMath::Min(NearestTyre, CenterlineDistance(Tyre.GetLocation()));
+					++Tyres;
+				}
+			}
+		}
+		TestEqual(TEXT("타이어 수 = 인스턴스 수"), Scenery->GetTyreCount(), Tyres);
+		if (Applied.TyreRows > 0)
+		{
+			TestTrue(*FString::Printf(TEXT("타이어 %d개 > 100 (%d단)"), Tyres, Applied.TyreRows), Tyres > 100);
+			TestTrue(*FString::Printf(TEXT("가장 안쪽 타이어가 중심선에서 바깥으로 %.0f cm ≥ 폭/2 + 7 m"), NearestTyre), NearestTyre >= TrackHalf + 700.0);
+		}
+		else
+		{
+			TestEqual(TEXT("타이어를 끄면 0개"), Tyres, 0);
+		}
 	}
 
 	// 나무는 엔진 템플릿에서 복사하는 에셋이라 없을 수 있다. 없으면 0그루여야 하고(있는 척하지 않는다), 있으면 주행 구역 밖에만.
@@ -189,6 +276,140 @@ bool FWorldDriveTrackSceneryDetailsTest::RunTest(const FString& Parameters)
 	TestTrue(*FString::Printf(TEXT("가장 가까운 나무가 중심선에서 %.0f cm ≥ 폭/2 + 12 m"), Nearest), Nearest >= Half + 1200.0);
 	TestEqual(TEXT("경사로 주변 아스팔트 위의 나무 수"), OnRampApron, 0);
 	TestTrue(TEXT("나무: 충돌 없음"), Trees->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	return true;
+}
+
+// WD-040 재심(CONSULT-038): 품질 변수를 바꿔 가며 장식을 새로 만들어 본다 — 끔 / 낮음 / 중간 / 높음(기본).
+// 화면 없는 실행(-nullrhi)에서는 품질 단계가 적용되지 않으므로 시험이 변수를 직접 정한다. 끝나면 원래 값으로 돌린다.
+// 함께 본다: CC0 에셋은 생성자가 아니라 Build 에서, 켜진 장식의 것만 불러온다. 소품 그림자를 끄면 거리장 조명에서도 빠진다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveTrackSceneryQualityTest, "WorldDrive.Track.SceneryQualitySettings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveTrackSceneryQualityTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = FindGameWorld();
+	ATestTrackActor* Track = nullptr;
+	if (World)
+	{
+		TActorIterator<ATestTrackActor> It(World);
+		Track = It ? *It : nullptr;
+	}
+	if (!TestNotNull(TEXT("트랙 액터"), Track))
+	{
+		return false;
+	}
+	const TCHAR* VarNames[] = { TEXT("r.WorldDrive.Scenery.PlantDensity"), TEXT("r.WorldDrive.Scenery.TyreWalls"),
+		TEXT("r.WorldDrive.Scenery.PropShadows"), TEXT("r.WorldDrive.Scenery.PropCullMeters") };
+	IConsoleVariable* Vars[4] = {};
+	FString Saved[4];
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		Vars[Index] = IConsoleManager::Get().FindConsoleVariable(VarNames[Index]);
+		if (!TestNotNull(*FString::Printf(TEXT("콘솔 변수 %s"), VarNames[Index]), Vars[Index]))
+		{
+			return false;
+		}
+		Saved[Index] = Vars[Index]->GetString();
+	}
+	const int32 StructureAssets = 3;
+	const int32 PlantAssets = int32(UE_ARRAY_COUNT(WorldDriveTrackAssets::BushMeshes)) + int32(UE_ARRAY_COUNT(WorldDriveTrackAssets::ShrubMeshes)) + 1;
+
+	struct FOutcome
+	{
+		int32 Plants = -1;
+		int32 Tyres = -1;
+	};
+	auto BuildWith = [&](const TCHAR* Label, float PlantDensity, int32 TyreRows, int32 PropShadows, float CullMeters) -> FOutcome
+	{
+		FOutcome Outcome;
+		Vars[0]->Set(*FString::SanitizeFloat(PlantDensity), ECVF_SetByConsole);
+		Vars[1]->Set(*FString::FromInt(TyreRows), ECVF_SetByConsole);
+		Vars[2]->Set(*FString::FromInt(PropShadows), ECVF_SetByConsole);
+		Vars[3]->Set(*FString::SanitizeFloat(CullMeters), ECVF_SetByConsole);
+		FActorSpawnParameters Params;
+		Params.ObjectFlags |= RF_Transient;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ATrackSceneryActor* Made = World->SpawnActor<ATrackSceneryActor>(ATrackSceneryActor::StaticClass(), Track->GetActorTransform(), Params);
+		if (!TestNotNull(*FString::Printf(TEXT("%s: 장식 액터"), Label), Made))
+		{
+			return Outcome;
+		}
+		TestFalse(*FString::Printf(TEXT("%s: 만들기 전에는 만든 것으로 표시되지 않는다"), Label), Made->IsBuilt());
+		TestEqual(*FString::Printf(TEXT("%s: 만들기 전에는 CC0 에셋을 불러오지 않는다 (생성자가 건드리지 않음)"), Label), Made->GetLoadedThirdPartyCount(), 0);
+		FTrackSceneryLayout Layout;
+		Layout.GroundHalfSize = Track->GroundHalfSize;
+		Layout.StraightHalfLength = Track->StraightHalfLength;
+		Layout.CurveRadius = Track->CurveRadius;
+		Layout.TrackWidth = Track->TrackWidth;
+		Made->Build(Layout);
+		const FTrackScenerySettings Applied = Made->GetAppliedSettings();
+		TestEqual(*FString::Printf(TEXT("%s: 적용된 식생 밀도"), Label), Applied.PlantDensity, PlantDensity);
+		TestEqual(*FString::Printf(TEXT("%s: 적용된 타이어 단 수"), Label), Applied.TyreRows, TyreRows);
+		TestEqual(*FString::Printf(TEXT("%s: 적용된 소품 그림자"), Label), Applied.bPropShadows, PropShadows != 0);
+		TestEqual(*FString::Printf(TEXT("%s: 적용된 소품 컬 거리"), Label), Applied.PropCullMeters, CullMeters);
+		TestEqual(*FString::Printf(TEXT("%s: 없는 CC0 에셋 수"), Label), Made->GetMissingThirdPartyCount(), 0);
+		TestEqual(*FString::Printf(TEXT("%s: 불러온 CC0 에셋 수 (켜진 장식의 것만)"), Label), Made->GetLoadedThirdPartyCount(),
+			StructureAssets + (PlantDensity > 0.0f ? PlantAssets : 0) + (TyreRows > 0 ? 1 : 0));
+		bool bTyreComponent = false;
+		int32 TyreInstances = 0;
+		for (const UPrimitiveComponent* Piece : Made->GetPieces())
+		{
+			if (!Piece)
+			{
+				continue;
+			}
+			TestTrue(*FString::Printf(TEXT("%s: %s 충돌 없음"), Label, *Piece->GetName()), Piece->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			const UHierarchicalInstancedStaticMeshComponent* Hism = Cast<UHierarchicalInstancedStaticMeshComponent>(Piece);
+			if (Hism && Hism->GetName() == TEXT("TyreWalls"))
+			{
+				bTyreComponent = true;
+				TyreInstances = Hism->GetInstanceCount();
+				TestEqual(*FString::Printf(TEXT("%s: 타이어 그림자"), Label), bool(Hism->CastShadow), PropShadows != 0);
+				TestEqual(*FString::Printf(TEXT("%s: 타이어 거리장 조명 참여"), Label), bool(Hism->bAffectDistanceFieldLighting), PropShadows != 0);
+				TestEqual(*FString::Printf(TEXT("%s: 타이어 컬 끝 거리(cm)"), Label), Hism->InstanceEndCullDistance, FMath::RoundToInt(CullMeters * 100.0f));
+			}
+		}
+		int32 PlantInstances = 0;
+		for (const UHierarchicalInstancedStaticMeshComponent* Hism : Made->GetPlantComponents())
+		{
+			PlantInstances += Hism->GetInstanceCount();
+			// 낮은 관목은 언제나 그림자 없음, 덤불·바위는 설정대로. 그림자를 끈 것은 거리장 조명에도 들어가지 않는다.
+			const bool bExpectShadow = PropShadows != 0 && !Hism->GetName().StartsWith(TEXT("PlantShrub"));
+			TestEqual(*FString::Printf(TEXT("%s: %s 그림자"), Label, *Hism->GetName()), bool(Hism->CastShadow), bExpectShadow);
+			TestEqual(*FString::Printf(TEXT("%s: %s 거리장 조명 참여"), Label, *Hism->GetName()), bool(Hism->bAffectDistanceFieldLighting), bExpectShadow);
+			TestTrue(*FString::Printf(TEXT("%s: %s 컬 거리가 정해졌다"), Label, *Hism->GetName()),
+				CullMeters <= 0.0f ? true : Hism->InstanceEndCullDistance > 0 && Hism->InstanceEndCullDistance <= FMath::RoundToInt(CullMeters * 100.0f));
+		}
+		TestEqual(*FString::Printf(TEXT("%s: 타이어 컴포넌트 유무"), Label), bTyreComponent, TyreRows > 0);
+		TestEqual(*FString::Printf(TEXT("%s: 타이어 수 = 인스턴스 수"), Label), Made->GetTyreCount(), TyreInstances);
+		TestEqual(*FString::Printf(TEXT("%s: 타이어 수는 단 수의 배수"), Label), TyreRows > 0 ? Made->GetTyreCount() % TyreRows : 0, 0);
+		TestEqual(*FString::Printf(TEXT("%s: 식생 수 = 인스턴스 수"), Label), Made->GetPlantCount(), PlantInstances);
+		TestEqual(*FString::Printf(TEXT("%s: 식생 컴포넌트 유무"), Label), Made->GetPlantComponents().Num() > 0, PlantDensity > 0.0f);
+		Outcome.Plants = Made->GetPlantCount();
+		Outcome.Tyres = Made->GetTyreCount();
+		AddInfo(FString::Printf(TEXT("%s: 식생 %d개, 타이어 %d개, 불러온 CC0 에셋 %d개"), Label, Outcome.Plants, Outcome.Tyres, Made->GetLoadedThirdPartyCount()));
+		Made->Destroy();
+		return Outcome;
+	};
+
+	// 낮음·중간·높음은 Config/DefaultGame.ini 의 세 단계와 같은 값이다.
+	const FOutcome Off = BuildWith(TEXT("끔"), 0.0f, 0, 0, 0.0f);
+	const FOutcome Low = BuildWith(TEXT("낮음"), 0.5f, 0, 0, 200.0f);
+	const FOutcome Medium = BuildWith(TEXT("중간"), 1.0f, 2, 0, 300.0f);
+	const FOutcome High = BuildWith(TEXT("높음"), 1.0f, 3, 1, 600.0f);
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		Vars[Index]->Set(*Saved[Index], ECVF_SetByConsole);
+	}
+
+	TestEqual(TEXT("끔: 식생 0개"), Off.Plants, 0);
+	TestEqual(TEXT("끔: 타이어 0개"), Off.Tyres, 0);
+	TestTrue(*FString::Printf(TEXT("낮음: 식생 %d개 > 30"), Low.Plants), Low.Plants > 30);
+	TestEqual(TEXT("낮음: 타이어 0개"), Low.Tyres, 0);
+	TestTrue(*FString::Printf(TEXT("중간: 식생 %d개 > 60 이고 낮음(%d개)보다 많다"), Medium.Plants, Low.Plants), Medium.Plants > 60 && Medium.Plants > Low.Plants);
+	TestTrue(*FString::Printf(TEXT("중간: 타이어 %d개 > 100"), Medium.Tyres), Medium.Tyres > 100);
+	TestEqual(TEXT("높음: 식생 수는 중간과 같다 (밀도가 같다)"), High.Plants, Medium.Plants);
+	TestEqual(TEXT("높음: 타이어는 중간의 1.5 배 (3단 / 2단)"), High.Tyres * 2, Medium.Tyres * 3);
 	return true;
 }
 

@@ -76,6 +76,7 @@ WorldDrive.Track.BarrierSkinMatchesCollision
 WorldDrive.Track.MaterialAssets
 WorldDrive.Track.SceneryDetails
 WorldDrive.Track.SceneryHasNoCollision
+WorldDrive.Track.SceneryQualitySettings
 WorldDrive.Track.SurfacePhysicalMaterials
 WorldDrive.UI.HUD.Arrival
 WorldDrive.UI.HUD.ControlsHint

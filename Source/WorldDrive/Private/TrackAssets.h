@@ -26,6 +26,31 @@ namespace WorldDriveTrackAssets
 	inline const TCHAR* const TreeMesh = TEXT("/Game/ArchVis/SampleScene/Tree/HillTree_02.HillTree_02");
 
 	/**
+	 * WD-040: CC0 공개 에셋 (Poly Haven·ambientCG — 목록과 라이선스는 Art/ThirdParty/MANIFEST.md).
+	 * Scripts/mac-import-thirdparty-assets.sh 가 /Game/ThirdParty 로 임포트하고 저장소에 커밋돼 있다.
+	 * 없으면 그 장식만 빠지고 로그로 알린다.
+	 * 이 에셋들은 생성자에서 잡지 않는다 (CONSULT-038): 여기에는 경로만 있고, 연습 코스 장식을 만들 때(ATrackSceneryActor::Build)
+	 * LoadOptional 로 불러온다 — 실제 지도에서는 로드되지 않고, 꺼진 장식의 메시도 로드하지 않는다. 코드의 하드 참조가
+	 * 없으므로 쿠킹은 Config/DefaultGame.ini 의 DirectoriesToAlwaysCook(/Game/ThirdParty, /Game/Track)이 보장한다.
+	 */
+	inline const TCHAR* const ConcreteMaterial = TEXT("/Game/Track/Materials/M_WD_Concrete.M_WD_Concrete");
+	inline const TCHAR* const ShutterMaterial = TEXT("/Game/Track/Materials/M_WD_Shutter.M_WD_Shutter");
+	inline const TCHAR* const RoofMaterial = TEXT("/Game/Track/Materials/M_WD_Roof.M_WD_Roof");
+	/** 키 큰 덤불(3 배쯤 키워 작은 나무로 쓴다): 변형 넷. */
+	inline const TCHAR* const BushMeshes[] = {
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_a.SM_searsia_lucida_a"),
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_b.SM_searsia_lucida_b"),
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_c.SM_searsia_lucida_c"),
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_d.SM_searsia_lucida_d") };
+	/** 낮은 관목: 같은 종의 작은 변형 셋. */
+	inline const TCHAR* const ShrubMeshes[] = {
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_e.SM_searsia_lucida_e"),
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_f.SM_searsia_lucida_f"),
+		TEXT("/Game/ThirdParty/PolyHaven/searsia_lucida/SM_searsia_lucida_g.SM_searsia_lucida_g") };
+	inline const TCHAR* const BoulderMesh = TEXT("/Game/ThirdParty/PolyHaven/boulder_01/SM_boulder_01.SM_boulder_01");
+	inline const TCHAR* const TyreMesh = TEXT("/Game/ThirdParty/PolyHaven/old_tyre/SM_old_tyre.SM_old_tyre");
+
+	/**
 	 * 생성자 전용. 패키지가 없으면 nullptr 를 돌려준다 (엔진의 "Failed to find" 오류를 내지 않는다).
 	 * 없다는 사실은 부르는 쪽이 BeginPlay 에서 로그로 알리고 예전 겉모습으로 돌아간다 — 있는 척하지 않는다.
 	 */
@@ -44,5 +69,19 @@ namespace WorldDriveTrackAssets
 		}
 		ConstructorHelpers::FObjectFinder<T> Finder(ObjectPath);
 		return Finder.Object;
+	}
+
+	/**
+	 * 실행 중(BeginPlay 이후) 전용. 패키지가 없으면 nullptr (엔진의 "찾지 못함" 경고를 내지 않는다).
+	 * 루트에 고정하지 않는다 — 돌려받은 쪽이 UPROPERTY 로 붙들고, 놓으면 가비지 컬렉션이 거둔다.
+	 */
+	template <typename T>
+	T* LoadOptional(const TCHAR* ObjectPath)
+	{
+		if (!FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(ObjectPath))))
+		{
+			return nullptr;
+		}
+		return LoadObject<T>(nullptr, ObjectPath);
 	}
 }

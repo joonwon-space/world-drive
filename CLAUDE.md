@@ -110,6 +110,8 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 테스트를 추가·삭제·개명하면 `Scripts/Dev/expected-tests.txt` 를 함께 고친다 (기본 전체 실행은 이름이 이 목록과 정확히 같아야 성공. Mac·Windows 공통 판정 `Scripts/Dev/check_automation_log.py`, 다시 쓰기는 `--write-expected`).
 - 엔진 경로는 `UE_ROOT` 환경변수로 바꿀 수 있다(기본 `/Users/Shared/Epic Games/UE_5.8`).
 - 새 PC 에서는 먼저 `./Scripts/import-engine-vehicle.sh` (차량 에셋은 저장소에 없음), 그리고 `./Scripts/install-cesium.sh` (**필수 플러그인 — 없으면 빌드 실패**, WD-023. 엔진 폴더에 설치. 프로젝트 `Plugins/` 에 두지 않는다 — Xcode 27 에서 컴파일 실패).
+- 연습 코스의 재질·장식 에셋은 스크립트가 원본이다: 텍스처·머티리얼은 `./Scripts/mac-create-track-assets.sh`, 내려받은 CC0 에셋(`Art/ThirdParty/`, 목록 `MANIFEST.md`)의 임포트는 `./Scripts/mac-import-thirdparty-assets.sh`. 에디터 Python 을 직접 돌리지 않는다(인자 없이 돌리면 거부). 외부 에셋은 CEO 가 승인한 출처(Poly Haven·ambientCG, CC0)만 받고 받은 것은 전부 MANIFEST 에 적는다.
+- 화면을 바꾸면 `mac-capture.sh` 뒤 만든 쪽이 아닌 눈(서브에이전트)의 검수를 받는다(`docs/management/SCREEN_REVIEW.md`). 격리 사본 빌드 통과만 믿지 않고 공유 체크아웃의 `mac-build.sh` 도 돌린다(유니티 빌드 묶음이 달라 여기서만 나는 오류가 있었다).
 - 월드 소스 흐름을 바꾸면 `./Scripts/mac-world-source-check.sh` 와 `... invalid` 로 실제 실행을 확인한다.
 - 맵은 `Scripts/Editor/create_test_track_map.py` 가 원본. 맵을 바꾸려면 스크립트를 고치고 `./Scripts/mac-create-map.sh`.
 - 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.

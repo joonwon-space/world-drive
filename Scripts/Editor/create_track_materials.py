@@ -5,6 +5,11 @@
   2) 이 스크립트가 PNG 를 /Game/Track/Textures 로 임포트하고 /Game/Track/Materials 의 머티리얼을 만든다
 이 스크립트가 원본이다. 에디터에서 머티리얼을 손으로 고치지 않는다 — 다시 실행하면 그래프를 비우고 새로 짠다.
 
+WD-040: 표면의 잔 무늬(아스팔트·잔디·자갈·콘크리트)는 CC0 사진 텍스처(/Game/ThirdParty, 목록은 Art/ThirdParty/MANIFEST.md)를
+쓴다. 먼저 Scripts/mac-import-thirdparty-assets.sh 로 임포트돼 있어야 한다. 직접 만드는 것은 넓은 얼룩(T_WD_Macro)과
+바다 잔물결(T_WD_Water_N)뿐이다. 색의 기준(팔레트)은 예전 그대로이고, 사진 텍스처는 "평균이 1 인 무늬" 로 곱한다 —
+밝기·노출이 바뀌지 않게. 아래 *_MEAN 은 그 평균(선형)이다: 텍스처를 바꾸면 다시 잰다(128x128 로 줄여 선형 평균).
+
 머티리얼
   M_WD_Track   노면. 월드 좌표로 트랙(직선 + 반원)을 직접 그린다: 아스팔트·실선·점선·연석·자갈·잔디·출발선.
                파라미터(코드가 BeginPlay 에서 넘긴다. 기본값은 ATestTrackActor 의 기본 치수와 같다):
@@ -17,6 +22,9 @@
   M_WD_Terrain 트랙 밖 잔디 지형(월드 정렬) × 버텍스 색.
   M_WD_Ridge   먼 산·절벽 실루엣: 버텍스 색 그대로.
   M_WD_Sea     바다 면.
+  M_WD_Concrete / M_WD_Shutter / M_WD_Roof  건물·구조물용 (WD-040): 월드 좌표로 상자 투영한 사진 텍스처
+               (인스턴스 큐브는 면마다 UV 가 0~1 이라 크기에 따라 늘어난다 — 월드 좌표로 붙이면 어디서나 같은 밀도).
+               파라미터: Tint(색 곱), Tile(한 번 반복하는 cm), RoughScale, Metallic, NormalStrength.
   M_WD_Sign    출발선 문형 구조물의 간판 (WD-036): 양 끝 체커, 위아래 흰 줄, 가운데 출발 신호등 다섯 개(자체 발광).
                파라미터: Color(바탕색), Aspect(간판의 가로/세로 비), Glow(신호등 밝기). UV 는 간판 한 면이 0~1.
   M_WD_ContactShadow  차 밑 접지 그림자 데칼 (WD-036): 가장자리가 부드러운 둥근 사각형으로 바닥 색을 어둡게 한다.
@@ -33,15 +41,38 @@ MEL = unreal.MaterialEditingLibrary
 EAL = unreal.EditorAssetLibrary
 TOOLS = unreal.AssetToolsHelpers.get_asset_tools()
 
-# (이름, 종류) — 종류: "mask" 선형 마스크, "normal" 노멀맵
+# (이름, 종류) — 종류: "mask" 선형 마스크, "normal" 노멀맵, "color" sRGB 색, "gray" 한 채널
 TEXTURES = [
-    ("T_WD_Asphalt_D", "mask"), ("T_WD_Asphalt_N", "normal"),
-    ("T_WD_Grass_D", "mask"), ("T_WD_Grass_N", "normal"),
-    ("T_WD_Gravel_D", "mask"), ("T_WD_Gravel_N", "normal"),
-    ("T_WD_Concrete_D", "mask"), ("T_WD_Concrete_N", "normal"),
     ("T_WD_Macro", "mask"), ("T_WD_Water_N", "normal"),
 ]
+# CC0 사진 텍스처 (Scripts/Editor/import_thirdparty_assets.py 가 임포트한 것): 이름 → (에셋 경로, 종류)
+THIRD_PARTY = {
+    "Asphalt_D": ("/Game/ThirdParty/PolyHaven/asphalt_track/T_asphalt_track_D", "color"),
+    "Asphalt_N": ("/Game/ThirdParty/PolyHaven/asphalt_track/T_asphalt_track_N", "normal"),
+    "Asphalt_ARM": ("/Game/ThirdParty/PolyHaven/asphalt_track/T_asphalt_track_ARM", "mask"),
+    "Gravel_D": ("/Game/ThirdParty/PolyHaven/gravel_floor_02/T_gravel_floor_02_D", "color"),
+    "Gravel_N": ("/Game/ThirdParty/PolyHaven/gravel_floor_02/T_gravel_floor_02_N", "normal"),
+    "Gravel_ARM": ("/Game/ThirdParty/PolyHaven/gravel_floor_02/T_gravel_floor_02_ARM", "mask"),
+    "Grass_D": ("/Game/ThirdParty/ambientCG/Grass005/T_Grass005_D", "color"),
+    "Grass_N": ("/Game/ThirdParty/ambientCG/Grass005/T_Grass005_N", "normal"),
+    "Grass_R": ("/Game/ThirdParty/ambientCG/Grass005/T_Grass005_R", "gray"),
+    "Grass_AO": ("/Game/ThirdParty/ambientCG/Grass005/T_Grass005_AO", "gray"),
+    "Concrete_D": ("/Game/ThirdParty/PolyHaven/concrete_wall_007/T_concrete_wall_007_D", "color"),
+    "Concrete_N": ("/Game/ThirdParty/PolyHaven/concrete_wall_007/T_concrete_wall_007_N", "normal"),
+    "Concrete_ARM": ("/Game/ThirdParty/PolyHaven/concrete_wall_007/T_concrete_wall_007_ARM", "mask"),
+    "Shutter_D": ("/Game/ThirdParty/PolyHaven/painted_metal_shutter/T_painted_metal_shutter_D", "color"),
+    "Shutter_N": ("/Game/ThirdParty/PolyHaven/painted_metal_shutter/T_painted_metal_shutter_N", "normal"),
+    "Shutter_ARM": ("/Game/ThirdParty/PolyHaven/painted_metal_shutter/T_painted_metal_shutter_ARM", "mask"),
+    "Roof_D": ("/Game/ThirdParty/PolyHaven/corrugated_iron_03/T_corrugated_iron_03_D", "color"),
+    "Roof_N": ("/Game/ThirdParty/PolyHaven/corrugated_iron_03/T_corrugated_iron_03_N", "normal"),
+    "Roof_ARM": ("/Game/ThirdParty/PolyHaven/corrugated_iron_03/T_corrugated_iron_03_ARM", "mask"),
+}
 TEX = {}
+KIND = dict(TEXTURES)
+SAMPLER = {
+    "mask": unreal.MaterialSamplerType.SAMPLERTYPE_MASKS, "normal": unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL,
+    "color": unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, "gray": unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_GRAYSCALE,
+}
 
 
 def import_textures():
@@ -70,6 +101,12 @@ def import_textures():
         if not EAL.save_loaded_asset(tex, False):
             raise RuntimeError("텍스처 저장 실패: " + name)
         TEX[name] = tex
+    for name, (path, kind) in THIRD_PARTY.items():
+        tex = EAL.load_asset(path)
+        if not tex:
+            raise RuntimeError("CC0 텍스처가 없습니다 (먼저 Scripts/mac-import-thirdparty-assets.sh): " + path)
+        TEX[name] = tex
+        KIND[name] = kind
 
 
 # ---------------------------------------------------------------- 그래프 도우미
@@ -153,10 +190,9 @@ class Graph:
         return n
 
     def sample(self, tex_name, uv=None):
-        kind = dict(TEXTURES)[tex_name]
-        n = self.node(unreal.MaterialExpressionTextureSample, texture=TEX[tex_name],
-                      sampler_type=(unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL if kind == "normal"
-                                    else unreal.MaterialSamplerType.SAMPLERTYPE_MASKS))
+        # 샘플러는 공용(반복)을 쓴다: 텍스처마다 샘플러를 따로 잡으면 한 머티리얼의 한도(16)에 가까워진다.
+        n = self.node(unreal.MaterialExpressionTextureSample, texture=TEX[tex_name], sampler_type=SAMPLER[KIND[tex_name]],
+                      sampler_source=unreal.SamplerSourceMode.SSM_WRAP_WORLD_GROUP_SETTINGS)
         if uv:
             self.link(uv, n, "UVs")
         return n
@@ -245,24 +281,34 @@ float allAsphalt = step(0.5, Opt.y);
 float foot = length(fwidth(P));
 float nearK = 1.0 - saturate((foot - 2.0) / 14.0);
 
-// 재질별 바탕
+// 재질별 바탕 (WD-040: 잔 무늬는 사진 텍스처. 평균으로 나눠 "평균이 1 인 무늬" 로 만들어 예전 팔레트에 곱한다)
 // 아스팔트: 2 m 타일과 7.3 m 타일을 섞어 같은 무늬가 같은 크기로 이어지는 것을 깬다. 큰 얼룩은 43 m·177 m 두 겹.
-float asMix = lerp(AsD.r, AsD2.r, 0.5);
+float3 asDet = lerp(AsD, AsD2, 0.4) / float3(ASPHALT_MEAN);
+asDet *= lerp(1.0, AsM.r / ASPHALT_AO_MEAN, 0.7);
+float asV = dot(asDet, float3(0.3333, 0.3333, 0.3333));
+// 예전 절차적 텍스처의 채널 뜻을 잇는다: asR = 밝기 변주(0.5 가 중립), asB = 솟은 곳(1) ↔ 틈(0)
+float asR = saturate(0.5 + (asV - 1.0) * 0.3);
+float asB = saturate(0.7 + (AsM.r - ASPHALT_AO_MEAN) * 2.0);
 float macro = lerp(0.74, 1.24, Mac.r) * lerp(0.86, 1.14, Mac2.g);
-float3 asphalt = float3(0.050, 0.049, 0.048) * lerp(1.0, 0.78 + 0.44 * asMix, nearK) * macro;
+float3 asphalt = float3(0.050, 0.049, 0.048) * lerp(float3(1.0, 1.0, 1.0), asDet, lerp(0.25, 1.0, nearK)) * macro;
 // 보수한 자리처럼 보이는 넓고 어두운 판 (177 m 얼룩의 높은 곳)
 float repair = smoothstep(0.60, 0.66, Mac2.r) * (1.0 - smoothstep(0.80, 0.86, Mac2.r));
 asphalt *= lerp(1.0, 0.80, repair);
-float asphaltRough = saturate(lerp(AsD.g, AsD2.g, 0.5) - 0.04 + (Mac.g - 0.5) * 0.22 + (Mac2.g - 0.5) * 0.10 + 0.05 * repair);
-float3 gravel = float3(0.285, 0.245, 0.185) * lerp(1.0, 0.5 + 1.0 * GvD.r, 0.4 + 0.6 * nearK) * lerp(0.80, 1.18, Mac.g);
+float asphaltRough = saturate(0.70 + (AsM.g - ASPHALT_ROUGH_MEAN) * 0.9 + (Mac.g - 0.5) * 0.22 + (Mac2.g - 0.5) * 0.10 + 0.05 * repair);
+float3 gvDet = GvD / float3(GRAVEL_MEAN) * lerp(1.0, GvM.r / GRAVEL_AO_MEAN, 0.6);
+float3 gravel = float3(0.285, 0.245, 0.185) * lerp(float3(1.0, 1.0, 1.0), gvDet, 0.4 + 0.6 * nearK) * lerp(0.80, 1.18, Mac.g);
+float gravelRough = saturate(0.90 + (GvM.g - GRAVEL_ROUGH_MEAN) * 0.5);
+// 잔디의 잔 무늬: 밝기만 쓴다(색은 아래 팔레트가 정한다). grB = 예전 텍스처의 "마른 정도" 채널 자리
+float grV = dot(GrD, float3(0.3, 0.6, 0.1)) / GRASS_LUMA_MEAN * lerp(1.0, GrAO / GRASS_AO_MEAN, 0.5);
+float grB = saturate(0.5 + (grV - 1.0) * 0.5);
 // 잔디: 넓은 색 변화 세 겹 — 짙은 풀 ↔ 밝은 풀(177 m), 마른 풀 얼룩(43 m × 177 m), 흙이 드러난 자리(드물게).
-float3 grass = lerp(float3(0.034, 0.070, 0.016), float3(0.105, 0.118, 0.036), saturate(Mac2.r * 1.1 + GrD.b * 0.30 - 0.25));
+float3 grass = lerp(float3(0.034, 0.070, 0.016), float3(0.105, 0.118, 0.036), saturate(Mac2.r * 1.1 + grB * 0.30 - 0.25));
 float dry = saturate((Mac.r * 0.55 + Mac2.g * 0.75 - 0.62) * 3.0);
 grass = lerp(grass, float3(0.190, 0.150, 0.058), dry * 0.75);
 float bare = saturate((Mac.g * Mac2.b - 0.40) * 6.0);
 grass = lerp(grass, float3(0.125, 0.092, 0.060), bare * 0.7);
 grass *= lerp(0.80, 1.16, Mac.b);
-grass *= lerp(1.0, 0.45 + 1.1 * GrD.r, 0.35 + 0.65 * nearK);
+grass *= lerp(1.0, grV, 0.35 + 0.65 * nearK);
 // 잔디깎기 줄무늬 (15 m 마다 번갈아)
 float mt = frac(P.x / 3000.0);
 float mw = max(fx / 3000.0, 1e-4);
@@ -271,17 +317,17 @@ mow = lerp(mow, 0.5, saturate(mw * 2.0 - 0.5));
 grass *= lerp(0.93, 1.07, mow);
 
 float3 col = grass;
-float rough = saturate(GrD.g);
+float rough = saturate(0.87 + (GrR - GRASS_ROUGH_MEAN) * 0.6);
 
 // 자갈 런오프: 바깥 8 m, 안쪽 4 m. 잔디와의 경계는 얼룩으로 조금 흔든다.
 float sg = s + (Mac.g - 0.5) * 90.0;
 float gv = saturate(WDBAND(HW + 40.0, HW + 800.0, sg, fs) + WDBAND(-(HW + 400.0), -(HW + 40.0), sg, fs));
 col = lerp(col, gravel, gv);
-rough = lerp(rough, saturate(GvD.g), gv);
+rough = lerp(rough, gravelRough, gv);
 
 // 방호벽 밑 콘크리트 띠
 float cs = WDBAND(HW - 20.0, HW + 40.0, d, fs);
-col = lerp(col, float3(0.27, 0.26, 0.245) * (0.7 + 0.6 * AsD.r), cs);
+col = lerp(col, float3(0.27, 0.26, 0.245) * (0.7 + 0.6 * asR), cs);
 rough = lerp(rough, 0.86, cs);
 
 // 아스팔트: 방호벽 안쪽 면까지, 그리고 경사로 주변 에이프런(모서리가 둥근 사각형)
@@ -305,8 +351,8 @@ rough = lerp(rough, aRough, as);
 
 // 칠: 벗겨진 정도를 골재 틈과 얼룩으로 준다
 float paintOn = (1.0 - allAsphalt);
-float wear = saturate(0.86 + 0.5 * (AsD.b - 0.7) - 0.45 * saturate((Mac.r - 0.62) * 3.0));
-float3 white = float3(0.64, 0.64, 0.61) * (0.8 + 0.4 * AsD.r);
+float wear = saturate(0.86 + 0.5 * (asB - 0.7) - 0.45 * saturate((Mac.r - 0.62) * 3.0));
+float3 white = float3(0.64, 0.64, 0.61) * (0.8 + 0.4 * asR);
 
 float edge = WDBAND(HW - 115.0, HW - 100.0, d, fs);
 float total = 4.0 * L + 6.2831853 * R;
@@ -341,7 +387,7 @@ float cw = max(fu / 400.0, 1e-4);
 float red = WDBAND(0.0, 0.5, ct, cw) + WDBAND(1.0, 1.5, ct, cw);
 red = lerp(red, 0.5, saturate(cw * 2.0 - 0.5));
 float cm = WDBAND(HW - 100.0, HW - 20.0, d, fs) * curve * paintOn * (0.75 + 0.25 * wear);
-col = lerp(col, lerp(white, float3(0.46, 0.030, 0.026) * (0.8 + 0.4 * AsD.r), red), cm);
+col = lerp(col, lerp(white, float3(0.46, 0.030, 0.026) * (0.8 + 0.4 * asR), red), cm);
 rough = lerp(rough, 0.48, cm);
 
 float km = chkBand * paintOn;
@@ -350,13 +396,31 @@ rough = lerp(rough, 0.5, km);
 
 Rough = saturate(rough);
 // 노멀 섞기용: 아스팔트, 자갈, 평평하게(칠·콘크리트 + 노멀 세기 줄이기).
-// 아스팔트의 노멀은 가까이서도 32% 만 쓰고, 어떤 표면이든 멀어지면 25% 까지 줄인다 (WD-036: 사포 같은 노이즈 완화).
-float keep = lerp(1.0, 0.32, as) * lerp(0.25, 1.0, nearK);
+// 아스팔트의 노멀은 가까이서도 일부만 쓰고, 어떤 표면이든 멀어지면 25% 까지 줄인다 (WD-036: 사포 같은 노이즈 완화).
+// WD-040: 사진 노멀은 골재가 고와서 55% 까지 쓴다. 잔디는 70%.
+float keep = lerp(lerp(0.70, 1.0, gv), 0.55, as) * lerp(0.25, 1.0, nearK);
 Wts = float3(as, gv * (1.0 - as) * (1.0 - cs), 1.0 - (1.0 - saturate(wm + cm + km + cs * 0.6)) * keep);
 #undef WDBAND
 #undef WDSTEP
 return col;
 """
+
+
+# 사진 텍스처의 평균 (선형). 128x128 로 줄여 잰 값이다 — 텍스처를 바꾸면 다시 잰다.
+MEANS = {
+    "ASPHALT_MEAN": "0.0162, 0.0134, 0.0127", "ASPHALT_AO_MEAN": "0.930", "ASPHALT_ROUGH_MEAN": "0.834",
+    "GRAVEL_MEAN": "0.4057, 0.3889, 0.3329", "GRAVEL_AO_MEAN": "0.671", "GRAVEL_ROUGH_MEAN": "0.476",
+    "GRASS_LUMA_MEAN": "0.1806", "GRASS_AO_MEAN": "0.610", "GRASS_ROUGH_MEAN": "0.702",
+    "CONCRETE_MEAN": "0.2561, 0.2273, 0.1563",
+}
+GRASS_TILE = 260  # 잔디 텍스처가 한 번 반복하는 cm
+
+
+def with_means(code):
+    # 긴 이름부터 바꾼다 (ASPHALT_MEAN 이 ASPHALT_AO_MEAN 의 일부가 아니지만, 순서에 기대지 않게)
+    for key in sorted(MEANS, key=len, reverse=True):
+        code = code.replace(key, MEANS[key])
+    return code
 
 
 def build_track():
@@ -381,13 +445,17 @@ def build_track():
         g.link(param, n, "B", "A")
         return n
 
-    as_d = g.sample("T_WD_Asphalt_D", g.world_uv(200))
-    as_d2 = g.sample("T_WD_Asphalt_D", g.world_uv(730))
-    as_n = g.sample("T_WD_Asphalt_N", g.world_uv(200))
-    gr_d = g.sample("T_WD_Grass_D", g.world_uv(320))
-    gr_n = g.sample("T_WD_Grass_N", g.world_uv(320))
-    gv_d = g.sample("T_WD_Gravel_D", g.world_uv(220))
-    gv_n = g.sample("T_WD_Gravel_N", g.world_uv(220))
+    as_d = g.sample("Asphalt_D", g.world_uv(200))
+    as_d2 = g.sample("Asphalt_D", g.world_uv(730))
+    as_m = g.sample("Asphalt_ARM", g.world_uv(200))
+    as_n = g.sample("Asphalt_N", g.world_uv(200))
+    gr_d = g.sample("Grass_D", g.world_uv(GRASS_TILE))
+    gr_r = g.sample("Grass_R", g.world_uv(GRASS_TILE))
+    gr_ao = g.sample("Grass_AO", g.world_uv(GRASS_TILE))
+    gr_n = g.sample("Grass_N", g.world_uv(GRASS_TILE))
+    gv_d = g.sample("Gravel_D", g.world_uv(220))
+    gv_m = g.sample("Gravel_ARM", g.world_uv(220))
+    gv_n = g.sample("Gravel_N", g.world_uv(220))
     mac = g.sample("T_WD_Macro", g.world_uv(4300))
     mac2 = g.sample("T_WD_Macro", g.world_uv(17700))
     # 타이어 자국: (u, s) 공간에서 길게 늘여 읽는다
@@ -395,15 +463,19 @@ def build_track():
     us_uv = g.mul(us, g.node(unreal.MaterialExpressionConstant2Vector, r=1.0 / 9000.0, g=1.0 / 420.0))
     streak = g.sample("T_WD_Macro", us_uv)
 
-    surf = g.custom("TrackSurface", TRACK_SURFACE, F3,
-                    ["C", "Dims", "AsD", "AsD2", "GrD", "GvD", "Mac", "Mac2", "Streak", "Opt", "Apron"],
+    surf = g.custom("TrackSurface", with_means(TRACK_SURFACE), F3,
+                    ["C", "Dims", "AsD", "AsD2", "AsM", "GrD", "GrR", "GrAO", "GvD", "GvM", "Mac", "Mac2", "Streak", "Opt", "Apron"],
                     [("Rough", F1), ("Wts", F3)])
     g.link(coord, surf, "C")
     g.link(dims, surf, "Dims")
     g.link(as_d, surf, "AsD", "RGB")
     g.link(as_d2, surf, "AsD2", "RGB")
+    g.link(as_m, surf, "AsM", "RGB")
     g.link(gr_d, surf, "GrD", "RGB")
+    g.link(gr_r, surf, "GrR", "R")
+    g.link(gr_ao, surf, "GrAO", "R")
     g.link(gv_d, surf, "GvD", "RGB")
+    g.link(gv_m, surf, "GvM", "RGB")
     g.link(mac, surf, "Mac", "RGB")
     g.link(mac2, surf, "Mac2", "RGB")
     g.link(streak, surf, "Streak", "B")
@@ -431,16 +503,20 @@ def build_track():
 def build_barrier():
     g = Graph("M_WD_Barrier")
     uv = g.node(unreal.MaterialExpressionTextureCoordinate)
-    d = g.sample("T_WD_Concrete_D", uv)
-    nrm = g.sample("T_WD_Concrete_N", uv)
+    d = g.sample("Concrete_D", uv)
+    arm = g.sample("Concrete_ARM", uv)
+    nrm = g.sample("Concrete_N", uv)
     vc = g.node(unreal.MaterialExpressionVertexColor)
-    lum = g.node(unreal.MaterialExpressionAdd, const_b=0.55)
-    g.link(d, lum, "A", "R")
+    # 사진의 얼룩·거푸집 자국을 "평균이 1 인 무늬" 로 만들어 칠 색(버텍스 색)에 곱한다. AO 로 기공을 조금 더 누른다.
+    lum = g.custom("ConcreteDetail", with_means(
+        "return D / float3(CONCRETE_MEAN) * lerp(1.0, M.r, 0.6) * 0.95;"), F3, ["D", "M"])
+    g.link(d, lum, "D", "RGB")
+    g.link(arm, lum, "M", "RGB")
     col = g.node(unreal.MaterialExpressionMultiply)
     g.link(vc, col, "A")
     g.link(lum, col, "B")
     rough = g.node(unreal.MaterialExpressionLinearInterpolate, const_b=0.42)
-    g.link(d, rough, "A", "G")
+    g.link(arm, rough, "A", "G")
     g.link(vc, rough, "Alpha", "A")
     g.out(col, MP.MP_BASE_COLOR)
     g.out(rough, MP.MP_ROUGHNESS)
@@ -465,8 +541,10 @@ def build_prop():
 
 def build_terrain():
     g = Graph("M_WD_Terrain")
-    d = g.sample("T_WD_Grass_D", g.world_uv(320))
-    nrm = g.sample("T_WD_Grass_N", g.world_uv(320))
+    d = g.sample("Grass_D", g.world_uv(GRASS_TILE))
+    gr_r = g.sample("Grass_R", g.world_uv(GRASS_TILE))
+    gr_ao = g.sample("Grass_AO", g.world_uv(GRASS_TILE))
+    nrm = g.sample("Grass_N", g.world_uv(GRASS_TILE))
     mac = g.sample("T_WD_Macro", g.world_uv(17700))
     mac_near = g.sample("T_WD_Macro", g.world_uv(4300))
     base = g.lerp(g.const3(0.034, 0.070, 0.016), g.const3(0.105, 0.118, 0.036), mac, "R")
@@ -475,8 +553,19 @@ def build_terrain():
     g.link(mac_near, dry, "Near", "RGB")
     g.link(mac, dry, "Far", "RGB")
     base = g.lerp(base, g.const3(0.190, 0.150, 0.058), dry)
-    lum = g.node(unreal.MaterialExpressionAdd, const_b=0.45)
-    g.link(d, lum, "A", "R")
+    # 잔 무늬: 사진의 밝기를 평균 1 로 맞춰 곱한다. 멀리서는(화소가 덮는 땅이 커지면) 평균으로 옅어진다 — 노면과 같은 식.
+    lum = g.custom("GrassDetail", with_means("""
+float foot = length(fwidth(WP.xy));
+float nearK = 1.0 - saturate((foot - 2.0) / 14.0);
+float grV = dot(D, float3(0.3, 0.6, 0.1)) / GRASS_LUMA_MEAN * lerp(1.0, AO / GRASS_AO_MEAN, 0.5);
+Rough = saturate(0.87 + (R - GRASS_ROUGH_MEAN) * 0.6);
+NormalKeep = 0.70 * lerp(0.25, 1.0, nearK);
+return lerp(1.0, grV, 0.35 + 0.65 * nearK);
+"""), F1, ["D", "R", "AO", "WP"], [("Rough", F1), ("NormalKeep", F1)])
+    g.link(d, lum, "D", "RGB")
+    g.link(gr_r, lum, "R", "R")
+    g.link(gr_ao, lum, "AO", "R")
+    g.link(g.node(unreal.MaterialExpressionWorldPosition), lum, "WP")
     shade = g.node(unreal.MaterialExpressionAdd, const_b=0.6)
     g.link(mac_near, shade, "A", "G")
     col = g.mul(g.mul(base, lum), shade)
@@ -484,9 +573,11 @@ def build_terrain():
     tinted = g.node(unreal.MaterialExpressionMultiply)
     g.link(col, tinted, "A")
     g.link(vc, tinted, "B")
+    flat = g.lerp(g.const3(0.0, 0.0, 1.0), nrm, lum, "NormalKeep")
+    g.link(nrm, flat, "B", "RGB")
     g.out(tinted, MP.MP_BASE_COLOR)
-    g.out(d, MP.MP_ROUGHNESS, "G")
-    g.out(nrm, MP.MP_NORMAL, "RGB")
+    g.out(lum, MP.MP_ROUGHNESS, "Rough")
+    g.out(flat, MP.MP_NORMAL)
     g.finish()
 
 
@@ -516,6 +607,62 @@ def build_sea():
     g.out(g.vector("Color", 0.006, 0.030, 0.040), MP.MP_BASE_COLOR)
     g.out(g.scalar("Roughness", 0.14), MP.MP_ROUGHNESS)
     g.out(flat, MP.MP_NORMAL)
+    g.finish()
+
+
+# 상자 투영: 면이 가장 많이 향한 축으로 월드 좌표를 UV 로 쓴다. 옆면은 V 가 아래(-Z)로 간다(무늬가 바로 선다).
+# 노멀맵(DirectX 식)은 그 투영의 U·V 방향을 접선·종법선으로 삼아 월드 노멀로 바꾼다.
+STRUCTURE_CODE = r"""
+float3 an = abs(N);
+float3 P = WP / max(Tile, 1.0);
+float2 uv;
+float3 T;
+float3 B;
+if (an.z >= an.x && an.z >= an.y)
+{
+	uv = P.xy; T = float3(1.0, 0.0, 0.0); B = float3(0.0, 1.0, 0.0);
+}
+else if (an.x >= an.y)
+{
+	uv = float2(P.y, -P.z); T = float3(0.0, 1.0, 0.0); B = float3(0.0, 0.0, -1.0);
+}
+else
+{
+	uv = float2(P.x, -P.z); T = float3(1.0, 0.0, 0.0); B = float3(0.0, 0.0, -1.0);
+}
+float3 c = Texture2DSample(TexD, TexDSampler, uv).rgb;
+float3 m = Texture2DSample(TexM, TexMSampler, uv).rgb;
+float2 nxy = (Texture2DSample(TexN, TexNSampler, uv).rg * 2.0 - 1.0) * Strength;
+float nz = sqrt(saturate(1.0 - dot(nxy, nxy)));
+WorldN = normalize(T * nxy.x + B * nxy.y + N * max(nz, 0.25));
+Rough = saturate(m.g * RoughScale);
+AO = m.r;
+return c * Tint;
+"""
+
+
+def build_structure(name, prefix, tint, tile, rough_scale, metallic, strength):
+    g = Graph(name, instanced=True)
+    g.mat.set_editor_property("tangent_space_normal", False)
+
+    def tex_object(key):
+        return g.node(unreal.MaterialExpressionTextureObject, texture=TEX[key], sampler_type=SAMPLER[KIND[key]])
+    n = g.custom("Structure", STRUCTURE_CODE, F3, ["WP", "N", "TexD", "TexM", "TexN", "Tint", "Tile", "RoughScale", "Strength"],
+                 [("WorldN", F3), ("Rough", F1), ("AO", F1)])
+    g.link(g.node(unreal.MaterialExpressionWorldPosition), n, "WP")
+    g.link(g.node(unreal.MaterialExpressionVertexNormalWS), n, "N")
+    g.link(tex_object(prefix + "_D"), n, "TexD")
+    g.link(tex_object(prefix + "_ARM"), n, "TexM")
+    g.link(tex_object(prefix + "_N"), n, "TexN")
+    g.link(g.vector("Tint", tint[0], tint[1], tint[2], 1.0), n, "Tint")
+    g.link(g.scalar("Tile", tile), n, "Tile")
+    g.link(g.scalar("RoughScale", rough_scale), n, "RoughScale")
+    g.link(g.scalar("NormalStrength", strength), n, "Strength")
+    g.out(n, MP.MP_BASE_COLOR)
+    g.out(n, MP.MP_NORMAL, "WorldN")
+    g.out(n, MP.MP_ROUGHNESS, "Rough")
+    g.out(n, MP.MP_AMBIENT_OCCLUSION, "AO")
+    g.out(g.scalar("Metallic", metallic), MP.MP_METALLIC)
     g.finish()
 
 
@@ -581,7 +728,8 @@ return a * a * Strength;
 def main():
     # 게임 코드가 이 에셋들을 붙든 채로 그래프를 비우면 에디터가 단언(!IsRooted)으로 죽고 멈춘 채 남는다.
     # 실행 스크립트가 주는 인자가 없으면 아무것도 건드리지 않고 끝낸다.
-    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower():
+    # 낱말 단위로 본다 (C++ 의 FParse::Param 과 같게): 비슷한 이름의 다른 인자가 이 확인만 통과하면 안 된다.
+    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower().split():
         raise RuntimeError("-WDRebuildTrackAssets 인자가 없습니다. Scripts/mac-create-track-assets.sh 로 실행하세요.")
     import_textures()
     build_track()
@@ -590,6 +738,10 @@ def main():
     build_terrain()
     build_ridge()
     build_sea()
+    # 건물: 콘크리트(누런 기를 빼 회색 쪽으로), 차고 셔터(회청색), 골함석 지붕(어두운 청회색)
+    build_structure("M_WD_Concrete", "Concrete", (1.35, 1.45, 1.95), 300.0, 1.05, 0.0, 1.0)
+    build_structure("M_WD_Shutter", "Shutter", (0.55, 0.62, 0.72), 220.0, 1.0, 0.0, 1.0)
+    build_structure("M_WD_Roof", "Roof", (0.30, 0.34, 0.38), 260.0, 1.0, 0.3, 1.0)
     build_sign()
     build_contact_shadow()
     unreal.log_warning("WORLDDRIVE_TRACK_ASSETS_CREATED " + MAT_DIR)
