@@ -139,7 +139,7 @@ struct WORLDDRIVEROAD_API FRoadSurfaceLaneOverride
 	FString Edge;
 	int32 Lanes = 0;
 	float WidthM = 0.0f;
-	/** 방향별 차로 수 (-1 = 모름) */
+	/** 방향별 차로 수. -1 = 파일에 없거나 null — **그래프의 값을 그대로 둔다** (지우지 않는다) */
 	int32 LanesForward = -1;
 	int32 LanesBackward = -1;
 };
@@ -225,6 +225,11 @@ struct WORLDDRIVEROAD_API FRoadSurfaceData
 	FRoadSurfaceQuality Quality;
 	/** 차로 수·폭의 덮어쓰기 (없으면 빈 목록 — WD-054 전의 파일). 개수 상한 MaxLaneOverrides. */
 	TArray<FRoadSurfaceLaneOverride> LaneOverrides;
+	/**
+	 * 생성기가 차로 이음·차로 유지 검사에 쓴 차로 폭 (m, lane_model.lane_width_m). 없거나 쓸 수 없는 값이면 음수.
+	 * 런타임은 제 설정값([WorldDrive.Guidance] LaneWidthM)으로 차를 놓는다 — 둘이 다르면 게임이 시작 로그에 한 줄 알린다 (거부하지 않는다).
+	 */
+	double LaneModelWidthM = -1.0;
 	static constexpr int32 MaxLaneOverrides = 10000;
 
 	int32 NumVertices() const { return VerticesMm.Num(); }

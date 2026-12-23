@@ -215,6 +215,9 @@ namespace WorldDriveSurfaceIT
 		TArray<FWidthStepSpec> WidthSteps;
 		FLaneKeepCheck LaneKeep;
 		TArray<FLaneKeepRoute> LaneKeepRoutes;
+		/** 생성기의 차로 표 (CONSULT-050): (엣지, 방향)마다 놓는 차로·지키는 차로의 자리 (m)와 그 방향으로 닿는 노드의 차수 */
+		struct FLaneRow { FString Edge; bool bForward = true; double DefaultM = 0.0, KeepM = 0.0; int32 EndDegree = 0; };
+		TArray<FLaneRow> LaneTable;
 		TArray<FEntranceSpec> Entrances;
 		TMap<FString, FGroupSpec> Groups;
 		TMap<FString, FRouteEdge> Edges;
@@ -305,6 +308,26 @@ namespace WorldDriveSurfaceIT
 				W.NarrowM = O->GetNumberField(TEXT("narrow_width_m"));
 				W.StepM = O->GetNumberField(TEXT("step_m"));
 				Out.WidthSteps.Add(MoveTemp(W));
+			}
+			// 차로 표 (CONSULT-050)
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Rows = nullptr;
+				if (!Root->TryGetArrayField(TEXT("lane_table"), Rows))
+				{
+					OutError = TEXT("경로 목록에 차로 표(lane_table)가 없습니다 — export_surface_routes.py 를 다시 돌릴 것");
+					return false;
+				}
+				for (const TSharedPtr<FJsonValue>& V : *Rows)
+				{
+					const TSharedPtr<FJsonObject> O = V->AsObject();
+					FLaneRow Row;
+					Row.Edge = O->GetStringField(TEXT("edge"));
+					Row.bForward = O->GetNumberField(TEXT("forward")) > 0.5;
+					Row.DefaultM = O->GetNumberField(TEXT("default_m"));
+					Row.KeepM = O->GetNumberField(TEXT("keep_m"));
+					Row.EndDegree = static_cast<int32>(O->GetNumberField(TEXT("end_degree")));
+					Out.LaneTable.Add(MoveTemp(Row));
+				}
 			}
 			// 차로 유지 경로 (WD-052)
 			{
@@ -483,11 +506,11 @@ namespace WorldDriveSurfaceIT
 		/** 그 방향의 가장 안쪽(왼쪽) 차로 */
 		Leftmost,
 		/**
-		 * 생성기가 지키는 차로 (WD-054): 차로 이음이 "노드 뒤 30 m 까지 면 위" 를 약속한 차로 — 기본 차로의 자리를 두 가정(OSM 선이 두 방향의 경계 /
-		 * 포장의 한가운데)으로 낸 것 가운데 바깥쪽. Scripts/Data/road_surface.py 의 keep_lane_offset 과 같은 값이다. 충돌면의 약속을 재는 시험이 쓴다
-		 * (폭 계단의 차로 유지, 갈림의 차로 유지). 게임이 차를 놓는 자리(Default)는 이보다 바깥이 아니다.
+		 * 가장 오른쪽 차로를 **차로 태그의 해석 없이** 낸 자리: 폭/2 − (폭/차로 수)/2 (WD-050 의 식 그대로 — 방향별 차로·회전 차로를 보지 않는다).
+		 * 충돌면의 약속을 재는 시험(폭 계단의 차로 유지 · 갈림의 차로 유지)이 쓴다: 게임의 차로 모델이나 생성기의 "지키는 차로" 가 바뀌어도
+		 * 이 값은 따라 바뀌지 않는다 (CONSULT-050 — 검사와 검사 대상을 같은 정의로 함께 바꾸지 않는다). 생성기의 rightmost_lane_offset 과 같다.
 		 */
-		Keep,
+		OuterRightmost,
 	};
 
 	/**
@@ -499,14 +522,9 @@ namespace WorldDriveSurfaceIT
 	inline double LaneOffsetCm(const FRoadGraphEdge& Edge, bool bForward, ELaneChoice Lane, bool& bOutLegal)
 	{
 		bOutLegal = !Edge.bOneway || bForward;
-		if (Lane == ELaneChoice::Keep)
+		if (Lane == ELaneChoice::OuterRightmost)
 		{
-			const double Model = RoadLaneModel::OffsetCm(Edge, bForward, ERoadLanePick::Default);
-			if (Edge.Lanes <= 1 || !(Edge.WidthM > 0.0f)) { return Model; }
-			// 같은 차로를 "OSM 선 = 포장의 한가운데" 로 본 자리 (WD-054 전의 식): 폭/2 − (폭/차로 수)·(오른쪽에서 센 번호 + 0.5)
-			const double WidthCm = Edge.WidthM * 100.0;
-			const double Centered = WidthCm * 0.5 - WidthCm / Edge.Lanes * (RoadLaneModel::Layout(Edge, bForward).ThroughFromRight + 0.5);
-			return FMath::Max(Model, Centered);
+			return Edge.Lanes <= 1 || !(Edge.WidthM > 0.0f) ? 0.0 : Edge.WidthM * 100.0 * 0.5 - Edge.WidthM * 100.0 / Edge.Lanes * 0.5;
 		}
 		return RoadLaneModel::OffsetCm(Edge, bForward,
 			Lane == ELaneChoice::Default ? ERoadLanePick::Default : Lane == ELaneChoice::Rightmost ? ERoadLanePick::Rightmost : ERoadLanePick::Leftmost);

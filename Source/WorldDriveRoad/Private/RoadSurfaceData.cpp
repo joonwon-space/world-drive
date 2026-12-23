@@ -722,6 +722,11 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		{
 			return Fail(ERoadSurfaceLoadError::BadLaneModel, FString::Printf(TEXT("lane_model.overrides 가 너무 많습니다 (%d개, 상한 %d)."), Overrides->Num(), MaxLaneOverrides), OutError, OutMessage);
 		}
+		double GeneratorLaneWidth = 0.0;
+		if ((*LaneModel)->TryGetNumberField(TEXT("lane_width_m"), GeneratorLaneWidth) && FMath::IsFinite(GeneratorLaneWidth) && GeneratorLaneWidth > 0.0)
+		{
+			R.LaneModelWidthM = GeneratorLaneWidth;
+		}
 		TSet<FString> SeenOverride;
 		for (int32 i = 0; Overrides && i < Overrides->Num(); ++i)
 		{
@@ -1080,7 +1085,11 @@ bool FRoadSurfaceBundle::Bind(const FRoadSurfaceData& InSurface, const FRoadGrap
 				FString::Printf(TEXT("lane_model.overrides 의 엣지 \"%s\" 가 그래프에 없습니다."), *Override.Edge.Left(64)), OutError, OutMessage);
 		}
 		const FRoadGraphEdge& Edge = InGraph.Edges[EdgeIndex];
-		if (Override.WidthM < Edge.WidthM - 1.0e-3f || Override.Lanes < Edge.Lanes || (Edge.bOneway && Override.LanesBackward > 0))
+		// 방향별 값이 생략되면 그래프의 값이 남는다 — 그 값과 새 차로 수가 어긋나지 않아야 한다
+		const int32 Forward = Override.LanesForward >= 0 ? Override.LanesForward : Edge.LanesForward;
+		const int32 Backward = Override.LanesBackward >= 0 ? Override.LanesBackward : Edge.LanesBackward;
+		if (Override.WidthM < Edge.WidthM - 1.0e-3f || Override.Lanes < Edge.Lanes || (Edge.bOneway && Override.LanesBackward > 0)
+			|| (Forward >= 0 && Backward >= 0 && Forward + Backward > Override.Lanes))
 		{
 			return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::BadLaneModel,
 				FString::Printf(TEXT("lane_model.overrides 의 엣지 \"%s\": 그래프의 폭·차로 수보다 작거나 일방통행에 반대 방향 차로가 있습니다."), *Override.Edge.Left(64)), OutError, OutMessage);
@@ -1099,8 +1108,9 @@ bool FRoadSurfaceBundle::Bind(const FRoadSurfaceData& InSurface, const FRoadGrap
 		FRoadGraphEdge& Edge = Out.Graph.Edges[OverrideIndex[i]];
 		Edge.Lanes = Override.Lanes;
 		Edge.WidthM = Override.WidthM;
-		Edge.LanesForward = Override.LanesForward;
-		Edge.LanesBackward = Override.LanesBackward;
+		// 생략된 방향별 값은 그래프의 것을 그대로 둔다 (−1 로 지우지 않는다 — CONSULT-050)
+		if (Override.LanesForward >= 0) { Edge.LanesForward = Override.LanesForward; }
+		if (Override.LanesBackward >= 0) { Edge.LanesBackward = Override.LanesBackward; }
 	}
 	Out.RegionEdgeIndex = MoveTemp(RegionEdge);
 	return true;

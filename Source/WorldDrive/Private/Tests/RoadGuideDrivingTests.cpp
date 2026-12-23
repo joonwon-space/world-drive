@@ -598,6 +598,12 @@ bool FWorldDriveGuideLoopRecordTest::RunTest(const FString& Parameters)
 				const bool bFound = Gm->GetRouteRecords().Find(Key, Best);
 				Log(*this, FString::Printf(TEXT("기록 키 \"%s\", 저장된 값 %.17g, 루트의 시간 %.17g"), *Key, Best, Elapsed));
 				TestTrue(TEXT("기록이 배치 표시가 붙은 키에 있다"), bFound);
+				if (Plan->Def.Id == TEXT("downtown.loop.a"))
+				{
+					// 기록 키의 리터럴 (CONSULT-050): 과제의 체크포인트 배치·결승 거리·차량 표시가 바뀌면 지난 기록과 이어지지 않는다 —
+					// 주행면·차로 모델·안내 설정을 고칠 때 모르고 바뀌지 않게 고정한다. 일부러 바꿨으면 이 값과 문서(계획 15.9)를 함께 고친다.
+					TestEqual(TEXT("다운타운 한 바퀴 A 의 기록 키"), Key, FString(TEXT("downtown.loop.a#c8-f7c2028e|1480m|f6c7cf03|r2")));
+				}
 				TestTrue(TEXT("기록 키가 \"<과제 id>#c<체크포인트 수>-\" 로 시작한다"), Key.StartsWith(Plan->Def.Id + FString::Printf(TEXT("#c%d-"), Route.GetCheckpointCount())));
 				TestTrue(FString::Printf(TEXT("저장된 값 %.6f = 루트의 시간 %.6f (0.001초 정밀도)"), Best, Elapsed), FMath::Abs(Best - Elapsed) <= 0.00051);
 				// 도착한 뒤 밖에서 넣는 값 (1초·다른 거리)으로 기록이 바뀌지 않는다: 값은 루트에서 다시 가져온다.

@@ -245,6 +245,7 @@ bool FRoadLaneModelRealEdgesTest::RunTest(const FString& Parameters)
 
 	// 차로 수 물려받기: 주행면 파일의 덮어쓰기가 그래프 엣지에 실린다. 그래프 파일 자체에는 2차로·7 m 로 적혀 있다.
 	const int32 Inherited = Bundle.Graph.FindEdge(TEXT("e168953783_0_0"));
+	TestEqual(TEXT("주행면 파일의 lane_model.lane_width_m (생성기의 차로 폭) 3.5 m 를 읽었다"), Bundle.Surface.LaneModelWidthM, 3.5, 1.0e-9);
 	if (TestTrue(TEXT("주행면 파일에 lane_model.overrides 가 있다"), Bundle.Surface.LaneOverrides.Num() >= 1) && Inherited != INDEX_NONE)
 	{
 		const FRoadGraphEdge& Edge = Bundle.Graph.Edges[Inherited];
@@ -327,6 +328,22 @@ bool FRoadLaneModelRealEdgesTest::RunTest(const FString& Parameters)
 			ExpectBind(TEXT("그래프보다 좁은 폭의 덮어쓰기"), Override, ERoadSurfaceLoadError::BadLaneModel);
 			Override.WidthM = 21.0f;
 			ExpectBind(TEXT("그래프보다 적은 차로 수의 덮어쓰기"), Override, ERoadSurfaceLoadError::BadLaneModel);
+			// 방향별 값을 생략한 덮어쓰기: 그래프의 방향별 차로 수(f2 / b4)가 남는다 (−1 로 지워지지 않는다)
+			{
+				FRoadSurfaceData Changed = Good;
+				FRoadSurfaceLaneOverride Wider;
+				Wider.Edge = TEXT("e384964552_0_0");
+				Wider.Lanes = 6;
+				Wider.WidthM = 21.0f;
+				Changed.LaneOverrides = { Wider };
+				FRoadSurfaceBundle Bound;
+				const int32 EdgeIndex = Graph.FindEdge(Wider.Edge);
+				TestTrue(TEXT("방향별 값이 없는 덮어쓰기: 그래프의 f2 / b4 가 남는다"), FRoadSurfaceBundle::Bind(Changed, Graph, Bound, Code, Message) && EdgeIndex != INDEX_NONE
+					&& Bound.Graph.Edges[EdgeIndex].LanesForward == 2 && Bound.Graph.Edges[EdgeIndex].LanesBackward == 4);
+				// 한쪽만 준 값이 남는 쪽과 합쳐 전체를 넘으면 거부
+				Wider.LanesForward = 3;
+				ExpectBind(TEXT("한쪽만 준 방향별 값 + 그래프에 남는 값이 전체를 넘는 덮어쓰기"), Wider, ERoadSurfaceLoadError::BadLaneModel);
+			}
 			Override.Edge = TEXT("e13463299_0_0"); // 일방통행 2차로 7 m
 			Override.Lanes = 2;
 			Override.WidthM = 7.0f;

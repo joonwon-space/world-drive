@@ -408,6 +408,12 @@ bool AWorldDriveGameMode::StartNetworkRoadSurface(const FRoadSurfaceBundle& Bund
 		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패: %s"), *OutError);
 		return false;
 	}
+	// 생성기가 충돌면의 넓힘(차로 이음)에 쓴 차로 폭과 게임이 차를 놓는 차로 폭이 다르면 알린다 (거부하지 않는다 — 놓는 자리만 달라진다)
+	if (Bundle.Surface.LaneModelWidthM > 0.0 && !FMath::IsNearlyEqual(Bundle.Surface.LaneModelWidthM * 100.0, NetworkRecoveryOptions.LaneWidthCm, 0.01))
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("차로 모델: 게임의 차로 폭 %.2f m 가 주행면을 만든 생성기의 차로 폭 %.2f m 와 다릅니다 (차를 놓는 자리만 달라집니다. 충돌면은 그대로)"),
+			NetworkRecoveryOptions.LaneWidthCm / 100.0, Bundle.Surface.LaneModelWidthM);
+	}
 	SetNetworkRoadSurface(Actor);
 	NetworkStartTransform = Start;
 	bHasNetworkStart = true;
