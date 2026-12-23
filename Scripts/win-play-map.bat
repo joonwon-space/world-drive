@@ -1,0 +1,37 @@
+@echo off
+REM DRAFT - NOT RUN ON WINDOWS YET (WD-049)
+REM Play WORLD DRIVE with the PACKAGED game in a window (a person drives - no -RenderOffscreen).
+REM   Scripts\win-play-map.bat                     real map + the default driving surface (Ocean Ave strip)
+REM   Scripts\win-play-map.bat network             real map + the downtown block network (?RoadSurface=santa_monica_surface,
+REM                                                free driving only - no route, drills or best times on that surface)
+REM   Scripts\win-play-map.bat offline             the test track (no token is read, no map service is used)
+REM   Scripts\win-play-map.bat <mode> <folder>     mode = map, network or offline; use that package folder instead of
+REM                                                the newest Build\Win64-<time> folder that win-package.bat finished
+REM   set WD_PLAY_MAP_YES=1                        do not ask before opening the real map
+REM The work is done by Scripts\Dev\play_map.py with the Python bundled with the engine (unit tests:
+REM Scripts\Dev\test_play_map.py). This file only finds that Python and passes the arguments on.
+REM What it guarantees (CONSULT-043):
+REM  - map/network only start a package whose worlddrive-map-safe.txt (written by win-package.bat) has the required
+REM    safety level - checked BEFORE the token is read. Older packages (before the request storm breaker) are refused.
+REM  - The Cesium ion token is read from THIS checkout's Config\Secrets.ini and put ONLY into the environment of the game
+REM    process (not into this console, not setx, not into the package, never printed). The game's own child processes
+REM    can inherit it, and the Cesium plugin can write it into the game log when the token is rejected (KI-40).
+REM  - So play.log is never shared: only the "share" folder of the run (drive*.csv + summary.txt without secrets).
+REM  - The exit code says what happened: 0 started on the requested world without a fallback, 2 no token, 3 fell back to the test track, 4 did not
+REM    start on the requested world, 5 real map without the network surface, 1 refused/cancelled/no log, other = the
+REM    game's own exit code (it ended abnormally).
+REM The map start watchdog (-WDMapConnectTimeout) is NOT turned on (Config\DefaultGame.ini keeps it off until the root
+REM arrival time was measured on a real network). The plugin request cache is left alone (Cesium default behaviour).
+REM Messages are ASCII on purpose (see win-test.bat).
+setlocal EnableExtensions DisableDelayedExpansion
+set "ERRORLEVEL="
+if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
+for %%I in ("%~dp0..") do set "ROOT=%%~fI"
+set "PYTHON=%UE_ROOT%\Engine\Binaries\ThirdParty\Python3\Win64\python.exe"
+if not exist "%PYTHON%" goto :no_python
+"%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" run --root "%ROOT%" %*
+exit /b %ERRORLEVEL%
+
+:no_python
+echo FAILED: the Python bundled with the engine was not found: "%PYTHON%" (set UE_ROOT)
+exit /b 1

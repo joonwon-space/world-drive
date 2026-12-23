@@ -11,8 +11,8 @@
 ## 2. 캡처
 
 ```bash
-./Scripts/mac-build.sh && ./Scripts/mac-capture.sh   # 오프라인 테스트 트랙, 28장
-# Windows: Scripts\win-capture.bat (같은 28장, 창 없는 GPU 렌더링)
+./Scripts/mac-build.sh && ./Scripts/mac-capture.sh   # 오프라인 테스트 트랙, 29장
+# Windows: Scripts\win-capture.bat (같은 29장, 창 없는 GPU 렌더링)
 ```
 
 결과는 `Saved/Screenshots/WorldDrive/<시각>-<PID>-offline/` 의 PNG 와 `capture.log`. 장면은 결정론적으로 만든다(차량 위치·입력을 시험이 직접 정한다). `capture.log` 의 `[캡처] <장면>: 속도 … 조향 입력 … 접지 바퀴 …` 줄이 그 장면의 차량 상태다 — 그림과 대조한다. 14~24 의 줄에는 스로틀·브레이크·핸드브레이크 입력, 기어 표시 문자(HUD 와 같은 변환, 예: `기어 R(-1)`), 후미등 밝기(0 평소 ~ 1 제동)와 머티리얼 발광 배율, 과제·루트·정지선 상태가 더 있다. 20~22 는 `결과 화면 문구 "…"` 줄도 남긴다 (줄바꿈은 ` / `). 23·24 는 `카메라 …, 앞끝에서 선까지 … m, 위 가운데 줄 "…"` 줄을 남긴다. 각 장면은 촬영 직전에 시점(뷰 타깃)이 그 장면의 카메라인지 확인하고, 아니면 찍지 않고 실패한다.

@@ -6,6 +6,7 @@ WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
 WorldDrive.Capture.TestTrackDrills
 WorldDrive.Capture.TestTrackDriving
+WorldDrive.Capture.TestTrackMapLookPreset
 WorldDrive.Capture.TestTrackRouteScreens
 WorldDrive.Capture.TestTrackSteering
 WorldDrive.Capture.TestTrackVehicleCloseups
@@ -144,6 +145,8 @@ WorldDrive.World.Credentials
 WorldDrive.World.GeoOrigin
 WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog
+WorldDrive.World.MapLookPreset
+WorldDrive.World.MapLookSettings
 WorldDrive.World.MapServiceAccess
 WorldDrive.World.RedactSecrets
 WorldDrive.World.RequestStormBreaker
