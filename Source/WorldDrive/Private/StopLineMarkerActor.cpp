@@ -51,6 +51,9 @@ void AStopLineMarkerActor::EnsureMaterials()
 	};
 	// 노면 도색: 거의 흰색, 그늘에서도 흰 선으로 읽힐 만큼만 스스로 빛난다.
 	PaintMaterial = Make(FLinearColor(0.86f, 0.86f, 0.83f), 0.12f, 0.75f);
+	// 노면 정지선 (WD-043): 밝은 흰색 + 약한 발광 — 낮은 시점·그늘에서도 노면보다 확실히 밝다. 앞뒤의 어두운 띠가 대비를 만든다.
+	LineMaterial = Make(FLinearColor(0.97f, 0.97f, 0.95f), 1.2f, 0.6f);
+	BandMaterial = Make(FLinearColor(0.025f, 0.027f, 0.03f), 0.0f, 0.9f);
 	// 정지 표지의 붉은 면: 멀리서도 색이 읽히게 조금 더 빛난다.
 	RedMaterial = Make(FLinearColor(0.72f, 0.025f, 0.02f), 0.55f, 0.4f);
 	PoleMaterial = Make(FLinearColor(0.32f, 0.33f, 0.35f), 0.0f, 0.45f);
@@ -112,9 +115,20 @@ void AStopLineMarkerActor::ShowAt(const FVector& LinePoint, const FVector& Direc
 
 	// 1) 흰 정지선: 앞 가장자리 = 판정선. 진행 방향으로 굵기만큼 뻗고 노면 위에 얇게 얹는다.
 	const float LineHalfLength = FMath::Max(100.0f, RoadHalfWidthCm - LineEndInsetCm);
-	Line = NextPart(CubeMesh, PaintMaterial, false, FTransform(Along,
+	Line = NextPart(CubeMesh, LineMaterial, false, FTransform(Along,
 		LinePoint + Forward * (LineWidthCm * 0.5f) + Up * (LineThicknessCm * 0.5f),
 		FVector(LineWidthCm / 100.0f, LineHalfLength * 2.0f / 100.0f, LineThicknessCm / 100.0f)));
+	// 1-1) 대비 띠 (WD-043): 흰 선 바로 앞(차가 오는 쪽)과 바로 뒤에 어두운 띠. 흰 선과 겹치지 않고 맞닿아 흰 선의 두 가장자리를 또렷하게 한다.
+	//      흰 선보다 얇아 흰 선 위로 올라오지 않는다. 판정은 흰 선의 앞 가장자리 그대로다.
+	if (ContrastBandCm > 0.0f)
+	{
+		const float BandThickness = FMath::Max(0.5f, LineThicknessCm - 1.0f);
+		for (const float Center : { -ContrastBandCm * 0.5f, LineWidthCm + ContrastBandCm * 0.5f })
+		{
+			NextPart(CubeMesh, BandMaterial, false, FTransform(Along, LinePoint + Forward * Center + Up * (BandThickness * 0.5f),
+				FVector(ContrastBandCm / 100.0f, LineHalfLength * 2.0f / 100.0f, BandThickness / 100.0f)));
+		}
+	}
 
 	// 2) 정지선 문: 선 양옆(방호벽 바로 바깥)의 높은 기둥 둘과 그 위를 잇는 붉은·흰 줄무늬 가로대, 기둥의 붉은 팔각 표지(흰 테두리).
 	//    노면의 선은 낮은 시점에서 멀리서는 거의 안 보이므로(두께가 거리 제곱으로 줄어든다), 선의 진행 위치를 멀리서 알리는 것은

@@ -51,9 +51,15 @@ public:
 	/** 기둥 둘 (왼쪽·오른쪽). */
 	UStaticMeshComponent* GetSignPost(int32 Index) const { return SignPosts.IsValidIndex(Index) ? SignPosts[Index].Get() : nullptr; }
 
-	/** 정지선 굵기(진행 방향, cm)와 판 두께(cm). 선은 판정선에서 진행 방향으로 굵기만큼 뻗는다. */
-	float LineWidthCm = 60.0f;
+	/**
+	 * 정지선 굵기(진행 방향, cm)와 판 두께(cm). 선은 판정선에서 진행 방향으로 굵기만큼 뻗는다 — 굵게 해도 앞 가장자리(판정선)는 그대로다.
+	 * WD-043: 60 → 90. 실제 정지선(30~60 cm)보다 굵다 — 낮은 추적 시점(약 19 m 앞)에서는 진행 방향 굵기가 수 픽셀로 줄어
+	 * 60 cm 로는 확대해야 보였다(WD-040 화면 검수). 화면에서 읽히는 것을 실제 치수보다 우선했다.
+	 */
+	float LineWidthCm = 90.0f;
 	float LineThicknessCm = 3.0f;
+	/** 흰 선 앞뒤의 어두운 대비 띠 폭 (cm, WD-043). 밝은 노면에서도 흰 선의 가장자리가 또렷하게. 흰 선과 겹치지 않고 맞닿는다. */
+	float ContrastBandCm = 45.0f;
 	/** 선 끝을 방호벽 안쪽에서 이만큼 띄운다 (cm). */
 	float LineEndInsetCm = 30.0f;
 	/** 표지 기둥을 도로 가장자리 바깥으로 이만큼 (방호벽 너머, cm). */
@@ -77,6 +83,10 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PaintMaterial;
+	/** 노면 정지선 전용: 표지 흰 면보다 밝고 약하게 빛난다 (WD-043). */
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> LineMaterial;
+	/** 흰 선 앞뒤의 어두운 띠. */
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> BandMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> RedMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PoleMaterial;
 	UPROPERTY(Transient) TObjectPtr<UStaticMeshComponent> Line;

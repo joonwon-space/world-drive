@@ -30,6 +30,7 @@
 #include "TestTrackActor.h"
 #include "DriveDrill.h"
 #include "DriveRoute.h"
+#include "RoadNetwork.h"
 #include "Misc/Guid.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -431,7 +432,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	}
 	const FString Dir = ResolveCaptureDir();
 	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png"),
-		Dir / TEXT("06_notice.png") };
+		Dir / TEXT("06_notice.png"), Dir / TEXT("25_attribution_layout.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -475,6 +476,62 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		}
 		return Deadline->Expired(40.0) ? Fail(TEXT("40초 안에 첫 체크포인트를 넘지 못했습니다.")) : false;
 	}));
+	// 25_attribution_layout (WD-043, KI-48): 연습 코스에는 출처 표시가 없어 위 가운데 판과의 겹침이 캡처에 드러나지 않았다.
+	// 시험용으로 실제 지도와 같은 출처 문자열·맵 표시, 가장 긴 주행 중 루트 줄 + 통과 알림을 HUD 에 넣고 한 장 찍는다(계속 달리면서).
+	// 화면에는 시험용이라는 표시가 없다 — capture.log 의 "[캡처] 25_attribution_layout 시험용 HUD 문자열" 줄이 그 기록이다.
+	// 03 이 찍히기 전에 글자가 바뀌지 않게 몇 프레임 뒤에 넣는다.
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Fail]()
+	{
+		if (*bFailed) { return true; }
+		UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+		if (!Hud || !Hud->IsBuilt())
+		{
+			return Fail(TEXT("25 캡처 전: HUD 가 없습니다."));
+		}
+		FWorldDriveHUDPreview Preview;
+		Preview.DataAttribution = FRoadNetwork::ShortAttribution();
+		Preview.MapFallback = EWorldDriveMapFallback::None;
+		Preview.MapPlaceName = TEXT("산타모니카 Ocean Ave");
+		Preview.RouteLine = TEXT("목적지 Ocean Avenue 북쪽 끝 · 남은 거리 12.4 km · 체크포인트 12/12 · 12:34");
+		Preview.RouteNotice = TEXT("체크포인트 12/12 통과");
+		Hud->SetPreviewOverride(Preview);
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 25_attribution_layout 시험용 HUD 문자열 (실제 지도 아님): 출처=\"%s\" 맵=실제 지도 · %s 루트=\"%s\" 알림=\"%s\""),
+			*Preview.DataAttribution, *Preview.MapPlaceName, *Preview.RouteLine, *Preview.RouteNotice);
+		return true;
+	}));
+	{
+		// 덮어쓴 글자가 그려지고 배치가 그 크기를 따라가도록 몇 프레임 달린 뒤 찍고, 찍힌 뒤 되돌린다.
+		TSharedRef<int32> Frames = MakeShared<int32>(0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Target, Dir, Frames, bFailed, Alive, Fail]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("차량 또는 게임모드가 사라졌습니다.")); }
+			DriveTowards(*C, Target, 60.0f);
+			++*Frames;
+			if (*Frames == 8)
+			{
+				const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+				if (!Hud || !Hud->GetRouteText().StartsWith(TEXT("목적지 Ocean Avenue")) || !Hud->GetMapLabelText().StartsWith(TEXT("맵: 실제 지도")))
+				{
+					return Fail(TEXT("25 캡처: 시험용 문자열이 화면에 들어가지 않았습니다."));
+				}
+				const FWorldDriveHUDLayout& L = Hud->GetAppliedLayout();
+				FScreenshotRequest::RequestScreenshot(Dir / TEXT("25_attribution_layout.png"), true, false);
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 25_attribution_layout: 출처 위 %.0f, 위 가운데 열 위 %.0f 폭 %.0f, 키캡 아래 여백 %.0f (Slate 단위)"),
+					L.AttributionTop, L.TopColumnTop, L.TopColumnWidth, L.HintBottomOffset);
+			}
+			return *Frames >= 12;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
+		{
+			if (UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr)
+			{
+				Hud->SetPreviewOverride(TOptional<FWorldDriveHUDPreview>());
+			}
+			return true;
+		}));
+	}
 	// 결승까지 달린다.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Target, Deadline, bFailed, Alive, Fail]()
 	{
@@ -593,6 +650,10 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		}
 		C->Keys.ReleaseAll();
 		if (Gm.IsValid()) { Gm->ShowScreenNotice(FString()); }
+		if (UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr)
+		{
+			Hud->SetPreviewOverride(TOptional<FWorldDriveHUDPreview>());
+		}
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;
 	}));
