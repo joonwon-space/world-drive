@@ -35,6 +35,7 @@
 | WD-034 | 패키지 게임에서 실제 지도가 열리지 않던 결함 — Cesium 플러그인 콘텐츠를 항상 쿡 (Windows 실제 지도 첫 실행 중 발견) | **REVIEW_REQUIRED** (2026-12-23, `8420761`. 확인된 것: 수정 뒤 패키지에서 `SpawnActor failed` 와 타일셋 로드 반복이 사라짐. **미확인: 패키지에서 지도가 끝까지 열리는 것 — Google 이 HTTP 429 를 돌려줘 확인 못 함**) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 =======
 | WD-029 | 캡처 장면 확대(근접·조향·주행 중 6장) + 화면 검수 절차 `SCREEN_REVIEW.md` (PRODUCT-002 운영 팀) | **DONE** (2026-12-23, `5977598`, 시험·도구·문서뿐 — CTO 승인. 첫 독립 검수: NG 1건(지면 질감 깨짐 — WD-033 에서 교체), Windows 캡처는 통합 때) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
+| WD-030 | 계기판 HUD 재구성 + 맵 표시·대체 사유 (PRODUCT-002 UX) | **DONE** (2026-12-23, `dd0de7f`, GPT Astra 6.3 재심 APPROVE — CONSULT-030. 2560x1440 실제 모니터·실제 지도 모드·휠 연결 화면 미확인) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
 >>>>>>> review/WD-029
 | WD-031 | 도로망 일반화 1단계 — 데이터 (PRODUCT-002, "한 길에서만 왔다갔다") | **DONE** (2026-12-23, `e2c2251`, 데이터·도구·문서뿐 — CTO 가 시험·불변 확인 뒤 승인. 런타임은 아직 이 파일을 읽지 않는다) | P1 | [결과](DEVELOPMENT_RESULTS.md) · [계획](../ROAD_NETWORK_PLAN.md) |
 | WD-003 | 시작 차로·도로 이탈 복구 (S-06, CR-03, CR-06) | BACKLOG — 조사 완료, 차로 보정은 VALIDATION_REQUIRED | P1 | 원인: 차량이 놓이는 쪽의 `cycleway=lane` 이 폭·오프셋 계산에 없음. 중심선 가정에 따라 최대 2 m 차이(CONSULT-002) → PO 주행 뒤 확정. 이탈 자동 복귀는 독립적으로 진행 가능 |

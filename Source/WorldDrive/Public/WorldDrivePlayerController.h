@@ -108,6 +108,10 @@ private:
 	int32 DriveLogPassedCount = 0;
 	int32 DriveLogRecoveryCount = 0;
 	bool bDriveLogArrived = false;
+	/** 정지선 판정 상태(EStopLineState)와 결과 확정 여부, 그때의 과제 ID (WD-035). */
+	uint8 DriveLogStopState = 0;
+	bool bDriveLogStopSettled = false;
+	FString DriveLogDrillId;
 	bool bDriveLogPaused = false;
 	FName DriveLogInputSource = NAME_None;
 	FString DriveLogCamera;

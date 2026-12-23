@@ -3,10 +3,69 @@
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
 #include "VehicleControlInput.h"
+#include "WorldDriveMapStatus.h"
 #include "WorldDriveHUDWidget.generated.h"
 
 class UTextBlock;
 class UProgressBar;
+class UBorder;
+class UHorizontalBox;
+class UWrapBox;
+
+/** HUD 의 색 역할 (WD-030). 화면 전체가 이 다섯 가지만 쓴다. */
+enum class EWorldDriveHUDTone : uint8
+{
+	/** 어두운 반투명 판 */
+	Panel,
+	/** 본문 (따뜻한 흰색) */
+	Text,
+	/** 흐린 회색 (라벨·단위·보조) */
+	Muted,
+	/** 주황 강조 (차량 색과 같은 계열: 진행·선택·키 이름) */
+	Accent,
+	/** 경고 빨강 (브레이크·레드라인·오류) */
+	Warning,
+};
+
+/** HUD 의 글자 크기 단계 (WD-030). 화면 전체가 이 다섯 단계만 쓴다. */
+enum class EWorldDriveHUDTextSize : uint8
+{
+	/** 속도·도착 시간 같은 큰 숫자 */
+	Hero,
+	/** 화면 제목, 기어 글자 */
+	Title,
+	/** 본문 (루트 안내, 메뉴 표) */
+	Body,
+	/** 라벨·키캡·보조 문장 */
+	Label,
+	/** 단위·출처·빌드 같은 주석 */
+	Caption,
+};
+
+/**
+ * HUD 의 색·글자 체계 (WD-030) — 한곳에 모은 상수.
+ * 크기는 1920x1080 기준의 Slate 단위다. 엔진 기본 DPI 규칙(BaseEngine.ini UIScaleRule=ShortestSide,
+ * 720→0.666, 1080→1.0, 그 위는 8640→8.0 까지 직선 = 1440 에서 약 1.33)이 화면 높이에 비례해 키우고 줄이므로
+ * HUD 가 따로 배율을 주지 않는다. 1280x720 에서도 가장 작은 단계(Caption)가 읽히는 크기를 하한으로 잡았다.
+ */
+struct WORLDDRIVEUI_API FWorldDriveHUDStyle
+{
+	static FLinearColor Color(EWorldDriveHUDTone Tone);
+	static int32 FontSize(EWorldDriveHUDTextSize Size);
+	/** 판 모서리 둥글림 (Slate 단위). */
+	static constexpr float PanelRadius = 12.0f;
+	/** 키캡 모서리 둥글림. */
+	static constexpr float KeyRadius = 6.0f;
+	/** 화면 가장자리에서 띄우는 거리. */
+	static constexpr float ScreenMargin = 28.0f;
+};
+
+/** 조작 안내 키캡 한 칸: 키 이름(작은 둥근 상자 안) + 설명. */
+struct FWorldDriveKeyHint
+{
+	FString Key;
+	FString Description;
+};
 
 /** HUD 에 표시할 값. 게임 모듈이 매 프레임 채워 넣는다. */
 USTRUCT(BlueprintType)
@@ -17,10 +76,12 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) float SpeedKmh = 0.0f;
 	UPROPERTY(BlueprintReadOnly) int32 Gear = 0;
 	UPROPERTY(BlueprintReadOnly) float EngineRPM = 0.0f;
+	/** 엔진 최대 rpm (차량 튜닝의 MaxRPM 이 실제 엔진에 들어간 값). 0 이하면 표시용 기본값을 쓴다. 표시에만 쓴다. */
+	UPROPERTY(BlueprintReadOnly) float EngineMaxRPM = 0.0f;
 	UPROPERTY(BlueprintReadOnly) FVehicleControlInput Input;
 	UPROPERTY(BlueprintReadOnly) FName InputSourceName;
 	UPROPERTY(BlueprintReadOnly) FString WheelStatus;
-	/** 휠이 연결돼 있는가. 아니면 화면에 휠 상태를 적지 않는다(키보드 사용자에게는 필요 없는 정보). */
+	/** 휠이 연결돼 있는가. 아니면 조향 막대와 휠 상태를 보이지 않는다(키보드 사용자에게는 필요 없는 정보). */
 	UPROPERTY(BlueprintReadOnly) bool bWheelConnected = false;
 	/** 빌드 표시 (WorldDriveBuildInfo). 일시정지 화면 맨 아래에 작게. */
 	UPROPERTY(BlueprintReadOnly) FString BuildLabel;
@@ -28,19 +89,39 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) bool bVehicleReady = false;
 	/** 휠에서 고른 주행 방향(D/R)이 아직 기어에 반영되지 않음 (정지 대기). */
 	UPROPERTY(BlueprintReadOnly) bool bDirectionChangePending = false;
+	/** 월드 시간 (초). 시작 직후의 조작 안내를 언제 숨길지 정한다 (일시정지 중에는 흐르지 않는다). */
+	UPROPERTY(BlueprintReadOnly) float WorldSeconds = 0.0f;
 	/** 우리가 쓰는 데이터의 출처 표시 (예: OSM ODbL). 비어 있으면 표시 안 함. Google 로고와 겹치지 않게 오른쪽 위에 둔다. */
 	UPROPERTY(BlueprintReadOnly) FString DataAttribution;
-	/** 드라이브 루트 (WD-008): 위 가운데 한 줄, 그 아래 잠깐 뜨는 안내, 도착 화면의 줄들. 비어 있으면 표시 안 함. */
+	/** 맵 표시 (WD-030): 실제 지도면 None, 연습 코스면 그 이유. 비밀 값은 담지 않는다. */
+	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::Requested;
+	/** 실제 지도일 때 보일 장소 이름 (예: 산타모니카 Ocean Ave). */
+	UPROPERTY(BlueprintReadOnly) FString MapPlaceName;
+	/** 드라이브 루트 (WD-008): 위 가운데 한 줄과 그 아래 잠깐 뜨는 안내. 비어 있으면 표시 안 함. */
 	UPROPERTY(BlueprintReadOnly) FString RouteLine;
 	UPROPERTY(BlueprintReadOnly) FString RouteNotice;
-	UPROPERTY(BlueprintReadOnly) TArray<FString> RouteArrivalLines;
+	/** 도착 화면 (WD-030): 도착했을 때만 채운다. 시간은 이미 문자열(00:13.7)로 만든 것. */
+	UPROPERTY(BlueprintReadOnly) bool bRouteArrived = false;
+	/** 결과 제목 (WD-035): 도착 · 정지 · 실패 · 무효. 비어 있으면 "도착". */
+	UPROPERTY(BlueprintReadOnly) FString ArrivalTitle;
+	UPROPERTY(BlueprintReadOnly) FString ArrivalDestination;
+	/** 큰 값의 라벨 (WD-035): "걸린 시간", "정지선 앞", "선 초과". 비어 있으면 "걸린 시간". */
+	UPROPERTY(BlueprintReadOnly) FString ArrivalValueLabel;
+	/** 큰 값: 시간(00:13.7) 또는 정지선 거리(0.8 m). */
+	UPROPERTY(BlueprintReadOnly) FString ArrivalTime;
+	/** 최고 기록과 비교한 한 줄 (게임 모드의 기록 문구 그대로). 비어 있으면 표시 안 함. */
+	UPROPERTY(BlueprintReadOnly) FString ArrivalRecordLine;
+	UPROPERTY(BlueprintReadOnly) FString ArrivalStats;
+	/** 결과 화면에 "Enter 다음 과제" 를 보일지 (과제가 둘 이상인 곳 — 연습 코스). */
+	UPROPERTY(BlueprintReadOnly) bool bArrivalHasNextDrill = false;
 	/** 시스템 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 열린 이유 등. 위 가운데 묶음의 맨 아래. 비어 있으면 표시 안 함. */
 	UPROPERTY(BlueprintReadOnly) FString SystemNotice;
 };
 
 /**
- * 속도·기어·입력 상태 HUD. 위젯 트리를 C++ 에서 만들어 .uasset 없이 동작한다.
- * 디자인을 바꾸고 싶으면 이 클래스를 부모로 하는 Widget Blueprint 를 만들어도 된다.
+ * 계기판 HUD (WD-030 재구성). 위젯 트리를 C++ 에서 만들어 .uasset 없이 동작한다.
+ * 배치: 왼쪽 위 맵 표시, 위 가운데 루트 판, 오른쪽 위 우리 데이터 출처, 오른쪽 아래 계기 묶음,
+ * 아래 가운데 시작 직후의 조작 키캡, 가운데 도착·일시정지 판. 왼쪽 아래는 Google·Cesium 크레딧 자리라 비운다.
  */
 UCLASS()
 class WORLDDRIVEUI_API UWorldDriveHUDWidget : public UUserWidget
@@ -50,7 +131,7 @@ class WORLDDRIVEUI_API UWorldDriveHUDWidget : public UUserWidget
 public:
 	void SetHUDData(const FWorldDriveHUDData& Data);
 
-	/** 왼쪽 위 첫 줄: 입력 장치·(휠이 연결됐을 때만) 휠 상태·카메라·핸드브레이크. 테스트 가능하도록 공개. */
+	/** 일시정지 화면 아래쪽 한 줄: 입력 장치·(휠이 연결됐을 때만) 휠 상태·카메라·핸드브레이크. 테스트 가능하도록 공개. */
 	static FString FormatInfoLine(const FString& InputSourceName, const FString& WheelStatus, bool bWheelConnected, const FString& CameraName, bool bHandbrake);
 
 	/** 게임을 끝내는 키의 표시 (Windows: Alt + F4, Mac: Cmd + Q). 종료 메뉴가 아직 없어 운영체제의 단축키를 안내한다. */
@@ -59,22 +140,69 @@ public:
 	/** 기어 숫자를 표시 문자열로 (R, N, 1..). 테스트 가능하도록 공개. */
 	static FString FormatGear(int32 Gear);
 
-	/** 도착 화면: 첫 줄(제목)과 나머지 줄(본문, 줄바꿈으로 이음). */
-	static void SplitArrivalLines(const TArray<FString>& Lines, FString& OutTitle, FString& OutBody);
+	/** 속도 숫자 (단위 없이, 후진도 양수, 반올림). */
+	static FString FormatSpeed(float SpeedKmh);
+
+	/** 최대 rpm 을 모를 때(0 이하·NaN) 쓰는 표시용 값. 물리 값이 아니다 — 막대 길이에만 쓴다. */
+	static constexpr float FallbackMaxRpm = 7000.0f;
+	/** rpm 막대 비율 0~1. MaxRpm 이 유효하지 않으면 FallbackMaxRpm. */
+	static float RpmRatio(float Rpm, float MaxRpm);
+	/** 이 비율부터 rpm 막대가 주황, 다음 값부터 빨강. */
+	static constexpr float RpmAccentRatio = 0.75f;
+	static constexpr float RpmRedlineRatio = 0.9f;
+	/** rpm 막대 색: 낮으면 본문색, 레드라인에 가까워지면 주황, 레드라인이면 빨강. */
+	static EWorldDriveHUDTone RpmTone(float Ratio);
+
+	/** 맵 표시 두 줄: 첫 줄(맵 이름), 둘째 줄(연습 코스로 대체된 이유 — 직접 지정했거나 실제 지도면 빈 문자열). */
+	static void FormatMapLabel(EWorldDriveMapFallback Fallback, const FString& PlaceName, FString& OutLine, FString& OutDetail);
+
+	/** 도착 화면의 보조 줄: 평균 속도와 도로 복귀 횟수. */
+	static FString FormatArrivalStats(float AverageSpeedKmh, int32 RecoveryCount);
+	/** 도착 화면 맨 아래의 다시 달리기 키와 설명. */
+	static FWorldDriveKeyHint ArrivalRetryHint();
+	/** 결과 화면의 다음 과제 키와 설명 (WD-035). */
+	static FWorldDriveKeyHint ArrivalNextDrillHint();
+
+	/** 시작 직후 화면 아래의 조작 키캡. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
+	static TArray<FWorldDriveKeyHint> GetControlsHintItems(EVehicleDriveDirection Direction);
+	/** 조작 키캡이 보이는 최소 시간(월드 초)과, 처음 움직인 뒤 더 보이는 시간. */
+	static constexpr double ControlsHintMinSeconds = 20.0;
+	static constexpr double ControlsHintAfterMoveSeconds = 5.0;
+	/** 이 속도(km/h)를 넘으면 "움직였다" 로 본다. */
+	static constexpr float ControlsHintMoveKmh = 5.0f;
+	/**
+	 * 조작 키캡의 불투명도 0~1. 처음 ControlsHintMinSeconds 동안, 그리고 처음 움직인 뒤 ControlsHintAfterMoveSeconds 동안 보이고
+	 * (둘 중 늦은 쪽까지) 마지막 1초에 흐려진다. 아직 움직이지 않았으면(FirstMoveSeconds < 0) 계속 보인다.
+	 */
+	static float ControlsHintOpacity(double NowSeconds, double FirstMoveSeconds);
+
+	/**
+	 * 가운데 열(위 루트 판, 아래 조작 키캡)이 쓸 수 있는 폭 (Slate 단위). 양옆에 SideReserve 만큼을 비워
+	 * 왼쪽 위 맵 표시·오른쪽 아래 계기 묶음과 겹치지 않게 한다. 좁은 화면(4:3 등)에서는 줄을 바꾸게 된다. 순수 함수.
+	 */
+	static float CenterColumnWidth(float ViewWidth, float SideReserve, float MinWidth);
+	/** 위 가운데 열의 양옆 여백 (왼쪽 위 맵 표시 폭 + 간격) 과 아래 가운데 열의 양옆 여백 (계기 묶음 폭 + 간격). */
+	static constexpr float TopSideReserve = 460.0f;
+	static constexpr float BottomSideReserve = 392.0f;
 
 	/** 위젯 트리가 만들어졌는지 (화면이 없는 실행에서는 만들어지지 않을 수 있다). */
 	bool IsBuilt() const { return SpeedText != nullptr; }
 	/** 지금 화면에 넣은 루트 문구 (테스트·확인용). */
 	FString GetRouteText() const;
 	FString GetRouteNoticeText() const;
+	/** 도착 화면 문구를 위에서부터 줄바꿈으로 이은 것: 도착, 목적지, "걸린 시간 …", (기록 줄), 보조 줄, 다시 달리기. */
 	FString GetArrivalText() const;
 	FString GetSystemNoticeText() const;
 	bool IsSystemNoticeVisible() const;
 	bool IsArrivalPanelVisible() const;
+	/** 맵 표시 두 줄을 줄바꿈으로 이은 것 (둘째 줄이 없으면 첫 줄만). */
+	FString GetMapLabelText() const;
+	/** 조작 키캡이 지금 보이는지. */
+	bool IsControlsHintVisible() const;
 
 	/**
-	 * 일시정지 화면 (WD-011): 화면 가운데의 어두운 상자에 조작 안내를 보인다. 보이는 동안 도착 화면은 숨긴다.
-	 * 상자는 가운데만 덮는다 — 오른쪽 위 출처 표시와 왼쪽 아래 Google·Cesium 크레딧을 가리거나 어둡게 하지 않는다.
+	 * 일시정지 화면 (WD-011): 화면 가운데의 어두운 판에 조작 안내를 보인다. 보이는 동안 도착 화면과 조작 키캡은 숨긴다.
+	 * 판은 가운데만 덮는다 — 오른쪽 위 출처 표시와 왼쪽 아래 Google·Cesium 크레딧을 가리거나 어둡게 하지 않는다.
 	 * 위젯 트리가 없는 실행(화면 없음)에서도 상태는 기억한다.
 	 */
 	void SetPauseMenuVisible(bool bVisible);
@@ -84,9 +212,6 @@ public:
 	/** 일시정지 화면의 조작 안내 표. 키 열과 설명 열의 줄 수가 같다. */
 	static void FormatPauseHelp(FString& OutKeys, FString& OutDescriptions);
 
-	/** 왼쪽 위 조작 안내 한 줄. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
-	static FString FormatControlsHint(EVehicleDriveDirection Direction);
-
 	/** 주행 방향 선택 표시. Arcade(키보드)는 빈 문자열, 휠은 "선택 D" / "선택 R", 전환 대기 중이면 뒤에 안내를 붙인다. */
 	static FString FormatDirection(EVehicleDriveDirection Direction, bool bPending);
 
@@ -95,26 +220,53 @@ protected:
 
 private:
 	void BuildTree();
+	void RebuildControlsHint(bool bWheelHints);
+	/** 화면 폭에 맞춰 가운데 열의 줄바꿈 폭을 정한다 (지난 프레임의 배치 크기 기준). */
+	void UpdateCenterColumns();
+	float AppliedViewWidth = -1.0f;
 
 	UPROPERTY() TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
-	UPROPERTY() TObjectPtr<UTextBlock> InfoText;
+	UPROPERTY() TObjectPtr<UTextBlock> DirectionText;
+	UPROPERTY() TObjectPtr<UTextBlock> RpmText;
+	UPROPERTY() TObjectPtr<UProgressBar> RpmBar;
+	UPROPERTY() TObjectPtr<UWidget> HandbrakeBadge;
+	UPROPERTY() TObjectPtr<UWidget> WheelRow;
+	UPROPERTY() TObjectPtr<UTextBlock> WheelStatusText;
 	UPROPERTY() TObjectPtr<UTextBlock> WarningText;
+	UPROPERTY() TObjectPtr<UWidget> WarningBox;
 	UPROPERTY() TObjectPtr<UTextBlock> SystemNoticeText;
 	UPROPERTY() TObjectPtr<UWidget> SystemNoticeBox;
 	UPROPERTY() TObjectPtr<UTextBlock> AttributionText;
+	UPROPERTY() TObjectPtr<UTextBlock> MapLineText;
+	UPROPERTY() TObjectPtr<UTextBlock> MapDetailText;
 	UPROPERTY() TObjectPtr<UTextBlock> RouteText;
 	UPROPERTY() TObjectPtr<UTextBlock> RouteNoticeText;
+	UPROPERTY() TObjectPtr<UWidget> RoutePanel;
 	UPROPERTY() TObjectPtr<UWidget> ArrivalPanel;
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalTitleText;
-	UPROPERTY() TObjectPtr<UTextBlock> ArrivalBodyText;
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalDestText;
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalTimeText;
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalRecordText;
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalStatsText;
+	UPROPERTY() TObjectPtr<UWidget> ArrivalNextDrillWidget;
+	/** 큰 값 위의 작은 라벨 (정지선: "정지선 앞" · "선 초과"). 시간 기록에는 보이지 않는다(WD-030 배치 그대로). */
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalValueLabelText;
+	UPROPERTY() TObjectPtr<UWrapBox> ControlsHintRow;
+	/** 지금 키캡을 휠용으로 만들었는가 (-1 = 아직 안 만듦). */
+	int32 ControlsHintBuiltForWheel = -1;
+	/** 처음 움직인 월드 시간 (아직이면 음수). */
+	double FirstMoveSeconds = -1.0;
 	bool bPauseMenuVisible = false;
 	UPROPERTY() TObjectPtr<UWidget> PausePanel;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseTitleText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseKeysText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseDescText;
+	UPROPERTY() TObjectPtr<UTextBlock> PauseInfoText;
 	UPROPERTY() TObjectPtr<UTextBlock> BuildLabelText;
 	FString ShownBuildLabel;
+	/** 결과 화면 큰 값의 라벨 (GetArrivalText 용). */
+	FString ShownArrivalValueLabel;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;

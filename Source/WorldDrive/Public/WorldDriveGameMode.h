@@ -7,6 +7,7 @@
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
 #include "WorldSourceSelection.h"
+#include "WorldDriveMapStatus.h"
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
@@ -33,6 +34,14 @@ public:
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+	/** 실제 지도가 아니라 연습 코스로 열린 이유 (WD-030, HUD 의 맵 표시). 실제 지도면 None. */
+	EWorldDriveMapFallback GetMapFallback() const { return MapFallback; }
+	/**
+	 * 시작 때의 사실들로 대체 이유를 정한다. 순수 함수.
+	 * bForcedOffline: ?WorldSource=Offline. bHasFallbackHttp: 실제 지도 실패로 다시 열린 것(옵션 WorldSourceFallbackHttp 있음).
+	 * Chosen: 자격·플러그인으로 고른 소스(직접 키 거부 전). bCesiumAvailable: 플러그인 사용 가능.
+	 */
+	static EWorldDriveMapFallback ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout, EWorldSource Chosen, bool bCesiumAvailable);
 
 	/**
 	 * 화면 위쪽에 잠깐 보여 줄 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 다시 열린 이유, 차량 설정이 거부된 것 등
@@ -105,15 +114,20 @@ public:
 	bool NextDrill(AWorldDriveVehiclePawn* Vehicle);
 	/** 정지선 판정 (정지선 과제일 때만 IsValid). */
 	const FStopLineJudge& GetStopLineJudge() const { return StopLineJudge; }
-	/** HUD 의 루트 문구 (과제 종류에 맞게). */
-	FDriveRouteHudText DescribeDrill(double WorldSeconds) const;
+	/** HUD 의 과제 문구와 결과 화면 항목 (과제 종류에 맞게, WD-030 HUD 의 도착 화면 구조). */
+	FDrillHudView DescribeDrill(double WorldSeconds) const;
+	/**
+	 * 연습 코스에서 R(제자리 세우기)을 눌렀다 (컨트롤러가 부른다). 정지선 과제의 접근 중 시도는 무효, 한 바퀴 도중이면 출발선에서 다시 시작.
+	 * 직선 달리기는 WD-008 그대로(아무것도 하지 않음).
+	 */
+	void NotifyVehicleReset(AWorldDriveVehiclePawn* Vehicle);
 	/** 정지선 과제: 출발 위치에서 정지선까지 (cm). 직선 끝(곡선 시작)까지 90 m 를 남긴다. */
 	static constexpr double StopLineDistanceCm = 15000.0;
 	/**
-	 * 차량 원점에서 앞끝까지 (cm): 차량 메시 컴포넌트(물리 차체 포함)의 차량 공간 경계에서 읽는다. 읽지 못하면 0 (원점 기준으로 판정하고 경고).
-	 * 정지선 판정은 "앞끝이 선을 넘었는가" 를 본다.
+	 * 차량 원점에서 앞끝까지(cm)와 차체 반폭(cm): 차량 메시 컴포넌트(물리 차체 포함)의 차량 공간 경계에서 읽는다.
+	 * 승용차 크기로 말이 되지 않으면 false — 그동안 정지선은 판정하지 않고 다음 틱에 다시 잰다.
 	 */
-	static double MeasureVehicleFrontCm(const AWorldDriveVehiclePawn* Vehicle);
+	static bool MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehicle, double& OutFrontCm, double& OutHalfWidthCm);
 	/** 마지막으로 잰 앞끝 거리 (정지선 과제에서 재며, 재기 전에는 음수). */
 	double GetVehicleFrontCm() const { return VehicleFrontCm; }
 	/** 지금 주행면의 main 도로로 루트를 만든다. StartTransform 은 다시 시작할 때 차를 놓을 자세. */
@@ -122,9 +136,11 @@ public:
 	/**
 	 * 최고 기록 (WD-026). 도착하면 같은 루트·같은 차량 설정의 지난 최고 기록과 비교한 한 줄이 생긴다(다시 시작하면 지워진다).
 	 * 경로를 주면 그 파일에서 읽고, 새 기록이 나올 때마다 거기에 쓴다. 빈 문자열이면 메모리에만 둔다.
-	 * 사람이 띄운 실행은 Saved/Records/route-best.tsv 를 쓴다. 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
+	 * 사람이 띄운 실행은 Saved/Records/drill-best-v2.tsv 를 쓴다(LegacyPath: 새 파일이 없을 때 한 번 옮겨 올 WD-026 의 route-best.tsv — 그 파일은 쓰지 않는다). 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
 	 */
-	void SetRouteRecordsPath(const FString& Path);
+	void SetRouteRecordsPath(const FString& Path, const FString& LegacyPath = FString());
+	/** 시험용: 기록 저장 경로와 메모리의 기록을 그대로 되돌린다 (파일을 읽지 않는다). 시험이 개인 기록을 건드리지 않게 (CR-032-05). */
+	void SetRouteRecordsStateForTest(const FString& Path, const FDriveRouteRecordBook& Book);
 	const FString& GetRouteRecordsPath() const { return RouteRecordsPath; }
 	const FString& GetRouteRecordLine() const { return RouteRecordLine; }
 	const FDriveRouteRecordBook& GetRouteRecords() const { return RouteRecords; }
@@ -173,11 +189,14 @@ private:
 	const TArray<FDriveDrill>* GetCurrentDrillList() const;
 	/** 새 기록이 있으면 저장을 시도하고, 파일에 남지 않으면 RouteRecordLine 에 알림을 붙인다. */
 	void PersistRouteRecords();
+	/** 게임이 차를 옮겼다 (복귀·낙하·순간이동): 루트에 알리고, 정지선 과제의 접근 중 시도는 무효로 한다. */
+	void HandleVehicleMovedByGame(const TCHAR* Why);
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
 	/** 이 월드가 실제 지도 실패로 다시 열린 것이면 그 이유 (InitGame 에서 채운다). */
 	FString StartupFallbackReason;
+	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::Requested;
 	FString ScreenNotice;
 	double ScreenNoticeStartWorldTime = 0.0;
 	double ScreenNoticeDuration = ScreenNoticeSeconds;
@@ -202,6 +221,10 @@ private:
 	FDriveDrill CurrentDrill;
 	FStopLineJudge StopLineJudge;
 	double VehicleFrontCm = -1.0;
+	double VehicleHalfWidthCm = 0.0;
+	bool bFrontMeasureWarned = false;
+	bool bFrontMeasureLogged = false;
+	int32 SeenAttemptResets = 0;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;

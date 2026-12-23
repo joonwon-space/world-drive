@@ -7,7 +7,7 @@
 namespace
 {
 	/** 지금 쓰는 판 (WD-035): 키가 과제 ID 기반. */
-	const TCHAR* HeaderLine = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context)");
+	const TCHAR* HeaderLine = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)");
 	/** WD-026 의 판: 키가 루트 표시 이름 기반. 읽기만 한다. */
 	const TCHAR* LegacyHeaderLine = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)");
 
@@ -43,6 +43,8 @@ FString FDriveRouteRecordBook::MakeKey(const FString& DrillId, double DistanceCm
 FDriveRouteRecordResult FDriveRouteRecordBook::Submit(const FString& Key, double Value, const FString& Context, EDriveRecordUnit Unit)
 {
 	FDriveRouteRecordResult Result;
+	// 비교는 저장 정밀도(0.001)로 한다 — 저장 뒤 다시 읽은 값과 판정이 어긋나지 않게 (CR-032-03).
+	Value = FMath::IsFinite(Value) ? FMath::RoundToDouble(Value * 1000.0) / 1000.0 : Value;
 	if (!IsValidValue(Value, Unit) || Key.IsEmpty())
 	{
 		return Result;
@@ -61,6 +63,7 @@ FDriveRouteRecordResult FDriveRouteRecordBook::Submit(const FString& Key, double
 	{
 		FEntry& Entry = Records.FindOrAdd(Key);
 		Entry.Value = Value;
+		Entry.Unit = Unit;
 		Entry.Context = OneLine(Context);
 	}
 	return Result;
@@ -112,12 +115,17 @@ int32 FDriveRouteRecordBook::MigrateLegacyKeys(const TMap<FString, FString>& Leg
 			continue;
 		}
 		const FEntry Old = Records[Key];
+		if (Old.Unit != EDriveRecordUnit::Seconds || Old.Value <= 0.0)
+		{
+			continue; // r1 은 시간 기록뿐이다
+		}
 		const FString NewKey = FString::Printf(TEXT("%s|%s|%s|r%d"), *OneLine(*Id), *Parts[1], *Parts[2], RulesVersion);
 		const FEntry* Existing = Records.Find(NewKey);
 		if (!Existing || Old.Value < Existing->Value)
 		{
 			FEntry& Entry = Records.FindOrAdd(NewKey);
 			Entry.Value = Old.Value;
+			Entry.Unit = EDriveRecordUnit::Seconds;
 			Entry.Context = OneLine(Old.Context + TEXT(" (r1 기록에서 옮김)"));
 			++Moved;
 		}
@@ -131,6 +139,9 @@ int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
 	int32 Skipped = 0;
 	TArray<FString> Lines;
 	Text.ParseIntoArrayLines(Lines, true);
+	// v1(WD-026) 은 시간 기록뿐이다. v2 는 줄마다 넷째 열에 단위(s/m)를 적는다 — 없으면 시간.
+	// 시간 기록에 0 을 받으면 영원히 깰 수 없는 최고 기록이 되므로 단위대로 검사한다 (CR-032-03).
+	const bool bLegacy = Lines.Num() > 0 && Lines[0] == LegacyHeaderLine;
 	for (const FString& Line : Lines)
 	{
 		if (Line.StartsWith(TEXT("#")))
@@ -139,9 +150,9 @@ int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
 		}
 		TArray<FString> Cols;
 		Line.ParseIntoArray(Cols, TEXT("\t"), false);
-		// 파일에는 단위가 없다: 거리 기록(0 포함)도 읽히도록 0 이상이면 받는다.
+		const EDriveRecordUnit Unit = !bLegacy && Cols.Num() >= 4 && Cols[3].TrimStartAndEnd() == TEXT("m") ? EDriveRecordUnit::Meters : EDriveRecordUnit::Seconds;
 		const double Value = Cols.Num() >= 2 && Cols[1].IsNumeric() ? FCString::Atod(*Cols[1]) : -1.0;
-		if (Cols.Num() < 2 || Cols[0].TrimStartAndEnd().IsEmpty() || !IsValidValue(Value, EDriveRecordUnit::Meters))
+		if (Cols.Num() < 2 || Cols[0].TrimStartAndEnd().IsEmpty() || !IsValidValue(Value, Unit))
 		{
 			++Skipped;
 			continue;
@@ -152,6 +163,7 @@ int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
 		{
 			FEntry& Entry = Records.FindOrAdd(Cols[0]);
 			Entry.Value = Value;
+			Entry.Unit = Unit;
 			Entry.Context = Cols.Num() >= 3 ? Cols[2] : FString();
 		}
 	}
@@ -167,7 +179,7 @@ FString FDriveRouteRecordBook::SaveToString() const
 	for (const FString& Key : Keys)
 	{
 		const FEntry& Entry = Records[Key];
-		Out += FString::Printf(TEXT("%s\t%.3f\t%s\n"), *Key, Entry.Value, *Entry.Context);
+		Out += FString::Printf(TEXT("%s\t%.3f\t%s\t%s\n"), *Key, Entry.Value, *Entry.Context, Entry.Unit == EDriveRecordUnit::Meters ? TEXT("m") : TEXT("s"));
 	}
 	return Out;
 }
@@ -234,7 +246,36 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 {
 	const FString Temp = Path + TEXT(".tmp");
 	const FString Backup = Path + TEXT(".bak");
-	if (!Ops.Write(SaveToString(), Temp))
+	// 같은 파일을 쓰는 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 파일을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다
+	// (CR-032-03 최소 방어. 잠금은 없다 — 두 실행이 거의 같은 순간에 쓰면 한쪽이 질 수 있다). 모르는 형식이면 덮어쓰지 않는다.
+	FString Text = SaveToString();
+	if (Ops.Exists(Path))
+	{
+		FString DiskText;
+		TArray<FString> DiskLines;
+		if (!FFileHelper::LoadFileToString(DiskText, *Path))
+		{
+			return false;
+		}
+		DiskText.ParseIntoArrayLines(DiskLines, true);
+		if (DiskLines.Num() > 0 && DiskLines[0] != HeaderLine && DiskLines[0] != LegacyHeaderLine)
+		{
+			return false;
+		}
+		FDriveRouteRecordBook Merged = *this;
+		FDriveRouteRecordBook Disk;
+		Disk.LoadFromString(DiskText);
+		for (const TPair<FString, FEntry>& Pair : Disk.Records)
+		{
+			const FEntry* Mine = Merged.Records.Find(Pair.Key);
+			if (!Mine || Pair.Value.Value < Mine->Value)
+			{
+				Merged.Records.Add(Pair.Key, Pair.Value);
+			}
+		}
+		Text = Merged.SaveToString();
+	}
+	if (!Ops.Write(Text, Temp))
 	{
 		Ops.Delete(Temp);
 		return false;

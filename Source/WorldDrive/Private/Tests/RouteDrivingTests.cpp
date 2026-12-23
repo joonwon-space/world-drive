@@ -275,7 +275,7 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
 			TestTrue(TEXT("화면: 도착 화면이 보임"), Hud->IsArrivalPanelVisible());
-			TestTrue(TEXT("화면: 도착 화면에 목적지·다시 시작 안내"), Hud->GetArrivalText().StartsWith(TEXT("도착\n테스트 트랙 직선 끝\n걸린 시간 ")) && Hud->GetArrivalText().EndsWith(TEXT("도로 복귀 0회\n다시 시작: Backspace · 다음 과제: Enter")));
+			TestTrue(TEXT("화면: 도착 화면에 목적지·다시 시작·다음 과제 안내"), Hud->GetArrivalText().StartsWith(TEXT("도착\n테스트 트랙 직선 끝\n걸린 시간 ")) && Hud->GetArrivalText().EndsWith(TEXT("도로 복귀 0회\nBackspace 다시 달리기\nEnter 다음 과제")));
 			TestTrue(TEXT("화면: 위 줄은 비움"), Hud->GetRouteText().IsEmpty());
 			TestTrue(TEXT("화면: 도착 화면에 첫 기록 줄"), Hud->GetArrivalText().Contains(TEXT("\n첫 기록 ")));
 		}

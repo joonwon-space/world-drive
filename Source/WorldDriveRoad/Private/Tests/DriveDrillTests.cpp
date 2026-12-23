@@ -186,21 +186,83 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 	R.Update(Sample(FVector(TrackStartX - 450.0, -TrackR, 0), 15.0f), 101.2);
 	TestTrue(TEXT("(3) 출발해도 도착 아님, 통과 0"), R.GetState() == EDriveRouteState::Driving && R.GetPassedCount() == 0);
 
-	// (4) 바퀴 중간의 복귀·순간이동: 체크포인트 3개를 지난 뒤 출발점으로 옮겨져도, 결승 바로 앞으로 순간이동해도 도착하지 않는다.
-	for (double Dist = -400.0; Dist <= R.GetCheckpointS(2) + 1000.0; Dist += 100.0)
+	// 정방향으로 1 m 간격 72 km/h 로 From → To (cm, 한 바퀴 위의 거리) 를 달린다. To < From 이면 반대 방향(후진하듯 거꾸로).
+	auto Drive = [](FDriveRoute& Route, double From, double To, double& Clock)
 	{
-		R.Update(Sample(LapPos(Dist), 60.0f, (LapPos(Dist + 50.0) - LapPos(Dist)).GetSafeNormal2D()), Now += 0.05);
-	}
+		const double Step = To >= From ? 100.0 : -100.0;
+		for (double Dist = From; Step > 0.0 ? Dist <= To : Dist >= To; Dist += Step)
+		{
+			const FVector Pos = LapPos(Dist);
+			const FVector Fwd = (LapPos(Dist + Step * 0.5) - Pos).GetSafeNormal2D();
+			Route.Update(Sample(Pos, 72.0f, Fwd), Clock += 0.05);
+		}
+	};
+
+	// (4) 바퀴 중간의 복귀 (CR-032-01): 그 바퀴는 무효 — 처음부터 다시 센다.
+	R.Restart();
+	Drive(R, -400.0, R.GetCheckpointS(2) + 1000.0, Now);
 	TestEqual(TEXT("(4) 준비: 통과 3"), R.GetPassedCount(), 3);
+	const int32 Resets0 = R.GetAttemptResetCount();
 	R.NotifyRecovered();
 	R.Update(Sample(FVector(TrackStartX, -TrackR, 0), 0.0f), Now += 0.05);
-	TestTrue(TEXT("(4) 출발점으로 복귀해도 도착 아님"), R.GetState() == EDriveRouteState::Driving && R.GetPassedCount() == 3);
-	TestTrue(*FString::Printf(TEXT("(4) 복귀 뒤 진행거리는 지금 구간 안 (%.1f m)"), R.GetProgressS() / 100.0), R.GetProgressS() >= R.GetCheckpointS(1) - R.Config.ProjectionWindowCm - 1.0 && R.GetProgressS() <= R.GetCheckpointS(3) + R.Config.ProjectionWindowCm + 1.0);
-	R.Update(Sample(LapPos(LapCm - 3500.0), 60.0f), Now += 0.05); // 출발점에서 35 m: 순간이동 판정(30 m)을 넘는다
-	TestTrue(TEXT("(4) 결승 35 m 앞으로 순간이동해도 도착 아님"), R.GetState() == EDriveRouteState::Driving && R.GetPassedCount() == 3);
-	R.Update(Sample(LapPos(LapCm - 100.0), 60.0f), Now += 0.05);
-	TestTrue(TEXT("(4) 이어서 결승 1 m 앞까지 와도 도착 아님 (진행거리는 지금 구간에 남음)"), R.GetState() == EDriveRouteState::Driving && R.GetPassedCount() == 3);
-	TestEqual(TEXT("(4) 복귀 1회"), R.GetRecoveryCount(), 1);
+	TestTrue(TEXT("(4) 복귀하면 바퀴는 처음부터: 대기, 통과 0"), R.GetState() == EDriveRouteState::Waiting && R.GetPassedCount() == 0);
+	TestEqual(TEXT("(4) 바퀴를 다시 센 횟수 +1"), R.GetAttemptResetCount(), Resets0 + 1);
+
+	// (5) 6/8·7/8 에서 출발점으로 복귀해 그대로 서 있거나 출발선을 넘어가도 완주가 아니다 (리뷰의 반례).
+	for (const int32 PassedBefore : { 6, 7 })
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, L.GetCheckpointS(PassedBefore - 1) + 1000.0, Clock);
+		TestEqual(*FString::Printf(TEXT("(5) 준비: 통과 %d"), PassedBefore), L.GetPassedCount(), PassedBefore);
+		L.NotifyRecovered();
+		for (int32 k = 0; k < 60; ++k)
+		{
+			L.Update(Sample(FVector(TrackStartX - 50.0, -TrackR, 0), 0.0f), Clock += 0.05);
+		}
+		TestTrue(*FString::Printf(TEXT("(5) %d/8 에서 출발점 복귀 뒤 3초 서 있어도 완주 아님"), PassedBefore), L.GetState() != EDriveRouteState::Arrived && L.GetPassedCount() == 0);
+		Drive(L, -50.0, 3000.0, Clock);
+		TestTrue(*FString::Printf(TEXT("(5) %d/8 복귀 뒤 출발선을 넘어 30 m 가도 완주 아님 (새 바퀴, 통과 0)"), PassedBefore), L.GetState() == EDriveRouteState::Driving && L.GetPassedCount() == 0);
+	}
+
+	// (6) 7/8 에서 결승 1 m 앞으로 순간이동(복귀 알림 없이): 그 바퀴는 무효.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, L.GetCheckpointS(6) + 1000.0, Clock);
+		TestEqual(TEXT("(6) 준비: 통과 7"), L.GetPassedCount(), 7);
+		const int32 ResetsBefore = L.GetAttemptResetCount();
+		L.Update(Sample(LapPos(LapCm - 100.0), 72.0f), Clock += 0.05);
+		// (72 km/h 표본이라 같은 틱에 새 바퀴의 시계가 바로 시작된다 — 상태는 주행, 통과는 0)
+		TestTrue(TEXT("(6) 순간이동하면 바퀴는 처음부터"), L.GetPassedCount() == 0 && L.WasLastUpdateJump() && L.GetAttemptResetCount() == ResetsBefore + 1);
+		Drive(L, LapCm - 100.0, LapCm + 2000.0, Clock);
+		TestTrue(TEXT("(6) 그대로 결승선을 넘어도 완주 아님"), L.GetState() != EDriveRouteState::Arrived && L.GetPassedCount() == 0);
+	}
+
+	// (7) 지름길: 동쪽 반원을 돌지 않고 타원 안쪽을 가로질러 위쪽 직선으로 — 반원 위 체크포인트를 건너뛰었으므로 그 뒤가 이어지지 않는다.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, TrackL - TrackStartX, Clock); // 동쪽 반원 시작점 (150 m, -60 m) 까지
+		const int32 PassedAtCurve = L.GetPassedCount();
+		for (double Y = -TrackR; Y <= TrackR; Y += 100.0)
+		{
+			L.Update(Sample(FVector(TrackL, Y, 0), 72.0f, FVector(0, 1, 0)), Clock += 0.05);
+		}
+		Drive(L, TrackL - TrackStartX + UE_DOUBLE_PI * TrackR, LapCm + 2000.0, Clock); // 위쪽 직선 → 서쪽 반원 → 출발선 너머
+		TestEqual(*FString::Printf(TEXT("(7) 지름길 뒤로는 통과가 이어지지 않음 (반원 앞 통과 %d)"), PassedAtCurve), L.GetPassedCount(), PassedAtCurve);
+		TestTrue(TEXT("(7) 지름길로는 완주 아님"), L.GetState() != EDriveRouteState::Arrived);
+	}
+
+	// (8) 역주행: 첫 체크포인트를 지난 뒤 돌아서 거꾸로 한 바퀴를 돌아 출발선을 다시 지나도 통과·완주가 늘지 않는다.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, L.GetCheckpointS(0) + 500.0, Clock);
+		TestEqual(TEXT("(8) 준비: 통과 1"), L.GetPassedCount(), 1);
+		Drive(L, L.GetCheckpointS(0) + 500.0, L.GetCheckpointS(0) + 500.0 - LapCm - 2000.0, Clock);
+		TestTrue(TEXT("(8) 거꾸로 돌면 통과 1 그대로, 완주 아님"), L.GetPassedCount() == 1 && L.GetState() != EDriveRouteState::Arrived);
+	}
 	return true;
 }
 
@@ -267,6 +329,36 @@ bool FDriveDrillStopLineTest::RunTest(const FString&)
 	TestTrue(TEXT("멈춘 지 1초: 실패 확정"), J.GetState() == EStopLineState::Overran && J.IsSettled());
 	J.Update(14000.0, 0.0f, 60.0);
 	TestTrue(TEXT("뒤로 물러나도 실패는 취소되지 않음"), J.GetState() == EStopLineState::Overran && FMath::IsNearlyEqual(J.GetResultCm(), 250.0));
+	TestFalse(TEXT("결과가 난 뒤에는 무효로 바꾸지 않음"), J.Void());
+	// 무효 (CR-032-02): 접근 중에 차가 옮겨지면(리셋·복귀·순간이동) 그 시도는 무효 — 그 뒤 서 있어도 정지가 아니다.
+	J.Restart();
+	TestFalse(TEXT("출발 전에는 무효로 하지 않음"), J.Void());
+	J.Update(10000.0, 40.0f, 70.0);
+	TestTrue(TEXT("접근 중 무효"), J.Void() && J.GetState() == EStopLineState::Voided && J.HasResult() && J.IsSettled());
+	J.Update(14900.0, 0.0f, 71.0);
+	J.Update(14900.0, 0.0f, 73.0);
+	TestTrue(TEXT("무효 뒤에는 정지 판정 없음"), J.GetState() == EStopLineState::Voided);
+	J.Restart();
+	TestTrue(TEXT("다시 시작하면 대기"), J.GetState() == EStopLineState::Waiting);
+	// 코스 밖(도로 폭 밖·넘어진 자세)에서 선 것은 정지가 아니다
+	J.Update(10000.0, 40.0f, 80.0);
+	J.Update(14800.0, 0.0f, 81.0, false);
+	J.Update(14800.0, 0.0f, 82.5, false);
+	TestTrue(TEXT("코스 밖에서 1.5초 서 있어도 정지 아님"), J.GetState() == EStopLineState::Approaching);
+	J.Update(14800.0, 0.0f, 83.0, true);
+	J.Update(14800.0, 0.0f, 84.0, true);
+	TestTrue(TEXT("코스 위로 돌아와 1초 서 있으면 정지"), J.GetState() == EStopLineState::Stopped && FMath::IsNearlyEqual(J.GetResultCm(), 200.0));
+	// 출발 속도(3 km/h)를 넘지 않고 천천히 굴러 선을 넘어도 실패
+	J.Restart();
+	J.Update(14990.0, 1.0f, 90.0);
+	TestTrue(TEXT("천천히 선 1 cm 앞"), J.GetState() == EStopLineState::Waiting);
+	J.Update(15001.0, 1.0f, 91.0);
+	TestTrue(TEXT("천천히 1 cm 넘어도 실패"), J.GetState() == EStopLineState::Overran && FMath::IsNearlyEqual(J.GetResultCm(), 1.0));
+	// 작은 거리 표기
+	TestEqual(TEXT("4 cm"), DriveDrillText::FormatStopDistance(4.0), FString(TEXT("4 cm")));
+	TestEqual(TEXT("0 cm"), DriveDrillText::FormatStopDistance(0.0), FString(TEXT("0 cm")));
+	TestEqual(TEXT("0.8 m"), DriveDrillText::FormatStopDistance(80.0), FString(TEXT("0.8 m")));
+	TestEqual(TEXT("음수는 0 cm"), DriveDrillText::FormatStopDistance(-5.0), FString(TEXT("0 cm")));
 	return true;
 }
 
@@ -277,10 +369,9 @@ bool FDriveDrillTextTest::RunTest(const FString&)
 	const FDriveDrill& Lap = DriveDrillCatalog::TestTrack()[1];
 	const FDriveDrill& Stop = DriveDrillCatalog::TestTrack()[2];
 	TestEqual(TEXT("과제 전환 안내"), DriveDrillText::SwitchNotice(Lap, 1, 3), FString::Printf(TEXT("과제 2/3 · 한 바퀴 달리기\n%s"), *Lap.RuleLine));
-	TestEqual(TEXT("끝 줄: 다음 과제가 있으면 Enter"), DriveDrillText::ArrivalFooter(true), FString(TEXT("다시 시작: Backspace · 다음 과제: Enter")));
-	TestEqual(TEXT("끝 줄: 과제가 하나면 Backspace 만"), DriveDrillText::ArrivalFooter(false), FString(TEXT("다시 시작: Backspace")));
+	TestTrue(TEXT("정지선 규칙에 S 를 떼고 Space 안내 (키보드 후진)"), Stop.RuleLine.Contains(TEXT("Space")));
 
-	// 시간 기록: 루트 문구 그대로, 도착 화면 마지막 줄만 과제 안내
+	// 시간 기록: 위 줄은 루트 문구 그대로, 결과는 도착 화면 항목으로
 	FDriveRoute R;
 	FDriveRoutePath Straight;
 	Straight.Points = { FVector(0, 0, 0), FVector(24000, 0, 0) };
@@ -288,50 +379,49 @@ bool FDriveDrillTextTest::RunTest(const FString&)
 	R.Build(Straight, TEXT("테스트 트랙 직선 끝"));
 	FStopLineJudge NoJudge;
 	R.Update(Sample(FVector::ZeroVector, 0.0f), 0.0);
-	TestEqual(TEXT("시간 기록 대기 문구는 루트 문구와 같음"), DriveDrillText::Describe(Sprint, R, NoJudge, 0.0, FString(), true).Line, DriveRouteText::Describe(R, 0.0).Line);
+	FDrillHudView V = DriveDrillText::MakeView(Sprint, R, NoJudge, 0.0, FString(), true);
+	TestEqual(TEXT("시간 기록 대기 문구는 루트 문구와 같음"), V.Line, DriveRouteText::Describe(R, 0.0).Line);
+	TestFalse(TEXT("대기: 결과 없음"), V.bResult);
 	R.Update(Sample(FVector(100, 0, 0), 30.0f), 1.0);
 	R.Update(Sample(FVector(20000, 0, 0), 30.0f), 13.0);
-	FDriveRouteHudText T = DriveDrillText::Describe(Sprint, R, NoJudge, 20.0, TEXT("첫 기록 12.0초"), true);
-	TestTrue(TEXT("도착 화면"), T.ArrivalLines.Num() == 6 && T.ArrivalLines[3] == TEXT("첫 기록 12.0초"));
-	TestEqual(TEXT("도착 화면 마지막 줄 (다음 과제 있음)"), T.ArrivalLines.Last(), FString(TEXT("다시 시작: Backspace · 다음 과제: Enter")));
-	TestEqual(TEXT("도착 화면 마지막 줄 (과제 하나)"), DriveDrillText::Describe(Sprint, R, NoJudge, 20.0, FString(), false).ArrivalLines.Last(), FString(TEXT("다시 시작: Backspace")));
+	V = DriveDrillText::MakeView(Sprint, R, NoJudge, 20.0, TEXT("첫 기록 12.0초"), true);
+	TestTrue(TEXT("도착 결과"), V.bResult && V.ResultTitle == TEXT("도착") && V.ResultSubtitle == TEXT("테스트 트랙 직선 끝") && V.Line.IsEmpty());
+	TestTrue(TEXT("도착 큰 값 = 걸린 시간 00:12.0"), V.ResultValueLabel == TEXT("걸린 시간") && V.ResultValue == TEXT("00:12.0"));
+	TestTrue(TEXT("도착 기록 줄·보조 줄·다음 과제"), V.RecordLine == TEXT("첫 기록 12.0초") && V.ResultStats.StartsWith(TEXT("평균 속도 ")) && V.bHasNextDrill);
+	TestFalse(TEXT("과제가 하나면 다음 과제 없음"), DriveDrillText::MakeView(Sprint, R, NoJudge, 20.0, FString(), false).bHasNextDrill);
 
 	// 정지선
 	FDriveRoute SR;
 	SR.Build(Straight, TEXT("정지선"));
 	FStopLineJudge J;
 	J.Setup(15000.0);
-	TestEqual(TEXT("정지선 대기"), DriveDrillText::Describe(Stop, SR, J, 0.0, FString(), true).Line, FString(TEXT("과제: 정지선 정지 · 정지선까지 150 m — 출발해서 선 앞에 멈추세요")));
+	TestEqual(TEXT("정지선 대기"), DriveDrillText::MakeView(Stop, SR, J, 0.0, FString(), true).Line, FString(TEXT("과제: 정지선 정지 · 정지선까지 150 m — 출발해서 선 앞에 멈추세요")));
 	J.Update(15000.0 - 6240.0, 40.0f, 1.0);
-	T = DriveDrillText::Describe(Stop, SR, J, 1.0, FString(), true);
-	TestEqual(TEXT("멀리서는 10 m 단위"), T.Line, FString(TEXT("정지선 정지 · 정지선까지 60 m")));
-	TestTrue(TEXT("멀리서는 안내 없음"), T.Notice.IsEmpty());
+	V = DriveDrillText::MakeView(Stop, SR, J, 1.0, FString(), true);
+	TestEqual(TEXT("멀리서는 10 m 단위"), V.Line, FString(TEXT("정지선 정지 · 정지선까지 60 m")));
+	TestTrue(TEXT("멀리서는 안내 없음"), V.Notice.IsEmpty());
 	J.Update(15000.0 - 1234.0, 20.0f, 2.0);
-	T = DriveDrillText::Describe(Stop, SR, J, 2.0, FString(), true);
-	TestEqual(TEXT("가까이서는 0.1 m 단위"), T.Line, FString(TEXT("정지선 정지 · 정지선까지 12.3 m")));
-	TestEqual(TEXT("가까이서는 멈추라는 안내"), T.Notice, FString(TEXT("정지선 앞에서 멈추세요")));
+	V = DriveDrillText::MakeView(Stop, SR, J, 2.0, FString(), true);
+	TestEqual(TEXT("가까이서는 0.1 m 단위"), V.Line, FString(TEXT("정지선 정지 · 정지선까지 12.3 m")));
+	TestEqual(TEXT("가까이서는 멈추라는 안내"), V.Notice, FString(TEXT("정지선 앞에서 멈추세요")));
 	J.Update(15000.0 - 80.0, 0.0f, 3.0);
 	J.Update(15000.0 - 80.0, 0.0f, 4.0);
-	T = DriveDrillText::Describe(Stop, SR, J, 4.0, TEXT("첫 기록 0.8 m"), true);
-	TestTrue(TEXT("정지: 위 줄 없음"), T.Line.IsEmpty() && T.Notice.IsEmpty());
-	if (TestEqual(TEXT("정지 화면 5줄"), T.ArrivalLines.Num(), 5))
-	{
-		TestEqual(TEXT("정지 1"), T.ArrivalLines[0], FString(TEXT("정지")));
-		TestEqual(TEXT("정지 2"), T.ArrivalLines[1], FString(TEXT("정지선 정지")));
-		TestEqual(TEXT("정지 3"), T.ArrivalLines[2], FString(TEXT("정지선 앞 0.8 m")));
-		TestEqual(TEXT("정지 4"), T.ArrivalLines[3], FString(TEXT("첫 기록 0.8 m")));
-		TestEqual(TEXT("정지 5"), T.ArrivalLines[4], FString(TEXT("다시 시작: Backspace · 다음 과제: Enter")));
-	}
+	V = DriveDrillText::MakeView(Stop, SR, J, 4.0, TEXT("첫 기록 0.8 m"), true);
+	TestTrue(TEXT("정지: 위 줄 없음"), V.Line.IsEmpty() && V.Notice.IsEmpty());
+	TestTrue(TEXT("정지 결과: 제목·과제"), V.bResult && V.ResultTitle == TEXT("정지") && V.ResultSubtitle == TEXT("정지선 정지"));
+	TestTrue(TEXT("정지 결과: 정지선 앞 0.8 m"), V.ResultValueLabel == TEXT("정지선 앞") && V.ResultValue == TEXT("0.8 m"));
+	TestEqual(TEXT("정지 결과: 기록 줄"), V.RecordLine, FString(TEXT("첫 기록 0.8 m")));
 	J.Restart();
 	J.Update(10000.0, 40.0f, 5.0);
 	J.Update(15120.0, 20.0f, 5.5);
-	T = DriveDrillText::Describe(Stop, SR, J, 5.5, FString(), true);
-	if (TestEqual(TEXT("실패 화면 4줄"), T.ArrivalLines.Num(), 4))
-	{
-		TestEqual(TEXT("실패 1"), T.ArrivalLines[0], FString(TEXT("실패")));
-		TestEqual(TEXT("실패 3"), T.ArrivalLines[2], FString(TEXT("선을 넘었습니다 — 초과 1.2 m")));
-		TestEqual(TEXT("실패 4"), T.ArrivalLines[3], FString(TEXT("다시 시작: Backspace · 다음 과제: Enter")));
-	}
+	V = DriveDrillText::MakeView(Stop, SR, J, 5.5, TEXT("남은 줄이 있어도"), true);
+	TestTrue(TEXT("실패 결과: 선 초과 1.2 m"), V.bResult && V.ResultTitle == TEXT("실패") && V.ResultValueLabel == TEXT("선 초과") && V.ResultValue == TEXT("1.2 m"));
+	TestTrue(TEXT("실패 결과: 기록 줄 없음, 기록하지 않는다는 보조 줄"), V.RecordLine.IsEmpty() && V.ResultStats.Contains(TEXT("기록하지 않습니다")));
+	J.Restart();
+	J.Update(10000.0, 40.0f, 6.0);
+	J.Void();
+	V = DriveDrillText::MakeView(Stop, SR, J, 6.0, FString(), true);
+	TestTrue(TEXT("무효 결과"), V.bResult && V.ResultTitle == TEXT("무효") && V.RecordLine.IsEmpty() && V.ResultStats.Contains(TEXT("기록하지 않습니다")));
 	return true;
 }
 
@@ -357,7 +447,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	Round.LoadFromString(Book.SaveToString());
 	double V = -1.0;
 	TestTrue(TEXT("0 m 기록이 글자 왕복 뒤에도 남음"), Round.Find(StopKey, V) && V == 0.0);
-	TestEqual(TEXT("같은 키 두 줄: 0 이 먼저여도 작은 쪽"), Round.LoadFromString(TEXT("k\t0.000\ta\nk\t0.500\tb\n")), 0);
+	TestEqual(TEXT("같은 키 두 줄(거리): 0 이 먼저여도 작은 쪽"), Round.LoadFromString(TEXT("k\t0.000\ta\tm\nk\t0.500\tb\tm\n")), 0);
 	TestTrue(TEXT("같은 키 두 줄의 결과"), Round.Find(TEXT("k"), V) && V == 0.0);
 
 	// WD-026(v1) 형식 파일: 읽고, 알려진 루트는 과제 ID 키로 옮기고, 옛 줄은 그대로 둔다.
@@ -392,6 +482,40 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	FDriveRouteRecordBook Again;
 	TestTrue(TEXT("v2 를 다시 읽음 (옛 형식 아님)"), Again.Load(Path) && !Again.WasLoadedLegacyFormat() && Again.Num() == 8);
 	TestEqual(TEXT("다시 옮겨도 바뀌는 것 없음"), Again.MigrateLegacyKeys(DriveDrillCatalog::LegacyRecordAliases()), 0);
+
+	// 시간 0 은 어느 판에서도 받지 않는다 (깰 수 없는 최고 기록이 된다, CR-032-03)
+	FDriveRouteRecordBook Zero;
+	TestEqual(TEXT("v1 의 시간 0 줄은 건너뜀"), Zero.LoadFromString(TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n테스트 트랙 직선 끝|180m|abcd1234|r1\t0.000\tbroken\nk2\t0.000\tb\tm\n")), 2);
+	TestEqual(TEXT("v1 은 넷째 열이 있어도 모두 시간"), Zero.Num(), 0);
+	TestEqual(TEXT("v2 의 시간(s) 0 줄은 건너뜀, 거리(m) 0 은 받음"), Zero.LoadFromString(TEXT("a\t0.000\tc\ts\nb\t0.000\tc\nd\t0.000\tc\tm\n")), 2);
+	TestTrue(TEXT("거리 0 만 남음"), Zero.Num() == 1 && Zero.Find(TEXT("d"), V) && V == 0.0);
+	TestEqual(TEXT("시간 0 은 옮기지 않음"), Zero.MigrateLegacyKeys(DriveDrillCatalog::LegacyRecordAliases()), 0);
+	// 비교는 저장 정밀도(0.001)로
+	FDriveRouteRecordBook Precise;
+	Precise.Submit(TEXT("p"), 12.0004, TEXT("a"));
+	TestFalse(TEXT("0.001 아래의 차이는 새 기록 아님"), Precise.Submit(TEXT("p"), 12.0001, TEXT("b")).bNewBest);
+
+	// 두 실행이 같은 파일에 쓴다: 쓰기 전에 디스크를 다시 읽어 합치므로 서로의 기록을 지우지 않는다 (CR-032-03 최소 방어)
+	const FString Shared = Dir / TEXT("shared.tsv");
+	FDriveRouteRecordBook RunA, RunB;
+	TestTrue(TEXT("실행 A·B 가 빈 파일에서 시작"), RunA.Load(Shared) && RunB.Load(Shared));
+	RunA.Submit(TEXT("track.lap|980m|v|r2"), 80.0, TEXT("A"));
+	RunA.Submit(TEXT("track.sprint|180m|v|r2"), 12.0, TEXT("A"));
+	TestTrue(TEXT("A 저장"), RunA.Save(Shared));
+	RunB.Submit(TEXT("track.stopline|150m|v|r2"), 0.5, TEXT("B"), EDriveRecordUnit::Meters);
+	RunB.Submit(TEXT("track.sprint|180m|v|r2"), 13.0, TEXT("B")); // A 보다 느림
+	TestTrue(TEXT("B 저장 (A 를 모르는 채로)"), RunB.Save(Shared));
+	FDriveRouteRecordBook OnDisk;
+	TestTrue(TEXT("디스크에 셋 다 있음"), OnDisk.Load(Shared) && OnDisk.Num() == 3);
+	TestTrue(TEXT("A 의 한 바퀴 기록 보존"), OnDisk.Find(TEXT("track.lap|980m|v|r2"), V) && FMath::IsNearlyEqual(V, 80.0));
+	TestTrue(TEXT("같은 키는 좋은 쪽(A 12.0)"), OnDisk.Find(TEXT("track.sprint|180m|v|r2"), V) && FMath::IsNearlyEqual(V, 12.0));
+	TestTrue(TEXT("B 의 거리 기록과 단위 보존"), OnDisk.Find(TEXT("track.stopline|150m|v|r2"), V) && FMath::IsNearlyEqual(V, 0.5) && OnDisk.SaveToString().Contains(TEXT("track.stopline|150m|v|r2\t0.500\tB\tm")));
+	// 모르는 형식의 파일 위에는 쓰지 않는다
+	const FString Foreign = Dir / TEXT("foreign.tsv");
+	FFileHelper::SaveStringToFile(FString(TEXT("not ours\n")), *Foreign);
+	TestFalse(TEXT("모르는 형식이면 저장 거부"), RunA.Save(Foreign));
+	FString ForeignAfter;
+	TestTrue(TEXT("모르는 파일은 그대로"), FFileHelper::LoadFileToString(ForeignAfter, *Foreign) && ForeignAfter == TEXT("not ours\n"));
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;
 }

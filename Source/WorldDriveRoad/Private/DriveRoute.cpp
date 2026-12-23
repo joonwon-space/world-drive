@@ -179,6 +179,7 @@ void FDriveRoute::Restart()
 	LateralCm = 0.0;
 	bHasProgress = false;
 	bReprojectAll = true;
+	bRecoveredPending = false;
 	ClockStart = ClockStop = ClockStartS = 0.0;
 	LastPassTime = -1.0e9;
 	WrongWaySince = -1.0;
@@ -189,6 +190,7 @@ void FDriveRoute::Restart()
 void FDriveRoute::NotifyRecovered()
 {
 	bReprojectAll = true;
+	bRecoveredPending = true;
 	if (State == EDriveRouteState::Driving)
 	{
 		++RecoveryCount;
@@ -252,6 +254,18 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 	// 진행거리: 직전 값 주변 창에만 투영한다 (나란한 구간·되돌아오는 선형에서 엉뚱한 곳으로 튀지 않게).
 	// 처음, 복귀 직후, 한 틱에 너무 멀리 움직인 경우(순간이동)는 루트 전체.
 	const bool bJumped = bHasProgress && FVector::Dist(Sample.Location, LastLocation) > Config.TeleportJumpCm;
+	const bool bRecovered = bRecoveredPending;
+	bRecoveredPending = false;
+	bLastUpdateJumped = bJumped;
+	// 닫힌 순환 루트: 달리는 도중의 복귀·순간이동은 그 바퀴를 무효로 하고 처음부터 센다 (CR-032-01). 복귀한 자리로는 바퀴를 이어 가지 않는다.
+	if (bClosedLoop && State == EDriveRouteState::Driving && (bJumped || bRecovered))
+	{
+		Restart();
+		++AttemptResetCount;
+	}
+	// 체크포인트 통과의 근거가 되는 직전 표본: 처음·다시 시작·복귀·순간이동 직후에는 없다.
+	const bool bHasPrevSample = bHasProgress && !bJumped && !bRecovered;
+	const FVector PrevLocation = LastLocation;
 	const bool bAll = bReprojectAll || !bHasProgress || bJumped;
 	double MinS = bAll ? 0.0 : ProgressS - Config.ProjectionWindowCm;
 	double MaxS = bAll ? Cumulative.Last() : ProgressS + Config.ProjectionWindowCm;
@@ -284,7 +298,17 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 	FVector At, Direction;
 	float HalfWidth = 0.0f;
 	PointAtS(ProgressS, At, Direction, HalfWidth);
-	if (LateralCm <= HalfWidth + Config.LateralMarginCm)
+	if (bClosedLoop)
+	{
+		// 닫힌 순환 루트 (CR-032-01): 다음 체크포인트 하나만, 직전 표본→지금 표본의 선분이 그 체크포인트의 선(위치·진행 방향·도로 폭)을
+		// 정방향으로 가로지를 때만 통과다. 진행거리 투영은 안내에만 쓴다 — 지름길·역주행·코스 밖 재진입으로 건너뛴 체크포인트를 소급하지 않는다.
+		if (bHasPrevSample && PassedCount < CheckpointS.Num() && CrossesCheckpoint(PassedCount, PrevLocation, Sample.Location))
+		{
+			++PassedCount;
+			LastPassTime = WorldSeconds;
+		}
+	}
+	else if (LateralCm <= HalfWidth + Config.LateralMarginCm)
 	{
 		while (PassedCount < CheckpointS.Num() && ProgressS >= CheckpointS[PassedCount])
 		{
@@ -316,6 +340,26 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		WrongWaySince = -1.0;
 		bWrongWay = false;
 	}
+}
+
+bool FDriveRoute::CrossesCheckpoint(int32 Index, const FVector& From, const FVector& To) const
+{
+	FVector C, T;
+	float Half = 0.0f;
+	if (!CheckpointS.IsValidIndex(Index) || !PointAtS(CheckpointS[Index], C, T, Half))
+	{
+		return false;
+	}
+	// T 는 수평 단위 벡터라 내적은 수평 성분만 본다.
+	const double D0 = FVector::DotProduct(From - C, T);
+	const double D1 = FVector::DotProduct(To - C, T);
+	if (!(D0 < 0.0 && D1 >= 0.0))
+	{
+		return false;
+	}
+	const double Alpha = D0 / (D0 - D1);
+	const FVector X = FMath::Lerp(From, To, Alpha);
+	return FVector::Dist2D(X, C) <= Half + Config.LateralMarginCm;
 }
 
 double FDriveRoute::GetRemainingCm() const

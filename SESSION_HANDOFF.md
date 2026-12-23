@@ -3,7 +3,9 @@
 이 문서 하나로 이어서 작업할 수 있게 썼다. 읽는 순서: **이 문서 → [CLAUDE.md](CLAUDE.md)(규칙) → [PROJECT_STATUS.md](PROJECT_STATUS.md)(현황) → [TASKS.md](TASKS.md)(할 일)**.
 오래 유지되는 함정 목록과 사용자 선호는 [HANDOFF.md](HANDOFF.md), 증상별 대응은 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
-## 0. 지금 상태 (2026-12-22 저녁 갱신 — 아래 1~12장보다 우선)
+## 0. 지금 상태 (2026-12-23 오전 갱신 — 아래 1~12장보다 우선)
+
+- **2026-12-23**: CEO 가 직접 달린 피드백(바퀴·한 길·조향 좋음·그래픽)을 받아 기획·디자인 개편과 병렬 개발 중. 병합됨: WD-028·029·031·034. 구현 중: WD-030(HUD)·032(그래픽 1차)·033(그래픽 2차)·035(과제). 실제 지도 요청은 중단(HTTP 429). 상세와 이어받는 방법은 `docs/management/CTO_HANDOFF.md` 0절.
 
 - **역할**: 이 Claude Code 세션(Fable 5.2)이 **CTO** 다. Codex(GPT Astra 6.3)는 독립 기술 자문(읽기 전용). 규칙은 `CLAUDE.md` "역할과 운영 체계", Codex 쪽 규칙은 `AGENTS.md`. (같은 날 오전에는 Codex 가 CTO 였다 — 그 기록은 `docs/management/` 에 보존.)
 - **자율 개발 중.** 최신 상태·다음 실행은 [docs/management/CTO_HANDOFF.md](docs/management/CTO_HANDOFF.md) 맨 위 "지금 상태" 가 원본이다 (여기에 중복해 적지 않는다).

@@ -12,6 +12,10 @@
 #include "WorldDriveGameMode.h"
 #include "WorldDriveHUDWidget.h"
 #include "Components/StaticMeshComponent.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 
 using namespace WorldDriveTest;
 
@@ -30,6 +34,10 @@ namespace
 		double ArrivedAt = -1.0, Elapsed = 0.0;
 		bool bBraking = false;
 		double FrontAtStop = 0.0;
+		// 기록 저장소 격리 (CR-032-05): 시험만의 임시 파일, 끝나면 이전 경로와 메모리 기록을 그대로 되돌린다.
+		FString RecordsDir, RecordsPath, PrevRecordsPath;
+		FDriveRouteRecordBook PrevRecords;
+		FString LogDir;
 
 		double Along(const FVector& P) const { return FVector::DotProduct(P - Start, Dir); }
 		bool Alive() const { return Drive.IsValid() && Drive->Vehicle.IsValid() && Gm.IsValid(); }
@@ -58,6 +66,12 @@ namespace
 		C->L = Track->StraightHalfLength;
 		C->R = Track->CurveRadius;
 		C->StartX = C->TrackTransform.InverseTransformPosition(C->Start).X;
+		C->PrevRecordsPath = C->Gm->GetRouteRecordsPath();
+		C->PrevRecords = C->Gm->GetRouteRecords();
+		C->RecordsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		C->RecordsPath = C->RecordsDir / TEXT("drill-best-v2.tsv");
+		C->Gm->SetRouteRecordsPath(C->RecordsPath);
+		Test.TestEqual(TEXT("기록: 시험만의 빈 책"), C->Gm->GetRouteRecords().Num(), 0);
 		// 기본 과제(직선 달리기)의 새 루트에서 시작한다.
 		if (!Test.TestTrue(TEXT("기본 과제 루트 생성"), C->Gm->StartDriveRouteOnTestTrack()))
 		{
@@ -96,10 +110,44 @@ namespace
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
 		{
 			C->Drive->Keys.ReleaseAll();
-			if (C->Gm.IsValid()) { C->Gm->StartDriveRouteOnTestTrack(); }
+			if (C->Gm.IsValid())
+			{
+				C->Gm->StartDriveRouteOnTestTrack();
+				C->Gm->SetRouteRecordsStateForTest(C->PrevRecordsPath, C->PrevRecords);
+			}
 			if (C->Drive->Vehicle.IsValid()) { PlaceVehicle(C->Drive->Vehicle.Get(), C->Start, C->StartTransform.Rotator()); }
+			if (!C->LogDir.IsEmpty() && C->Drive->Controller.IsValid()) { C->Drive->Controller->StopDriveLog(); }
+			IFileManager::Get().DeleteDirectory(*C->RecordsDir, false, true);
+			if (!C->LogDir.IsEmpty()) { IFileManager::Get().DeleteDirectory(*C->LogDir, false, true); }
 			return true;
 		}));
+	}
+
+	/** 저장된 기록 파일에서 키 하나를 읽는다. */
+	bool RecordOnDisk(const FDrillCtx& C, const FString& Key, double& Out)
+	{
+		FDriveRouteRecordBook Book;
+		return Book.Load(C.RecordsPath) && Book.Find(Key, Out);
+	}
+
+	/** 주행 기록(drive.csv)의 사건 수 (DriveLogTests 와 같은 열 규약). */
+	int32 CountDriveLogEvents(const FString& Dir, const TCHAR* Event)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *(Dir / TEXT("drive.csv"))))
+		{
+			return -1;
+		}
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines, true);
+		int32 N = 0;
+		for (const FString& Line : Lines)
+		{
+			TArray<FString> Cols;
+			Line.ParseIntoArray(Cols, TEXT(","), false);
+			N += Cols.Num() == 20 && Cols[0] == TEXT("E") && Cols[18] == Event ? 1 : 0;
+		}
+		return N;
 	}
 
 	/** 차를 세운다: 브레이크로 줄이다가 2 km/h 아래면 브레이크를 떼고 핸드브레이크 (키보드 브레이크를 서서 계속 누르면 후진이 걸린다). */
@@ -169,6 +217,35 @@ bool FWorldDriveDrillLapTest::RunTest(const FString& Parameters)
 		{
 			TestTrue(TEXT("화면 대기 문구"), Hud->GetRouteText().StartsWith(TEXT("목적지: 연습 코스 한 바퀴 · ")));
 		}
+		C->Deadline = FDeadline();
+		return true;
+	}));
+	// 한 바퀴 도중 R (CR-032-01·02): 첫 체크포인트를 지나면 R — 그 바퀴는 무효, 출발선에서 다시 시작한다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->Alive()) { return true; }
+		if (C->Gm->GetDriveRoute().GetPassedCount() >= 1)
+		{
+			C->Drive->Keys.ReleaseAll();
+			return true;
+		}
+		if (C->Deadline.Expired(40.0))
+		{
+			AddError(TEXT("40초 안에 첫 체크포인트를 지나지 못함"));
+			return true;
+		}
+		DriveTowards(*C->Drive, C->Local(C->L * 0.8, -C->R), 50.0f);
+		return false;
+	}));
+	AddKeyPress(C, &UWorldDriveInputActions::ResetVehicle);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->Alive()) { return true; }
+		const FDriveRoute& Route = C->Gm->GetDriveRoute();
+		TestTrue(TEXT("R: 바퀴는 처음부터 (대기, 통과 0)"), Route.GetState() == EDriveRouteState::Waiting && Route.GetPassedCount() == 0);
+		TestTrue(*FString::Printf(TEXT("R: 출발선으로 옮겨짐 (%.2f m)"), FVector::Dist2D(C->Drive->Vehicle->GetActorLocation(), C->Start) / 100.0), FVector::Dist2D(C->Drive->Vehicle->GetActorLocation(), C->Start) < 50.0);
+		TestTrue(TEXT("R: 안내"), C->Gm->GetScreenNotice().Contains(TEXT("리셋")));
 		C->Deadline = FDeadline();
 		return true;
 	}));
@@ -253,7 +330,9 @@ bool FWorldDriveDrillLapTest::RunTest(const FString& Parameters)
 		Log(*this, FString::Printf(TEXT("한 바퀴: %.2f초, 평균 %.1f km/h, 길이 %.1f m"), C->Elapsed, Route.GetAverageSpeedKmh(), Route.GetFinishS() / 100.0));
 		double Best = 0.0;
 		const FString Key = FDriveRouteRecordBook::MakeKey(TEXT("track.lap"), Route.GetFinishS(), AWorldDriveGameMode::MakeVehicleRecordId());
-		TestTrue(TEXT("기록: 과제 ID 키로 들어감"), C->Gm->GetRouteRecords().Find(Key, Best) && Best <= C->Elapsed + 0.001);
+		TestTrue(TEXT("기록: 과제 ID 키로 들어감"), C->Gm->GetRouteRecords().Find(Key, Best) && FMath::IsNearlyEqual(Best, C->Elapsed, 0.002));
+		double Disk = 0.0;
+		TestTrue(TEXT("기록: 시험의 임시 파일에 저장됨"), RecordOnDisk(*C, Key, Disk) && FMath::IsNearlyEqual(Disk, C->Elapsed, 0.002));
 		return true;
 	}));
 	// 도착 1초 뒤 (두 번째 바퀴로 들어가는 중)에도 도착 유지
@@ -266,7 +345,7 @@ bool FWorldDriveDrillLapTest::RunTest(const FString& Parameters)
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
 			TestTrue(TEXT("화면: 도착 화면"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("도착\n연습 코스 한 바퀴\n걸린 시간 ")));
-			TestTrue(TEXT("화면: 다시 시작·다음 과제 안내"), Hud->GetArrivalText().EndsWith(TEXT("다시 시작: Backspace · 다음 과제: Enter")));
+			TestTrue(TEXT("화면: 다시 달리기·다음 과제 안내"), Hud->GetArrivalText().EndsWith(TEXT("Backspace 다시 달리기\nEnter 다음 과제")));
 		}
 		return true;
 	}));
@@ -316,6 +395,9 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 	const double LineAlong = AWorldDriveGameMode::StopLineDistanceCm;
 	TestEqual(TEXT("정지선은 출발 위치에서 150 m"), LineAlong, 15000.0);
 	TestFalse(TEXT("연습 코스 과제가 아니면 시작하지 않음"), C->Gm->StartTestTrackDrill(TEXT("oceanave.north")));
+	// 주행 기록기 (CR-032-04): 정지선 결과는 STOPPED/OVERRAN/VOID 로 남고, 안의 루트의 CHECKPOINT·ARRIVED 는 남지 않는다.
+	C->LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	TestTrue(TEXT("주행 기록 시작"), C->Drive->Controller->StartDriveLog(C->LogDir));
 	TestEqual(TEXT("거부된 시작은 지금 과제를 바꾸지 않음"), C->Gm->GetCurrentDrill().Id, FString(TEXT("track.stopline")));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, LineAlong]()
@@ -384,6 +466,8 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		double Best = -1.0;
 		const FString Key = FDriveRouteRecordBook::MakeKey(TEXT("track.stopline"), 15000.0, AWorldDriveGameMode::MakeVehicleRecordId());
 		TestTrue(TEXT("기록: 남은 거리(m)"), C->Gm->GetRouteRecords().Find(Key, Best) && FMath::IsNearlyEqual(Best, J.GetResultCm() / 100.0, 0.001));
+		double Disk = -1.0;
+		TestTrue(TEXT("기록: 시험의 임시 파일에 거리로 저장됨"), RecordOnDisk(*C, Key, Disk) && FMath::IsNearlyEqual(Disk, J.GetResultCm() / 100.0, 0.001));
 		const ADriveRouteMarkerActor* M = C->Gm->GetDriveRouteMarkers();
 		TestTrue(TEXT("결과가 나면 표식 없음"), M && !M->AreMarkersVisible());
 		return true;
@@ -413,7 +497,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("다시 시작: 정지선 표식 다시 보임"), C->Gm->GetDriveRouteMarkers() && C->Gm->GetDriveRouteMarkers()->AreMarkersVisible());
 		return true;
 	}));
-	// 2) 선을 넘긴다: 앞끝이 선 3 m 너머에 갈 때까지 달린 뒤 세운다
+	// 2) 선을 넘긴다: 앞끝이 선 35 m 너머(안의 루트의 결승 180 m 를 지남)에 갈 때까지 달린 뒤 세운다
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, LineAlong]()
 	{
 		if (!C->Alive()) { return true; }
@@ -435,7 +519,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 			AddError(TEXT("앞끝이 선을 넘었는데 실패가 아님"));
 			return true;
 		}
-		C->bBraking |= Gap < -300.0;
+		C->bBraking |= Gap < -3500.0;
 		if (C->bBraking)
 		{
 			HoldStopped(*C->Drive);
@@ -453,7 +537,8 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		const FStopLineJudge& J = C->Gm->GetStopLineJudge();
 		Log(*this, FString::Printf(TEXT("정지선 초과: 넘은 거리 %.2f m (시험이 잰 앞끝 %.2f m 너머)"), J.GetResultCm() / 100.0, -C->FrontAtStop / 100.0));
 		TestTrue(TEXT("선을 넘으면 실패"), J.GetState() == EStopLineState::Overran && J.IsSettled());
-		TestTrue(*FString::Printf(TEXT("넘은 거리 3 m 넘음 (%.2f m)"), J.GetResultCm() / 100.0), J.GetResultCm() > 300.0);
+		TestTrue(*FString::Printf(TEXT("넘은 거리 35 m 넘음 (%.2f m)"), J.GetResultCm() / 100.0), J.GetResultCm() > 3500.0);
+		TestTrue(*FString::Printf(TEXT("차 중심이 안의 루트의 결승(180 m)을 지남 (%.1f m)"), C->Along(C->Drive->Vehicle->GetActorLocation()) / 100.0), C->Along(C->Drive->Vehicle->GetActorLocation()) > 18000.0);
 		TestEqual(TEXT("넘은 거리 = 시험이 잰 멈춘 자리 (±30 cm)"), J.GetResultCm(), -C->FrontAtStop, 30.0);
 		TestTrue(TEXT("실패는 기록하지 않음 (기록 줄 없음)"), C->Gm->GetRouteRecordLine().IsEmpty());
 		return true;
@@ -464,8 +549,59 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		if (!C->Alive()) { return true; }
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
-			TestTrue(TEXT("화면: 실패 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("실패\n정지선 정지\n선을 넘었습니다 — 초과 ")));
+			TestTrue(TEXT("화면: 실패 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("실패\n정지선 정지\n선 초과 ")));
 		}
+		C->Drive->Keys.Set(C->Drive->Keys.Actions()->RestartRoute, true);
+		C->bBraking = false;
+		C->Deadline = FDeadline();
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.2f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Drive->Keys.ReleaseAll(); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	// 3) R 로 제동을 대신한다 (CR-032-02): 선 30 m 앞에서 40 km/h 로 R — 그 시도는 무효, 기록은 그대로.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, LineAlong]()
+	{
+		if (!C->Alive()) { return true; }
+		AWorldDriveVehiclePawn* V = C->Drive->Vehicle.Get();
+		const double Gap = LineAlong - (C->Along(V->GetActorLocation()) + C->Gm->GetVehicleFrontCm());
+		if (Gap < 3000.0)
+		{
+			C->Drive->Keys.ReleaseAll();
+			TestTrue(TEXT("R 직전: 접근 중"), C->Gm->GetStopLineJudge().GetState() == EStopLineState::Approaching);
+			C->Drive->Keys.Set(C->Drive->Keys.Actions()->ResetVehicle, true);
+			return true;
+		}
+		if (C->Deadline.Expired(60.0))
+		{
+			AddError(TEXT("60초 안에 선 30 m 앞에 오지 못함"));
+			return true;
+		}
+		DriveTowards(*C->Drive, C->Start + C->Dir * 30000.0, 40.0f);
+		return false;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.2f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Drive->Keys.ReleaseAll(); return true; }));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->Alive()) { return true; }
+		const FStopLineJudge& J = C->Gm->GetStopLineJudge();
+		TestTrue(TEXT("R: 시도 무효 (2초 서 있어도 정지 아님)"), J.GetState() == EStopLineState::Voided);
+		TestTrue(TEXT("R: 기록 줄 없음, 기록 1개 그대로"), C->Gm->GetRouteRecordLine().IsEmpty() && C->Gm->GetRouteRecords().Num() == 1);
+		TestTrue(TEXT("R: 무효 안내"), C->Gm->GetScreenNotice().Contains(TEXT("무효")));
+		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
+		{
+			TestTrue(TEXT("화면: 무효 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("무효\n정지선 정지\n")));
+		}
+		// 주행 기록: 정지 1, 초과 1(확정 1), 무효 1. 선을 넘어 180 m 를 지났어도 CHECKPOINT·ARRIVED 는 없다.
+		C->Drive->Controller->StopDriveLog();
+		TestEqual(TEXT("기록기: STOPPED 1"), CountDriveLogEvents(C->LogDir, TEXT("STOPPED")), 1);
+		TestEqual(TEXT("기록기: OVERRAN 1"), CountDriveLogEvents(C->LogDir, TEXT("OVERRAN")), 1);
+		TestEqual(TEXT("기록기: OVERRAN_FINAL 1"), CountDriveLogEvents(C->LogDir, TEXT("OVERRAN_FINAL")), 1);
+		TestEqual(TEXT("기록기: VOID 1"), CountDriveLogEvents(C->LogDir, TEXT("VOID")), 1);
+		TestEqual(TEXT("기록기: ARRIVED 없음"), CountDriveLogEvents(C->LogDir, TEXT("ARRIVED")), 0);
+		TestEqual(TEXT("기록기: CHECKPOINT 없음"), CountDriveLogEvents(C->LogDir, TEXT("CHECKPOINT")), 0);
 		return true;
 	}));
 	AddCleanup(C);

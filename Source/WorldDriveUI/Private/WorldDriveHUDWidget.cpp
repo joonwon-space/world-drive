@@ -1,5 +1,6 @@
 #include "WorldDriveHUDWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -7,50 +8,170 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/ProgressBar.h"
 #include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Components/WrapBox.h"
+#include "Components/WrapBoxSlot.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, WorldDriveUI);
 
 #define LOCTEXT_NAMESPACE "WorldDriveHUD"
 
+// ---------------------------------------------------------------------------------------------
+// 색·글자 체계 (WD-030). 화면 전체가 여기의 다섯 색과 다섯 크기만 쓴다.
+// ---------------------------------------------------------------------------------------------
+
+FLinearColor FWorldDriveHUDStyle::Color(EWorldDriveHUDTone Tone)
+{
+	switch (Tone)
+	{
+	// 거의 검정에 가까운 청색. 모래색 바닥·밝은 하늘 위에서도 흰 글자가 읽히는 불투명도.
+	case EWorldDriveHUDTone::Panel: return FLinearColor(FColor(0x0B, 0x11, 0x18, 0xC8));
+	case EWorldDriveHUDTone::Text: return FLinearColor(FColor(0xF2, 0xF4, 0xF5));
+	case EWorldDriveHUDTone::Muted: return FLinearColor(FColor(0x9A, 0xA4, 0xAE));
+	// 차량 차체(주황)와 같은 계열.
+	case EWorldDriveHUDTone::Accent: return FLinearColor(FColor(0xFF, 0x7A, 0x1F));
+	case EWorldDriveHUDTone::Warning: return FLinearColor(FColor(0xF0, 0x45, 0x3A));
+	}
+	return FLinearColor::White;
+}
+
+int32 FWorldDriveHUDStyle::FontSize(EWorldDriveHUDTextSize Size)
+{
+	// 1920x1080 기준. 1280x720 에서는 엔진 DPI 규칙으로 약 0.67 배 → Caption 13 이 약 11.5 px (읽히는 하한).
+	switch (Size)
+	{
+	case EWorldDriveHUDTextSize::Hero: return 64;
+	case EWorldDriveHUDTextSize::Title: return 36;
+	case EWorldDriveHUDTextSize::Body: return 20;
+	case EWorldDriveHUDTextSize::Label: return 15;
+	case EWorldDriveHUDTextSize::Caption: return 13;
+	}
+	return 20;
+}
+
 namespace
 {
-	UTextBlock* MakeText(UWidgetTree* Tree, int32 Size, const FLinearColor& Color = FLinearColor::White)
+	using ETone = EWorldDriveHUDTone;
+	using ESize = EWorldDriveHUDTextSize;
+
+	FLinearColor ToneColor(ETone Tone) { return FWorldDriveHUDStyle::Color(Tone); }
+
+	UTextBlock* MakeText(UWidgetTree* Tree, ESize Size, ETone Tone = ETone::Text, bool bBold = false)
 	{
 		UTextBlock* Text = Tree->ConstructWidget<UTextBlock>();
 		FSlateFontInfo Font = Text->GetFont();
-		Font.Size = Size;
+		Font.Size = FWorldDriveHUDStyle::FontSize(Size);
+		// 엔진 기본 글꼴(Roboto)의 굵은 서체. 한글은 엔진 대체 글꼴로 그려진다.
+		Font.TypefaceFontName = bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular"));
 		Text->SetFont(Font);
-		Text->SetColorAndOpacity(FSlateColor(Color));
+		Text->SetColorAndOpacity(FSlateColor(ToneColor(Tone)));
+		// 판 위의 글자라 그림자는 아주 옅게만 (판 밖의 출처 표시도 같은 함수를 쓴다).
 		Text->SetShadowOffset(FVector2D(1.0f, 1.0f));
-		Text->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f));
+		Text->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.45f));
 		return Text;
 	}
 
-	UProgressBar* MakeBar(UWidgetTree* Tree, const FLinearColor& Color, EProgressBarFillType::Type Fill)
+	FSlateBrush PanelBrush()
+	{
+		// 어두운 판 + 아주 옅은 테두리 한 줄.
+		FSlateRoundedBoxBrush Brush(ToneColor(ETone::Panel), FWorldDriveHUDStyle::PanelRadius);
+		Brush.OutlineSettings = FSlateBrushOutlineSettings(FWorldDriveHUDStyle::PanelRadius, FSlateColor(FLinearColor(1, 1, 1, 0.08f)), 1.0f);
+		return Brush;
+	}
+
+	UBorder* MakePanel(UWidgetTree* Tree, UWidget* Content, const FMargin& Padding)
+	{
+		UBorder* Panel = Tree->ConstructWidget<UBorder>();
+		Panel->SetBrush(PanelBrush());
+		Panel->SetBrushColor(FLinearColor::White);
+		Panel->SetPadding(Padding);
+		Panel->SetContent(Content);
+		Panel->SetVisibility(ESlateVisibility::HitTestInvisible);
+		return Panel;
+	}
+
+	/** 키캡: 작은 둥근 상자 안의 키 이름. */
+	UBorder* MakeKeyCap(UWidgetTree* Tree, const FString& Key)
+	{
+		UTextBlock* KeyText = MakeText(Tree, ESize::Label, ETone::Text, true);
+		KeyText->SetText(FText::FromString(Key));
+		KeyText->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		UBorder* Cap = Tree->ConstructWidget<UBorder>();
+		FSlateRoundedBoxBrush Brush(FLinearColor(1, 1, 1, 0.10f), FWorldDriveHUDStyle::KeyRadius);
+		Brush.OutlineSettings = FSlateBrushOutlineSettings(FWorldDriveHUDStyle::KeyRadius, FSlateColor(ToneColor(ETone::Muted)), 1.0f);
+		Cap->SetBrush(Brush);
+		Cap->SetBrushColor(FLinearColor::White);
+		Cap->SetPadding(FMargin(9.0f, 2.0f));
+		Cap->SetContent(KeyText);
+		return Cap;
+	}
+
+	/** 키캡 + 설명 한 묶음. */
+	UHorizontalBox* MakeKeyHint(UWidgetTree* Tree, const FWorldDriveKeyHint& Hint, ESize DescSize, ETone DescTone)
+	{
+		UHorizontalBox* Row = Tree->ConstructWidget<UHorizontalBox>();
+		Row->AddChildToHorizontalBox(MakeKeyCap(Tree, Hint.Key))->SetVerticalAlignment(VAlign_Center);
+		UTextBlock* Desc = MakeText(Tree, DescSize, DescTone);
+		Desc->SetText(FText::FromString(Hint.Description));
+		UHorizontalBoxSlot* DescSlot = Row->AddChildToHorizontalBox(Desc);
+		DescSlot->SetVerticalAlignment(VAlign_Center);
+		DescSlot->SetPadding(FMargin(8.0f, 0, 0, 0));
+		return Row;
+	}
+
+	UProgressBar* MakeBar(UWidgetTree* Tree, ETone Tone, EProgressBarFillType::Type Fill)
 	{
 		UProgressBar* Bar = Tree->ConstructWidget<UProgressBar>();
-		Bar->SetFillColorAndOpacity(Color);
+		// 엔진 기본 막대(회색 텍스처) 대신 둥근 상자 두 장: 옅은 바탕 + 색 채움.
+		FProgressBarStyle Style = Bar->GetWidgetStyle();
+		Style.BackgroundImage = FSlateRoundedBoxBrush(FLinearColor(1, 1, 1, 0.14f), 3.0f);
+		Style.FillImage = FSlateRoundedBoxBrush(FLinearColor::White, 3.0f);
+		Style.MarqueeImage = Style.FillImage;
+		Bar->SetWidgetStyle(Style);
+		Bar->SetFillColorAndOpacity(ToneColor(Tone));
 		Bar->SetBarFillType(Fill);
 		Bar->SetPercent(0.0f);
 		return Bar;
 	}
 
-	/** 오른쪽 아래 막대 앞 라벨 칸의 폭. */
-	constexpr float GaugeLabelWidth = 84.0f;
-
 	USizeBox* Sized(UWidgetTree* Tree, UWidget* Child, float W, float H)
 	{
 		USizeBox* Box = Tree->ConstructWidget<USizeBox>();
-		Box->SetWidthOverride(W);
-		Box->SetHeightOverride(H);
+		if (W > 0.0f) { Box->SetWidthOverride(W); }
+		if (H > 0.0f) { Box->SetHeightOverride(H); }
 		Box->AddChild(Child);
 		return Box;
 	}
+
+	UVerticalBoxSlot* AddCentered(UVerticalBox* Box, UWidget* Child, const FMargin& Padding = FMargin(0))
+	{
+		UVerticalBoxSlot* ChildSlot = Box->AddChildToVerticalBox(Child);
+		ChildSlot->SetHorizontalAlignment(HAlign_Center);
+		ChildSlot->SetPadding(Padding);
+		return ChildSlot;
+	}
+
+	void SetShown(UWidget* Widget, bool bShown)
+	{
+		if (Widget)
+		{
+			Widget->SetVisibility(bShown ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		}
+	}
+
+	/** 계기 묶음 폭 (Slate 단위). rpm 막대가 이 폭을 채운다. */
+	constexpr float GaugeWidth = 300.0f;
+	/** 맵 표시의 둘째 줄을 바꾸는 폭 — 위 가운데 루트 판과 겹치지 않게 좁게. */
+	constexpr float MapDetailWrap = 380.0f;
 }
+
+// ---------------------------------------------------------------------------------------------
+// 순수 함수 (자동화 시험 WorldDrive.UI.HUD.*)
+// ---------------------------------------------------------------------------------------------
 
 FString UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection Direction, bool bPending)
 {
@@ -66,12 +187,38 @@ FString UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection Direction, 
 	return Out;
 }
 
-FString UWorldDriveHUDWidget::FormatControlsHint(EVehicleDriveDirection Direction)
+TArray<FWorldDriveKeyHint> UWorldDriveHUDWidget::GetControlsHintItems(EVehicleDriveDirection Direction)
 {
 	// 키보드(Arcade)는 S 를 계속 누르면 후진, 휠(D/R)은 F 로 방향을 바꾼다 — 쓰는 장치에 맞는 안내만 보인다.
-	return Direction == EVehicleDriveDirection::Arcade
-		? FString(TEXT("W/S 액셀·브레이크(정지 시 후진)  A/D 조향  Space 핸드브레이크  C 카메라  R 리셋  Esc/P 일시정지·조작법"))
-		: FString(TEXT("액셀·브레이크 페달  F 주행 방향 D/R(멈추면 전환)  C 카메라  R 리셋  Esc/P 일시정지·조작법"));
+	if (Direction == EVehicleDriveDirection::Arcade)
+	{
+		return {
+			{ TEXT("W"), TEXT("액셀") },
+			{ TEXT("S"), TEXT("브레이크·후진") },
+			{ TEXT("A D"), TEXT("조향") },
+			{ TEXT("Space"), TEXT("핸드브레이크") },
+			{ TEXT("C"), TEXT("카메라") },
+			{ TEXT("Esc"), TEXT("일시정지·조작법") },
+		};
+	}
+	return {
+		{ TEXT("페달"), TEXT("액셀·브레이크") },
+		{ TEXT("F"), TEXT("주행 방향 D/R (멈추면 전환)") },
+		{ TEXT("C"), TEXT("카메라") },
+		{ TEXT("R"), TEXT("세우기") },
+		{ TEXT("Esc"), TEXT("일시정지·조작법") },
+	};
+}
+
+float UWorldDriveHUDWidget::ControlsHintOpacity(double NowSeconds, double FirstMoveSeconds)
+{
+	if (FirstMoveSeconds < 0.0)
+	{
+		return 1.0f;
+	}
+	const double HideAt = FMath::Max(ControlsHintMinSeconds, FirstMoveSeconds + ControlsHintAfterMoveSeconds);
+	// 마지막 1초 동안 흐려진다.
+	return static_cast<float>(FMath::Clamp(HideAt - NowSeconds, 0.0, 1.0));
 }
 
 const TCHAR* UWorldDriveHUDWidget::QuitKeyLabel()
@@ -90,6 +237,8 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		{ TEXT("Esc · P"), TEXT("계속하기") },
 		// Backspace 는 멈춘 동안에는 듣지 않는다(WD-011) — 그래서 "계속한 뒤" 라고 적는다.
 		{ TEXT("Backspace"), TEXT("계속한 뒤 누르면 드라이브 루트 다시 시작") },
+		// Enter (WD-035): 연습 코스의 과제를 차례로 바꾼다. Backspace 와 같이 멈춘 동안에는 듣지 않는다.
+		{ TEXT("Enter"), TEXT("계속한 뒤 누르면 다음 과제 (연습 코스: 직선 → 한 바퀴 → 정지선)") },
 		{ QuitKeyLabel(), TEXT("게임 끝내기") },
 		{ TEXT(""), TEXT("") },
 		{ TEXT("W · ↑"), TEXT("액셀") },
@@ -139,6 +288,77 @@ FString UWorldDriveHUDWidget::FormatGear(int32 Gear)
 	return FString::FromInt(Gear);
 }
 
+FString UWorldDriveHUDWidget::FormatSpeed(float SpeedKmh)
+{
+	return FString::FromInt(FMath::IsFinite(SpeedKmh) ? FMath::RoundToInt(FMath::Abs(SpeedKmh)) : 0);
+}
+
+float UWorldDriveHUDWidget::RpmRatio(float Rpm, float MaxRpm)
+{
+	const float Max = FMath::IsFinite(MaxRpm) && MaxRpm > 0.0f ? MaxRpm : FallbackMaxRpm;
+	if (!FMath::IsFinite(Rpm))
+	{
+		return 0.0f;
+	}
+	return FMath::Clamp(Rpm / Max, 0.0f, 1.0f);
+}
+
+EWorldDriveHUDTone UWorldDriveHUDWidget::RpmTone(float Ratio)
+{
+	if (Ratio >= RpmRedlineRatio)
+	{
+		return EWorldDriveHUDTone::Warning;
+	}
+	return Ratio >= RpmAccentRatio ? EWorldDriveHUDTone::Accent : EWorldDriveHUDTone::Text;
+}
+
+void UWorldDriveHUDWidget::FormatMapLabel(EWorldDriveMapFallback Fallback, const FString& PlaceName, FString& OutLine, FString& OutDetail)
+{
+	OutDetail.Reset();
+	if (Fallback == EWorldDriveMapFallback::None)
+	{
+		OutLine = PlaceName.IsEmpty() ? FString(TEXT("맵: 실제 지도")) : FString::Printf(TEXT("맵: 실제 지도 · %s"), *PlaceName);
+		return;
+	}
+	OutLine = TEXT("맵: 연습 코스 (오프라인)");
+	// 사용자 말로 짧게. 토큰·키 값이나 서버가 보낸 글자는 넣지 않는다 (자세한 이유는 시스템 안내와 로그).
+	const TCHAR* Why = nullptr;
+	switch (Fallback)
+	{
+	case EWorldDriveMapFallback::NoCredentials: Why = TEXT("지도 열쇠 없음"); break;
+	case EWorldDriveMapFallback::NoMapPlugin: Why = TEXT("지도 플러그인 없음"); break;
+	case EWorldDriveMapFallback::UnsupportedKeyType: Why = TEXT("아직 지원하지 않는 지도 열쇠 종류"); break;
+	case EWorldDriveMapFallback::LoadFailed: Why = TEXT("실제 지도를 불러오지 못함"); break; // 서버 실패뿐 아니라 도로 데이터·주행면 준비 실패(HTTP 0)도 여기로 온다 — 원인을 단정하지 않는다
+	case EWorldDriveMapFallback::LoadTimeout: Why = TEXT("지도 불러오기 시간 초과"); break;
+	case EWorldDriveMapFallback::Requested:
+	case EWorldDriveMapFallback::None:
+	default: break;
+	}
+	if (Why)
+	{
+		OutDetail = FString::Printf(TEXT("실제 지도를 열 수 없어 연습 코스로 시작했습니다 — %s"), Why);
+	}
+}
+
+FString UWorldDriveHUDWidget::FormatArrivalStats(float AverageSpeedKmh, int32 RecoveryCount)
+{
+	return FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::IsFinite(AverageSpeedKmh) ? FMath::RoundToInt32(AverageSpeedKmh) : 0, RecoveryCount);
+}
+
+FWorldDriveKeyHint UWorldDriveHUDWidget::ArrivalRetryHint()
+{
+	return { TEXT("Backspace"), TEXT("다시 달리기") };
+}
+
+FWorldDriveKeyHint UWorldDriveHUDWidget::ArrivalNextDrillHint()
+{
+	return { TEXT("Enter"), TEXT("다음 과제") };
+}
+
+// ---------------------------------------------------------------------------------------------
+// 위젯 트리
+// ---------------------------------------------------------------------------------------------
+
 TSharedRef<SWidget> UWorldDriveHUDWidget::RebuildWidget()
 {
 	if (WidgetTree && !WidgetTree->RootWidget)
@@ -152,167 +372,301 @@ void UWorldDriveHUDWidget::BuildTree()
 {
 	UCanvasPanel* Root = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("Root"));
 	WidgetTree->RootWidget = Root;
+	const float M = FWorldDriveHUDStyle::ScreenMargin;
 
-	// 오른쪽 아래: 속도 / 기어 / 페달 바
+	// ── 오른쪽 아래: 계기 묶음 ──────────────────────────────────────────────
 	UVerticalBox* Gauge = WidgetTree->ConstructWidget<UVerticalBox>();
-	SpeedText = MakeText(WidgetTree, 48);
-	GearText = MakeText(WidgetTree, 24, FLinearColor(1.0f, 0.8f, 0.2f));
-	Gauge->AddChildToVerticalBox(SpeedText);
-	Gauge->AddChildToVerticalBox(GearText);
-
-	auto AddLabeledBar = [&](const FText& Label, UProgressBar* Bar)
 	{
-		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
-		UTextBlock* LabelText = MakeText(WidgetTree, 13);
-		LabelText->SetText(Label);
-		// 라벨 칸은 "브레이크" 네 글자가 막대와 겹치지 않을 폭 (WD-025: 60 에서는 글자가 막대 위로 넘쳤다).
-		Row->AddChildToHorizontalBox(Sized(WidgetTree, LabelText, GaugeLabelWidth, 20.0f));
-		Row->AddChildToHorizontalBox(Sized(WidgetTree, Bar, 200.0f, 14.0f));
-		Gauge->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2));
-	};
-	ThrottleBar = MakeBar(WidgetTree, FLinearColor(0.2f, 0.9f, 0.3f), EProgressBarFillType::LeftToRight);
-	BrakeBar = MakeBar(WidgetTree, FLinearColor(0.95f, 0.25f, 0.2f), EProgressBarFillType::LeftToRight);
-	AddLabeledBar(LOCTEXT("Throttle", "액셀"), ThrottleBar);
-	AddLabeledBar(LOCTEXT("Brake", "브레이크"), BrakeBar);
+		// 첫 줄: 큰 속도 숫자 + 작은 km/h | 기어 한 글자
+		UHorizontalBox* Top = WidgetTree->ConstructWidget<UHorizontalBox>();
+		SpeedText = MakeText(WidgetTree, ESize::Hero, ETone::Text, true);
+		SpeedText->SetJustification(ETextJustify::Right);
+		SpeedText->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		// 세 자리 폭을 미리 잡아 숫자가 바뀔 때 단위가 흔들리지 않게 한다.
+		Top->AddChildToHorizontalBox(Sized(WidgetTree, SpeedText, 150.0f, 0.0f))->SetVerticalAlignment(VAlign_Bottom);
+		UTextBlock* Unit = MakeText(WidgetTree, ESize::Label, ETone::Muted, true);
+		Unit->SetText(LOCTEXT("Kmh", "km/h"));
+		UHorizontalBoxSlot* UnitSlot = Top->AddChildToHorizontalBox(Unit);
+		UnitSlot->SetVerticalAlignment(VAlign_Bottom);
+		UnitSlot->SetPadding(FMargin(6.0f, 0, 0, 14.0f));
+		UHorizontalBoxSlot* Fill = Top->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>());
+		Fill->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
-	// 조향: 가운데서 좌우로 차는 두 개의 바
-	UHorizontalBox* SteerRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-	UTextBlock* SteerLabel = MakeText(WidgetTree, 13);
-	SteerLabel->SetText(LOCTEXT("Steer", "조향"));
-	SteerLeftBar = MakeBar(WidgetTree, FLinearColor(0.3f, 0.6f, 1.0f), EProgressBarFillType::RightToLeft);
-	SteerRightBar = MakeBar(WidgetTree, FLinearColor(0.3f, 0.6f, 1.0f), EProgressBarFillType::LeftToRight);
-	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLabel, GaugeLabelWidth, 20.0f));
-	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerLeftBar, 100.0f, 14.0f));
-	SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, SteerRightBar, 100.0f, 14.0f));
-	Gauge->AddChildToVerticalBox(SteerRow)->SetPadding(FMargin(0, 2));
+		UVerticalBox* GearBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		UTextBlock* GearLabel = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		GearLabel->SetText(LOCTEXT("GearLabel", "기어"));
+		AddCentered(GearBox, GearLabel);
+		GearText = MakeText(WidgetTree, ESize::Title, ETone::Accent, true);
+		GearText->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		AddCentered(GearBox, GearText);
+		DirectionText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		AddCentered(GearBox, DirectionText);
+		UHorizontalBoxSlot* GearSlot = Top->AddChildToHorizontalBox(Sized(WidgetTree, GearBox, 72.0f, 0.0f));
+		GearSlot->SetVerticalAlignment(VAlign_Center);
+		Gauge->AddChildToVerticalBox(Top);
 
-	UCanvasPanelSlot* GaugeSlot = Root->AddChildToCanvas(Gauge);
+		// rpm 막대 (레드라인 가까이에서 주황 → 빨강) + 작은 숫자
+		RpmBar = MakeBar(WidgetTree, ETone::Text, EProgressBarFillType::LeftToRight);
+		Gauge->AddChildToVerticalBox(Sized(WidgetTree, RpmBar, GaugeWidth, 8.0f))->SetPadding(FMargin(0, 6.0f, 0, 2.0f));
+		UHorizontalBox* RpmRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+		// 핸드브레이크: 빨간 P 표시 (당겼을 때만)
+		UTextBlock* HandbrakeText = MakeText(WidgetTree, ESize::Caption, ETone::Warning, true);
+		HandbrakeText->SetText(LOCTEXT("Handbrake", "P 핸드브레이크"));
+		HandbrakeBadge = HandbrakeText;
+		HandbrakeBadge->SetVisibility(ESlateVisibility::Collapsed);
+		RpmRow->AddChildToHorizontalBox(HandbrakeText);
+		RpmRow->AddChildToHorizontalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		RpmText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		RpmRow->AddChildToHorizontalBox(RpmText);
+		Gauge->AddChildToVerticalBox(Sized(WidgetTree, RpmRow, GaugeWidth, 0.0f));
+
+		// 액셀·브레이크 작은 막대 둘
+		UHorizontalBox* Pedals = WidgetTree->ConstructWidget<UHorizontalBox>();
+		auto AddPedal = [&](const FText& Label, UProgressBar* Bar, float LeftPad)
+		{
+			UTextBlock* LabelText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+			LabelText->SetText(Label);
+			UHorizontalBoxSlot* LabelSlot = Pedals->AddChildToHorizontalBox(LabelText);
+			LabelSlot->SetVerticalAlignment(VAlign_Center);
+			LabelSlot->SetPadding(FMargin(LeftPad, 0, 6.0f, 0));
+			UHorizontalBoxSlot* BarSlot = Pedals->AddChildToHorizontalBox(Sized(WidgetTree, Bar, 0.0f, 5.0f));
+			BarSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			BarSlot->SetVerticalAlignment(VAlign_Center);
+		};
+		ThrottleBar = MakeBar(WidgetTree, ETone::Text, EProgressBarFillType::LeftToRight);
+		BrakeBar = MakeBar(WidgetTree, ETone::Warning, EProgressBarFillType::LeftToRight);
+		AddPedal(LOCTEXT("Throttle", "액셀"), ThrottleBar, 0.0f);
+		AddPedal(LOCTEXT("Brake", "브레이크"), BrakeBar, 14.0f);
+		Gauge->AddChildToVerticalBox(Sized(WidgetTree, Pedals, GaugeWidth, 0.0f))->SetPadding(FMargin(0, 8.0f, 0, 0));
+
+		// 휠이 연결됐을 때만: 조향 막대(가운데서 좌우로) + 휠 상태
+		UVerticalBox* Wheel = WidgetTree->ConstructWidget<UVerticalBox>();
+		UHorizontalBox* SteerRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UTextBlock* SteerLabel = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		SteerLabel->SetText(LOCTEXT("Steer", "조향"));
+		SteerRow->AddChildToHorizontalBox(SteerLabel)->SetPadding(FMargin(0, 0, 6.0f, 0));
+		SteerLeftBar = MakeBar(WidgetTree, ETone::Accent, EProgressBarFillType::RightToLeft);
+		SteerRightBar = MakeBar(WidgetTree, ETone::Accent, EProgressBarFillType::LeftToRight);
+		for (UProgressBar* Bar : { SteerLeftBar.Get(), SteerRightBar.Get() })
+		{
+			UHorizontalBoxSlot* SteerSlot = SteerRow->AddChildToHorizontalBox(Sized(WidgetTree, Bar, 0.0f, 5.0f));
+			SteerSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+			SteerSlot->SetVerticalAlignment(VAlign_Center);
+			SteerSlot->SetPadding(FMargin(1.0f, 0));
+		}
+		Wheel->AddChildToVerticalBox(SteerRow);
+		WheelStatusText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		Wheel->AddChildToVerticalBox(WheelStatusText)->SetPadding(FMargin(0, 2.0f, 0, 0));
+		WheelRow = Wheel;
+		WheelRow->SetVisibility(ESlateVisibility::Collapsed);
+		Gauge->AddChildToVerticalBox(Sized(WidgetTree, Wheel, GaugeWidth, 0.0f))->SetPadding(FMargin(0, 6.0f, 0, 0));
+	}
+	UCanvasPanelSlot* GaugeSlot = Root->AddChildToCanvas(MakePanel(WidgetTree, Gauge, FMargin(22.0f, 10.0f, 22.0f, 16.0f)));
 	GaugeSlot->SetAnchors(FAnchors(1.0f, 1.0f));
 	GaugeSlot->SetAlignment(FVector2D(1.0f, 1.0f));
-	GaugeSlot->SetPosition(FVector2D(-40.0f, -40.0f));
+	GaugeSlot->SetPosition(FVector2D(-M, -M));
 	GaugeSlot->SetAutoSize(true);
 
-	// 왼쪽 위: 입력 장치·카메라·조작법
-	// 밝은 하늘 위에서도 읽히게 글자를 키우고 어두운 상자에 넣는다 (WD-025, UX 검토: 12pt 흰 글씨는 하늘에 묻혔다).
-	InfoText = MakeText(WidgetTree, 14, FLinearColor(0.95f, 0.95f, 0.95f));
-	UBorder* InfoBox = WidgetTree->ConstructWidget<UBorder>();
-	InfoBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.45f));
-	InfoBox->SetPadding(FMargin(10.0f, 6.0f));
-	InfoBox->SetContent(InfoText);
-	InfoBox->SetVisibility(ESlateVisibility::HitTestInvisible);
-	UCanvasPanelSlot* InfoSlot = Root->AddChildToCanvas(InfoBox);
-	InfoSlot->SetPosition(FVector2D(16.0f, 16.0f));
-	InfoSlot->SetAutoSize(true);
-
-	// 오른쪽 위: 데이터 출처 표시 (Google/Cesium 크레딧은 Cesium 이 왼쪽 아래에 그린다 — 겹치지 않게)
-	AttributionText = MakeText(WidgetTree, 11, FLinearColor(1.0f, 1.0f, 1.0f, 0.85f));
-	UCanvasPanelSlot* AttrSlot = Root->AddChildToCanvas(AttributionText);
-	AttrSlot->SetAnchors(FAnchors(1.0f, 0.0f));
-	AttrSlot->SetAlignment(FVector2D(1.0f, 0.0f));
-	AttrSlot->SetPosition(FVector2D(-24.0f, 24.0f));
-	AttrSlot->SetAutoSize(true);
-
-	// 위 가운데: 드라이브 루트 한 줄 → 안내 → 오류 경고 (차량 에셋 없음 등). 한 상자에 쌓아 서로 겹치지 않게 하고,
-	// 왼쪽 위 두 줄(입력·조작 안내)과 오른쪽 위 출처 표시보다 아래에서 시작한다.
-	UVerticalBox* TopCenter = WidgetTree->ConstructWidget<UVerticalBox>();
-	RouteText = MakeText(WidgetTree, 16);
-	RouteNoticeText = MakeText(WidgetTree, 20, FLinearColor(1.0f, 0.8f, 0.2f));
-	WarningText = MakeText(WidgetTree, 18, FLinearColor(1.0f, 0.35f, 0.3f));
-	// 시스템 안내는 문장이 길다: 화면 폭을 넘지 않게 줄을 바꾼다 (왼쪽 위 조작 안내·오른쪽 위 출처 표시 아래에서 시작하므로 겹치지 않는다).
-	// 밝은 하늘 위에서도 읽히게 어두운 상자에 넣는다 (2026-12-22 캡처: 배경 없는 주황 글자는 하늘에 묻혔다).
-	SystemNoticeText = MakeText(WidgetTree, 15, FLinearColor(1.0f, 0.85f, 0.55f));
-	SystemNoticeText->SetAutoWrapText(true);
-	SystemNoticeText->SetWrapTextAt(1100.0f);
-	SystemNoticeText->SetJustification(ETextJustify::Center);
-	UBorder* NoticeBox = WidgetTree->ConstructWidget<UBorder>();
-	NoticeBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f));
-	NoticeBox->SetPadding(FMargin(14.0f, 8.0f));
-	NoticeBox->SetContent(SystemNoticeText);
-	NoticeBox->SetVisibility(ESlateVisibility::Collapsed);
-	SystemNoticeBox = NoticeBox;
-	for (UTextBlock* Text : { RouteText.Get(), RouteNoticeText.Get(), WarningText.Get() })
+	// ── 왼쪽 위: 맵 표시 (상시, 작게) ───────────────────────────────────────
 	{
-		Text->SetJustification(ETextJustify::Center);
-		UVerticalBoxSlot* TextSlot = TopCenter->AddChildToVerticalBox(Text);
-		TextSlot->SetHorizontalAlignment(HAlign_Center);
-		TextSlot->SetPadding(FMargin(0, 2));
+		UVerticalBox* MapBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		MapLineText = MakeText(WidgetTree, ESize::Label, ETone::Text, true);
+		MapBox->AddChildToVerticalBox(MapLineText);
+		MapDetailText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		// 자동 줄바꿈(배치된 폭 기준)은 크기를 스스로 정하는 칸에서 순환하므로 고정 폭으로만 바꾼다.
+		MapDetailText->SetWrapTextAt(MapDetailWrap);
+		MapDetailText->SetVisibility(ESlateVisibility::Collapsed);
+		MapBox->AddChildToVerticalBox(MapDetailText)->SetPadding(FMargin(0, 3.0f, 0, 0));
+		UCanvasPanelSlot* MapSlot = Root->AddChildToCanvas(MakePanel(WidgetTree, MapBox, FMargin(14.0f, 8.0f)));
+		MapSlot->SetPosition(FVector2D(M, M));
+		MapSlot->SetAutoSize(true);
 	}
-	UVerticalBoxSlot* NoticeSlot = TopCenter->AddChildToVerticalBox(NoticeBox);
-	NoticeSlot->SetHorizontalAlignment(HAlign_Center);
-	NoticeSlot->SetPadding(FMargin(0, 6));
-	UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopCenter);
-	TopSlot->SetAnchors(FAnchors(0.5f, 0.0f));
-	TopSlot->SetAlignment(FVector2D(0.5f, 0.0f));
-	TopSlot->SetPosition(FVector2D(0.0f, 72.0f));
-	TopSlot->SetAutoSize(true);
 
-	// 화면 가운데: 도착 화면 (도착했을 때만 보인다)
-	UVerticalBox* Arrival = WidgetTree->ConstructWidget<UVerticalBox>();
-	ArrivalTitleText = MakeText(WidgetTree, 44, FLinearColor(0.3f, 1.0f, 0.45f));
-	ArrivalBodyText = MakeText(WidgetTree, 20);
-	for (UTextBlock* Text : { ArrivalTitleText.Get(), ArrivalBodyText.Get() })
+	// ── 오른쪽 위: 데이터 출처 표시 (Google/Cesium 크레딧은 Cesium 이 왼쪽 아래에 그린다 — 겹치지 않게) ──
+	AttributionText = MakeText(WidgetTree, ESize::Caption, ETone::Text);
+	AttributionText->SetColorAndOpacity(FSlateColor(ToneColor(ETone::Text).CopyWithNewOpacity(0.85f)));
+	AttributionText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f));
 	{
-		Text->SetJustification(ETextJustify::Center);
-		Arrival->AddChildToVerticalBox(Text)->SetHorizontalAlignment(HAlign_Center);
+		UCanvasPanelSlot* AttrSlot = Root->AddChildToCanvas(AttributionText);
+		AttrSlot->SetAnchors(FAnchors(1.0f, 0.0f));
+		AttrSlot->SetAlignment(FVector2D(1.0f, 0.0f));
+		AttrSlot->SetPosition(FVector2D(-24.0f, 24.0f));
+		AttrSlot->SetAutoSize(true);
 	}
-	// 밝은 하늘·모래 위에서도 읽히게 어두운 상자에 넣는다 (WD-026, UX 팀: 그림자만 있는 글자는 약했다).
-	UBorder* ArrivalBox = WidgetTree->ConstructWidget<UBorder>();
-	ArrivalBox->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.5f));
-	ArrivalBox->SetPadding(FMargin(36.0f, 20.0f));
-	ArrivalBox->SetContent(Arrival);
-	UCanvasPanelSlot* ArrivalSlot = Root->AddChildToCanvas(ArrivalBox);
-	ArrivalSlot->SetAnchors(FAnchors(0.5f, 0.4f));
-	ArrivalSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-	ArrivalSlot->SetAutoSize(true);
-	ArrivalBox->SetVisibility(ESlateVisibility::Collapsed);
-	ArrivalPanel = ArrivalBox;
 
-	// 일시정지 화면: 가운데의 어두운 상자에 제목과 조작 안내 표 (마지막에 넣어 도착 화면보다 위에 그린다).
+	// ── 위 가운데: 루트 판 → 오류 경고 → 시스템 안내. 한 상자에 쌓아 서로 겹치지 않게 한다. ──
+	{
+		UVerticalBox* TopCenter = WidgetTree->ConstructWidget<UVerticalBox>();
+		UVerticalBox* RouteBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		RouteText = MakeText(WidgetTree, ESize::Body, ETone::Text);
+		RouteText->SetJustification(ETextJustify::Center);
+		AddCentered(RouteBox, RouteText);
+		RouteNoticeText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
+		RouteNoticeText->SetJustification(ETextJustify::Center);
+		RouteNoticeText->SetVisibility(ESlateVisibility::Collapsed);
+		AddCentered(RouteBox, RouteNoticeText, FMargin(0, 4.0f, 0, 0));
+		RoutePanel = MakePanel(WidgetTree, RouteBox, FMargin(22.0f, 9.0f));
+		RoutePanel->SetVisibility(ESlateVisibility::Collapsed);
+		AddCentered(TopCenter, RoutePanel);
+
+		WarningText = MakeText(WidgetTree, ESize::Body, ETone::Warning, true);
+		WarningText->SetJustification(ETextJustify::Center);
+		WarningBox = MakePanel(WidgetTree, WarningText, FMargin(18.0f, 8.0f));
+		WarningBox->SetVisibility(ESlateVisibility::Collapsed);
+		AddCentered(TopCenter, WarningBox, FMargin(0, 8.0f, 0, 0));
+
+		// 시스템 안내는 문장이 길다: 화면 폭을 넘지 않게 줄을 바꾼다.
+		SystemNoticeText = MakeText(WidgetTree, ESize::Label, ETone::Text);
+		SystemNoticeText->SetWrapTextAt(1000.0f);
+		SystemNoticeText->SetJustification(ETextJustify::Center);
+		SystemNoticeBox = MakePanel(WidgetTree, SystemNoticeText, FMargin(18.0f, 8.0f));
+		SystemNoticeBox->SetVisibility(ESlateVisibility::Collapsed);
+		AddCentered(TopCenter, SystemNoticeBox, FMargin(0, 8.0f, 0, 0));
+
+		UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopCenter);
+		TopSlot->SetAnchors(FAnchors(0.5f, 0.0f));
+		TopSlot->SetAlignment(FVector2D(0.5f, 0.0f));
+		TopSlot->SetPosition(FVector2D(0.0f, M));
+		TopSlot->SetAutoSize(true);
+	}
+
+	// ── 아래 가운데: 시작 직후의 조작 키캡 ─────────────────────────────────
+	{
+		// 좁은 화면에서는 계기 묶음과 겹치지 않게 두 줄로 접힌다 (UpdateCenterColumns).
+		ControlsHintRow = WidgetTree->ConstructWidget<UWrapBox>();
+		ControlsHintRow->SetExplicitWrapSize(true);
+		ControlsHintRow->SetWrapSize(1920.0f - 2.0f * BottomSideReserve);
+		ControlsHintRow->SetInnerSlotPadding(FVector2D(20.0f, 8.0f));
+		ControlsHintRow->SetHorizontalAlignment(HAlign_Center);
+		UBorder* HintPanel = MakePanel(WidgetTree, ControlsHintRow, FMargin(18.0f, 10.0f));
+		UCanvasPanelSlot* HintSlot = Root->AddChildToCanvas(HintPanel);
+		HintSlot->SetAnchors(FAnchors(0.5f, 1.0f));
+		HintSlot->SetAlignment(FVector2D(0.5f, 1.0f));
+		HintSlot->SetPosition(FVector2D(0.0f, -M));
+		HintSlot->SetAutoSize(true);
+		RebuildControlsHint(false);
+	}
+
+	// ── 화면 가운데: 도착 화면 (도착했을 때만) ─────────────────────────────
+	{
+		UVerticalBox* Arrival = WidgetTree->ConstructWidget<UVerticalBox>();
+		ArrivalTitleText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
+		ArrivalTitleText->SetText(LOCTEXT("Arrived", "도착"));
+		AddCentered(Arrival, ArrivalTitleText);
+		ArrivalDestText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+		AddCentered(Arrival, ArrivalDestText, FMargin(0, 2.0f, 0, 0));
+		// 이번 시간이 가장 크다.
+		ArrivalValueLabelText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+		ArrivalValueLabelText->SetVisibility(ESlateVisibility::Collapsed);
+		AddCentered(Arrival, ArrivalValueLabelText, FMargin(0, 6.0f, 0, 0));
+		ArrivalTimeText = MakeText(WidgetTree, ESize::Hero, ETone::Text, true);
+		ArrivalTimeText->SetShadowColorAndOpacity(FLinearColor::Transparent);
+		AddCentered(Arrival, ArrivalTimeText, FMargin(0, 6.0f, 0, 0));
+		ArrivalRecordText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
+		ArrivalRecordText->SetJustification(ETextJustify::Center);
+		AddCentered(Arrival, ArrivalRecordText, FMargin(0, 2.0f, 0, 0));
+		ArrivalStatsText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+		AddCentered(Arrival, ArrivalStatsText, FMargin(0, 6.0f, 0, 0));
+		{
+			// 다시 달리기 + (과제가 둘 이상이면) 다음 과제
+			UHorizontalBox* Keys = WidgetTree->ConstructWidget<UHorizontalBox>();
+			Keys->AddChildToHorizontalBox(MakeKeyHint(WidgetTree, ArrivalRetryHint(), ESize::Body, ETone::Text))->SetVerticalAlignment(VAlign_Center);
+			UHorizontalBox* Next = MakeKeyHint(WidgetTree, ArrivalNextDrillHint(), ESize::Body, ETone::Text);
+			UHorizontalBoxSlot* NextSlot = Keys->AddChildToHorizontalBox(Next);
+			NextSlot->SetVerticalAlignment(VAlign_Center);
+			NextSlot->SetPadding(FMargin(24.0f, 0, 0, 0));
+			Next->SetVisibility(ESlateVisibility::Collapsed);
+			ArrivalNextDrillWidget = Next;
+			AddCentered(Arrival, Keys, FMargin(0, 20.0f, 0, 0));
+		}
+		// 짧은 목적지 이름에서도 판이 작아 보이지 않게 최소 폭을 둔다.
+		USizeBox* ArrivalWidth = WidgetTree->ConstructWidget<USizeBox>();
+		ArrivalWidth->SetMinDesiredWidth(460.0f);
+		ArrivalWidth->AddChild(Arrival);
+		ArrivalPanel = MakePanel(WidgetTree, ArrivalWidth, FMargin(48.0f, 22.0f, 48.0f, 26.0f));
+		UCanvasPanelSlot* ArrivalSlot = Root->AddChildToCanvas(ArrivalPanel);
+		ArrivalSlot->SetAnchors(FAnchors(0.5f, 0.42f));
+		ArrivalSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		ArrivalSlot->SetAutoSize(true);
+		ArrivalPanel->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	// ── 일시정지 화면: 가운데 판에 제목과 조작 안내 표 (마지막에 넣어 도착 화면보다 위에 그린다) ──
 	// 화면 전체를 덮지 않는다 — 출처 표시(오른쪽 위)와 Google·Cesium 크레딧(왼쪽 아래)을 가리거나 어둡게 하지 않기 위해서다.
-	UBorder* Pause = WidgetTree->ConstructWidget<UBorder>();
-	Pause->SetBrushColor(FLinearColor(0.0f, 0.0f, 0.0f, 0.75f));
-	Pause->SetPadding(FMargin(48.0f, 32.0f));
-	UVerticalBox* PauseBox = WidgetTree->ConstructWidget<UVerticalBox>();
-	PauseTitleText = MakeText(WidgetTree, 40);
-	PauseTitleText->SetText(LOCTEXT("Paused", "일시정지"));
-	UVerticalBoxSlot* TitleSlot = PauseBox->AddChildToVerticalBox(PauseTitleText);
-	TitleSlot->SetHorizontalAlignment(HAlign_Center);
-	TitleSlot->SetPadding(FMargin(0, 0, 0, 20));
-	UHorizontalBox* HelpRow = WidgetTree->ConstructWidget<UHorizontalBox>();
-	PauseKeysText = MakeText(WidgetTree, 18, FLinearColor(1.0f, 0.8f, 0.2f));
-	PauseKeysText->SetJustification(ETextJustify::Right);
-	PauseDescText = MakeText(WidgetTree, 18);
-	FString Keys, Descriptions;
-	FormatPauseHelp(Keys, Descriptions);
-	PauseKeysText->SetText(FText::FromString(Keys));
-	PauseDescText->SetText(FText::FromString(Descriptions));
-	HelpRow->AddChildToHorizontalBox(PauseKeysText)->SetPadding(FMargin(0, 0, 24, 0));
-	HelpRow->AddChildToHorizontalBox(PauseDescText);
-	PauseBox->AddChildToVerticalBox(HelpRow)->SetHorizontalAlignment(HAlign_Center);
-	// 맨 아래에 작게: 어느 빌드인지 (문제를 알릴 때 이 글자를 함께 알려 주면 된다).
-	BuildLabelText = MakeText(WidgetTree, 12, FLinearColor(0.7f, 0.7f, 0.7f));
-	UVerticalBoxSlot* BuildSlot = PauseBox->AddChildToVerticalBox(BuildLabelText);
-	BuildSlot->SetHorizontalAlignment(HAlign_Center);
-	BuildSlot->SetPadding(FMargin(0, 18, 0, 0));
-	Pause->SetContent(PauseBox);
-	UCanvasPanelSlot* PauseSlot = Root->AddChildToCanvas(Pause);
-	PauseSlot->SetAnchors(FAnchors(0.5f, 0.5f));
-	PauseSlot->SetAlignment(FVector2D(0.5f, 0.5f));
-	PauseSlot->SetAutoSize(true);
-	PausePanel = Pause;
+	{
+		UVerticalBox* PauseBox = WidgetTree->ConstructWidget<UVerticalBox>();
+		PauseTitleText = MakeText(WidgetTree, ESize::Title, ETone::Text, true);
+		PauseTitleText->SetText(LOCTEXT("Paused", "일시정지"));
+		AddCentered(PauseBox, PauseTitleText, FMargin(0, 0, 0, 18.0f));
+		UHorizontalBox* HelpRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+		PauseKeysText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
+		PauseKeysText->SetJustification(ETextJustify::Right);
+		PauseDescText = MakeText(WidgetTree, ESize::Body, ETone::Text);
+		FString Keys, Descriptions;
+		FormatPauseHelp(Keys, Descriptions);
+		PauseKeysText->SetText(FText::FromString(Keys));
+		PauseDescText->SetText(FText::FromString(Descriptions));
+		HelpRow->AddChildToHorizontalBox(PauseKeysText)->SetPadding(FMargin(0, 0, 24.0f, 0));
+		HelpRow->AddChildToHorizontalBox(PauseDescText);
+		AddCentered(PauseBox, HelpRow);
+		// 맨 아래에 작게: 지금 입력 장치·카메라, 그리고 어느 빌드인지 (문제를 알릴 때 이 글자를 함께 알려 주면 된다).
+		PauseInfoText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		AddCentered(PauseBox, PauseInfoText, FMargin(0, 18.0f, 0, 0));
+		BuildLabelText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
+		AddCentered(PauseBox, BuildLabelText, FMargin(0, 2.0f, 0, 0));
+		PausePanel = MakePanel(WidgetTree, PauseBox, FMargin(48.0f, 28.0f));
+		UCanvasPanelSlot* PauseSlot = Root->AddChildToCanvas(PausePanel);
+		PauseSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+		PauseSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+		PauseSlot->SetAutoSize(true);
+	}
 	// 트리가 만들어지기 전에 받은 상태를 반영한다
 	SetPauseMenuVisible(bPauseMenuVisible);
 }
 
-void UWorldDriveHUDWidget::SplitArrivalLines(const TArray<FString>& Lines, FString& OutTitle, FString& OutBody)
+void UWorldDriveHUDWidget::RebuildControlsHint(bool bWheelHints)
 {
-	OutTitle = Lines.Num() > 0 ? Lines[0] : FString();
-	OutBody.Reset();
-	for (int32 i = 1; i < Lines.Num(); ++i)
+	if (!ControlsHintRow || ControlsHintBuiltForWheel == (bWheelHints ? 1 : 0))
 	{
-		OutBody += (i > 1 ? TEXT("\n") : TEXT("")) + Lines[i];
+		return;
+	}
+	ControlsHintBuiltForWheel = bWheelHints ? 1 : 0;
+	ControlsHintRow->ClearChildren();
+	const TArray<FWorldDriveKeyHint> Items = GetControlsHintItems(bWheelHints ? EVehicleDriveDirection::Forward : EVehicleDriveDirection::Arcade);
+	for (const FWorldDriveKeyHint& Item : Items)
+	{
+		ControlsHintRow->AddChildToWrapBox(MakeKeyHint(WidgetTree, Item, ESize::Label, ETone::Text))->SetVerticalAlignment(VAlign_Center);
 	}
 }
+
+float UWorldDriveHUDWidget::CenterColumnWidth(float ViewWidth, float SideReserve, float MinWidth)
+{
+	if (!FMath::IsFinite(ViewWidth) || ViewWidth <= 0.0f)
+	{
+		return MinWidth;
+	}
+	return FMath::Max(MinWidth, ViewWidth - 2.0f * SideReserve);
+}
+
+void UWorldDriveHUDWidget::UpdateCenterColumns()
+{
+	// 이 위젯은 뷰포트 전체를 덮는다: 배치 크기(DPI 배율을 뺀 Slate 단위)가 곧 화면 폭이다. 처음 프레임에는 0 이라 건너뛴다.
+	const float ViewWidth = static_cast<float>(GetCachedGeometry().GetLocalSize().X);
+	if (ViewWidth <= 0.0f || FMath::IsNearlyEqual(ViewWidth, AppliedViewWidth, 1.0f))
+	{
+		return;
+	}
+	AppliedViewWidth = ViewWidth;
+	const float TopWidth = CenterColumnWidth(ViewWidth, TopSideReserve, 420.0f);
+	RouteText->SetWrapTextAt(TopWidth);
+	RouteNoticeText->SetWrapTextAt(TopWidth);
+	SystemNoticeText->SetWrapTextAt(FMath::Min(TopWidth, 1000.0f));
+	ControlsHintRow->SetWrapSize(CenterColumnWidth(ViewWidth, BottomSideReserve, 360.0f));
+}
+
+// ---------------------------------------------------------------------------------------------
+// 확인용 접근자
+// ---------------------------------------------------------------------------------------------
 
 FString UWorldDriveHUDWidget::GetRouteText() const { return RouteText ? RouteText->GetText().ToString() : FString(); }
 bool UWorldDriveHUDWidget::IsSystemNoticeVisible() const { return SystemNoticeBox && SystemNoticeBox->GetVisibility() != ESlateVisibility::Collapsed; }
@@ -320,9 +674,43 @@ FString UWorldDriveHUDWidget::GetSystemNoticeText() const { return SystemNoticeT
 FString UWorldDriveHUDWidget::GetRouteNoticeText() const { return RouteNoticeText ? RouteNoticeText->GetText().ToString() : FString(); }
 FString UWorldDriveHUDWidget::GetArrivalText() const
 {
-	return ArrivalTitleText ? ArrivalTitleText->GetText().ToString() + TEXT("\n") + ArrivalBodyText->GetText().ToString() : FString();
+	if (!ArrivalTitleText)
+	{
+		return FString();
+	}
+	TArray<FString> Lines;
+	Lines.Add(ArrivalTitleText->GetText().ToString());
+	Lines.Add(ArrivalDestText->GetText().ToString());
+	Lines.Add(ShownArrivalValueLabel.IsEmpty() ? ArrivalTimeText->GetText().ToString() : ShownArrivalValueLabel + TEXT(" ") + ArrivalTimeText->GetText().ToString());
+	if (!ArrivalRecordText->GetText().IsEmpty())
+	{
+		Lines.Add(ArrivalRecordText->GetText().ToString());
+	}
+	Lines.Add(ArrivalStatsText->GetText().ToString());
+	const FWorldDriveKeyHint Retry = ArrivalRetryHint();
+	Lines.Add(Retry.Key + TEXT(" ") + Retry.Description);
+	if (ArrivalNextDrillWidget && ArrivalNextDrillWidget->GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		const FWorldDriveKeyHint Next = ArrivalNextDrillHint();
+		Lines.Add(Next.Key + TEXT(" ") + Next.Description);
+	}
+	return FString::Join(Lines, TEXT("\n"));
 }
 bool UWorldDriveHUDWidget::IsArrivalPanelVisible() const { return ArrivalPanel && ArrivalPanel->GetVisibility() != ESlateVisibility::Collapsed; }
+FString UWorldDriveHUDWidget::GetMapLabelText() const
+{
+	if (!MapLineText)
+	{
+		return FString();
+	}
+	const FString Detail = MapDetailText->GetText().ToString();
+	return MapLineText->GetText().ToString() + (Detail.IsEmpty() ? FString() : TEXT("\n") + Detail);
+}
+bool UWorldDriveHUDWidget::IsControlsHintVisible() const
+{
+	const UWidget* Panel = ControlsHintRow ? ControlsHintRow->GetParent() : nullptr;
+	return Panel && Panel->GetVisibility() != ESlateVisibility::Collapsed && Panel->GetRenderOpacity() > 0.0f;
+}
 
 bool UWorldDriveHUDWidget::IsPauseMenuVisible() const
 {
@@ -341,13 +729,19 @@ void UWorldDriveHUDWidget::SetPauseMenuVisible(bool bVisible)
 	{
 		return;
 	}
-	PausePanel->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	// 도착 화면은 같은 자리(화면 가운데)라 겹친다. 일시정지를 풀면 다음 SetHUDData 가 다시 보인다.
+	SetShown(PausePanel, bVisible);
+	// 도착 화면은 같은 자리(화면 가운데)라 겹친다. 조작 키캡도 일시정지 화면의 표와 겹치는 정보다.
+	// 일시정지를 풀면 다음 SetHUDData 가 다시 보인다.
 	if (bVisible)
 	{
-		ArrivalPanel->SetVisibility(ESlateVisibility::Collapsed);
+		SetShown(ArrivalPanel, false);
+		SetShown(ControlsHintRow ? ControlsHintRow->GetParent() : nullptr, false);
 	}
 }
+
+// ---------------------------------------------------------------------------------------------
+// 매 프레임 갱신
+// ---------------------------------------------------------------------------------------------
 
 void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 {
@@ -355,42 +749,90 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	{
 		return;
 	}
-	SpeedText->SetText(FText::FromString(FString::Printf(TEXT("%d km/h"), FMath::RoundToInt(FMath::Abs(Data.SpeedKmh)))));
-	const FString DirectionLabel = FormatDirection(Data.Input.Direction, Data.bDirectionChangePending);
-	GearText->SetText(FText::FromString(FString::Printf(TEXT("기어 %s   %d rpm%s%s"), *FormatGear(Data.Gear), FMath::RoundToInt(Data.EngineRPM),
-		DirectionLabel.IsEmpty() ? TEXT("") : TEXT("   "), *DirectionLabel)));
-
 	const FVehicleControlInput In = Data.Input.Normalized();
+
+	UpdateCenterColumns();
+
+	// 계기
+	SpeedText->SetText(FText::FromString(FormatSpeed(Data.SpeedKmh)));
+	GearText->SetText(FText::FromString(FormatGear(Data.Gear)));
+	const FString DirectionLabel = FormatDirection(In.Direction, Data.bDirectionChangePending);
+	DirectionText->SetText(FText::FromString(DirectionLabel));
+	SetShown(DirectionText, !DirectionLabel.IsEmpty());
+	const float Ratio = RpmRatio(Data.EngineRPM, Data.EngineMaxRPM);
+	RpmBar->SetPercent(Ratio);
+	RpmBar->SetFillColorAndOpacity(FWorldDriveHUDStyle::Color(RpmTone(Ratio)));
+	RpmText->SetText(FText::FromString(FString::Printf(TEXT("%d rpm"), FMath::IsFinite(Data.EngineRPM) ? FMath::RoundToInt(Data.EngineRPM) : 0)));
+	SetShown(HandbrakeBadge, In.bHandbrake);
 	ThrottleBar->SetPercent(In.Throttle);
 	BrakeBar->SetPercent(In.Brake);
-	SteerLeftBar->SetPercent(FMath::Max(0.0f, -In.Steering));
-	SteerRightBar->SetPercent(FMath::Max(0.0f, In.Steering));
+	SetShown(WheelRow, Data.bWheelConnected);
+	if (Data.bWheelConnected)
+	{
+		SteerLeftBar->SetPercent(FMath::Max(0.0f, -In.Steering));
+		SteerRightBar->SetPercent(FMath::Max(0.0f, In.Steering));
+		WheelStatusText->SetText(FText::FromString(FString::Printf(TEXT("휠: %s"), *Data.WheelStatus)));
+	}
 
-	InfoText->SetText(FText::FromString(FormatInfoLine(Data.InputSourceName.ToString(), Data.WheelStatus, Data.bWheelConnected,
-		Data.CameraName, In.bHandbrake) + TEXT("\n") + FormatControlsHint(In.Direction)));
+	// 맵 표시
+	FString MapLine, MapDetail;
+	FormatMapLabel(Data.MapFallback, Data.MapPlaceName, MapLine, MapDetail);
+	MapLineText->SetText(FText::FromString(MapLine));
+	MapDetailText->SetText(FText::FromString(MapDetail));
+	SetShown(MapDetailText, !MapDetail.IsEmpty());
+
+	AttributionText->SetText(FText::FromString(Data.DataAttribution));
+
+	// 위 가운데 루트 판
+	RouteText->SetText(FText::FromString(Data.RouteLine));
+	RouteNoticeText->SetText(FText::FromString(Data.RouteNotice));
+	SetShown(RouteText, !Data.RouteLine.IsEmpty());
+	SetShown(RouteNoticeText, !Data.RouteNotice.IsEmpty());
+	SetShown(RoutePanel, !Data.RouteLine.IsEmpty() || !Data.RouteNotice.IsEmpty());
+
+	// 도착 화면 (과제 결과: 도착·정지·실패·무효)
+	ArrivalTitleText->SetText(Data.ArrivalTitle.IsEmpty() ? LOCTEXT("ArrivedTitle", "도착") : FText::FromString(Data.ArrivalTitle));
+	ShownArrivalValueLabel = Data.ArrivalValueLabel.IsEmpty() && Data.ArrivalTitle.IsEmpty() ? FString(TEXT("걸린 시간")) : Data.ArrivalValueLabel;
+	ArrivalValueLabelText->SetText(FText::FromString(ShownArrivalValueLabel));
+	SetShown(ArrivalValueLabelText, !ShownArrivalValueLabel.IsEmpty() && ShownArrivalValueLabel != TEXT("걸린 시간"));
+	ArrivalDestText->SetText(FText::FromString(Data.ArrivalDestination));
+	ArrivalTimeText->SetText(FText::FromString(Data.ArrivalTime));
+	ArrivalRecordText->SetText(FText::FromString(Data.ArrivalRecordLine));
+	SetShown(ArrivalRecordText, !Data.ArrivalRecordLine.IsEmpty());
+	ArrivalStatsText->SetText(FText::FromString(Data.ArrivalStats));
+	SetShown(ArrivalNextDrillWidget, Data.bArrivalHasNextDrill);
+	SetShown(ArrivalPanel, Data.bRouteArrived && !IsPauseMenuVisible());
+
+	// 시스템 안내: 글자가 없으면 판째 접는다.
+	SystemNoticeText->SetText(FText::FromString(Data.SystemNotice));
+	SetShown(SystemNoticeBox, !Data.SystemNotice.IsEmpty());
+
+	WarningText->SetText(Data.bVehicleReady
+		? FText::GetEmpty()
+		: LOCTEXT("NoVehicle", "차량 에셋이 없습니다. Scripts/import-engine-vehicle 스크립트를 실행하세요."));
+	SetShown(WarningBox, !Data.bVehicleReady);
+
+	// 시작 직후의 조작 키캡: 처음 움직인 시각을 기억하고, 정해진 시간이 지나면 흐려진다.
+	if (FirstMoveSeconds < 0.0 && FMath::Abs(Data.SpeedKmh) > ControlsHintMoveKmh)
+	{
+		FirstMoveSeconds = Data.WorldSeconds;
+	}
+	RebuildControlsHint(In.Direction != EVehicleDriveDirection::Arcade);
+	if (UWidget* HintPanel = ControlsHintRow ? ControlsHintRow->GetParent() : nullptr)
+	{
+		const float Opacity = ControlsHintOpacity(Data.WorldSeconds, FirstMoveSeconds);
+		HintPanel->SetRenderOpacity(Opacity);
+		SetShown(HintPanel, Opacity > 0.0f && !IsPauseMenuVisible() && !Data.bRouteArrived);
+	}
+
+	// 일시정지 화면 아래의 상태 줄
+	PauseInfoText->SetText(FText::FromString(FormatInfoLine(Data.InputSourceName.ToString(), Data.WheelStatus, Data.bWheelConnected,
+		Data.CameraName, In.bHandbrake)));
 	if (BuildLabelText && ShownBuildLabel != Data.BuildLabel)
 	{
 		ShownBuildLabel = Data.BuildLabel;
 		BuildLabelText->SetText(FText::FromString(Data.BuildLabel.IsEmpty() ? FString() : FString::Printf(TEXT("빌드 %s"), *Data.BuildLabel)));
 	}
-
-	AttributionText->SetText(FText::FromString(Data.DataAttribution));
-
-	RouteText->SetText(FText::FromString(Data.RouteLine));
-	RouteNoticeText->SetText(FText::FromString(Data.RouteNotice));
-	FString ArrivalTitle, ArrivalBody;
-	SplitArrivalLines(Data.RouteArrivalLines, ArrivalTitle, ArrivalBody);
-	ArrivalTitleText->SetText(FText::FromString(ArrivalTitle));
-	ArrivalBodyText->SetText(FText::FromString(ArrivalBody));
-	ArrivalPanel->SetVisibility(Data.RouteArrivalLines.IsEmpty() || IsPauseMenuVisible() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-
-	SystemNoticeText->SetText(FText::FromString(Data.SystemNotice));
-	// 글자가 없으면 상자째 접는다.
-	SystemNoticeBox->SetVisibility(Data.SystemNotice.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-
-	WarningText->SetText(Data.bVehicleReady
-		? FText::GetEmpty()
-		: LOCTEXT("NoVehicle", "차량 에셋이 없습니다. Scripts/import-engine-vehicle 스크립트를 실행하세요."));
 }
 
 #undef LOCTEXT_NAMESPACE

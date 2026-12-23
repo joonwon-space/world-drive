@@ -10,6 +10,7 @@
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveVehicleTuning.h"
 #include "EngineUtils.h"
+#include "HAL/FileManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -33,19 +34,20 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	Super::InitGame(MapName, Options, ErrorMessage);
 
 	const bool bForceOffline = UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
-	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline,
-		WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium(),
+	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumAvailable,
 		[]() { return FMapServiceCredentials::Load(); });
 	FWorldSourceDecision& Decision = Startup.Decision;
 
 	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
+	const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 	if (bForceOffline && !FallbackHttp.IsEmpty())
 	{
-		const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
 		StartupFallbackReason = Decision.Reason;
 	}
+	MapFallback = ClassifyMapFallback(bForceOffline, !FallbackHttp.IsEmpty(), bTimeout, Decision.Source, bCesiumAvailable);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -88,7 +90,9 @@ void AWorldDriveGameMode::BeginPlay()
 	UE_LOG(LogWorldDrive, Display, TEXT("빌드: %s"), *WorldDriveBuildInfo::GetLabel());
 	if (ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
 	{
-		SetRouteRecordsPath(FPaths::ProjectSavedDir() / TEXT("Records") / TEXT("route-best.tsv"));
+		// v2 기록은 새 파일에 쓴다. WD-026 의 route-best.tsv 는 첫 이전의 읽기 원본으로만 쓰고 건드리지 않는다 —
+		// 옛 실행 파일과 새 실행 파일이 같은 파일을 번갈아 덮어쓰지 않게 (CR-032-03).
+		SetRouteRecordsPath(FPaths::ProjectSavedDir() / TEXT("Records") / TEXT("drill-best-v2.tsv"), FPaths::ProjectSavedDir() / TEXT("Records") / TEXT("route-best.tsv"));
 		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: %s (%d개)"), *RouteRecordsPath, RouteRecords.Num());
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
@@ -280,7 +284,7 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, 
 		bRedirected ? TEXT(", 막다른 끝을 피해 방향·도로를 바꿈") : TEXT(""), bEscalated ? TEXT(", 같은 자리 반복이라 양방향 도로로 바꿈") : TEXT(""), bSupported ? TEXT("") : TEXT(", 바퀴 지지 미확인"));
 	Vehicle->ResetVehicleTo(Target);
 	OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
-	DriveRoute.NotifyRecovered(); // 시계·통과 기록은 그대로, 복귀 횟수만
+	HandleVehicleMovedByGame(TEXT("도로 복귀")); // 시계·통과 기록은 그대로, 복귀 횟수만 (한 바퀴·정지선 과제는 그 시도가 무효)
 	LastRecoveryFrame = GFrameCounter;
 	return true;
 }
@@ -327,7 +331,7 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("테스트 트랙 아래로 낙하 — 시작 지점으로 복귀"));
 			Vehicle->ResetVehicleTo(It->GetStartTransform());
-			DriveRoute.NotifyRecovered();
+			HandleVehicleMovedByGame(TEXT("낙하 복귀"));
 		}
 	}
 }
@@ -340,6 +344,7 @@ bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FSt
 		return false;
 	}
 	CurrentDrill = Drill;
+	SeenAttemptResets = 0;
 	RouteStartTransform = StartTransform;
 	if (!IsValid(RouteMarkers))
 	{
@@ -466,28 +471,57 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 	return true;
 }
 
-FDriveRouteHudText AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
+FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 {
-	if (!CurrentDrill.IsValid())
-	{
-		return DriveRouteText::Describe(DriveRoute, WorldSeconds, RouteRecordLine);
-	}
-	return DriveDrillText::Describe(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
+	return DriveDrillText::MakeView(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
 }
 
-double AWorldDriveGameMode::MeasureVehicleFrontCm(const AWorldDriveVehiclePawn* Vehicle)
+bool AWorldDriveGameMode::MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehicle, double& OutFrontCm, double& OutHalfWidthCm)
 {
 	// 차량 메시는 루트 컴포넌트라 컴포넌트 공간 = 차량(액터) 공간이고, +X 가 앞이다. 스켈레탈 메시 에셋 자체의 경계는 뼈대만 있는
 	// 작은 상자(약 2.5 cm)라 쓸 수 없다 — 물리 에셋(차체 충돌)을 포함하는 컴포넌트 경계를 차량 공간에서 계산한다.
 	// (2026-12-23 확인: 앞 247.6 cm, 뒤 -223.5 cm, 길이 약 4.7 m)
+	OutFrontCm = OutHalfWidthCm = 0.0;
 	const USkeletalMeshComponent* Mesh = Vehicle ? Vehicle->GetMesh() : nullptr;
 	if (!Mesh || !Mesh->GetSkeletalMeshAsset())
 	{
-		return 0.0;
+		return false;
 	}
-	const double Front = Mesh->CalcBounds(FTransform::Identity).GetBox().Max.X;
-	// 승용차의 반 길이로 말이 되는 값만 쓴다 (잘못 읽은 값으로 판정하지 않게).
-	return Front > 50.0 && Front < 500.0 ? Front : 0.0;
+	const FBox Box = Mesh->CalcBounds(FTransform::Identity).GetBox();
+	// 승용차의 크기로 말이 되는 값만 쓴다 (잘못 읽은 값으로 판정하지 않게).
+	if (!Box.IsValid || Box.Max.X <= 50.0 || Box.Max.X >= 500.0 || Box.Max.Y <= 30.0 || Box.Min.Y >= -30.0 || Box.Max.Y >= 300.0 || Box.Min.Y <= -300.0)
+	{
+		return false;
+	}
+	OutFrontCm = Box.Max.X;
+	OutHalfWidthCm = FMath::Max(Box.Max.Y, -Box.Min.Y);
+	return true;
+}
+
+void AWorldDriveGameMode::HandleVehicleMovedByGame(const TCHAR* Why)
+{
+	DriveRoute.NotifyRecovered(); // 한 바퀴(닫힌 순환 루트)는 루트가 스스로 그 바퀴를 무효로 하고 처음부터 센다
+	if (StopLineJudge.Void())
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("정지선 시도 무효: %s"), Why);
+		ShowScreenNotice(TEXT("차가 옮겨져 이번 정지선 시도는 무효입니다 — 다시 시작: Backspace"), 6.0);
+	}
+}
+
+void AWorldDriveGameMode::NotifyVehicleReset(AWorldDriveVehiclePawn* Vehicle)
+{
+	// 연습 코스의 R(제자리 세우기). 직선 달리기는 WD-008 그대로 둔다 (위치를 거의 옮기지 않는다).
+	if (CurrentDrill.Kind == EDriveDrillKind::StopLine)
+	{
+		HandleVehicleMovedByGame(TEXT("R 리셋"));
+	}
+	else if (DriveRoute.IsClosedLoop() && DriveRoute.GetState() == EDriveRouteState::Driving && Vehicle)
+	{
+		// 한 바퀴 도중의 리셋: 그 바퀴는 무효. 리셋한 자리에서 이어 가지 않고 출발선에서 다시 시작한다.
+		UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 도중 R 리셋 — 출발선에서 다시 시작"));
+		RestartDriveRoute(Vehicle);
+		ShowScreenNotice(TEXT("한 바퀴 도중 리셋 — 출발선에서 처음부터 다시 셉니다"), 6.0);
+	}
 }
 
 bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTransform)
@@ -534,7 +568,15 @@ bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTr
 	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform, DriveDrillCatalog::OceanAve()[0]);
 }
 
-void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
+void AWorldDriveGameMode::SetRouteRecordsStateForTest(const FString& Path, const FDriveRouteRecordBook& Book)
+{
+	RouteRecordsPath = Path;
+	RouteRecords = Book;
+	bRouteRecordsUnsaved = false;
+	bRouteRecordsReadFailed = false;
+}
+
+void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString& LegacyPath)
 {
 	RouteRecordsPath = Path;
 	RouteRecords = FDriveRouteRecordBook();
@@ -546,23 +588,42 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
 		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록 파일을 읽지 못해 이번 실행은 저장하지 않습니다: %s"), *Path);
 		RouteRecordsPath.Reset();
 		bRouteRecordsReadFailed = true;
+		return;
 	}
-	else if (RouteRecords.WasLoadedFromBackup())
+	if (RouteRecords.WasLoadedFromBackup())
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 본 파일이 없어 직전 판(.bak)에서 읽었습니다: %s"), *Path);
 	}
+	// 새 파일이 아직 없으면(.bak 도 없음) WD-026 의 옛 파일을 읽어 처음 한 번 옮긴다. 옛 파일은 건드리지 않는다.
+	IFileManager& Fm = IFileManager::Get();
+	bool bMigrate = RouteRecords.WasLoadedLegacyFormat();
+	if (!Path.IsEmpty() && !LegacyPath.IsEmpty() && !Fm.FileExists(*Path) && !Fm.FileExists(*(Path + TEXT(".bak"))) && Fm.FileExists(*LegacyPath))
+	{
+		FDriveRouteRecordBook Legacy;
+		if (Legacy.Load(LegacyPath))
+		{
+			RouteRecords = Legacy;
+			bMigrate = true;
+			UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 파일에서 처음 옮겨 옵니다 (옛 파일은 그대로 둠): %s"), *LegacyPath);
+		}
+		else
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 옛 파일을 읽지 못해 옮기지 않습니다 (옛 파일은 그대로 둠): %s"), *LegacyPath);
+		}
+	}
 	// WD-026 형식(키 = 루트 표시 이름)이면 알려진 루트의 기록을 과제 ID 키로 옮긴다. 옛 줄은 지우지 않는다.
-	if (!RouteRecordsPath.IsEmpty() && RouteRecords.WasLoadedLegacyFormat())
+	if (!RouteRecordsPath.IsEmpty() && bMigrate)
 	{
 		const int32 Moved = RouteRecords.MigrateLegacyKeys(DriveDrillCatalog::LegacyRecordAliases());
-		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 형식(v1) 파일 — 과제 ID 키로 %d개 옮김 (옛 줄은 그대로 둠)"), Moved);
-		if (Moved > 0)
+		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 형식(v1) — 과제 ID 키로 %d개 옮김 (옛 줄은 그대로 둠)"), Moved);
+		bRouteRecordsUnsaved = true;
+		if (RouteRecords.Save(RouteRecordsPath, RouteRecordFileOps))
 		{
-			bRouteRecordsUnsaved = true;
-			if (RouteRecords.Save(RouteRecordsPath, RouteRecordFileOps))
-			{
-				bRouteRecordsUnsaved = false;
-			}
+			bRouteRecordsUnsaved = false;
+		}
+		else
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 옮긴 기록을 저장하지 못했습니다 (다음 기록 때 다시 시도): %s"), *RouteRecordsPath);
 		}
 	}
 }
@@ -686,20 +747,54 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
 			SubmitRouteArrival(CurrentDrill.IsValid() ? CurrentDrill.Id : DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
 		}
+		// 한 바퀴: 복귀·순간이동으로 루트가 바퀴를 처음부터 다시 셌으면 알린다.
+		if (DriveRoute.GetAttemptResetCount() != SeenAttemptResets)
+		{
+			SeenAttemptResets = DriveRoute.GetAttemptResetCount();
+			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 무효 (복귀·순간이동) — 처음부터 다시 셈"));
+			ShowScreenNotice(TEXT("차가 옮겨져 이번 바퀴는 무효입니다 — 처음부터 다시 셉니다 (출발선: Backspace)"), 6.0);
+		}
 		if (bStopLine)
 		{
-			if (VehicleFrontCm < 0.0)
+			if (DriveRoute.WasLastUpdateJump())
 			{
-				VehicleFrontCm = MeasureVehicleFrontCm(Vehicle);
-				UE_LOG(LogWorldDrive, Display, TEXT("정지선 판정: 차량 앞끝 = 원점에서 %.1f cm"), VehicleFrontCm);
-				if (VehicleFrontCm <= 0.0)
+				HandleVehicleMovedByGame(TEXT("순간이동"));
+			}
+			// 앞끝을 읽지 못하면 판정하지 않는다 (원점 기준으로 다른 사람과 기록을 겨루지 않게). 다음 틱에 다시 잰다.
+			if (VehicleFrontCm <= 0.0 && !MeasureVehicleFront(Vehicle, VehicleFrontCm, VehicleHalfWidthCm))
+			{
+				VehicleFrontCm = -1.0;
+				if (!bFrontMeasureWarned)
 				{
-					UE_LOG(LogWorldDrive, Warning, TEXT("차량 앞끝을 읽지 못해 차량 원점으로 정지선을 판정합니다"));
+					bFrontMeasureWarned = true;
+					UE_LOG(LogWorldDrive, Warning, TEXT("차량 앞끝을 읽지 못해 정지선을 판정하지 않습니다 (다시 잽니다)"));
 				}
 			}
+			else if (!bFrontMeasureLogged)
+			{
+				bFrontMeasureLogged = true;
+				UE_LOG(LogWorldDrive, Display, TEXT("정지선 판정: 차량 앞끝 = 원점에서 %.1f cm, 반폭 %.1f cm"), VehicleFrontCm, VehicleHalfWidthCm);
+			}
+		}
+		if (bStopLine && VehicleFrontCm > 0.0)
+		{
+			// 앞끝: 차량 공간의 앞 범퍼 양 모서리를 월드로 옮겨 루트 진행 방향으로 투영한 것 중 더 앞선 쪽 (비스듬하거나 돌아선 차도 맞게).
+			FVector At, RouteDir;
+			float HalfWidth = 0.0f;
+			DriveRoute.PointAtS(DriveRoute.GetProgressS(), At, RouteDir, HalfWidth);
+			const FTransform VehicleTransform = Vehicle->GetActorTransform();
+			double FrontAhead = -TNumericLimits<double>::Max();
+			for (const double Side : { -1.0, 1.0 })
+			{
+				const FVector Corner = VehicleTransform.TransformPosition(FVector(VehicleFrontCm, Side * VehicleHalfWidthCm, 0.0));
+				FrontAhead = FMath::Max(FrontAhead, FVector::DotProduct(Corner - Sample.Location, RouteDir));
+			}
+			// 움직임: 수평 이동 속도의 크기 (옆으로 미끄러지는 것도 움직임). 코스 위: 도로 폭 안이고 바로 선 자세.
+			const float MoveKmh = static_cast<float>(Vehicle->GetVelocity().Size2D() * 0.036);
+			const bool bOnCourse = DriveRoute.GetLateralCm() <= HalfWidth && Vehicle->GetActorUpVector().Z > 0.9;
 			const EStopLineState JudgeBefore = StopLineJudge.GetState();
 			const bool bSettledBefore = StopLineJudge.IsSettled();
-			StopLineJudge.Update(DriveRoute.GetProgressS() + FMath::Max(0.0, VehicleFrontCm), Sample.ForwardSpeedKmh, Now);
+			StopLineJudge.Update(DriveRoute.GetProgressS() + FrontAhead, MoveKmh, Now, bOnCourse);
 			const EStopLineState JudgeNow = StopLineJudge.GetState();
 			if (JudgeBefore != EStopLineState::Stopped && JudgeNow == EStopLineState::Stopped)
 			{
@@ -720,7 +815,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 	int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
 	if (bStopLine)
 	{
-		Next = StopLineJudge.GetState() == EStopLineState::Waiting || StopLineJudge.GetState() == EStopLineState::Approaching ? 0 : INDEX_NONE;
+		Next = StopLineJudge.HasResult() ? INDEX_NONE : 0;
 	}
 	if (Next == MarkedCheckpoint || !IsValid(RouteMarkers))
 	{
@@ -743,6 +838,31 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 FString AWorldDriveGameMode::GetDataAttribution() const
 {
 	return RoadSurface ? FRoadNetwork::ShortAttribution() : FString();
+}
+
+EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
+	EWorldSource Chosen, bool bCesiumAvailable)
+{
+	if (bForcedOffline)
+	{
+		// 실제 지도를 열다 실패해 다시 연 것인지, 처음부터 연습 코스를 지정한 것인지.
+		if (!bHasFallbackHttp)
+		{
+			return EWorldDriveMapFallback::Requested;
+		}
+		return bTimeout ? EWorldDriveMapFallback::LoadTimeout : EWorldDriveMapFallback::LoadFailed;
+	}
+	switch (Chosen)
+	{
+	case EWorldSource::CesiumIonGoogleTiles:
+		return EWorldDriveMapFallback::None;
+	case EWorldSource::GoogleTilesDirect:
+		// InitGame 이 이 경로를 테스트 트랙으로 바꾼다 (아직 구현되지 않음).
+		return EWorldDriveMapFallback::UnsupportedKeyType;
+	case EWorldSource::OfflineTestTrack:
+	default:
+		return bCesiumAvailable ? EWorldDriveMapFallback::NoCredentials : EWorldDriveMapFallback::NoMapPlugin;
+	}
 }
 
 FString AWorldDriveGameMode::ComposeStartupNotice(const FString& FallbackReason, bool bVehicleTuningRejected)

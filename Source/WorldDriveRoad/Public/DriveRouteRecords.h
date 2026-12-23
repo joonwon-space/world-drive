@@ -71,7 +71,10 @@ public:
 	 */
 	static FString FormatResultLine(const FDriveRouteRecordResult& Result, double Value, EDriveRecordUnit Unit = EDriveRecordUnit::Seconds);
 
-	/** 파일 글자 ↔ 기록. 형식이 틀린 줄은 건너뛴다(개수를 돌려준다). */
+	/**
+	 * 파일 글자 ↔ 기록. 형식이 틀린 줄은 건너뛴다(개수를 돌려준다). v2 줄: 키 <탭> 값 <탭> 맥락 <탭> 단위(s|m).
+	 * v1 머리말이면 모두 시간 기록으로 읽는다. 시간 0 은 받지 않는다 (깰 수 없는 기록이 된다).
+	 */
 	int32 LoadFromString(const FString& Text);
 	FString SaveToString() const;
 
@@ -92,6 +95,7 @@ public:
 	/**
 	 * 새 내용을 .tmp 에 쓰고, 지금 파일을 .bak 으로 옮긴 뒤, .tmp 를 제자리로 옮긴다. 어느 단계에서 끊겨도 직전 기록은
 	 * 본 파일이나 .bak 중 하나에 남는다. 엔진의 재시도(수 초)는 쓰지 않는다 — 주행 중에 부른다.
+	 * 쓰기 전에 지금 디스크의 파일을 다시 읽어 키마다 좋은 값을 합친다 (다른 실행이 남긴 기록 보존). 모르는 형식이면 쓰지 않는다.
 	 */
 	bool Save(const FString& Path) const;
 	bool Save(const FString& Path, const FDriveRouteRecordFileOps& Ops) const;
@@ -106,7 +110,7 @@ public:
 	int32 Num() const { return Records.Num(); }
 
 private:
-	struct FEntry { double Value = 0.0; FString Context; };
+	struct FEntry { double Value = 0.0; EDriveRecordUnit Unit = EDriveRecordUnit::Seconds; FString Context; };
 	TMap<FString, FEntry> Records;
 	bool bLoadedFromBackup = false;
 	bool bLoadedLegacyFormat = false;

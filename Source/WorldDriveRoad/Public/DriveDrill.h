@@ -72,6 +72,8 @@ enum class EStopLineState : uint8
 	Stopped,
 	/** 선을 넘었다 (실패). 멈출 때까지 넘어간 거리를 계속 잰다. */
 	Overran,
+	/** 무효: 시도 도중 차가 리셋·복귀·순간이동으로 옮겨졌다 (CR-032-02). 기록하지 않고, 다시 시작해야 한다. */
+	Voided,
 };
 
 /** 정지선 판정 값 (PRODUCT-002 content.md 의 제안값, 사람 주행 전의 초기값). */
@@ -88,10 +90,11 @@ struct WORLDDRIVEROAD_API FStopLineConfig
 };
 
 /**
- * 정지선 정지 판정 (순수 로직, 관측만 한다). 매 틱 차량 앞끝의 진행거리(루트 시작점에서, cm)와 속도를 넣는다.
- * - 출발(3 km/h 초과) 뒤, 선 앞 JudgeZoneCm 안에서 속도 2 km/h 미만이 1초 이어지면 정지 — 결과는 선까지 남은 거리.
- * - 앞끝이 선을 넘으면 실패. 넘어간 거리는 차가 멈출 때까지의 최대값이다. 실패는 기록하지 않는다.
- * - 처음으로 되돌리는 것은 Restart 뿐이다.
+ * 정지선 정지 판정 (순수 로직, 관측만 한다). 매 틱 차량 앞끝의 진행거리(루트 시작점에서, cm)와 수평 이동 속도의 크기를 넣는다.
+ * - 출발(3 km/h 초과) 뒤, 선 앞 JudgeZoneCm 안에서 속도 2 km/h 미만이 1초 이어지고 그동안 코스 위(도로 폭 안, 바로 선 자세)에 있으면
+ *   정지 — 결과는 선까지 남은 거리. 정지가 확정되면 결과는 고정된다(그 뒤 S 를 계속 눌러 후진이 걸려도 바뀌지 않는다).
+ * - 앞끝이 선을 넘으면 (출발 전이어도) 실패. 넘어간 거리는 차가 멈출 때까지의 최대값이다. 실패는 기록하지 않는다.
+ * - 시도 도중 차가 옮겨지면(리셋·복귀·순간이동) Void — 무효. 처음으로 되돌리는 것은 Restart 뿐이다.
  */
 class WORLDDRIVEROAD_API FStopLineJudge
 {
@@ -103,7 +106,10 @@ public:
 	void Clear() { Setup(0.0); }
 	bool IsValid() const { return LineS > 0.0; }
 	void Restart();
-	void Update(double FrontS, float SpeedKmh, double WorldSeconds);
+	/** SpeedKmh: 수평 이동 속도의 크기 (옆으로 미끄러지는 것도 움직임이다). bOnCourse: 도로 폭 안이고 바로 서 있는가. */
+	void Update(double FrontS, float SpeedKmh, double WorldSeconds, bool bOnCourse = true);
+	/** 진행 중인 시도(접근 중)를 무효로 한다. 출발 전·결과가 난 뒤에는 아무것도 하지 않는다. 무효로 했으면 true. */
+	bool Void();
 
 	EStopLineState GetState() const { return State; }
 	double GetLineS() const { return LineS; }
@@ -111,8 +117,10 @@ public:
 	double GetGapCm() const { return LineS - FrontS; }
 	/** 정지: 선 앞 남은 거리. 넘음: 넘어간 거리(지금까지 최대). 그 밖에는 0. (cm) */
 	double GetResultCm() const { return ResultCm; }
-	/** 결과가 굳었는가: 정지했거나, 선을 넘은 뒤 멈췄다. */
-	bool IsSettled() const { return State == EStopLineState::Stopped || (State == EStopLineState::Overran && bOverrunSettled); }
+	/** 결과가 굳었는가: 정지했거나, 선을 넘은 뒤 멈췄거나, 무효. */
+	bool IsSettled() const { return State == EStopLineState::Stopped || State == EStopLineState::Voided || (State == EStopLineState::Overran && bOverrunSettled); }
+	/** 결과(정지·실패·무효)가 났는가. */
+	bool HasResult() const { return State == EStopLineState::Stopped || State == EStopLineState::Overran || State == EStopLineState::Voided; }
 	/** 선 앞 판정 구간 안에 있는가 (가는 중일 때 "멈추세요" 안내). */
 	bool IsInJudgeZone() const { return State == EStopLineState::Approaching && GetGapCm() <= Config.JudgeZoneCm; }
 
@@ -125,16 +133,33 @@ private:
 	bool bOverrunSettled = false;
 };
 
+/**
+ * 과제 화면 문구 (CR-032-04): 위 가운데 줄·안내와 결과 화면의 항목. HUD(WD-030)가 위계대로 배치한다 —
+ * 제목(도착·정지·실패·무효) → 과제/목적지 → 주요 값(라벨 + 큰 값) → 기록 비교 → 보조 줄 → 다시 시작(+ 다음 과제).
+ */
+struct WORLDDRIVEROAD_API FDrillHudView
+{
+	FString Line;
+	FString Notice;
+	bool bResult = false;
+	FString ResultTitle;
+	FString ResultSubtitle;
+	/** 큰 값의 라벨 ("걸린 시간", "정지선 앞", "선 초과"). */
+	FString ResultValueLabel;
+	FString ResultValue;
+	FString RecordLine;
+	FString ResultStats;
+	/** 결과 화면에 "Enter 다음 과제" 를 보일지. */
+	bool bHasNextDrill = false;
+};
+
 namespace DriveDrillText
 {
-	/** 결과 화면 마지막 줄: "다시 시작: Backspace" (+ " · 다음 과제: Enter"). */
-	WORLDDRIVEROAD_API FString ArrivalFooter(bool bHasNextDrill);
+	/** 정지선 거리: 10 cm 미만은 cm(정수), 그 이상은 0.1 m 단위 ("4 cm", "0.8 m"). 음수는 0. */
+	WORLDDRIVEROAD_API FString FormatStopDistance(double Cm);
+	/** 과제 종류에 맞는 화면 문구 (HUD 용 구조). */
+	WORLDDRIVEROAD_API FDrillHudView MakeView(const FDriveDrill& Drill, const FDriveRoute& Route, const FStopLineJudge& Judge,
+		double WorldSeconds, const FString& RecordLine, bool bHasNextDrill);
 	/** 과제를 바꿨을 때 띄우는 안내: "과제 2/3 · 한 바퀴 달리기\n<규칙>". */
 	WORLDDRIVEROAD_API FString SwitchNotice(const FDriveDrill& Drill, int32 Index, int32 Count);
-	/**
-	 * 과제 종류에 맞는 HUD 문구. 시간 기록은 DriveRouteText::Describe 그대로(다음 과제가 있으면 마지막 줄에 Enter 안내),
-	 * 정지선 정지는 Judge 로 만든다. RecordLine 은 결과 화면에 넣을 최고 기록 한 줄.
-	 */
-	WORLDDRIVEROAD_API FDriveRouteHudText Describe(const FDriveDrill& Drill, const FDriveRoute& Route, const FStopLineJudge& Judge,
-		double WorldSeconds, const FString& RecordLine, bool bHasNextDrill);
 }

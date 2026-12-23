@@ -10,6 +10,7 @@
 #include "WorldDriveGameMode.h"
 #include "Blueprint/UserWidget.h"
 #include "DriveRoute.h"
+#include "ChaosWheeledVehicleMovementComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -98,6 +99,9 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 		DriveLogPassedCount = Gm->GetDriveRoute().GetPassedCount();
 		DriveLogRecoveryCount = Gm->GetDriveRoute().GetRecoveryCount();
 		bDriveLogArrived = Gm->GetDriveRoute().GetState() == EDriveRouteState::Arrived;
+		DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
+		bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
+		DriveLogDrillId = Gm->GetCurrentDrill().Id;
 	}
 	// 실제 지도와 테스트 트랙이 같은 맵 이름을 쓰므로 월드 소스도 적는다 (자격 값은 넣지 않는다).
 	const AWorldDriveGameMode* GmForSource = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
@@ -198,8 +202,20 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
 	{
 		const FDriveRoute& Route = Gm->GetDriveRoute();
+		// 정지선 과제(WD-035, CR-032-04): 안의 루트는 진행거리를 재는 데만 쓰므로 그 체크포인트·도착은 사건으로 남기지 않는다
+		// (선을 넘어 180 m 를 지나도 ARRIVED 가 남지 않게). 대신 판정 결과를 STOPPED / OVERRAN / OVERRAN_FINAL / VOID 로 남긴다.
+		const bool bStopDrill = Gm->GetCurrentDrill().Kind == EDriveDrillKind::StopLine;
+		if (Gm->GetCurrentDrill().Id != DriveLogDrillId)
+		{
+			// 과제가 바뀌면(Enter, 주행면 교체) 지난 과제의 상태와 비교하지 않는다.
+			DriveLogDrillId = Gm->GetCurrentDrill().Id;
+			DriveLogPassedCount = Route.GetPassedCount();
+			bDriveLogArrived = Route.GetState() == EDriveRouteState::Arrived;
+			DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
+			bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
+		}
 		const int32 Passed = Route.GetPassedCount();
-		if (Passed > DriveLogPassedCount)
+		if (Passed > DriveLogPassedCount && !bStopDrill)
 		{
 			LogDriveEvent(TEXT("CHECKPOINT"), FString::Printf(TEXT("%d/%d"), Passed, Route.GetCheckpointCount()));
 		}
@@ -211,12 +227,30 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 		}
 		DriveLogRecoveryCount = Recoveries;
 		const bool bArrived = Route.GetState() == EDriveRouteState::Arrived;
-		if (bArrived && !bDriveLogArrived)
+		if (bArrived && !bDriveLogArrived && !bStopDrill)
 		{
 			LogDriveEvent(TEXT("ARRIVED"), FString::Printf(TEXT("seconds=%.1f avg_kmh=%.0f"),
 				Route.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), Route.GetAverageSpeedKmh()));
 		}
 		bDriveLogArrived = bArrived;
+		const FStopLineJudge& Judge = Gm->GetStopLineJudge();
+		const uint8 StopState = static_cast<uint8>(Judge.GetState());
+		if (bStopDrill && StopState != DriveLogStopState)
+		{
+			switch (Judge.GetState())
+			{
+			case EStopLineState::Stopped: LogDriveEvent(TEXT("STOPPED"), FString::Printf(TEXT("gap_m=%.2f"), Judge.GetResultCm() / 100.0)); break;
+			case EStopLineState::Overran: LogDriveEvent(TEXT("OVERRAN"), FString::Printf(TEXT("over_m=%.2f"), Judge.GetResultCm() / 100.0)); break;
+			case EStopLineState::Voided: LogDriveEvent(TEXT("VOID")); break;
+			default: break;
+			}
+		}
+		if (bStopDrill && Judge.GetState() == EStopLineState::Overran && Judge.IsSettled() && !bDriveLogStopSettled)
+		{
+			LogDriveEvent(TEXT("OVERRAN_FINAL"), FString::Printf(TEXT("over_m=%.2f"), Judge.GetResultCm() / 100.0));
+		}
+		DriveLogStopState = StopState;
+		bDriveLogStopSettled = Judge.IsSettled();
 	}
 
 	FDriveLogSample Sample;
@@ -356,16 +390,36 @@ void AWorldDrivePlayerController::UpdateHUD()
 	{
 		Data.DataAttribution = Gm->GetDataAttribution();
 		Data.SystemNotice = Gm->GetScreenNotice();
-		FDriveRouteHudText Route = Gm->DescribeDrill(GetWorld()->GetTimeSeconds());
-		Data.RouteLine = MoveTemp(Route.Line);
-		Data.RouteNotice = MoveTemp(Route.Notice);
-		Data.RouteArrivalLines = MoveTemp(Route.ArrivalLines);
+		// 맵 표시 (WD-030): 실제 지도인지, 아니면 왜 연습 코스인지. 비밀 값은 넘기지 않는다.
+		Data.MapFallback = Gm->GetMapFallback();
+		Data.MapPlaceName = TEXT("산타모니카 Ocean Ave");
+		// 과제 문구와 결과 화면 (WD-035, CR-032-04): 결과 화면은 HUD 가 위계(제목 → 큰 값 → 기록 비교 → 보조 줄)대로 배치하도록 항목별로 넘긴다.
+		const FDrillHudView View = Gm->DescribeDrill(GetWorld()->GetTimeSeconds());
+		Data.RouteLine = View.Line;
+		Data.RouteNotice = View.Notice;
+		Data.bRouteArrived = View.bResult;
+		if (View.bResult)
+		{
+			Data.ArrivalTitle = View.ResultTitle;
+			Data.ArrivalDestination = View.ResultSubtitle;
+			Data.ArrivalValueLabel = View.ResultValueLabel;
+			Data.ArrivalTime = View.ResultValue;
+			Data.ArrivalRecordLine = View.RecordLine;
+			Data.ArrivalStats = View.ResultStats;
+			Data.bArrivalHasNextDrill = View.bHasNextDrill;
+		}
 	}
+	Data.WorldSeconds = static_cast<float>(GetWorld()->GetTimeSeconds());
 	if (const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Data.SpeedKmh = Vehicle->GetForwardSpeedKmh();
 		Data.Gear = Vehicle->GetCurrentGear();
 		Data.EngineRPM = Vehicle->GetEngineRPM();
+		// rpm 막대의 끝: 차량 튜닝의 MaxRPM 이 실제 엔진에 들어간 값 (읽기만 한다).
+		if (const UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetChaosMovement())
+		{
+			Data.EngineMaxRPM = Movement->EngineSetup.MaxRPM;
+		}
 		Data.Input = Vehicle->GetLastAppliedInput();
 		Data.CameraName = Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver ? TEXT("운전석") : TEXT("추적");
 		Data.bVehicleReady = Vehicle->HasValidVehicleMesh();
@@ -529,6 +583,10 @@ void AWorldDrivePlayerController::OnResetVehicle()
 		else
 		{
 			Vehicle->ResetVehicle();
+			if (Gm)
+			{
+				Gm->NotifyVehicleReset(Vehicle); // 정지선 시도는 무효, 한 바퀴 도중이면 출발선에서 다시 (CR-032-02)
+			}
 		}
 	}
 }
