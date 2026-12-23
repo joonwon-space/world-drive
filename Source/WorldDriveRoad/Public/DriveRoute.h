@@ -35,6 +35,12 @@ struct WORLDDRIVEROAD_API FDriveRoutePath
 	int32 CheckpointCount = 0;
 	/** 결승을 끝에서 이만큼 안쪽에 둔다 (cm). 음수면 FDriveRouteConfig::FinishInsetCm. 한 바퀴 루트는 0 (출발선 = 결승선). */
 	double FinishInsetCm = -1.0;
+	/**
+	 * 체크포인트의 진행거리를 직접 정한다 (cm, WD-048 — 도로망의 한 바퀴는 교차로를 지난 자리마다 둔다).
+	 * 비어 있으면 CheckpointCount 개를 같은 간격으로 둔다 (예전 그대로). 비어 있지 않으면 CheckpointCount 는 쓰지 않는다:
+	 * 0 보다 크고 순증가해야 하며 마지막은 결승(끝 − FinishInsetCm)이어야 한다 (1 cm 안). 아니면 Build 가 실패한다.
+	 */
+	TArray<double> CheckpointSCm;
 };
 
 namespace DriveRoutePath

@@ -399,7 +399,8 @@ void AWorldDrivePlayerController::UpdateHUD()
 		Data.SystemNotice = Gm->GetScreenNotice();
 		// 맵 표시 (WD-030): 실제 지도인지, 아니면 왜 연습 코스인지. 비밀 값은 넘기지 않는다.
 		Data.MapFallback = Gm->GetMapFallback();
-		Data.MapPlaceName = TEXT("산타모니카 Ocean Ave");
+		Data.MapPlaceName = Gm->GetMapPlaceName(); // 새 주행면이면 "산타모니카 다운타운 블록" (WD-048)
+		Data.RoadLine = Gm->GetRoadLine();
 		// 과제 문구와 결과 화면 (WD-035, CR-032-04): 결과 화면은 HUD 가 위계(제목 → 큰 값 → 기록 비교 → 보조 줄)대로 배치하도록 항목별로 넘긴다.
 		const FDrillHudView View = Gm->DescribeDrill(GetWorld()->GetTimeSeconds());
 		Data.RouteLine = View.Line;

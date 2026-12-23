@@ -479,6 +479,10 @@ void UWorldDriveHUDWidget::BuildTree()
 		UVerticalBox* MapBox = WidgetTree->ConstructWidget<UVerticalBox>();
 		MapLineText = MakeText(WidgetTree, ESize::Label, ETone::Text, true);
 		MapBox->AddChildToVerticalBox(MapLineText);
+		// 지금 달리는 길 이름과 방위 (WD-048, 새 주행면에서만). 글자 한 줄뿐이다 — 도로 데이터를 지도로 그리지 않는다.
+		RoadLineText = MakeText(WidgetTree, ESize::Body, ETone::Text, true);
+		RoadLineText->SetVisibility(ESlateVisibility::Collapsed);
+		MapBox->AddChildToVerticalBox(RoadLineText)->SetPadding(FMargin(0, 4.0f, 0, 0));
 		MapDetailText = MakeText(WidgetTree, ESize::Caption, ETone::Muted);
 		// 자동 줄바꿈(배치된 폭 기준)은 크기를 스스로 정하는 칸에서 순환하므로 고정 폭으로만 바꾼다.
 		MapDetailText->SetWrapTextAt(MapDetailWrap);
@@ -924,6 +928,10 @@ FString UWorldDriveHUDWidget::GetMapLabelText() const
 	const FString Detail = MapDetailText->GetText().ToString();
 	return MapLineText->GetText().ToString() + (Detail.IsEmpty() ? FString() : TEXT("\n") + Detail);
 }
+FString UWorldDriveHUDWidget::GetRoadLineText() const
+{
+	return RoadLineText && RoadLineText->GetVisibility() != ESlateVisibility::Collapsed ? RoadLineText->GetText().ToString() : FString();
+}
 bool UWorldDriveHUDWidget::IsControlsHintVisible() const
 {
 	const UWidget* Panel = ControlsHintRow ? ControlsHintRow->GetParent() : nullptr;
@@ -1034,11 +1042,14 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 	if (Preview)
 	{
 		PreviewData = InData;
-		PreviewData.DataAttribution = Preview->DataAttribution;
 		PreviewData.MapFallback = Preview->MapFallback;
-		PreviewData.MapPlaceName = Preview->MapPlaceName;
-		PreviewData.RouteLine = Preview->RouteLine;
-		PreviewData.RouteNotice = Preview->RouteNotice;
+		if (!Preview->bMapFallbackOnly)
+		{
+			PreviewData.DataAttribution = Preview->DataAttribution;
+			PreviewData.MapPlaceName = Preview->MapPlaceName;
+			PreviewData.RouteLine = Preview->RouteLine;
+			PreviewData.RouteNotice = Preview->RouteNotice;
+		}
 	}
 	const FWorldDriveHUDData& Data = Preview ? PreviewData : InData;
 	const bool bForceControlsHint = Preview && Preview->bForceControlsHint;
@@ -1081,6 +1092,8 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 	MapLineText->SetText(FText::FromString(MapLine));
 	MapDetailText->SetText(FText::FromString(MapDetail));
 	SetShown(MapDetailText, !MapDetail.IsEmpty());
+	RoadLineText->SetText(FText::FromString(Data.RoadLine));
+	SetShown(RoadLineText, !Data.RoadLine.IsEmpty());
 
 	AttributionText->SetText(FText::FromString(Data.DataAttribution));
 	SetShown(AttributionText, !Data.DataAttribution.IsEmpty());

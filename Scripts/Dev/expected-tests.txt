@@ -1,6 +1,7 @@
 # Mac 과 Windows 가 같은 목록을 쓴다. 개수는 이 파일의 줄 수이고, 문서에는 PROJECT_STATUS.md 에만 적는다.
 # 기본 전체 실행(필터 WorldDrive)에서 완료돼야 하는 자동화 테스트 이름. 한 줄에 하나.
 # 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).
+WorldDrive.Capture.NetworkGuide
 WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
 WorldDrive.Capture.TestTrackDrills
@@ -9,6 +10,7 @@ WorldDrive.Capture.TestTrackMapLookPreset
 WorldDrive.Capture.TestTrackRouteScreens
 WorldDrive.Capture.TestTrackSteering
 WorldDrive.Capture.TestTrackVehicleCloseups
+WorldDrive.Config.GameIniSections
 WorldDrive.Core.BuildInfo
 WorldDrive.Core.Input.DeadZone
 WorldDrive.Core.Input.NormalizePedal
@@ -22,6 +24,10 @@ WorldDrive.Functional.Drill.RecordMigration
 WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.Drill.StopLineMarkers
 WorldDrive.Functional.DriveLog
+WorldDrive.Functional.Guide.LoopFirstLeg
+WorldDrive.Functional.Guide.LoopFullDrive
+WorldDrive.Functional.Guide.LoopRecordAndWarnings
+WorldDrive.Functional.Guide.NetworkDrill
 WorldDrive.Functional.Pause.FreezeAndResume
 WorldDrive.Functional.Pause.Menu
 WorldDrive.Functional.Pause.WheelDirectionKey
@@ -63,16 +69,23 @@ WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
 WorldDrive.Road.Drill.Catalog
+WorldDrive.Road.Drill.Definition
+WorldDrive.Road.Drill.Integrity
 WorldDrive.Road.Drill.LapLoop
+WorldDrive.Road.Drill.LoopJudge
 WorldDrive.Road.Drill.Records
 WorldDrive.Road.Drill.StopLine
 WorldDrive.Road.Drill.Text
 WorldDrive.Road.DriveRouteRecords
+WorldDrive.Road.Guide.EndWarning
+WorldDrive.Road.Guide.NameAndHeading
+WorldDrive.Road.Guide.Text
 WorldDrive.Road.InvalidData
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
+WorldDrive.Road.Route.ExplicitCheckpoints
 WorldDrive.Road.Surface.FullNetwork
 WorldDrive.Road.Surface.IndexAndRecovery
 WorldDrive.Road.Surface.IndexBoundaries

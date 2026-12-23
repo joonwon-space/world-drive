@@ -123,9 +123,10 @@ void AWorldDriveGameMode::BeginPlay()
 	Super::BeginPlay();
 	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
 	UE_LOG(LogWorldDrive, Display, TEXT("빌드: %s"), *WorldDriveBuildInfo::GetLabel());
-	// 실제 지도에서 새 주행면을 골랐으면 기록 파일을 열지 않는다 (옛 기록의 이전·저장도 하지 않는다 — 새 주행면은 기록을 쓰지 않는다).
-	const bool bNetworkSurfaceRun = Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles && SurfaceSelection.bNetworkSurface;
-	if (!bNetworkSurfaceRun && ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
+	// 새 주행면에서도 기록 파일을 연다 (WD-048): 한 바퀴 과제의 기록을 같은 파일에 새 키(과제 id)로 남긴다.
+	// v1·연습 코스의 키와 섞이지 않고, 새 주행면에서 그 밖의 과제 id 는 여전히 받지 않는다 (SubmitRouteArrival).
+	RoadGuide.Config = LoadRoadGuideConfig();
+	if (ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
 	{
 		// v2 기록은 새 파일에 쓴다. WD-026 의 route-best.tsv 는 첫 이전의 읽기 원본으로만 쓰고 건드리지 않는다 —
 		// 옛 실행 파일과 새 실행 파일이 같은 파일을 번갈아 덮어쓰지 않게 (CR-032-03).
@@ -190,6 +191,10 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 			bSurfaceStartFailed = true;
 			return false;
 		}
+		// 한 바퀴 과제 (WD-048): 걸리면 시작 자세가 과제의 출발선으로 바뀐다. 걸지 못해도 주행면은 그대로 쓴다 (과제 없이 자유 주행).
+		FString DrillError;
+		StartNetworkDrill(DrillError);
+		UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 실제 지도 · %s (새 주행면 %s)"), *GetMapPlaceName(), *SurfaceSelection.Requested);
 	}
 
 	CesiumWorld = GetWorld()->SpawnActor<AWorldDriveCesiumWorld>();
@@ -255,7 +260,7 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	}
 	if (IsValid(NetworkSurface))
 	{
-		return true; // 새 주행면: 자유 주행만 (루트·과제·기록 없음 — SetNetworkRoadSurface 가 알렸다)
+		return true; // 새 주행면: v1 루트는 만들지 않는다. 한 바퀴 과제는 위에서 걸었다 (걸지 못했으면 자유 주행)
 	}
 	// 드라이브 루트: 차를 놓은 자리(원점에서 가장 가까운 도로, 시작 방위)에서 Ocean Avenue 북쪽 끝까지.
 	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
@@ -416,11 +421,13 @@ void AWorldDriveGameMode::SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurf
 	LastRecoveryRoadIndex = INDEX_NONE;
 	LastRecoveryEdgeId.Reset();
 	bNetworkRecoveryFailureLogged = false;
-	// v1 의 루트·과제는 한 길(Ocean Ave main) 전용이다. 새 주행면에서는 만들지 않는다 — 기록도 생기지 않는다.
+	// v1 의 루트·과제는 한 길(Ocean Ave main) 전용이다. 새 주행면에서는 만들지 않는다.
+	// 새 주행면의 과제는 StartNetworkDrill 이 따로 건다 (WD-048) — 주행면이 바뀌면 그 과제와 안내 상태도 지운다.
+	ClearNetworkDrills();
 	ClearDriveRoute();
 	if (IsValid(NetworkSurface))
 	{
-		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트: 새 주행면에서는 자유 주행만 합니다 (루트·과제·최고 기록 없음 — 루트 그래프는 3단계)."));
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트: 새 주행면에서는 v1 의 루트·과제를 쓰지 않습니다 (과제를 걸기 전에는 자유 주행)."));
 	}
 	else if (!IsValid(RoadSurface))
 	{
@@ -639,6 +646,11 @@ bool AWorldDriveGameMode::RecoverVehicleOnNetworkSurface(AWorldDriveVehiclePawn*
 		bEscalated ? TEXT(", 같은 자리 반복이라 양방향 엣지로 바꿈") : TEXT(""), bLastResort ? TEXT(", 검증된 후보가 없어 시작 자리로") : TEXT(""));
 	Vehicle->ResetVehicleTo(Target);
 	OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
+	// 복귀 안내 (WD-048): 어느 길로 돌아왔는지 한 줄. 교차로에는 놓지 않으므로 엣지가 있다 (없으면 "도로로").
+	const FRoadGraphInfo& Graph = NetworkSurface->GetBundle().Graph;
+	LastRecoveryNotice = RoadGuideText::RecoveryNotice(Graph.Edges.IsValidIndex(Result.EdgeIndex) ? Graph.Edges[Result.EdgeIndex].Name : FString());
+	LastRecoveryNoticeTime = Now;
+	ShowScreenNotice(LastRecoveryNotice, RecoveryNoticeSeconds);
 	HandleVehicleMovedByGame(TEXT("도로 복귀"));
 	LastRecoveryFrame = GFrameCounter;
 	return true;
@@ -655,6 +667,7 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 	}
 	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다.
 	UpdateDriveRoute(Vehicle);
+	UpdateRoadGuide(Vehicle);
 }
 
 void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
@@ -788,7 +801,7 @@ const TArray<FDriveDrill>* AWorldDriveGameMode::GetCurrentDrillList() const
 	{
 		return nullptr;
 	}
-	for (const TArray<FDriveDrill>* List : { &DriveDrillCatalog::TestTrack(), &DriveDrillCatalog::OceanAve() })
+	for (const TArray<FDriveDrill>* List : { &NetworkDrills, &DriveDrillCatalog::TestTrack(), &DriveDrillCatalog::OceanAve() })
 	{
 		if (List->ContainsByPredicate([this](const FDriveDrill& D) { return D.Id == CurrentDrill.Id; }))
 		{
@@ -823,6 +836,10 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 		return false;
 	}
 	const int32 Next = DriveDrillCatalog::NextIndex(GetDrillIndex(), List->Num());
+	if (List == &NetworkDrills)
+	{
+		return SwitchNetworkDrill(Next, Vehicle); // 새 주행면: 한 바퀴 ↔ 자유 주행 (WD-048)
+	}
 	const FDriveDrill Drill = (*List)[Next];
 	// 지금은 여러 과제가 있는 곳이 연습 코스뿐이다.
 	if (List != &DriveDrillCatalog::TestTrack() || !StartTestTrackDrill(Drill.Id))
@@ -837,7 +854,19 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 
 FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 {
-	return DriveDrillText::MakeView(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
+	FDrillHudView View = DriveDrillText::MakeView(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
+	if (!IsValid(NetworkSurface))
+	{
+		return View;
+	}
+	// 새 주행면의 안내 한 줄 (WD-048). 루트 줄 아래 한 줄만 쓴다 — 급한 것부터 (RoadGuideText::ComposeNotice):
+	// 주행면 끝 경고(경로 밖이면 같은 줄에 표시) → 반대 방향 → 경로 이탈 → 다음 회전 → (그 밖에는 체크포인트 통과 알림 그대로).
+	// 끝 경고는 결과 화면이 떠 있는 동안에도 보인다 — 도착한 뒤에도 차는 계속 달릴 수 있다 (CONSULT-044 P1-04).
+	const bool bLoop = IsNetworkLoopActive() && !View.bResult;
+	const FRoadLoopLeg* Leg = bLoop ? NetworkLoop.LegAt(DriveRoute.GetProgressS()) : nullptr;
+	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), RoadGuide.GetEndWarningLine(),
+		bLoop ? NetworkLoop.TurnLine(DriveRoute.GetProgressS(), RoadGuide.Config.TurnAnnounceCm) : FString(), View.Notice);
+	return View;
 }
 
 bool AWorldDriveGameMode::MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehicle, double& OutFrontCm, double& OutHalfWidthCm)
@@ -1013,16 +1042,26 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString
 
 const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
 {
+	FString KeyId = DrillId;
 	if (IsValid(NetworkSurface))
 	{
 		// 새 주행면의 주행은 v1 루트·과제 기록과 섞지 않는다 (CONSULT-039 7.4). 기록부도 파일도 건드리지 않는다.
-		RouteRecordLine.Reset();
-		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시)."), *DrillId);
-		return RouteRecordLine;
+		// 받는 것은 하나뿐이다 (WD-048, CONSULT-044 P1-03): 지금 걸려 있는 새 주행면의 한 바퀴 과제가 **실제로 도착한** 주행.
+		if (!(IsNetworkLoopActive() && DrillId == NetworkLoop.Def.Id && DriveRoute.GetState() == EDriveRouteState::Arrived))
+		{
+			RouteRecordLine.Reset();
+			UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시 — 걸려 있는 한 바퀴 과제가 도착한 주행만 받습니다)."), *DrillId);
+			return RouteRecordLine;
+		}
+		// 값은 호출자가 준 것이 아니라 루트(시계·거리)에서 가져온다. 키에는 체크포인트 배치가 들어간다 (판정 조건이 다른 주행과 견주지 않는다).
+		KeyId = NetworkLoop.RecordId();
+		FinishDistanceCm = DriveRoute.GetFinishS();
+		ClockStartS = DriveRoute.GetClockStartS();
+		ElapsedSeconds = DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds());
 	}
 	// 같은 과제·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
 	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
-	const FString Key = FDriveRouteRecordBook::MakeKey(DrillId, FinishDistanceCm, MakeVehicleRecordId());
+	const FString Key = FDriveRouteRecordBook::MakeKey(KeyId, FinishDistanceCm, MakeVehicleRecordId());
 	if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
 	{
 		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
@@ -1107,6 +1146,17 @@ void AWorldDriveGameMode::ClearDriveRoute()
 
 bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 {
+	FTransform FreeStart;
+	if (Vehicle && CurrentDrill.Kind == EDriveDrillKind::FreeDrive && GetNetworkStartTransform(FreeStart))
+	{
+		// 새 주행면의 자유 주행 (WD-048): 다시 시작 = 시작 자리로. 루트·시계가 없으므로 차만 옮긴다.
+		UE_LOG(LogWorldDrive, Display, TEXT("자유 주행 다시 시작 — 시작 자리로"));
+		FreeStart.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
+		Vehicle->ResetVehicleTo(FreeStart);
+		OffRoadRecovery.Reset();
+		ShowScreenNotice(TEXT("시작 자리로 돌아왔습니다 (자유 주행)"), RecoveryNoticeSeconds);
+		return true;
+	}
 	if (!DriveRoute.IsValid() || !Vehicle)
 	{
 		return false;
@@ -1152,7 +1202,11 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		{
 			SeenAttemptResets = DriveRoute.GetAttemptResetCount();
 			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 무효 (복귀·순간이동) — 처음부터 다시 셈"));
-			ShowScreenNotice(TEXT("차가 옮겨져 이번 바퀴는 무효입니다 — 처음부터 다시 셉니다 (출발선: Backspace)"), 6.0);
+			// 새 주행면에서 방금 복귀 안내("○○ 로 복귀했습니다")를 띄웠으면 한 줄로 합친다 (WD-048) — 무효 안내가 그것을 덮지 않게.
+			const bool bJustRecovered = IsValid(NetworkSurface) && !LastRecoveryNotice.IsEmpty() && Now - LastRecoveryNoticeTime < 1.0;
+			ShowScreenNotice(bJustRecovered
+				? FString::Printf(TEXT("%s · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)"), *LastRecoveryNotice)
+				: FString(TEXT("차가 옮겨져 이번 바퀴는 무효입니다 — 처음부터 다시 셉니다 (출발선: Backspace)")), 6.0);
 		}
 		if (bStopLine)
 		{
@@ -1412,6 +1466,242 @@ void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Op
 	{
 		UGameplayStatics::OpenLevel(this, FName(*LevelName), true, Options);
 	}));
+}
+
+FRoadGuideConfig AWorldDriveGameMode::LoadRoadGuideConfig()
+{
+	// 모두 제안값이다 (사람 주행 전). 설정 파일의 단위는 m·초·도 — 코드는 cm.
+	FRoadGuideConfig Config;
+	if (GConfig)
+	{
+		const TCHAR* Section = TEXT("WorldDrive.Guidance");
+		auto ReadMeters = [Section](const TCHAR* Key, double& InOutCm)
+		{
+			double Meters = 0.0;
+			if (GConfig->GetDouble(Section, Key, Meters, GGameIni))
+			{
+				InOutCm = Meters * 100.0;
+			}
+		};
+		ReadMeters(TEXT("EndWarningM"), Config.EndWarningCm);
+		ReadMeters(TEXT("EndWarningHysteresisM"), Config.EndWarningHysteresisCm);
+		ReadMeters(TEXT("TurnAnnounceM"), Config.TurnAnnounceCm);
+		ReadMeters(TEXT("CheckpointAfterJunctionM"), Config.CheckpointAfterJunctionCm);
+		ReadMeters(TEXT("CheckpointMinGapM"), Config.CheckpointMinGapCm);
+		ReadMeters(TEXT("StartMaxShiftM"), Config.StartMaxShiftCm);
+		GConfig->GetDouble(Section, TEXT("TurnAngleDeg"), Config.TurnAngleDeg, GGameIni);
+		GConfig->GetDouble(Section, TEXT("CompassHysteresisDeg"), Config.CompassHysteresisDeg, GGameIni);
+		GConfig->GetDouble(Section, TEXT("OffRouteSeconds"), Config.OffRouteSeconds, GGameIni);
+	}
+	if (Config.Sanitize())
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("안내 설정 [WorldDrive.Guidance] 에 쓸 수 없는 값이 있어 그 항목은 기본값을 씁니다."));
+	}
+	return Config;
+}
+
+FString AWorldDriveGameMode::GetMapPlaceName() const
+{
+	return IsValid(NetworkSurface) ? FString(TEXT("산타모니카 다운타운 블록")) : FString(TEXT("산타모니카 Ocean Ave"));
+}
+
+FString AWorldDriveGameMode::GetRoadLine() const
+{
+	return IsValid(NetworkSurface) ? RoadGuide.GetRoadLine() : FString();
+}
+
+bool AWorldDriveGameMode::IsNetworkLoopActive() const
+{
+	return bNetworkLoopReady && IsValid(NetworkSurface) && DriveRoute.IsValid() && CurrentDrill.Id == NetworkLoop.Def.Id;
+}
+
+void AWorldDriveGameMode::ClearNetworkDrills()
+{
+	NetworkDrills.Reset();
+	NetworkLoop = FRoadLoopPlan();
+	bNetworkLoopReady = false;
+	bOffRoute = false;
+	OffRouteSince = -1.0;
+	LastRecoveryNotice.Reset();
+	LastRecoveryNoticeTime = -1.0e9;
+	RoadGuide.Reset();
+}
+
+bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& DrillFilePath, const FString& DrillId)
+{
+	OutError.Reset();
+	// 실패하면 과제 없이 자유 주행 (주행면은 그대로 둔다). 이유는 로그에 남긴다.
+	auto Fail = [this, &OutError](const FString& Reason)
+	{
+		OutError = Reason;
+		const bool bHadDrill = !NetworkDrills.IsEmpty();
+		ClearNetworkDrills();
+		if (bHadDrill)
+		{
+			ClearDriveRoute();
+		}
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면의 과제를 걸지 못했습니다 — 과제 없이 자유 주행합니다: %s"), *Reason);
+		return false;
+	};
+	if (!IsValid(NetworkSurface) || !NetworkSurface->IsReady())
+	{
+		return Fail(TEXT("새 주행면이 켜져 있지 않습니다."));
+	}
+	const FString Path = DrillFilePath.IsEmpty() ? FRoadDrillFile::DefaultPath() : DrillFilePath;
+	FRoadDrillFile File;
+	FString Why;
+	if (!FRoadDrillFile::LoadFromFile(Path, File, Why) || !File.MatchesNetwork(NetworkSurface->GetBundle(), Why))
+	{
+		return Fail(Why);
+	}
+	const FRoadLoopDrillDef* Def = File.FindLoop(DrillId);
+	if (!Def)
+	{
+		return Fail(FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제(%s)가 없습니다: %s"), DrillId.IsEmpty() ? TEXT("default_drill") : *DrillId, *Path));
+	}
+	// 1) 정의의 출발선으로 경로를 만들어 본다 (방향·닫힘·면 위 연결 검증).
+	FRoadLoopPlan Plan;
+	if (!RoadLoopDrill::BuildPlan(*Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, -1.0, Plan, Why))
+	{
+		return Fail(Why);
+	}
+	// 2) 출발선 근처의 검증된 시작 자세 (WD-046 의 규칙 그대로: 띠·전이 위, 발자국을 실제 충돌면이 받치고, 앞으로 20 m 넘게 갈 수 있는 자리).
+	//    과제의 시작점을 먼저 본다 — 그 엣지·그 방향이고 출발선에서 StartMaxShiftCm 안이어야 한다.
+	const FVector SurfaceOrigin = NetworkSurface->GetActorLocation();
+	FRoadSurfaceRecoveryOptions StartOptions = NetworkRecoveryOptions;
+	StartOptions.bHorizontalDistanceOnly = true;
+	StartOptions.bAvoidEndAhead = true;
+	FTransform Start;
+	FRoadSurfaceRecoveryResult StartResult;
+	if (!NetworkSurface->FindRecoveryTransform(Plan.StartPoint + SurfaceOrigin, Plan.StartDirection, StartOptions, Start, &StartResult))
+	{
+		return Fail(FString::Printf(TEXT("과제 %s: 출발선 근처에서 검증된 시작 자세를 찾지 못했습니다."), *Def->Id));
+	}
+	if (StartResult.EdgeIndex != Plan.StartEdgeIndex || StartResult.bBackward != Plan.bStartBackward
+		|| FMath::Abs(StartResult.StationMm - Plan.StartStationMm) > RoadGuide.Config.StartMaxShiftCm * 10.0)
+	{
+		return Fail(FString::Printf(TEXT("과제 %s: 검증된 시작 자세가 출발선과 다른 곳입니다 (엣지 %s, 진행거리 %.1f m)."), *Def->Id,
+			*NetworkSurface->GetEdgeId(StartResult.EdgeIndex), StartResult.StationMm / 1000.0));
+	}
+	// 3) 출발선을 그 자세의 진행거리에 맞춰 다시 만든다 (루트의 진행거리 0 = 차가 서는 자리).
+	if (!RoadLoopDrill::BuildPlan(*Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, StartResult.StationMm, Plan, Why))
+	{
+		return Fail(Why);
+	}
+	Plan.Translate(SurfaceOrigin);
+	FDriveDrill Loop;
+	Loop.Id = Def->Id;
+	Loop.DisplayName = Def->Name;
+	Loop.RuleLine = Def->Rule;
+	Loop.Kind = EDriveDrillKind::TimeTrial;
+	FDriveDrill Free;
+	Free.Id = NetworkFreeDriveId;
+	Free.DisplayName = TEXT("자유 주행");
+	Free.RuleLine = TEXT("과제 없이 달립니다. Enter 를 누르면 한 바퀴 과제의 출발선으로 돌아갑니다.");
+	Free.Kind = EDriveDrillKind::FreeDrive;
+	FTransform Lifted = Start;
+	Lifted.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
+	const FString LoopName = Def->Name; // Def 는 File 안을 가리킨다 — 아래에서 과제 목록을 바꾸기 전에 복사해 둔다
+	if (!BeginDriveRoute(Plan.Path, LoopName, Lifted, Loop))
+	{
+		return Fail(FString::Printf(TEXT("과제 %s: 루트를 만들지 못했습니다 (체크포인트 배치)."), *Loop.Id));
+	}
+	NetworkDrills = { Loop, Free };
+	NetworkLoop = MoveTemp(Plan);
+	NetworkLoopStart = Lifted;
+	bNetworkLoopReady = true;
+	bOffRoute = false;
+	OffRouteSince = -1.0;
+	// 시작 자세를 과제의 출발선으로 (처음 놓는 차·나중에 스폰되는 차·복귀의 마지막 대체가 모두 이 자세를 쓴다).
+	NetworkStartTransform = Start;
+	bHasNetworkStart = true;
+	FString TurnText;
+	for (const FRoadLoopTurn& Turn : NetworkLoop.Turns)
+	{
+		TurnText += FString::Printf(TEXT("%s%.0f m %s"), TurnText.IsEmpty() ? TEXT("") : TEXT(" → "), Turn.S / 100.0, *RoadLoopDrill::DescribeTurn(Turn));
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 과제: %s(%s), 길이 %.0f m, 엣지 %d개, 체크포인트 %d개, 출발선 엣지 %s 진행거리 %.1f m (충돌 지지 확인됨). 안내: %s"),
+		*Loop.Id, *Loop.DisplayName, NetworkLoop.LengthCm / 100.0, NetworkLoop.Def.Edges.Num(), DriveRoute.GetCheckpointCount(),
+		*NetworkSurface->GetEdgeId(NetworkLoop.StartEdgeIndex), NetworkLoop.StartStationMm / 1000.0, *TurnText);
+	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 과제 노드 열: %s"), *FString::Join(NetworkLoop.Nodes, TEXT(" → ")));
+	return true;
+}
+
+bool AWorldDriveGameMode::SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn* Vehicle)
+{
+	if (!NetworkDrills.IsValidIndex(Index) || !bNetworkLoopReady || !Vehicle)
+	{
+		return false;
+	}
+	const FDriveDrill Drill = NetworkDrills[Index];
+	if (Drill.Kind == EDriveDrillKind::FreeDrive)
+	{
+		// 자유 주행으로: 루트·시계·표식을 내리고 차는 그 자리에 둔다.
+		ClearDriveRoute();
+		CurrentDrill = Drill;
+		bOffRoute = false;
+		OffRouteSince = -1.0;
+	}
+	else
+	{
+		// 한 바퀴로: 경로를 다시 걸고 출발선에 세운다.
+		if (!BeginDriveRoute(NetworkLoop.Path, NetworkLoop.Def.Name, NetworkLoopStart, Drill))
+		{
+			return false;
+		}
+		RestartDriveRoute(Vehicle);
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("다음 과제: %s (%d/%d)"), *Drill.Id, Index + 1, NetworkDrills.Num());
+	ShowScreenNotice(DriveDrillText::SwitchNotice(Drill, Index, NetworkDrills.Num()));
+	return true;
+}
+
+void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle)
+{
+	if (!Vehicle || !IsValid(NetworkSurface) || !NetworkSurface->IsReady())
+	{
+		return; // v1·연습 코스: 아무것도 하지 않는다 (SetNetworkRoadSurface 가 상태를 지웠다)
+	}
+	// 위치 → 삼각형 → 엣지·진행거리. 면 밖을 훑는 Locate 대신 삼각형 검색만 한다 (면 밖·교차로 안에서는 안내를 그대로 둔다).
+	const FRoadSurfaceIndex& Index = NetworkSurface->GetIndex();
+	const FVector Local = Vehicle->GetActorLocation() - NetworkSurface->GetActorLocation();
+	FRoadSurfaceLocation Where;
+	int32 Triangle = INDEX_NONE;
+	double SurfaceZ = 0.0;
+	const bool bOn = FMath::IsFinite(Local.X) && FMath::IsFinite(Local.Y) && Index.FindTriangle(FVector2D(Local.X, Local.Y), Triangle, SurfaceZ);
+	if (bOn)
+	{
+		Where.bOnSurface = true;
+		Index.DescribeTriangle(Triangle, FVector2D(Local.X, Local.Y), Where);
+	}
+	// 진행 방향: 차 앞쪽. 뒤로 움직이는 중이면(2 km/h 넘게) 차 뒤쪽.
+	const FVector Forward = Vehicle->GetActorForwardVector();
+	const double ForwardKmh = FVector::DotProduct(Vehicle->GetVelocity(), Forward) * 0.036;
+	RoadGuide.Update(NetworkSurface->GetBundle(), Index, bOn ? &Where : nullptr, ForwardKmh < -2.0 ? -Forward : Forward);
+
+	// 경로 이탈 (안내만): 한 바퀴를 달리는 중에 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
+	if (!IsNetworkLoopActive() || DriveRoute.GetState() != EDriveRouteState::Driving)
+	{
+		bOffRoute = false;
+		OffRouteSince = -1.0;
+	}
+	else if (bOn && Where.EdgeIndex != INDEX_NONE)
+	{
+		const double Now = GetWorld()->GetTimeSeconds();
+		if (NetworkLoop.EdgeSet.Contains(Where.EdgeIndex))
+		{
+			bOffRoute = false;
+			OffRouteSince = -1.0;
+		}
+		else
+		{
+			if (OffRouteSince < 0.0)
+			{
+				OffRouteSince = Now;
+			}
+			bOffRoute = Now - OffRouteSince >= RoadGuide.Config.OffRouteSeconds;
+		}
+	}
 }
 
 bool AWorldDriveGameMode::SetMapLookPresetActive(bool bActive)
