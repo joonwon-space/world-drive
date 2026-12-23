@@ -43,8 +43,19 @@ if not exist "%PYTHON%" goto :no_python
 REM A token file inside the package would be read in addition to the environment variable - refuse.
 if exist "%PKG%\WorldDrive\Config\Secrets.ini" goto :secrets_in_pkg
 REM A package older than the request storm breaker must not get the token (WD-049, CONSULT-043 CR-043-01).
-"%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" check-package --package "%PKG%" --mode map
-if errorlevel 1 goto :not_map_safe
+REM Fail closed (CONSULT-043, 2nd review): go on ONLY when the checker returned exactly 0 AND its first line starts with
+REM "OK: ". A crash (negative or large exception code), a missing answer or any other code refuses. "if errorlevel 1"
+REM would let negative codes through. Same rule as play_map.py gate_passed (unit tested).
+set "CHECK_OUT=%TEMP%\wd-map-check-%RANDOM%%RANDOM%.txt"
+"%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" check-package --package "%PKG%" --mode map > "%CHECK_OUT%" 2>&1
+set "CHECK_RC=%ERRORLEVEL%"
+type "%CHECK_OUT%" 2>nul
+set "CHECK_LINE="
+if exist "%CHECK_OUT%" set /p CHECK_LINE=<"%CHECK_OUT%"
+if exist "%CHECK_OUT%" del /f /q "%CHECK_OUT%" >nul 2>&1
+if not "%CHECK_RC%"=="0" goto :not_map_safe
+if not defined CHECK_LINE goto :not_map_safe
+if not "%CHECK_LINE:~0,4%"=="OK: " goto :not_map_safe
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
 if "%STAMP%"=="" set "STAMP=run"
