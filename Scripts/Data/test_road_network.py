@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """
-도로망 그래프(santa_monica_network.json) 검증 (WD-031). 표준 라이브러리만 쓴다. 네트워크 요청 없음.
+도로망 그래프(santa_monica_network.json) 검증 (WD-031, WD-042 다운타운 블록으로 확장). 표준 라이브러리만 쓴다. 네트워크 요청 없음.
 
   python3 -I Scripts/Data/test_road_network.py        # 시험 + 수치 보고
   python3 -I Scripts/Data/test_road_network.py -v
 
 확인하는 것: 형식·출처, 다시 만들면 같은 바이트인지, 노드·엣지 참조, 노드에서 만나는 엣지 높이 차,
-영길이·중복 구간, 좌표·높이 범위, 요약 수치 재계산, 연결성, 기존 한 길 도구(build_roads.py)가 여전히 같은 파일을 만드는지.
+영길이·중복 구간, 좌표·높이 범위, 요약 수치 재계산, 연결성, 독립 고리 수, 방향(일방통행)을 지키며 Ocean Ave 에서
+블록을 돌아 돌아오는 고리, 고도 캐시 누락·기존 캐시 불변(새 점은 별도 파일에 추가만), 기존 한 길 도구(build_roads.py)가
+여전히 같은 파일을 만드는지. 실행하면 교차로 통계(2단계 교차로 패드 설계용)와 고리 후보도 출력한다.
 """
+import collections
 import json
 import math
 import os
@@ -24,6 +27,16 @@ import build_roads as br  # noqa: E402
 
 NODE_HEIGHT_TOL_M = 1e-3
 COORD_TOL_DEG = 1e-7
+# 기존(WD-031) 원본·캐시·출력의 SHA-256. WD-042 는 이 파일들을 바꾸지 않는다 (새 고도 점은 별도 캐시 파일에 추가)
+LEGACY_SHA256 = {
+    "Content/WorldData/Roads/ocean_ave_roads.json": "768ab6b3b5cbde78acd58a5ff376092dd18c9d26c30c288d34a4a9ee0d4c5fdc",
+    "Data/Roads/ocean_ave_osm.json": "bf4fdae96531cd54c378486b56afb6294bb8534076e250820c86f78b3c99f850",
+    "Data/Roads/usgs_3dep_elevation_cache.json": "8e5d4a4cc2f81ffda8b5676743f79f4451f005d69b932353dda4bdf2d01e1108",
+}
+MIN_INDEPENDENT_LOOPS = 3
+LOOP_MIN_M, LOOP_MAX_M = 900.0, 2600.0  # 고리 후보 길이 (한 바퀴 1~2 km 근처)
+TURN_DEG = 45.0  # 이보다 크게 꺾이면 회전 1회
+UTURN_DEG = 150.0  # 고리에서 이보다 크게 꺾는 것(유턴)은 허용하지 않는다
 
 
 def load():
@@ -44,8 +57,32 @@ class RoadNetworkTest(unittest.TestCase):
         self.assertTrue(any("USGS" in a or "Geological Survey" in a for a in self.doc["attribution"]))
 
     def test_sources_match_cached_inputs(self):
-        self.assertEqual(self.doc["sources"]["osm"]["sha256"], net.sha256(br.RAW))
-        self.assertEqual(self.doc["sources"]["elevation"]["sha256"], net.sha256(br.ELEV_CACHE))
+        files = {s_["file"]: s_["sha256"] for kind in ("osm", "elevation") for s_ in self.doc["sources"][kind]}
+        for rel, sha in files.items():
+            self.assertEqual(sha, net.sha256(os.path.join(net.ROOT, rel)), rel)
+
+    def test_legacy_files_unchanged(self):
+        for rel, sha in LEGACY_SHA256.items():
+            self.assertEqual(net.sha256(os.path.join(net.ROOT, rel)), sha, rel + " 가 바뀌었다")
+
+    def test_downtown_cache_only_adds_points(self):
+        # 새 고도 점은 별도 파일에만 있고, 기존 캐시와 같은 형식이며 기존 점을 다시 묻지 않았다
+        legacy = net.load_json(br.ELEV_CACHE)
+        new = net.load_json(net.NET_ELEV_CACHE)
+        self.assertFalse(set(legacy) & set(new), "기존 캐시에 있는 점을 다시 받았다")
+        for k, v in new.items():
+            lon, lat = k.split(",")
+            self.assertEqual(k, br.key_of(float(lon), float(lat)))
+            self.assertIsInstance(v, float)
+            self.assertEqual(v, round(v, 3))
+        with open(net.NET_ELEV_CACHE) as f:
+            self.assertEqual(f.read(), json.dumps(new, indent=0, sort_keys=True), "기존 캐시와 같은 직렬화가 아니다")
+
+    def test_every_point_has_elevation(self):
+        cache = net.load_sources()[2]
+        for e in self.edges:
+            for p in e["points"]:
+                self.assertIn(br.key_of(p[0], p[1]), cache, e["id"])
 
     def test_rebuild_is_identical(self):
         with open(net.OUT, encoding="utf-8") as f:
@@ -53,7 +90,7 @@ class RoadNetworkTest(unittest.TestCase):
 
     def test_no_missing_elevation(self):
         self.assertEqual(self.doc["summary"]["missing_elevation_points"], 0)
-        self.assertEqual(self.doc["summary"]["excluded_edges"], [])
+        self.assertFalse([x for x in self.doc["summary"]["excluded_edges"] if "고도" in x["reason"]])
 
     def test_edge_endpoints_reference_nodes(self):
         for e in self.edges:
@@ -99,9 +136,9 @@ class RoadNetworkTest(unittest.TestCase):
         self.assertEqual(len({e["id"] for e in self.edges}), len(self.edges), "엣지 id 중복")
 
     def test_coordinates_in_range(self):
-        d = net.load_json(br.RAW)
-        lats = [g["lat"] for el in d["elements"] for g in el["geometry"]]
-        lons = [g["lon"] for el in d["elements"] for g in el["geometry"]]
+        els = [el for path in (br.RAW, net.NET_RAW) for el in net.load_json(path)["elements"] if "geometry" in el]
+        lats = [g["lat"] for el in els for g in el["geometry"]]
+        lons = [g["lon"] for el in els for g in el["geometry"]]
         for e in self.edges:
             for p in e["points"]:
                 self.assertTrue(min(lons) - 1e-6 <= p[0] <= max(lons) + 1e-6, e["id"])
@@ -113,7 +150,8 @@ class RoadNetworkTest(unittest.TestCase):
         for e in self.edges:
             self.assertGreater(e["width_m"], 0.0, e["id"])
             self.assertGreaterEqual(e["lanes"], 1, e["id"])
-            self.assertTrue(e["name"], e["id"])
+            # 이름 없는 길은 연결로(*_link, 예: 고속도로·간선 램프)만 허용
+            self.assertTrue(e["name"] or e["highway"].endswith("_link"), e["id"])
             if e["maxspeed_kph"] is not None:
                 self.assertTrue(15.0 <= e["maxspeed_kph"] <= 130.0, e["id"])
             if e["oneway"]:
@@ -129,6 +167,19 @@ class RoadNetworkTest(unittest.TestCase):
         # 이 범위(캐시)에서는 고립 조각이 없어야 한다. 범위를 넓혀 깨지면 의도한 것인지 확인할 것.
         comps = net.components([n["id"] for n in self.doc["nodes"]], self.edges)
         self.assertEqual(len(comps), 1, "고립 조각 %d개: %s" % (len(comps) - 1, sorted(comps, key=len)[:-1]))
+
+    def test_independent_loops(self):
+        self.assertGreaterEqual(self.doc["summary"]["cycle_rank"], MIN_INDEPENDENT_LOOPS)
+
+    def test_directed_loop_from_ocean_ave(self):
+        # 일방통행 방향을 지키며 Ocean Ave 에서 출발해 블록을 돌아 같은 곳으로 돌아오는 고리가 있어야 한다
+        loops = loop_candidates(self.doc, limit=3)
+        self.assertTrue(loops, "Ocean Ave 에서 출발해 돌아오는 방향 고리가 없다")
+        for lp in loops:
+            self.assertTrue(LOOP_MIN_M <= lp["length_m"] <= LOOP_MAX_M)
+            names = set(lp["names"])
+            self.assertIn(br.MAIN_NAME, names)
+            self.assertGreaterEqual(len(names), 3)
 
     def test_legacy_builder_unchanged(self):
         # 한 길 전용 도구(build_roads.py)가 임시 폴더에서 커밋된 ocean_ave_roads.json 과 같은 바이트를 만드는지.
@@ -151,6 +202,130 @@ class RoadNetworkTest(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def directed_adj(doc):
+    adj = collections.defaultdict(list)
+    for e in doc["edges"]:
+        adj[e["from"]].append((e, False))
+        if not e["oneway"]:
+            adj[e["to"]].append((e, True))
+    return adj
+
+
+def heading(p, q):
+    x, y = net.local_xy(q, p)
+    return math.degrees(math.atan2(x, y))
+
+
+def turn_deg(a_in, b_out):
+    return abs((b_out - a_in + 180.0) % 360.0 - 180.0)
+
+
+def loop_candidates(doc, limit=3):
+    """일방통행 방향을 지키는 단순 고리(같은 노드 두 번 없음, 유턴 없음) 중 Ocean Ave 교차점에서 출발하고
+    길이 LOOP_MIN_M~LOOP_MAX_M 인 것. 회전 수가 적고 지나는 길 조합이 다른 것부터 limit 개."""
+    adj = directed_adj(doc)
+    nodes = {n["id"]: n for n in doc["nodes"]}
+
+    def oriented(e, rev):
+        return list(reversed(e["points"])) if rev else e["points"]
+    starts = sorted({e["from"] for e in doc["edges"] if e["name"] == br.MAIN_NAME and nodes[e["from"]]["kind"] == "junction"})
+    found = {}
+    for s0 in starts:
+        stack = [(s0, [], 0.0, None, frozenset([s0]))]
+        while stack:
+            v, path, L, hin, seen = stack.pop()
+            for e, rev in adj[v]:
+                w = e["from"] if rev else e["to"]
+                pts = oriented(e, rev)
+                h0, h1 = heading(pts[0], pts[1]), heading(pts[-2], pts[-1])
+                if hin is not None and turn_deg(hin, h0) > UTURN_DEG:
+                    continue
+                L2 = L + e["length_m"]
+                if L2 > LOOP_MAX_M:
+                    continue
+                p2 = path + [(e, rev)]
+                if w == s0:
+                    first = oriented(p2[0][0], p2[0][1])
+                    if L2 >= LOOP_MIN_M and turn_deg(h1, heading(first[0], first[1])) <= UTURN_DEG:
+                        key = frozenset(id(x) for x, _ in p2)
+                        found.setdefault(key, p2)
+                    continue
+                if w in seen:
+                    continue
+                stack.append((w, p2, L2, h1, seen | {w}))
+    out = []
+    for p2 in found.values():
+        turns = 0
+        names = []
+        for (a, ra), (b, rb) in zip(p2, p2[1:] + p2[:1]):
+            pa, pb = oriented(a, ra), oriented(b, rb)
+            if turn_deg(heading(pa[-2], pa[-1]), heading(pb[0], pb[1])) > TURN_DEG:
+                turns += 1
+            if not names or names[-1] != a["name"]:
+                names.append(a["name"])
+        if names[0] == names[-1] and len(names) > 1:
+            names.pop()
+        out.append({"length_m": round(sum(e["length_m"] for e, _ in p2), 1), "turns": turns, "names": names,
+                    "oneway_edges": sum(e["oneway"] for e, _ in p2), "edges": len(p2),
+                    "street_set": frozenset(names)})
+    out.sort(key=lambda x: (x["turns"], abs(x["length_m"] - 1500.0)))
+    picked, sets = [], []
+    for c in out:
+        if c["street_set"] in sets:
+            continue
+        sets.append(c["street_set"])
+        picked.append(c)
+        if len(picked) >= limit:
+            break
+    return picked
+
+
+def junction_stats(doc):
+    """2단계(교차로 패드) 설계용 교차로·엣지 통계."""
+    nodes, edges = doc["nodes"], doc["edges"]
+    J = [n for n in nodes if n["kind"] == "junction"]
+    deg = collections.Counter("5+" if n["degree"] >= 5 else str(n["degree"]) for n in J)
+    bins = [(0, 30), (30, 45), (45, 60), (60, 75), (75, 181)]
+    ang = collections.Counter(next("%d–%d°" % b if b[1] < 181 else "≥%d°" % b[0] for b in bins if b[0] <= n["min_angle_deg"] < b[1])
+                              for n in J)
+    nn = []
+    for a in J:
+        nn.append(min((br.dist_m((a["lon"], a["lat"]), (b["lon"], b["lat"])) for b in J if b is not a), default=float("inf")))
+    total = sum(e["length_m"] for e in edges)
+    lanes = collections.Counter()
+    widths = collections.Counter()
+    est = 0.0
+    for e in edges:
+        lanes[e["lanes"]] += e["length_m"]
+        widths["%.1f" % e["width_m"]] += e["length_m"]
+        if e["width_source"] != "osm:width":
+            est += e["length_m"]
+    tc = collections.Counter(str(n["traffic_control"]) for n in J)
+    # 교차 노드에 붙지 않은 신호·정지 노드 (블록 다각형 안). 예: 3rd St Promenade 보행자 횡단 신호 — 교차로가 아닌 길 중간
+    raw = net.load_json(net.NET_RAW)
+    poly = [tuple(p) for p in doc["coverage_polygon"]]
+    attached = {i for n in J for i in n["traffic_control_osm_nodes"]}
+    loose = collections.Counter(el["tags"].get("highway") for el in raw["elements"] if el["type"] == "node"
+                                and net.inside_polygon((el["lon"], el["lat"]), poly) and el["id"] not in attached)
+    return {
+        "junctions": len(J), "degree": dict(sorted(deg.items())), "min_angle": dict(ang),
+        "nearest_junction_m": {"min": round(min(nn), 1), "under_15": sum(x < 15 for x in nn),
+                               "under_30": sum(x < 30 for x in nn), "under_50": sum(x < 50 for x in nn),
+                               "median": round(sorted(nn)[len(nn) // 2], 1)},
+        "lanes_by_length_m": {k: round(v) for k, v in sorted(lanes.items())},
+        "width_by_length_m": {k: round(v) for k, v in sorted(widths.items(), key=lambda x: float(x[0]))},
+        "width_estimated_share": round(est / total, 3),
+        "traffic_control": dict(sorted(tc.items())),
+        "all_way_stop": sum(n.get("all_way_stop", False) for n in J),
+        "controls_not_at_junction": dict(loose),
+        "oneway_edges": "%d/%d" % (sum(e["oneway"] for e in edges), len(edges)),
+        "oneway_length_share": round(sum(e["length_m"] for e in edges if e["oneway"]) / total, 3),
+        "steep_edges": [(e["name"], e["id"], e["max_grade"]) for e in edges if e["max_grade"] > net.SUSPECT_GRADE],
+        "skipped_ways": [(w["name"], w["osm_way_id"], w["reason"]) for w in doc["summary"]["skipped_ways"]],
+        "overlap_step": sorted(n["overlap_step_m"] for n in J),
+    }
+
+
 def report(doc):
     s = doc["summary"]
     nodes = doc["nodes"]
@@ -170,6 +345,16 @@ def report(doc):
         print("교차 노드 최소 교차각: %s° (45° 미만 %d곳)" % (angles[:4], sum(a < 45 for a in angles)))
     print("DEM 의심(경사 > %.0f%%) 엣지 %d, 제한속도 없음 %d, 범위 %s, 정표고 %s"
           % (net.SUSPECT_GRADE * 100, s["suspect_dem_edges"], s["maxspeed_missing_edges"], s["bbox"], s["height_range_m"]))
+    print("독립 고리 수 %d" % s["cycle_rank"])
+    st = junction_stats(doc)
+    print("── 교차로 통계")
+    for k, v in st.items():
+        if k != "overlap_step":
+            print("  %s: %s" % (k, v))
+    print("── 고리 후보 (일방통행 방향 준수, Ocean Ave 교차점 출발)")
+    for lp in loop_candidates(doc, limit=4):
+        print("  %.0f m, 회전 %d, 일방 엣지 %d/%d: %s" % (lp["length_m"], lp["turns"], lp["oneway_edges"], lp["edges"],
+                                                    " → ".join(lp["names"])))
 
 
 if __name__ == "__main__":

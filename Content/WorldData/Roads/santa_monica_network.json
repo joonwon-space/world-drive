@@ -1,44 +1,97 @@
 {
- "format": "worlddrive-road-network-v1",
+ "format": "worlddrive-road-network-v2",
  "attribution": [
-  "Road geometry, lane counts, turn lanes and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
+  "Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
   "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain"
  ],
- "osm_base_timestamp": "2026-12-21T15:18:08Z",
- "osm_fetch": {
-  "endpoint": "https://overpass-api.de/api/interpreter",
-  "query": "[out:json][timeout:90];way[\"highway\"][\"name\"=\"Ocean Avenue\"](34.004000,-118.509000,34.023500,-118.486000)->.main;node(w.main)->.n;way(bn.n)[\"highway\"~\"^(primary|secondary|tertiary|residential|unclassified|living_street)$\"]->.cross;(.main;.cross;);out body geom;",
-  "fetched_utc": "2026-12-21T15:19:36Z"
- },
- "sources": {
-  "osm": {
-   "file": "Data/Roads/ocean_ave_osm.json",
-   "sha256": "bf4fdae96531cd54c378486b56afb6294bb8534076e250820c86f78b3c99f850"
+ "osm_base_timestamp": [
+  "2026-12-21T15:18:08Z",
+  "2026-12-23T07:46:47Z"
+ ],
+ "osm_fetch": [
+  {
+   "endpoint": "https://overpass-api.de/api/interpreter",
+   "query": "[out:json][timeout:90];way[\"highway\"][\"name\"=\"Ocean Avenue\"](34.004000,-118.509000,34.023500,-118.486000)->.main;node(w.main)->.n;way(bn.n)[\"highway\"~\"^(primary|secondary|tertiary|residential|unclassified|living_street)$\"]->.cross;(.main;.cross;);out body geom;",
+   "fetched_utc": "2026-12-21T15:19:36Z"
   },
-  "elevation": {
-   "file": "Data/Roads/usgs_3dep_elevation_cache.json",
-   "sha256": "8e5d4a4cc2f81ffda8b5676743f79f4451f005d69b932353dda4bdf2d01e1108"
+  {
+   "endpoint": "https://overpass-api.de/api/interpreter",
+   "query": "[out:json][timeout:90];way[\"highway\"~\"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|residential|unclassified|living_street)$\"](34.0100,-118.5030,34.0220,-118.4890)->.w;.w out body geom;node(w.w)[\"highway\"~\"^(traffic_signals|stop|give_way|mini_roundabout)$\"];out body;",
+   "bbox_swne": [
+    34.01,
+    -118.503,
+    34.022,
+    -118.489
+   ],
+   "fetched_utc": "2026-12-23T07:48:05Z",
+   "requests": 1,
+   "failed": 0,
+   "bytes": 304528
   }
+ ],
+ "sources": {
+  "osm": [
+   {
+    "file": "Data/Roads/ocean_ave_osm.json",
+    "sha256": "bf4fdae96531cd54c378486b56afb6294bb8534076e250820c86f78b3c99f850"
+   },
+   {
+    "file": "Data/Roads/santa_monica_downtown_osm.json",
+    "sha256": "9a822951bae4c2b97d8800e8bf86b1fcc342d2254e53a4005db751b60e769e02"
+   }
+  ],
+  "elevation": [
+   {
+    "file": "Data/Roads/usgs_3dep_elevation_cache.json",
+    "sha256": "8e5d4a4cc2f81ffda8b5676743f79f4451f005d69b932353dda4bdf2d01e1108"
+   },
+   {
+    "file": "Data/Roads/usgs_3dep_elevation_cache_downtown.json",
+    "sha256": "402d47c2232dcce360d6350e958d2d1bfff7f325ec0d9409e720205ddc8b9492"
+   }
+  ]
  },
- "coverage_note": "Ocean Avenue (bbox [34.004, -118.509, 34.0235, -118.486]) 전체 + Ocean Ave 교차점에서 150 m 까지의 교차 도로. 고도가 캐시된 범위만. coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다.",
+ "coverage_note": "① 범위(bbox [34.004, -118.509, 34.0235, -118.486]) 안 Ocean Avenue 전체 + 그 교차점에서 150 m 까지의 교차 도로 (WD-031) ② 다운타운 블록: Ocean Ave·Colorado Ave·4th St·Wilshire Blvd 네 모서리 교차로를 12 m 넓힌 다각형 안의 차량용 도로 (WD-042). coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다.",
+ "coverage_polygon": [
+  [
+   -118.4949243,
+   34.0112893
+  ],
+  [
+   -118.501405,
+   34.0168074
+  ],
+  [
+   -118.4983258,
+   34.019277
+  ],
+  [
+   -118.4919057,
+   34.0137808
+  ]
+ ],
  "geoid_height_m": -35.756,
  "geoid_note": "NOAA NGS GEOID18 at 1550 Ocean Ave, applied to the whole area (approximation)",
  "sample_spacing_m": 10.0,
  "shoulder_m": 1.0,
  "summary": {
-  "node_count": 74,
-  "edge_count": 74,
+  "node_count": 124,
+  "edge_count": 132,
   "node_kinds": {
-   "coverage_end": 6,
-   "joint": 21,
-   "junction": 24,
-   "open_end": 23
+   "coverage_end": 17,
+   "joint": 53,
+   "junction": 36,
+   "open_end": 18
   },
-  "total_length_m": 6253.0,
-  "oneway_edges": 18,
+  "total_length_m": 9460.8,
+  "oneway_edges": 24,
   "suspect_dem_edges": 1,
-  "maxspeed_missing_edges": 4,
+  "maxspeed_missing_edges": 14,
   "road_names": [
+   "",
+   "2nd Street",
+   "3rd Street",
+   "4th Street",
    "Alta Avenue",
    "Arizona Avenue",
    "Bay Street",
@@ -50,6 +103,7 @@
    "East Ocean Avenue",
    "Georgina Avenue",
    "Idaho Avenue",
+   "Main Street",
    "Marguerita Avenue",
    "Montana Avenue",
    "Moomat Ahiko Way",
@@ -68,9 +122,10 @@
    "Wilshire Boulevard"
   ],
   "components_undirected": 1,
-  "largest_component_nodes": 74,
-  "strong_components_directed": 13,
-  "largest_strong_component_nodes": 58,
+  "cycle_rank": 9,
+  "largest_component_nodes": 124,
+  "strong_components_directed": 15,
+  "largest_strong_component_nodes": 106,
   "max_overlap_step_m_at_junctions": 0.423,
   "bbox": [
    34.0052419,
@@ -82,7 +137,18 @@
    5.081,
    50.959
   ],
-  "skipped_ways": [],
+  "skipped_ways": [
+   {
+    "osm_way_id": 22723789,
+    "name": "Santa Monica Freeway",
+    "reason": "bridge/tunnel/layer — DEM(지반고)으로 높이를 만들 수 없음"
+   },
+   {
+    "osm_way_id": 22728829,
+    "name": "Santa Monica Freeway",
+    "reason": "bridge/tunnel/layer — DEM(지반고)으로 높이를 만들 수 없음"
+   }
+  ],
   "excluded_edges": [],
   "missing_elevation_points": 0
  },
@@ -99,7 +165,10 @@
    "ellipsoid_height_m": 2.996,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "10938939165",
@@ -113,7 +182,10 @@
    "ellipsoid_height_m": -22.79,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "12242473166",
@@ -127,7 +199,10 @@
    "ellipsoid_height_m": -2.312,
    "junction_radius_m": 4.5,
    "min_angle_deg": 179.8,
-   "overlap_step_m": 0.077
+   "overlap_step_m": 0.077,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122563590",
@@ -141,7 +216,10 @@
    "ellipsoid_height_m": -20.77,
    "junction_radius_m": 9.75,
    "min_angle_deg": 18.3,
-   "overlap_step_m": 0.423
+   "overlap_step_m": 0.423,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122563594",
@@ -155,7 +233,10 @@
    "ellipsoid_height_m": -19.405,
    "junction_radius_m": 8.0,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122643203",
@@ -169,7 +250,12 @@
    "ellipsoid_height_m": -3.508,
    "junction_radius_m": 8.0,
    "min_angle_deg": 86.4,
-   "overlap_step_m": 0.114
+   "overlap_step_m": 0.114,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122643203
+   ]
   },
   {
    "id": "122666332",
@@ -183,7 +269,10 @@
    "ellipsoid_height_m": -28.616,
    "junction_radius_m": 2.75,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122666334",
@@ -197,7 +286,10 @@
    "ellipsoid_height_m": -20.306,
    "junction_radius_m": 9.75,
    "min_angle_deg": 38.3,
-   "overlap_step_m": 0.312
+   "overlap_step_m": 0.312,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122685856",
@@ -211,7 +303,10 @@
    "ellipsoid_height_m": 13.547,
    "junction_radius_m": 4.5,
    "min_angle_deg": 83.9,
-   "overlap_step_m": 0.065
+   "overlap_step_m": 0.065,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122738692",
@@ -225,21 +320,50 @@
    "ellipsoid_height_m": -15.354,
    "junction_radius_m": 9.75,
    "min_angle_deg": 89.7,
-   "overlap_step_m": 0.141
+   "overlap_step_m": 0.141,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122738692
+   ]
   },
   {
    "id": "122738694",
    "osm_node_id": 122738694,
-   "kind": "open_end",
-   "degree": 1,
-   "osm_way_count": 1,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
    "lon": -118.495488,
    "lat": 34.0135571,
    "height_m": 20.934,
    "ellipsoid_height_m": -14.822,
    "junction_radius_m": 8.0,
-   "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "min_angle_deg": 89.1,
+   "overlap_step_m": 0.121,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122738694
+   ]
+  },
+  {
+   "id": "122738697",
+   "osm_node_id": 122738697,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4936089,
+   "lat": 34.0150775,
+   "height_m": 23.059,
+   "ellipsoid_height_m": -12.697,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 88.1,
+   "overlap_step_m": 0.092,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122738697
+   ]
   },
   {
    "id": "122773809",
@@ -253,7 +377,84 @@
    "ellipsoid_height_m": 3.377,
    "junction_radius_m": 4.5,
    "min_angle_deg": 91.0,
-   "overlap_step_m": 0.023
+   "overlap_step_m": 0.023,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "122898681",
+   "osm_node_id": 122898681,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4983289,
+   "lat": 34.0191246,
+   "height_m": 32.584,
+   "ellipsoid_height_m": -3.172,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 87.5,
+   "overlap_step_m": 0.16,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122898681
+   ]
+  },
+  {
+   "id": "122898683",
+   "osm_node_id": 122898683,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4967365,
+   "lat": 34.0177679,
+   "height_m": 28.628,
+   "ellipsoid_height_m": -7.128,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 89.4,
+   "overlap_step_m": 0.148,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122898683
+   ]
+  },
+  {
+   "id": "122898686",
+   "osm_node_id": 122898686,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4951722,
+   "lat": 34.0164361,
+   "height_m": 25.485,
+   "ellipsoid_height_m": -10.271,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 88.9,
+   "overlap_step_m": 0.193,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122898686
+   ]
+  },
+  {
+   "id": "122898689",
+   "osm_node_id": 122898689,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.492091,
+   "lat": 34.0137822,
+   "height_m": 20.151,
+   "ellipsoid_height_m": -15.605,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 86.5,
+   "overlap_step_m": 0.182,
+   "traffic_control": "none",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122906008",
@@ -267,7 +468,10 @@
    "ellipsoid_height_m": -23.862,
    "junction_radius_m": 4.5,
    "min_angle_deg": 140.4,
-   "overlap_step_m": 0.072
+   "overlap_step_m": 0.072,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122922097",
@@ -281,7 +485,10 @@
    "ellipsoid_height_m": -17.521,
    "junction_radius_m": 9.75,
    "min_angle_deg": 70.1,
-   "overlap_step_m": 0.166
+   "overlap_step_m": 0.166,
+   "traffic_control": "none",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122923730",
@@ -295,7 +502,10 @@
    "ellipsoid_height_m": 10.644,
    "junction_radius_m": 4.5,
    "min_angle_deg": 82.0,
-   "overlap_step_m": 0.065
+   "overlap_step_m": 0.065,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122923733",
@@ -309,7 +519,10 @@
    "ellipsoid_height_m": 7.753,
    "junction_radius_m": 4.5,
    "min_angle_deg": 85.9,
-   "overlap_step_m": 0.061
+   "overlap_step_m": 0.061,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "122923739",
@@ -323,7 +536,12 @@
    "ellipsoid_height_m": -10.44,
    "junction_radius_m": 9.75,
    "min_angle_deg": 88.0,
-   "overlap_step_m": 0.165
+   "overlap_step_m": 0.165,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122923739
+   ]
   },
   {
    "id": "122923740",
@@ -337,7 +555,12 @@
    "ellipsoid_height_m": -13.139,
    "junction_radius_m": 9.75,
    "min_angle_deg": 88.6,
-   "overlap_step_m": 0.096
+   "overlap_step_m": 0.096,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122923740
+   ]
   },
   {
    "id": "122923742",
@@ -351,35 +574,120 @@
    "ellipsoid_height_m": -18.076,
    "junction_radius_m": 11.5,
    "min_angle_deg": 89.9,
-   "overlap_step_m": 0.416
+   "overlap_step_m": 0.416,
+   "traffic_control": "none",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "123138346",
+   "osm_node_id": 123138346,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.5002236,
+   "lat": 34.0175911,
+   "height_m": 29.969,
+   "ellipsoid_height_m": -5.787,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 88.5,
+   "overlap_step_m": 0.259,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123138346
+   ]
   },
   {
    "id": "123244025",
    "osm_node_id": 123244025,
-   "kind": "open_end",
-   "degree": 1,
-   "osm_way_count": 1,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
    "lon": -118.4986227,
    "lat": 34.0162265,
    "height_m": 26.225,
    "ellipsoid_height_m": -9.531,
    "junction_radius_m": 4.5,
-   "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "min_angle_deg": 88.4,
+   "overlap_step_m": 0.086,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123244025
+   ]
   },
   {
    "id": "123244029",
    "osm_node_id": 123244029,
-   "kind": "open_end",
-   "degree": 1,
-   "osm_way_count": 1,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
    "lon": -118.4970705,
    "lat": 34.0148983,
    "height_m": 22.933,
    "ellipsoid_height_m": -12.823,
    "junction_radius_m": 8.0,
-   "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "min_angle_deg": 89.1,
+   "overlap_step_m": 0.112,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123244029
+   ]
+  },
+  {
+   "id": "12640072167",
+   "osm_node_id": 12640072167,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.4992661,
+   "lat": 34.018354,
+   "height_m": 31.138,
+   "ellipsoid_height_m": -4.618,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 89.3,
+   "overlap_step_m": 0.053,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    12640072167
+   ]
+  },
+  {
+   "id": "12640072169",
+   "osm_node_id": 12640072169,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4987866,
+   "lat": 34.0187414,
+   "height_m": 31.783,
+   "ellipsoid_height_m": -3.973,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 178.4,
+   "overlap_step_m": 0.099,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "13229727540",
+   "osm_node_id": 13229727540,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4951388,
+   "lat": 34.0138394,
+   "height_m": 21.229,
+   "ellipsoid_height_m": -14.527,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.087,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "13406451561",
@@ -393,7 +701,10 @@
    "ellipsoid_height_m": -21.371,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "13418555783",
@@ -407,7 +718,13 @@
    "ellipsoid_height_m": -17.774,
    "junction_radius_m": 11.5,
    "min_angle_deg": 86.9,
-   "overlap_step_m": 0.262
+   "overlap_step_m": 0.262,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    6807076944,
+    13418555782
+   ]
   },
   {
    "id": "13418555784",
@@ -421,7 +738,12 @@
    "ellipsoid_height_m": -17.737,
    "junction_radius_m": 11.5,
    "min_angle_deg": 84.4,
-   "overlap_step_m": 0.238
+   "overlap_step_m": 0.238,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    13418555781
+   ]
   },
   {
    "id": "1963997420",
@@ -435,21 +757,80 @@
    "ellipsoid_height_m": -23.882,
    "junction_radius_m": 4.5,
    "min_angle_deg": 64.1,
-   "overlap_step_m": 0.099
+   "overlap_step_m": 0.099,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "2048544115",
+   "osm_node_id": 2048544115,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.494556,
+   "lat": 34.0143151,
+   "height_m": 22.021,
+   "ellipsoid_height_m": -13.735,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.1,
+   "overlap_step_m": 0.097,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "2192118034",
+   "osm_node_id": 2192118034,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4929156,
+   "lat": 34.0131169,
+   "height_m": 19.194,
+   "ellipsoid_height_m": -16.562,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.3,
+   "overlap_step_m": 0.023,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "243635636",
+   "osm_node_id": 243635636,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4939659,
+   "lat": 34.0122677,
+   "height_m": 18.745,
+   "ellipsoid_height_m": -17.011,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 72.8,
+   "overlap_step_m": 0.106,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    243635636
+   ]
   },
   {
    "id": "249535474",
    "osm_node_id": 249535474,
-   "kind": "joint",
-   "degree": 2,
-   "osm_way_count": 2,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
    "lon": -118.494848,
    "lat": 34.0113793,
    "height_m": 18.209,
    "ellipsoid_height_m": -17.547,
    "junction_radius_m": 11.5,
-   "min_angle_deg": 178.5,
-   "overlap_step_m": 0.033
+   "min_angle_deg": 86.2,
+   "overlap_step_m": 0.139,
+   "traffic_control": "none",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "3260392217",
@@ -463,49 +844,63 @@
    "ellipsoid_height_m": -18.323,
    "junction_radius_m": 9.75,
    "min_angle_deg": 88.9,
-   "overlap_step_m": 0.09
+   "overlap_step_m": 0.09,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    3260392217
+   ]
   },
   {
    "id": "3260392218",
    "osm_node_id": 3260392218,
    "kind": "open_end",
    "degree": 1,
-   "osm_way_count": 1,
+   "osm_way_count": 2,
    "lon": -118.4924638,
    "lat": 34.0101762,
    "height_m": 17.164,
    "ellipsoid_height_m": -18.592,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "338391586",
    "osm_node_id": 338391586,
    "kind": "open_end",
    "degree": 1,
-   "osm_way_count": 1,
+   "osm_way_count": 2,
    "lon": -118.494904,
    "lat": 34.0106358,
    "height_m": 15.817,
    "ellipsoid_height_m": -19.939,
    "junction_radius_m": 6.25,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "338393769",
    "osm_node_id": 338393769,
    "kind": "open_end",
    "degree": 1,
-   "osm_way_count": 1,
+   "osm_way_count": 3,
    "lon": -118.495106,
    "lat": 34.010789,
    "height_m": 14.388,
    "ellipsoid_height_m": -21.368,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "338399829",
@@ -519,7 +914,10 @@
    "ellipsoid_height_m": -21.941,
    "junction_radius_m": 4.5,
    "min_angle_deg": 80.7,
-   "overlap_step_m": 0.032
+   "overlap_step_m": 0.032,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "338399831",
@@ -533,7 +931,10 @@
    "ellipsoid_height_m": -21.904,
    "junction_radius_m": 4.5,
    "min_angle_deg": 74.6,
-   "overlap_step_m": 0.039
+   "overlap_step_m": 0.039,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4002638149",
@@ -547,7 +948,10 @@
    "ellipsoid_height_m": -9.043,
    "junction_radius_m": 9.75,
    "min_angle_deg": 179.2,
-   "overlap_step_m": 0.173
+   "overlap_step_m": 0.173,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4003135357",
@@ -561,7 +965,10 @@
    "ellipsoid_height_m": -20.265,
    "junction_radius_m": 6.25,
    "min_angle_deg": 180.0,
-   "overlap_step_m": 0.068
+   "overlap_step_m": 0.068,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4003135358",
@@ -575,7 +982,10 @@
    "ellipsoid_height_m": -19.64,
    "junction_radius_m": 4.5,
    "min_angle_deg": 179.8,
-   "overlap_step_m": 0.053
+   "overlap_step_m": 0.053,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4003135361",
@@ -589,7 +999,10 @@
    "ellipsoid_height_m": -18.213,
    "junction_radius_m": 11.5,
    "min_angle_deg": 179.8,
-   "overlap_step_m": 0.023
+   "overlap_step_m": 0.023,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4003135362",
@@ -603,7 +1016,10 @@
    "ellipsoid_height_m": -17.706,
    "junction_radius_m": 11.5,
    "min_angle_deg": 177.3,
-   "overlap_step_m": 0.013
+   "overlap_step_m": 0.013,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4003135364",
@@ -617,7 +1033,10 @@
    "ellipsoid_height_m": -14.721,
    "junction_radius_m": 9.75,
    "min_angle_deg": 179.4,
-   "overlap_step_m": 0.1
+   "overlap_step_m": 0.1,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4003135365",
@@ -631,7 +1050,78 @@
    "ellipsoid_height_m": -11.957,
    "junction_radius_m": 9.75,
    "min_angle_deg": 178.4,
-   "overlap_step_m": 0.122
+   "overlap_step_m": 0.122,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4003221623",
+   "osm_node_id": 4003221623,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4957719,
+   "lat": 34.0137879,
+   "height_m": 21.292,
+   "ellipsoid_height_m": -14.464,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 178.3,
+   "overlap_step_m": 0.073,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4003221624",
+   "osm_node_id": 4003221624,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4967999,
+   "lat": 34.0146669,
+   "height_m": 22.711,
+   "ellipsoid_height_m": -13.045,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.7,
+   "overlap_step_m": 0.047,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4003221625",
+   "osm_node_id": 4003221625,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4932426,
+   "lat": 34.0147606,
+   "height_m": 22.634,
+   "ellipsoid_height_m": -13.122,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 178.8,
+   "overlap_step_m": 0.108,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4003221626",
+   "osm_node_id": 4003221626,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4974117,
+   "lat": 34.01519,
+   "height_m": 23.554,
+   "ellipsoid_height_m": -12.202,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.11,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4011057256",
@@ -645,7 +1135,10 @@
    "ellipsoid_height_m": -23.215,
    "junction_radius_m": 4.5,
    "min_angle_deg": 178.0,
-   "overlap_step_m": 0.07
+   "overlap_step_m": 0.07,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4011057257",
@@ -659,21 +1152,316 @@
    "ellipsoid_height_m": -23.226,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4011057258",
+   "osm_node_id": 4011057258,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4942774,
+   "lat": 34.0125247,
+   "height_m": 19.189,
+   "ellipsoid_height_m": -16.567,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.063,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4011057260",
+   "osm_node_id": 4011057260,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.494813,
+   "lat": 34.012965,
+   "height_m": 20.121,
+   "ellipsoid_height_m": -15.635,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.066,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4011057261",
+   "osm_node_id": 4011057261,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4951748,
+   "lat": 34.013255,
+   "height_m": 20.579,
+   "ellipsoid_height_m": -15.177,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 170.7,
+   "overlap_step_m": 0.054,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4011057262",
+   "osm_node_id": 4011057262,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4939454,
+   "lat": 34.0153698,
+   "height_m": 23.344,
+   "ellipsoid_height_m": -12.412,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.4,
+   "overlap_step_m": 0.059,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4011057263",
+   "osm_node_id": 4011057263,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4945989,
+   "lat": 34.0159373,
+   "height_m": 24.431,
+   "ellipsoid_height_m": -11.325,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.7,
+   "overlap_step_m": 0.069,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4063040873",
    "osm_node_id": 4063040873,
-   "kind": "open_end",
-   "degree": 1,
-   "osm_way_count": 1,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
    "lon": -118.5008511,
    "lat": 34.0170966,
    "height_m": 29.091,
    "ellipsoid_height_m": -6.665,
    "junction_radius_m": 8.0,
-   "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "min_angle_deg": 178.9,
+   "overlap_step_m": 0.091,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040874",
+   "osm_node_id": 4063040874,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.5005823,
+   "lat": 34.0173084,
+   "height_m": 29.467,
+   "ellipsoid_height_m": -6.289,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 179.2,
+   "overlap_step_m": 0.116,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040875",
+   "osm_node_id": 4063040875,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4986714,
+   "lat": 34.0188401,
+   "height_m": 31.967,
+   "ellipsoid_height_m": -3.789,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 178.7,
+   "overlap_step_m": 0.102,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085393325",
+   "osm_node_id": 4085393325,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4954601,
+   "lat": 34.0166804,
+   "height_m": 26.03,
+   "ellipsoid_height_m": -9.726,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.088,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085393331",
+   "osm_node_id": 4085393331,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4964238,
+   "lat": 34.0175015,
+   "height_m": 27.897,
+   "ellipsoid_height_m": -7.859,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.117,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085393334",
+   "osm_node_id": 4085393334,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4970368,
+   "lat": 34.0180238,
+   "height_m": 29.312,
+   "ellipsoid_height_m": -6.444,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.108,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085393336",
+   "osm_node_id": 4085393336,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4977247,
+   "lat": 34.0186098,
+   "height_m": 30.751,
+   "ellipsoid_height_m": -5.005,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.103,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085541599",
+   "osm_node_id": 4085541599,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4998767,
+   "lat": 34.0172975,
+   "height_m": 29.089,
+   "ellipsoid_height_m": -6.667,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.095,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "448454800",
+   "osm_node_id": 448454800,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4971993,
+   "lat": 34.0173896,
+   "height_m": 27.899,
+   "ellipsoid_height_m": -7.857,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.5,
+   "overlap_step_m": 0.041,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "448454801",
+   "osm_node_id": 448454801,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4956498,
+   "lat": 34.0160486,
+   "height_m": 24.455,
+   "ellipsoid_height_m": -11.301,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.113,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "448454805",
+   "osm_node_id": 448454805,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4940707,
+   "lat": 34.0147038,
+   "height_m": 22.624,
+   "ellipsoid_height_m": -13.132,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.061,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4700732585",
+   "osm_node_id": 4700732585,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4943487,
+   "lat": 34.0125861,
+   "height_m": 19.321,
+   "ellipsoid_height_m": -16.435,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 178.5,
+   "overlap_step_m": 0.063,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4700732586",
+   "osm_node_id": 4700732586,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.494313,
+   "lat": 34.0145078,
+   "height_m": 22.353,
+   "ellipsoid_height_m": -13.403,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.4,
+   "overlap_step_m": 0.091,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "4808351317",
@@ -687,7 +1475,27 @@
    "ellipsoid_height_m": -20.132,
    "junction_radius_m": 4.5,
    "min_angle_deg": 179.7,
-   "overlap_step_m": 0.037
+   "overlap_step_m": 0.037,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "5052303029",
+   "osm_node_id": 5052303029,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.493906,
+   "lat": 34.0122407,
+   "height_m": 18.685,
+   "ellipsoid_height_m": -17.071,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 172.3,
+   "overlap_step_m": 0.046,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "536314532",
@@ -701,7 +1509,27 @@
    "ellipsoid_height_m": 13.888,
    "junction_radius_m": 6.25,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "559040035",
+   "osm_node_id": 559040035,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.495097,
+   "lat": 34.0131985,
+   "height_m": 20.52,
+   "ellipsoid_height_m": -15.236,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 176.4,
+   "overlap_step_m": 0.06,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "559225576",
@@ -715,7 +1543,10 @@
    "ellipsoid_height_m": -23.456,
    "junction_radius_m": 4.5,
    "min_angle_deg": 54.9,
-   "overlap_step_m": 0.112
+   "overlap_step_m": 0.112,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "559225592",
@@ -729,21 +1560,27 @@
    "ellipsoid_height_m": -21.401,
    "junction_radius_m": 2.75,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "5767398106",
    "osm_node_id": 5767398106,
-   "kind": "open_end",
-   "degree": 1,
-   "osm_way_count": 1,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
    "lon": -118.4948686,
    "lat": 34.011532,
    "height_m": 18.04,
    "ellipsoid_height_m": -17.716,
-   "junction_radius_m": 2.75,
-   "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 161.4,
+   "overlap_step_m": 0.083,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "5997087196",
@@ -757,7 +1594,10 @@
    "ellipsoid_height_m": -18.316,
    "junction_radius_m": 9.75,
    "min_angle_deg": 179.8,
-   "overlap_step_m": 0.031
+   "overlap_step_m": 0.031,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "5997087198",
@@ -771,7 +1611,10 @@
    "ellipsoid_height_m": -18.348,
    "junction_radius_m": 9.75,
    "min_angle_deg": 61.8,
-   "overlap_step_m": 0.092
+   "overlap_step_m": 0.092,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6080382431",
@@ -785,7 +1628,10 @@
    "ellipsoid_height_m": -27.608,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6080398200",
@@ -799,7 +1645,10 @@
    "ellipsoid_height_m": -30.675,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6204098641",
@@ -813,7 +1662,10 @@
    "ellipsoid_height_m": -15.995,
    "junction_radius_m": 9.75,
    "min_angle_deg": 179.9,
-   "overlap_step_m": 0.1
+   "overlap_step_m": 0.1,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6338433125",
@@ -827,7 +1679,10 @@
    "ellipsoid_height_m": -2.687,
    "junction_radius_m": 8.0,
    "min_angle_deg": 179.9,
-   "overlap_step_m": 0.123
+   "overlap_step_m": 0.123,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6338433150",
@@ -841,7 +1696,10 @@
    "ellipsoid_height_m": -5.61,
    "junction_radius_m": 9.75,
    "min_angle_deg": 179.1,
-   "overlap_step_m": 0.163
+   "overlap_step_m": 0.163,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6338433154",
@@ -855,21 +1713,27 @@
    "ellipsoid_height_m": -0.916,
    "junction_radius_m": 4.5,
    "min_angle_deg": 88.5,
-   "overlap_step_m": 0.045
+   "overlap_step_m": 0.045,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6338433216",
    "osm_node_id": 6338433216,
    "kind": "open_end",
    "degree": 1,
-   "osm_way_count": 1,
+   "osm_way_count": 2,
    "lon": -118.5034322,
    "lat": 34.0203122,
    "height_m": 36.743,
    "ellipsoid_height_m": 0.987,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6338433233",
@@ -883,7 +1747,12 @@
    "ellipsoid_height_m": -6.956,
    "junction_radius_m": 9.75,
    "min_angle_deg": 89.6,
-   "overlap_step_m": 0.153
+   "overlap_step_m": 0.153,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    6338433233
+   ]
   },
   {
    "id": "6400841169",
@@ -897,7 +1766,44 @@
    "ellipsoid_height_m": -9.592,
    "junction_radius_m": 9.75,
    "min_angle_deg": 180.0,
-   "overlap_step_m": 0.174
+   "overlap_step_m": 0.174,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "6770915921",
+   "osm_node_id": 6770915921,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4930736,
+   "lat": 34.0146188,
+   "height_m": 22.342,
+   "ellipsoid_height_m": -13.414,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.065,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "6774011454",
+   "osm_node_id": 6774011454,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4922998,
+   "lat": 34.0139662,
+   "height_m": 20.538,
+   "ellipsoid_height_m": -15.218,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.1,
+   "overlap_step_m": 0.073,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6804554283",
@@ -911,7 +1817,10 @@
    "ellipsoid_height_m": -4.527,
    "junction_radius_m": 6.25,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "6896048554",
@@ -925,7 +1834,10 @@
    "ellipsoid_height_m": -23.46,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "7621598819",
@@ -939,7 +1851,10 @@
    "ellipsoid_height_m": -17.672,
    "junction_radius_m": 11.5,
    "min_angle_deg": 178.9,
-   "overlap_step_m": 0.033
+   "overlap_step_m": 0.033,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "820017789",
@@ -953,7 +1868,27 @@
    "ellipsoid_height_m": 13.722,
    "junction_radius_m": 6.25,
    "min_angle_deg": 179.7,
-   "overlap_step_m": 0.079
+   "overlap_step_m": 0.079,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "8219112061",
+   "osm_node_id": 8219112061,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4920222,
+   "lat": 34.013841,
+   "height_m": 20.351,
+   "ellipsoid_height_m": -15.405,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 178.1,
+   "overlap_step_m": 0.099,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "9007608754",
@@ -967,7 +1902,27 @@
    "ellipsoid_height_m": -21.022,
    "junction_radius_m": 6.25,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "9280781006",
+   "osm_node_id": 9280781006,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4931547,
+   "lat": 34.0146873,
+   "height_m": 22.474,
+   "ellipsoid_height_m": -13.282,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.6,
+   "overlap_step_m": 0.066,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "9658330418",
@@ -981,7 +1936,10 @@
    "ellipsoid_height_m": -21.203,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "9750783092",
@@ -995,7 +1953,10 @@
    "ellipsoid_height_m": -19.805,
    "junction_radius_m": 6.25,
    "min_angle_deg": 179.8,
-   "overlap_step_m": 0.1
+   "overlap_step_m": 0.1,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "9890955359",
@@ -1009,7 +1970,10 @@
    "ellipsoid_height_m": 5.297,
    "junction_radius_m": 4.5,
    "min_angle_deg": 87.8,
-   "overlap_step_m": 0.06
+   "overlap_step_m": 0.06,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "9890955362",
@@ -1023,7 +1987,10 @@
    "ellipsoid_height_m": 1.647,
    "junction_radius_m": 4.5,
    "min_angle_deg": 89.6,
-   "overlap_step_m": 0.063
+   "overlap_step_m": 0.063,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
    "id": "9956492667",
@@ -1037,10 +2004,13 @@
    "ellipsoid_height_m": -18.285,
    "junction_radius_m": 9.75,
    "min_angle_deg": 89.2,
-   "overlap_step_m": 0.346
+   "overlap_step_m": 0.346,
+   "traffic_control": "none",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:13298169:end",
+   "id": "clip:13298169:150.0",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
@@ -1051,10 +2021,30 @@
    "ellipsoid_height_m": 15.203,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:13358463:end",
+   "id": "clip:13319871:825.4",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4993657,
+   "lat": 34.018443,
+   "height_m": 31.232,
+   "ellipsoid_height_m": -4.524,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:13358463:150.0",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
@@ -1065,10 +2055,13 @@
    "ellipsoid_height_m": 9.68,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:13385375:end",
+   "id": "clip:13385375:150.0",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
@@ -1079,10 +2072,13 @@
    "ellipsoid_height_m": 7.343,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:13390590:end",
+   "id": "clip:13390590:150.0",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
@@ -1093,10 +2089,98 @@
    "ellipsoid_height_m": 11.855,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:42896755:start",
+   "id": "clip:23113706:75.7",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4949446,
+   "lat": 34.0113066,
+   "height_m": 18.062,
+   "ellipsoid_height_m": -17.694,
+   "junction_radius_m": 2.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:256206048:10.9",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4950874,
+   "lat": 34.0165046,
+   "height_m": 25.6,
+   "ellipsoid_height_m": -10.156,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:369441035:50.5",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4919999,
+   "lat": 34.0138614,
+   "height_m": 20.407,
+   "ellipsoid_height_m": -15.349,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:404024407:35.5",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.498232,
+   "lat": 34.0191967,
+   "height_m": 32.729,
+   "ellipsoid_height_m": -3.027,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:42562004:12.2",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4919977,
+   "lat": 34.0137049,
+   "height_m": 19.937,
+   "ellipsoid_height_m": -15.819,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:42896755:218.7",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
@@ -1107,10 +2191,47 @@
    "ellipsoid_height_m": 5.849,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:508404958:end",
+   "id": "clip:480950360:63.5",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4938028,
+   "lat": 34.012215,
+   "height_m": 18.656,
+   "ellipsoid_height_m": -17.1,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:49357898:825.8",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4984217,
+   "lat": 34.0192001,
+   "height_m": 32.628,
+   "ellipsoid_height_m": -3.128,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:508404958:150.0",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
@@ -1121,12 +2242,66 @@
    "ellipsoid_height_m": -2.024,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
-   "overlap_step_m": 0.0
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:508821159:49.7",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4935114,
+   "lat": 34.0151554,
+   "height_m": 23.142,
+   "ellipsoid_height_m": -12.614,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:676885985:199.7",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5003204,
+   "lat": 34.0176772,
+   "height_m": 30.038,
+   "ellipsoid_height_m": -5.718,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:863191264:11.5",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4966464,
+   "lat": 34.0178393,
+   "height_m": 28.658,
+   "ellipsoid_height_m": -7.098,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
   }
  ],
  "edges": [
   {
-   "id": "e13295287_0",
+   "id": "e13295287_0_0",
    "from": "122666334",
    "to": "122666332",
    "osm_way_id": 13295287,
@@ -1250,9 +2425,9 @@
    ]
   },
   {
-   "id": "e13298169_0",
+   "id": "e13298169_0_0",
    "from": "122685856",
-   "to": "clip:13298169:end",
+   "to": "clip:13298169:150.0",
    "osm_way_id": 13298169,
    "name": "Georgina Avenue",
    "highway": "residential",
@@ -1386,7 +2561,7 @@
    ]
   },
   {
-   "id": "e13306384_0",
+   "id": "e13306384_0_0",
    "from": "122738694",
    "to": "122738692",
    "osm_way_id": 13306384,
@@ -1516,7 +2691,7 @@
    ]
   },
   {
-   "id": "e13311328_0",
+   "id": "e13311328_0_0",
    "from": "9890955362",
    "to": "10076396238",
    "osm_way_id": 13311328,
@@ -1640,9 +2815,55 @@
    ]
   },
   {
-   "id": "e13358463_0",
+   "id": "e13319871_825_0",
+   "from": "clip:13319871:825.4",
+   "to": "12640072167",
+   "osm_way_id": 13319871,
+   "name": "3rd Street",
+   "highway": "residential",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 13.51,
+   "max_grade": 0.0083,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4993657,
+     34.018443,
+     31.232,
+     -4.524
+    ],
+    [
+     -118.4993159,
+     34.0183985,
+     31.176,
+     -4.58
+    ],
+    [
+     -118.4992661,
+     34.018354,
+     31.138,
+     -4.618
+    ]
+   ]
+  },
+  {
+   "id": "e13358463_0_0",
    "from": "122923733",
-   "to": "clip:13358463:end",
+   "to": "clip:13358463:150.0",
    "osm_way_id": 13358463,
    "name": "Alta Avenue",
    "highway": "residential",
@@ -1776,7 +2997,7 @@
    ]
   },
   {
-   "id": "e13384988_0",
+   "id": "e13384988_0_0",
    "from": "122563590",
    "to": "338399829",
    "osm_way_id": 13384988,
@@ -1906,9 +3127,9 @@
    ]
   },
   {
-   "id": "e13385375_0",
+   "id": "e13385375_0_0",
    "from": "9890955359",
-   "to": "clip:13385375:end",
+   "to": "clip:13385375:150.0",
    "osm_way_id": 13385375,
    "name": "Palisades Avenue",
    "highway": "residential",
@@ -2042,9 +3263,9 @@
    ]
   },
   {
-   "id": "e13390590_0",
+   "id": "e13390590_0_0",
    "from": "122923730",
-   "to": "clip:13390590:end",
+   "to": "clip:13390590:150.0",
    "osm_way_id": 13390590,
    "name": "Marguerita Avenue",
    "highway": "residential",
@@ -2178,7 +3399,294 @@
    ]
   },
   {
-   "id": "e13450467_0",
+   "id": "e13426952_0_0",
+   "from": "123244029",
+   "to": "448454801",
+   "osm_way_id": 13426952,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 183.25,
+   "max_grade": 0.013,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4970705,
+     34.0148983,
+     22.933,
+     -12.823
+    ],
+    [
+     -118.497031,
+     34.0149302,
+     22.953,
+     -12.803
+    ],
+    [
+     -118.4969915,
+     34.0149622,
+     22.976,
+     -12.78
+    ],
+    [
+     -118.4969239,
+     34.0150169,
+     23.009,
+     -12.747
+    ],
+    [
+     -118.4968564,
+     34.0150716,
+     23.075,
+     -12.681
+    ],
+    [
+     -118.4967888,
+     34.0151264,
+     23.16,
+     -12.596
+    ],
+    [
+     -118.4967212,
+     34.0151811,
+     23.241,
+     -12.515
+    ],
+    [
+     -118.4966537,
+     34.0152358,
+     23.314,
+     -12.442
+    ],
+    [
+     -118.4965861,
+     34.0152905,
+     23.394,
+     -12.362
+    ],
+    [
+     -118.4965177,
+     34.0153459,
+     23.493,
+     -12.263
+    ],
+    [
+     -118.4964493,
+     34.0154012,
+     23.591,
+     -12.165
+    ],
+    [
+     -118.496381,
+     34.0154566,
+     23.675,
+     -12.081
+    ],
+    [
+     -118.4963126,
+     34.015512,
+     23.744,
+     -12.012
+    ],
+    [
+     -118.4962442,
+     34.0155673,
+     23.801,
+     -11.955
+    ],
+    [
+     -118.4961758,
+     34.0156227,
+     23.85,
+     -11.906
+    ],
+    [
+     -118.4961198,
+     34.0156681,
+     23.886,
+     -11.87
+    ],
+    [
+     -118.4960503,
+     34.0157243,
+     23.939,
+     -11.817
+    ],
+    [
+     -118.4959835,
+     34.0157784,
+     23.988,
+     -11.768
+    ],
+    [
+     -118.4959168,
+     34.0158324,
+     24.064,
+     -11.692
+    ],
+    [
+     -118.4958501,
+     34.0158864,
+     24.14,
+     -11.616
+    ],
+    [
+     -118.4957833,
+     34.0159405,
+     24.239,
+     -11.517
+    ],
+    [
+     -118.4957165,
+     34.0159946,
+     24.343,
+     -11.413
+    ],
+    [
+     -118.4956498,
+     34.0160486,
+     24.455,
+     -11.301
+    ]
+   ]
+  },
+  {
+   "id": "e13445478_0_0",
+   "from": "243635636",
+   "to": "5767398106",
+   "osm_way_id": 13445478,
+   "name": "Colorado Avenue",
+   "highway": "secondary",
+   "legacy_role": "block",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 116.82,
+   "max_grade": 0.0242,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4939659,
+     34.0122677,
+     18.745,
+     -17.011
+    ],
+    [
+     -118.4939983,
+     34.0122408,
+     18.643,
+     -17.113
+    ],
+    [
+     -118.4940593,
+     34.0121902,
+     18.523,
+     -17.233
+    ],
+    [
+     -118.494127,
+     34.0121368,
+     18.413,
+     -17.343
+    ],
+    [
+     -118.4941917,
+     34.0120852,
+     18.348,
+     -17.408
+    ],
+    [
+     -118.4942565,
+     34.0120337,
+     18.304,
+     -17.452
+    ],
+    [
+     -118.4943212,
+     34.0119821,
+     18.25,
+     -17.506
+    ],
+    [
+     -118.494386,
+     34.0119306,
+     18.201,
+     -17.555
+    ],
+    [
+     -118.4944507,
+     34.011879,
+     18.154,
+     -17.602
+    ],
+    [
+     -118.4945204,
+     34.0118212,
+     18.115,
+     -17.641
+    ],
+    [
+     -118.49459,
+     34.0117633,
+     18.078,
+     -17.678
+    ],
+    [
+     -118.4946597,
+     34.0117055,
+     18.042,
+     -17.714
+    ],
+    [
+     -118.4947293,
+     34.0116477,
+     18.013,
+     -17.743
+    ],
+    [
+     -118.494799,
+     34.0115898,
+     18.012,
+     -17.744
+    ],
+    [
+     -118.4948686,
+     34.011532,
+     18.04,
+     -17.716
+    ]
+   ]
+  },
+  {
+   "id": "e13450467_0_0",
    "from": "122923739",
    "to": "123244025",
    "osm_way_id": 13450467,
@@ -2308,7 +3816,7 @@
    ]
   },
   {
-   "id": "e13463299_0",
+   "id": "e13463299_0_0",
    "from": "4011057256",
    "to": "122906008",
    "osm_way_id": 13463299,
@@ -2369,7 +3877,53 @@
    ]
   },
   {
-   "id": "e30603708_0",
+   "id": "e23113706_75_0",
+   "from": "clip:23113706:75.7",
+   "to": "249535474",
+   "osm_way_id": 23113706,
+   "name": "",
+   "highway": "secondary_link",
+   "legacy_role": "block",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "osm:lanes",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.04,
+   "max_grade": 0.0145,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4949446,
+     34.0113066,
+     18.062,
+     -17.694
+    ],
+    [
+     -118.4949184,
+     34.0113277,
+     18.111,
+     -17.645
+    ],
+    [
+     -118.494848,
+     34.0113793,
+     18.209,
+     -17.547
+    ]
+   ]
+  },
+  {
+   "id": "e30603708_0_0",
    "from": "122906008",
    "to": "1963997420",
    "osm_way_id": 30603708,
@@ -2415,8 +3969,309 @@
    ]
   },
   {
-   "id": "e42896755_0",
-   "from": "clip:42896755:start",
+   "id": "e42562001_0_0",
+   "from": "4085541599",
+   "to": "123244025",
+   "osm_way_id": 42562001,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 166.14,
+   "max_grade": 0.021,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4998767,
+     34.0172975,
+     29.089,
+     -6.667
+    ],
+    [
+     -118.4998092,
+     34.0172399,
+     28.901,
+     -6.855
+    ],
+    [
+     -118.4997417,
+     34.0171823,
+     28.722,
+     -7.034
+    ],
+    [
+     -118.4996741,
+     34.0171246,
+     28.544,
+     -7.212
+    ],
+    [
+     -118.4996066,
+     34.017067,
+     28.377,
+     -7.379
+    ],
+    [
+     -118.4995391,
+     34.0170094,
+     28.196,
+     -7.56
+    ],
+    [
+     -118.4994716,
+     34.0169518,
+     28.029,
+     -7.727
+    ],
+    [
+     -118.499404,
+     34.0168941,
+     27.856,
+     -7.9
+    ],
+    [
+     -118.4993365,
+     34.0168365,
+     27.701,
+     -8.055
+    ],
+    [
+     -118.499269,
+     34.0167789,
+     27.53,
+     -8.226
+    ],
+    [
+     -118.4992029,
+     34.0167224,
+     27.365,
+     -8.391
+    ],
+    [
+     -118.4991369,
+     34.0166658,
+     27.2,
+     -8.556
+    ],
+    [
+     -118.4990708,
+     34.0166093,
+     27.05,
+     -8.706
+    ],
+    [
+     -118.4990048,
+     34.0165528,
+     26.907,
+     -8.849
+    ],
+    [
+     -118.4989434,
+     34.0165004,
+     26.781,
+     -8.975
+    ],
+    [
+     -118.4988821,
+     34.016448,
+     26.661,
+     -9.095
+    ],
+    [
+     -118.4988207,
+     34.0163956,
+     26.536,
+     -9.22
+    ],
+    [
+     -118.4987594,
+     34.0163432,
+     26.42,
+     -9.336
+    ],
+    [
+     -118.498698,
+     34.0162908,
+     26.316,
+     -9.44
+    ],
+    [
+     -118.4986227,
+     34.0162265,
+     26.225,
+     -9.531
+    ]
+   ]
+  },
+  {
+   "id": "e42562004_0_0",
+   "from": "122898689",
+   "to": "clip:42562004:12.2",
+   "osm_way_id": 42562004,
+   "name": "4th Street",
+   "highway": "secondary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.18,
+   "max_grade": 0.0292,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492091,
+     34.0137822,
+     20.151,
+     -15.605
+    ],
+    [
+     -118.4920481,
+     34.0137489,
+     20.07,
+     -15.686
+    ],
+    [
+     -118.4920135,
+     34.0137187,
+     19.999,
+     -15.757
+    ],
+    [
+     -118.4919977,
+     34.0137049,
+     19.937,
+     -15.819
+    ]
+   ]
+  },
+  {
+   "id": "e42562005_0_0",
+   "from": "122898681",
+   "to": "4085393336",
+   "osm_way_id": 42562005,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 79.95,
+   "max_grade": 0.0276,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4983289,
+     34.0191246,
+     32.584,
+     -3.172
+    ],
+    [
+     -118.4982763,
+     34.0190798,
+     32.447,
+     -3.309
+    ],
+    [
+     -118.4982238,
+     34.019035,
+     32.296,
+     -3.46
+    ],
+    [
+     -118.498151,
+     34.018973,
+     32.116,
+     -3.64
+    ],
+    [
+     -118.4980783,
+     34.018911,
+     31.9,
+     -3.856
+    ],
+    [
+     -118.4980055,
+     34.0188491,
+     31.653,
+     -4.103
+    ],
+    [
+     -118.4979328,
+     34.0187871,
+     31.404,
+     -4.352
+    ],
+    [
+     -118.49786,
+     34.0187251,
+     31.175,
+     -4.581
+    ],
+    [
+     -118.4978123,
+     34.0186847,
+     31.002,
+     -4.754
+    ],
+    [
+     -118.4977685,
+     34.0186473,
+     30.866,
+     -4.89
+    ],
+    [
+     -118.4977247,
+     34.0186098,
+     30.751,
+     -5.005
+    ]
+   ]
+  },
+  {
+   "id": "e42896755_218_0",
+   "from": "clip:42896755:218.7",
    "to": "122773809",
    "osm_way_id": 42896755,
    "name": "Montana Avenue",
@@ -2557,7 +4412,7 @@
    ]
   },
   {
-   "id": "e42901367_0",
+   "id": "e42901367_0_0",
    "from": "122643203",
    "to": "6338433150",
    "osm_way_id": 42901367,
@@ -2690,7 +4545,7 @@
    ]
   },
   {
-   "id": "e43973986_0",
+   "id": "e43973986_0_0",
    "from": "559225576",
    "to": "338399831",
    "osm_way_id": 43973986,
@@ -2820,7 +4675,7 @@
    ]
   },
   {
-   "id": "e43992033_0",
+   "id": "e43992033_0_0",
    "from": "122563590",
    "to": "122563594",
    "osm_way_id": 43992033,
@@ -2914,7 +4769,53 @@
    ]
   },
   {
-   "id": "e168953781_0",
+   "id": "e49357898_825_0",
+   "from": "clip:49357898:825.8",
+   "to": "122898681",
+   "osm_way_id": 49357898,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.0,
+   "max_grade": 0.0052,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4984217,
+     34.0192001,
+     32.628,
+     -3.128
+    ],
+    [
+     -118.4983753,
+     34.0191624,
+     32.597,
+     -3.159
+    ],
+    [
+     -118.4983289,
+     34.0191246,
+     32.584,
+     -3.172
+    ]
+   ]
+  },
+  {
+   "id": "e168953781_0_0",
    "from": "122923739",
    "to": "6400841169",
    "osm_way_id": 168953781,
@@ -2982,7 +4883,7 @@
    ]
   },
   {
-   "id": "e168953783_0",
+   "id": "e168953783_0_0",
    "from": "122922097",
    "to": "249535474",
    "osm_way_id": 168953783,
@@ -3022,7 +4923,7 @@
    ]
   },
   {
-   "id": "e168954641_0",
+   "id": "e168954641_0_0",
    "from": "4003135364",
    "to": "122923740",
    "osm_way_id": 168954641,
@@ -3158,7 +5059,140 @@
    ]
   },
   {
-   "id": "e185735860_0",
+   "id": "e169051421_0_0",
+   "from": "2192118034",
+   "to": "243635636",
+   "osm_way_id": 169051421,
+   "name": "Colorado Avenue",
+   "highway": "secondary",
+   "legacy_role": "block",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left;through",
+    "through;right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 135.39,
+   "max_grade": 0.0052,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4929156,
+     34.0131169,
+     19.194,
+     -16.562
+    ],
+    [
+     -118.4929746,
+     34.0130704,
+     19.164,
+     -16.592
+    ],
+    [
+     -118.4930337,
+     34.0130239,
+     19.137,
+     -16.619
+    ],
+    [
+     -118.4930927,
+     34.0129774,
+     19.117,
+     -16.639
+    ],
+    [
+     -118.4931661,
+     34.0129177,
+     19.088,
+     -16.668
+    ],
+    [
+     -118.4932395,
+     34.0128579,
+     19.047,
+     -16.709
+    ],
+    [
+     -118.4933129,
+     34.0127982,
+     18.998,
+     -16.758
+    ],
+    [
+     -118.4933863,
+     34.0127384,
+     18.958,
+     -16.798
+    ],
+    [
+     -118.4934597,
+     34.0126787,
+     18.913,
+     -16.843
+    ],
+    [
+     -118.493533,
+     34.012619,
+     18.871,
+     -16.885
+    ],
+    [
+     -118.4936064,
+     34.0125592,
+     18.822,
+     -16.934
+    ],
+    [
+     -118.4936798,
+     34.0124995,
+     18.784,
+     -16.972
+    ],
+    [
+     -118.4937532,
+     34.0124397,
+     18.74,
+     -17.016
+    ],
+    [
+     -118.4938266,
+     34.01238,
+     18.707,
+     -17.049
+    ],
+    [
+     -118.493879,
+     34.0123378,
+     18.707,
+     -17.049
+    ],
+    [
+     -118.4939314,
+     34.0122955,
+     18.725,
+     -17.031
+    ],
+    [
+     -118.4939659,
+     34.0122677,
+     18.745,
+     -17.011
+    ]
+   ]
+  },
+  {
+   "id": "e185735860_0_0",
    "from": "559225576",
    "to": "4011057257",
    "osm_way_id": 185735860,
@@ -3225,7 +5259,7 @@
    ]
   },
   {
-   "id": "e185735909_0",
+   "id": "e185735909_0_0",
    "from": "4003135361",
    "to": "9956492667",
    "osm_way_id": 185735909,
@@ -3305,7 +5339,7 @@
    ]
   },
   {
-   "id": "e185735910_0",
+   "id": "e185735910_0_0",
    "from": "1963997420",
    "to": "559225576",
    "osm_way_id": 185735910,
@@ -3351,7 +5385,7 @@
    ]
   },
   {
-   "id": "e197409446_0",
+   "id": "e197409446_0_0",
    "from": "6204098641",
    "to": "122922097",
    "osm_way_id": 197409446,
@@ -3485,7 +5519,439 @@
    ]
   },
   {
-   "id": "e301637219_0",
+   "id": "e197410040_0_0",
+   "from": "12640072169",
+   "to": "12640072167",
+   "osm_way_id": 197410040,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 61.78,
+   "max_grade": 0.0125,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4987866,
+     34.0187414,
+     31.783,
+     -3.973
+    ],
+    [
+     -118.498854,
+     34.0186867,
+     31.675,
+     -4.081
+    ],
+    [
+     -118.4989213,
+     34.0186321,
+     31.567,
+     -4.189
+    ],
+    [
+     -118.4989887,
+     34.0185774,
+     31.465,
+     -4.291
+    ],
+    [
+     -118.4990561,
+     34.0185227,
+     31.369,
+     -4.387
+    ],
+    [
+     -118.4991234,
+     34.0184681,
+     31.279,
+     -4.477
+    ],
+    [
+     -118.4991908,
+     34.0184134,
+     31.201,
+     -4.555
+    ],
+    [
+     -118.4992661,
+     34.018354,
+     31.138,
+     -4.618
+    ]
+   ]
+  },
+  {
+   "id": "e197410040_0_7",
+   "from": "12640072167",
+   "to": "123138346",
+   "osm_way_id": 197410040,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 122.55,
+   "max_grade": 0.0119,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4992661,
+     34.018354,
+     31.138,
+     -4.618
+    ],
+    [
+     -118.4993073,
+     34.0183229,
+     31.115,
+     -4.641
+    ],
+    [
+     -118.4993484,
+     34.0182917,
+     31.084,
+     -4.672
+    ],
+    [
+     -118.4994138,
+     34.0182396,
+     31.033,
+     -4.723
+    ],
+    [
+     -118.4994792,
+     34.0181874,
+     30.968,
+     -4.788
+    ],
+    [
+     -118.4995446,
+     34.0181353,
+     30.885,
+     -4.871
+    ],
+    [
+     -118.49961,
+     34.0180832,
+     30.791,
+     -4.965
+    ],
+    [
+     -118.4996754,
+     34.018031,
+     30.691,
+     -5.065
+    ],
+    [
+     -118.4997408,
+     34.0179789,
+     30.594,
+     -5.162
+    ],
+    [
+     -118.4998071,
+     34.0179255,
+     30.508,
+     -5.248
+    ],
+    [
+     -118.4998735,
+     34.0178721,
+     30.417,
+     -5.339
+    ],
+    [
+     -118.4999399,
+     34.0178187,
+     30.328,
+     -5.428
+    ],
+    [
+     -118.5000062,
+     34.0177653,
+     30.233,
+     -5.523
+    ],
+    [
+     -118.5000725,
+     34.0177119,
+     30.149,
+     -5.607
+    ],
+    [
+     -118.5001389,
+     34.0176585,
+     30.078,
+     -5.678
+    ],
+    [
+     -118.5001812,
+     34.0176248,
+     30.021,
+     -5.735
+    ],
+    [
+     -118.5002236,
+     34.0175911,
+     29.969,
+     -5.787
+    ]
+   ]
+  },
+  {
+   "id": "e197417307_0_0",
+   "from": "448454805",
+   "to": "4700732586",
+   "osm_way_id": 197417307,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 31.24,
+   "max_grade": 0.0114,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4940707,
+     34.0147038,
+     22.624,
+     -13.132
+    ],
+    [
+     -118.4941313,
+     34.0146548,
+     22.564,
+     -13.192
+    ],
+    [
+     -118.4941918,
+     34.0146058,
+     22.508,
+     -13.248
+    ],
+    [
+     -118.4942524,
+     34.0145568,
+     22.442,
+     -13.314
+    ],
+    [
+     -118.494313,
+     34.0145078,
+     22.353,
+     -13.403
+    ]
+   ]
+  },
+  {
+   "id": "e197417310_0_0",
+   "from": "243635636",
+   "to": "4011057258",
+   "osm_way_id": 197417310,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 40.62,
+   "max_grade": 0.0128,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4939659,
+     34.0122677,
+     18.745,
+     -17.011
+    ],
+    [
+     -118.494011,
+     34.0122955,
+     18.794,
+     -16.962
+    ],
+    [
+     -118.4940776,
+     34.0123528,
+     18.866,
+     -16.89
+    ],
+    [
+     -118.4941442,
+     34.0124101,
+     18.967,
+     -16.789
+    ],
+    [
+     -118.4942108,
+     34.0124674,
+     19.08,
+     -16.676
+    ],
+    [
+     -118.4942774,
+     34.0125247,
+     19.189,
+     -16.567
+    ]
+   ]
+  },
+  {
+   "id": "e256206048_0_0",
+   "from": "122898686",
+   "to": "clip:256206048:10.9",
+   "osm_way_id": 256206048,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 10.93,
+   "max_grade": 0.0256,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4951722,
+     34.0164361,
+     25.485,
+     -10.271
+    ],
+    [
+     -118.495099,
+     34.0164952,
+     25.562,
+     -10.194
+    ],
+    [
+     -118.4950874,
+     34.0165046,
+     25.6,
+     -10.156
+    ]
+   ]
+  },
+  {
+   "id": "e256206049_0_0",
+   "from": "122898689",
+   "to": "6774011454",
+   "osm_way_id": 256206049,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 28.12,
+   "max_grade": 0.0223,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492091,
+     34.0137822,
+     20.151,
+     -15.605
+    ],
+    [
+     -118.4921295,
+     34.0138172,
+     20.269,
+     -15.487
+    ],
+    [
+     -118.4921863,
+     34.0138669,
+     20.372,
+     -15.384
+    ],
+    [
+     -118.492243,
+     34.0139165,
+     20.462,
+     -15.294
+    ],
+    [
+     -118.4922998,
+     34.0139662,
+     20.538,
+     -15.218
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_0_0",
    "from": "820017789",
    "to": "122685856",
    "osm_way_id": 301637219,
@@ -3531,7 +5997,7 @@
    ]
   },
   {
-   "id": "e301637219_2",
+   "id": "e301637219_0_2",
    "from": "122685856",
    "to": "122923730",
    "osm_way_id": 301637219,
@@ -3685,7 +6151,7 @@
    ]
   },
   {
-   "id": "e301637219_22",
+   "id": "e301637219_0_22",
    "from": "122923730",
    "to": "122923733",
    "osm_way_id": 301637219,
@@ -3839,7 +6305,7 @@
    ]
   },
   {
-   "id": "e301637219_42",
+   "id": "e301637219_0_42",
    "from": "122923733",
    "to": "9890955359",
    "osm_way_id": 301637219,
@@ -3987,7 +6453,7 @@
    ]
   },
   {
-   "id": "e301637219_61",
+   "id": "e301637219_0_61",
    "from": "9890955359",
    "to": "122773809",
    "osm_way_id": 301637219,
@@ -4123,7 +6589,7 @@
    ]
   },
   {
-   "id": "e301637219_78",
+   "id": "e301637219_0_78",
    "from": "122773809",
    "to": "9890955362",
    "osm_way_id": 301637219,
@@ -4301,7 +6767,7 @@
    ]
   },
   {
-   "id": "e301637219_102",
+   "id": "e301637219_0_102",
    "from": "9890955362",
    "to": "6338433154",
    "osm_way_id": 301637219,
@@ -4473,7 +6939,7 @@
    ]
   },
   {
-   "id": "e301637219_125",
+   "id": "e301637219_0_125",
    "from": "6338433154",
    "to": "12242473166",
    "osm_way_id": 301637219,
@@ -4591,7 +7057,50 @@
    ]
   },
   {
-   "id": "e382736102_0",
+   "id": "e369441035_50_0",
+   "from": "clip:369441035:50.5",
+   "to": "8219112061",
+   "osm_way_id": 369441035,
+   "name": "Colorado Avenue",
+   "highway": "secondary",
+   "legacy_role": "block",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left;through",
+    "through;right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 3.07,
+   "max_grade": 0.0183,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4919999,
+     34.0138614,
+     20.407,
+     -15.349
+    ],
+    [
+     -118.4920222,
+     34.013841,
+     20.351,
+     -15.405
+    ]
+   ]
+  },
+  {
+   "id": "e382736102_0_0",
    "from": "122563590",
    "to": "9658330418",
    "osm_way_id": 382736102,
@@ -4685,7 +7194,7 @@
    ]
   },
   {
-   "id": "e384314827_0",
+   "id": "e384314827_0_0",
    "from": "122923740",
    "to": "4003135365",
    "osm_way_id": 384314827,
@@ -4789,7 +7298,253 @@
    ]
   },
   {
-   "id": "e384961127_0",
+   "id": "e384315917_0_0",
+   "from": "122898683",
+   "to": "4085393331",
+   "osm_way_id": 384315917,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 41.38,
+   "max_grade": 0.028,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4967365,
+     34.0177679,
+     28.628,
+     -7.128
+    ],
+    [
+     -118.4966986,
+     34.0177357,
+     28.511,
+     -7.245
+    ],
+    [
+     -118.4966608,
+     34.0177034,
+     28.384,
+     -7.372
+    ],
+    [
+     -118.4965889,
+     34.0176422,
+     28.253,
+     -7.503
+    ],
+    [
+     -118.4965171,
+     34.0175809,
+     28.093,
+     -7.663
+    ],
+    [
+     -118.4964452,
+     34.0175197,
+     27.976,
+     -7.78
+    ],
+    [
+     -118.4964238,
+     34.0175015,
+     27.897,
+     -7.859
+    ]
+   ]
+  },
+  {
+   "id": "e384315920_0_0",
+   "from": "448454801",
+   "to": "122898686",
+   "osm_way_id": 384315920,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 61.67,
+   "max_grade": 0.0243,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4956498,
+     34.0160486,
+     24.455,
+     -11.301
+    ],
+    [
+     -118.4955846,
+     34.0161015,
+     24.574,
+     -11.182
+    ],
+    [
+     -118.4955194,
+     34.0161544,
+     24.688,
+     -11.068
+    ],
+    [
+     -118.4954542,
+     34.0162074,
+     24.798,
+     -10.958
+    ],
+    [
+     -118.4953889,
+     34.0162603,
+     24.934,
+     -10.822
+    ],
+    [
+     -118.4953237,
+     34.0163132,
+     25.079,
+     -10.677
+    ],
+    [
+     -118.4952585,
+     34.0163661,
+     25.216,
+     -10.54
+    ],
+    [
+     -118.4952153,
+     34.0164011,
+     25.351,
+     -10.405
+    ],
+    [
+     -118.4951722,
+     34.0164361,
+     25.485,
+     -10.271
+    ]
+   ]
+  },
+  {
+   "id": "e384809716_0_0",
+   "from": "4011057263",
+   "to": "122898686",
+   "osm_way_id": 384809716,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 76.69,
+   "max_grade": 0.018,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4945989,
+     34.0159373,
+     24.431,
+     -11.325
+    ],
+    [
+     -118.4946698,
+     34.0159989,
+     24.574,
+     -11.182
+    ],
+    [
+     -118.4947408,
+     34.0160606,
+     24.712,
+     -11.044
+    ],
+    [
+     -118.4948117,
+     34.0161222,
+     24.85,
+     -10.906
+    ],
+    [
+     -118.4948827,
+     34.0161838,
+     24.973,
+     -10.783
+    ],
+    [
+     -118.4949536,
+     34.0162454,
+     25.094,
+     -10.662
+    ],
+    [
+     -118.4950246,
+     34.0163071,
+     25.211,
+     -10.545
+    ],
+    [
+     -118.4950955,
+     34.0163687,
+     25.316,
+     -10.44
+    ],
+    [
+     -118.4951339,
+     34.0164024,
+     25.409,
+     -10.347
+    ],
+    [
+     -118.4951722,
+     34.0164361,
+     25.485,
+     -10.271
+    ]
+   ]
+  },
+  {
+   "id": "e384961127_0_0",
    "from": "3260392218",
    "to": "3260392217",
    "osm_way_id": 384961127,
@@ -4865,7 +7620,7 @@
    ]
   },
   {
-   "id": "e384961288_0",
+   "id": "e384961288_0_0",
    "from": "13418555783",
    "to": "13418555784",
    "osm_way_id": 384961288,
@@ -4916,7 +7671,7 @@
    ]
   },
   {
-   "id": "e384961289_0",
+   "id": "e384961289_0_0",
    "from": "13418555783",
    "to": "122923742",
    "osm_way_id": 384961289,
@@ -4985,7 +7740,7 @@
    ]
   },
   {
-   "id": "e384961290_0",
+   "id": "e384961290_0_0",
    "from": "6080398200",
    "to": "122923742",
    "osm_way_id": 384961290,
@@ -5163,7 +7918,7 @@
    ]
   },
   {
-   "id": "e384961619_0",
+   "id": "e384961619_0_0",
    "from": "338391586",
    "to": "13418555783",
    "osm_way_id": 384961619,
@@ -5279,7 +8034,7 @@
    ]
   },
   {
-   "id": "e384961620_0",
+   "id": "e384961620_0_0",
    "from": "13418555784",
    "to": "338393769",
    "osm_way_id": 384961620,
@@ -5409,7 +8164,7 @@
    ]
   },
   {
-   "id": "e384964552_0",
+   "id": "e384964552_0_0",
    "from": "249535474",
    "to": "7621598819",
    "osm_way_id": 384964552,
@@ -5472,7 +8227,7 @@
    ]
   },
   {
-   "id": "e384964939_0",
+   "id": "e384964939_0_0",
    "from": "122666334",
    "to": "122563590",
    "osm_way_id": 384964939,
@@ -5576,7 +8331,7 @@
    ]
   },
   {
-   "id": "e397470295_0",
+   "id": "e397470295_0_0",
    "from": "4002638149",
    "to": "6338433233",
    "osm_way_id": 397470295,
@@ -5694,7 +8449,7 @@
    ]
   },
   {
-   "id": "e397470296_0",
+   "id": "e397470296_0_0",
    "from": "536314532",
    "to": "820017789",
    "osm_way_id": 397470296,
@@ -5746,7 +8501,7 @@
    ]
   },
   {
-   "id": "e397470298_0",
+   "id": "e397470298_0_0",
    "from": "6338433125",
    "to": "122643203",
    "osm_way_id": 397470298,
@@ -5826,7 +8581,145 @@
    ]
   },
   {
-   "id": "e397524139_0",
+   "id": "e397489020_0_0",
+   "from": "122898681",
+   "to": "4063040875",
+   "osm_way_id": 397489020,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 44.75,
+   "max_grade": 0.0182,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4983289,
+     34.0191246,
+     32.584,
+     -3.172
+    ],
+    [
+     -118.4983682,
+     34.0190901,
+     32.502,
+     -3.254
+    ],
+    [
+     -118.4984076,
+     34.0190557,
+     32.406,
+     -3.35
+    ],
+    [
+     -118.4984735,
+     34.0190018,
+     32.302,
+     -3.454
+    ],
+    [
+     -118.4985395,
+     34.0189479,
+     32.185,
+     -3.571
+    ],
+    [
+     -118.4986054,
+     34.018894,
+     32.076,
+     -3.68
+    ],
+    [
+     -118.4986714,
+     34.0188401,
+     31.967,
+     -3.789
+    ]
+   ]
+  },
+  {
+   "id": "e397489021_0_0",
+   "from": "4063040873",
+   "to": "4063040874",
+   "osm_way_id": 397489021,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 34.22,
+   "max_grade": 0.0147,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5008511,
+     34.0170966,
+     29.091,
+     -6.665
+    ],
+    [
+     -118.5008211,
+     34.0171194,
+     29.14,
+     -6.616
+    ],
+    [
+     -118.5007757,
+     34.0171541,
+     29.195,
+     -6.561
+    ],
+    [
+     -118.5007303,
+     34.0171887,
+     29.279,
+     -6.477
+    ],
+    [
+     -118.5006563,
+     34.0172485,
+     29.369,
+     -6.387
+    ],
+    [
+     -118.5005823,
+     34.0173084,
+     29.467,
+     -6.289
+    ]
+   ]
+  },
+  {
+   "id": "e397524139_0_0",
    "from": "4003135365",
    "to": "122923739",
    "osm_way_id": 397524139,
@@ -5944,7 +8837,7 @@
    ]
   },
   {
-   "id": "e397524140_0",
+   "id": "e397524140_0_0",
    "from": "3260392217",
    "to": "5997087198",
    "osm_way_id": 397524140,
@@ -5988,7 +8881,7 @@
    ]
   },
   {
-   "id": "e397524142_0",
+   "id": "e397524142_0_0",
    "from": "4003135362",
    "to": "13418555784",
    "osm_way_id": 397524142,
@@ -6058,7 +8951,7 @@
    ]
   },
   {
-   "id": "e397524144_0",
+   "id": "e397524144_0_0",
    "from": "122923742",
    "to": "4003135361",
    "osm_way_id": 397524144,
@@ -6121,7 +9014,7 @@
    ]
   },
   {
-   "id": "e397524145_0",
+   "id": "e397524145_0_0",
    "from": "4003135357",
    "to": "122666334",
    "osm_way_id": 397524145,
@@ -6179,7 +9072,7 @@
    ]
   },
   {
-   "id": "e397524146_0",
+   "id": "e397524146_0_0",
    "from": "9750783092",
    "to": "4003135357",
    "osm_way_id": 397524146,
@@ -6247,7 +9140,7 @@
    ]
   },
   {
-   "id": "e397524147_0",
+   "id": "e397524147_0_0",
    "from": "5997087198",
    "to": "4003135358",
    "osm_way_id": 397524147,
@@ -6401,7 +9294,7 @@
    ]
   },
   {
-   "id": "e397524148_0",
+   "id": "e397524148_0_0",
    "from": "122666334",
    "to": "4808351317",
    "osm_way_id": 397524148,
@@ -6459,7 +9352,773 @@
    ]
   },
   {
-   "id": "e398340945_0",
+   "id": "e397532369_0_0",
+   "from": "122738694",
+   "to": "4003221623",
+   "osm_way_id": 397532369,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 36.69,
+   "max_grade": 0.0163,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.495488,
+     34.0135571,
+     20.934,
+     -14.822
+    ],
+    [
+     -118.495564,
+     34.0136192,
+     20.982,
+     -14.774
+    ],
+    [
+     -118.4956333,
+     34.0136754,
+     21.045,
+     -14.711
+    ],
+    [
+     -118.4957026,
+     34.0137317,
+     21.146,
+     -14.61
+    ],
+    [
+     -118.4957719,
+     34.0137879,
+     21.292,
+     -14.464
+    ]
+   ]
+  },
+  {
+   "id": "e397532370_0_0",
+   "from": "4003221626",
+   "to": "123244029",
+   "osm_way_id": 397532370,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 45.23,
+   "max_grade": 0.0152,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4974117,
+     34.01519,
+     23.554,
+     -12.202
+    ],
+    [
+     -118.4973413,
+     34.0151301,
+     23.413,
+     -12.343
+    ],
+    [
+     -118.4972709,
+     34.0150703,
+     23.28,
+     -12.476
+    ],
+    [
+     -118.4972004,
+     34.0150104,
+     23.156,
+     -12.6
+    ],
+    [
+     -118.49713,
+     34.0149506,
+     23.045,
+     -12.711
+    ],
+    [
+     -118.4970705,
+     34.0148983,
+     22.933,
+     -12.823
+    ]
+   ]
+  },
+  {
+   "id": "e397532371_0_0",
+   "from": "4003221624",
+   "to": "123244029",
+   "osm_way_id": 397532371,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 35.88,
+   "max_grade": 0.0092,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4967999,
+     34.0146669,
+     22.711,
+     -13.045
+    ],
+    [
+     -118.4968666,
+     34.0147243,
+     22.743,
+     -13.013
+    ],
+    [
+     -118.4969333,
+     34.0147816,
+     22.782,
+     -12.974
+    ],
+    [
+     -118.497,
+     34.014839,
+     22.847,
+     -12.909
+    ],
+    [
+     -118.4970705,
+     34.0148983,
+     22.933,
+     -12.823
+    ]
+   ]
+  },
+  {
+   "id": "e397532372_0_0",
+   "from": "4003221623",
+   "to": "4003221624",
+   "osm_way_id": 397532372,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 136.28,
+   "max_grade": 0.0138,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4957719,
+     34.0137879,
+     21.292,
+     -14.464
+    ],
+    [
+     -118.4958429,
+     34.0138489,
+     21.422,
+     -14.334
+    ],
+    [
+     -118.4959139,
+     34.0139099,
+     21.54,
+     -14.216
+    ],
+    [
+     -118.495985,
+     34.0139708,
+     21.649,
+     -14.107
+    ],
+    [
+     -118.496056,
+     34.0140318,
+     21.75,
+     -14.006
+    ],
+    [
+     -118.496127,
+     34.0140928,
+     21.842,
+     -13.914
+    ],
+    [
+     -118.496198,
+     34.0141538,
+     21.922,
+     -13.834
+    ],
+    [
+     -118.4962509,
+     34.0141988,
+     22.0,
+     -13.756
+    ],
+    [
+     -118.4963037,
+     34.0142437,
+     22.07,
+     -13.686
+    ],
+    [
+     -118.4963566,
+     34.0142887,
+     22.158,
+     -13.598
+    ],
+    [
+     -118.4964305,
+     34.0143517,
+     22.24,
+     -13.516
+    ],
+    [
+     -118.4965044,
+     34.0144148,
+     22.342,
+     -13.414
+    ],
+    [
+     -118.4965782,
+     34.0144778,
+     22.44,
+     -13.316
+    ],
+    [
+     -118.4966521,
+     34.0145408,
+     22.546,
+     -13.21
+    ],
+    [
+     -118.496726,
+     34.0146039,
+     22.638,
+     -13.118
+    ],
+    [
+     -118.4967999,
+     34.0146669,
+     22.711,
+     -13.045
+    ]
+   ]
+  },
+  {
+   "id": "e397532381_0_0",
+   "from": "4003221625",
+   "to": "122738697",
+   "osm_way_id": 397532381,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 48.86,
+   "max_grade": 0.0113,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4932426,
+     34.0147606,
+     22.634,
+     -13.122
+    ],
+    [
+     -118.4933135,
+     34.0148223,
+     22.724,
+     -13.032
+    ],
+    [
+     -118.4933843,
+     34.0148839,
+     22.831,
+     -12.925
+    ],
+    [
+     -118.4934552,
+     34.0149456,
+     22.938,
+     -12.818
+    ],
+    [
+     -118.493526,
+     34.0150073,
+     23.013,
+     -12.743
+    ],
+    [
+     -118.4935675,
+     34.0150424,
+     23.048,
+     -12.708
+    ],
+    [
+     -118.4936089,
+     34.0150775,
+     23.059,
+     -12.697
+    ]
+   ]
+  },
+  {
+   "id": "e398340938_0_0",
+   "from": "4011057260",
+   "to": "559040035",
+   "osm_way_id": 398340938,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 36.91,
+   "max_grade": 0.0122,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494813,
+     34.012965,
+     20.121,
+     -15.635
+    ],
+    [
+     -118.494884,
+     34.0130234,
+     20.233,
+     -15.523
+    ],
+    [
+     -118.494955,
+     34.0130817,
+     20.335,
+     -15.421
+    ],
+    [
+     -118.495026,
+     34.0131401,
+     20.432,
+     -15.324
+    ],
+    [
+     -118.495097,
+     34.0131985,
+     20.52,
+     -15.236
+    ]
+   ]
+  },
+  {
+   "id": "e398340939_0_0",
+   "from": "559040035",
+   "to": "4011057261",
+   "osm_way_id": 398340939,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.54,
+   "max_grade": 0.0062,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.495097,
+     34.0131985,
+     20.52,
+     -15.236
+    ],
+    [
+     -118.4951748,
+     34.013255,
+     20.579,
+     -15.177
+    ]
+   ]
+  },
+  {
+   "id": "e398340940_0_0",
+   "from": "4011057258",
+   "to": "4700732585",
+   "osm_way_id": 398340940,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.49,
+   "max_grade": 0.0139,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4942774,
+     34.0125247,
+     19.189,
+     -16.567
+    ],
+    [
+     -118.4943487,
+     34.0125861,
+     19.321,
+     -16.435
+    ]
+   ]
+  },
+  {
+   "id": "e398340941_0_0",
+   "from": "4011057261",
+   "to": "122738694",
+   "osm_way_id": 398340941,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 44.37,
+   "max_grade": 0.0111,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4951748,
+     34.013255,
+     20.579,
+     -15.177
+    ],
+    [
+     -118.4952331,
+     34.0133137,
+     20.652,
+     -15.104
+    ],
+    [
+     -118.4952914,
+     34.0133724,
+     20.712,
+     -15.044
+    ],
+    [
+     -118.4953497,
+     34.0134311,
+     20.762,
+     -14.994
+    ],
+    [
+     -118.495408,
+     34.0134898,
+     20.821,
+     -14.935
+    ],
+    [
+     -118.495448,
+     34.0135235,
+     20.879,
+     -14.877
+    ],
+    [
+     -118.495488,
+     34.0135571,
+     20.934,
+     -14.822
+    ]
+   ]
+  },
+  {
+   "id": "e398340942_0_0",
+   "from": "4011057262",
+   "to": "4011057263",
+   "osm_way_id": 398340942,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 87.33,
+   "max_grade": 0.0222,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4939454,
+     34.0153698,
+     23.344,
+     -12.412
+    ],
+    [
+     -118.4940183,
+     34.0154333,
+     23.473,
+     -12.283
+    ],
+    [
+     -118.4940912,
+     34.0154967,
+     23.594,
+     -12.162
+    ],
+    [
+     -118.4941642,
+     34.0155601,
+     23.711,
+     -12.045
+    ],
+    [
+     -118.4942371,
+     34.0156236,
+     23.81,
+     -11.946
+    ],
+    [
+     -118.494305,
+     34.0156826,
+     23.931,
+     -11.825
+    ],
+    [
+     -118.4943728,
+     34.0157416,
+     24.042,
+     -11.714
+    ],
+    [
+     -118.49441,
+     34.0157749,
+     24.154,
+     -11.602
+    ],
+    [
+     -118.494473,
+     34.015829,
+     24.244,
+     -11.512
+    ],
+    [
+     -118.4945359,
+     34.0158832,
+     24.338,
+     -11.418
+    ],
+    [
+     -118.4945989,
+     34.0159373,
+     24.431,
+     -11.325
+    ]
+   ]
+  },
+  {
+   "id": "e398340943_0_0",
+   "from": "122738697",
+   "to": "4011057262",
+   "osm_way_id": 398340943,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 44.98,
+   "max_grade": 0.0075,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4936089,
+     34.0150775,
+     23.059,
+     -12.697
+    ],
+    [
+     -118.4936484,
+     34.0151138,
+     23.082,
+     -12.674
+    ],
+    [
+     -118.493688,
+     34.0151502,
+     23.12,
+     -12.636
+    ],
+    [
+     -118.4937524,
+     34.0152051,
+     23.169,
+     -12.587
+    ],
+    [
+     -118.4938167,
+     34.01526,
+     23.223,
+     -12.533
+    ],
+    [
+     -118.493881,
+     34.0153149,
+     23.28,
+     -12.476
+    ],
+    [
+     -118.4939454,
+     34.0153698,
+     23.344,
+     -12.412
+    ]
+   ]
+  },
+  {
+   "id": "e398340945_0_0",
    "from": "338399829",
    "to": "4011057256",
    "osm_way_id": 398340945,
@@ -6553,7 +10212,7 @@
    ]
   },
   {
-   "id": "e404024406_0",
+   "id": "e404024406_0_0",
    "from": "6338433233",
    "to": "4063040873",
    "osm_way_id": 404024406,
@@ -6627,9 +10286,656 @@
    ]
   },
   {
-   "id": "e508404958_0",
+   "id": "e404024407_35_0",
+   "from": "clip:404024407:35.5",
+   "to": "122898681",
+   "osm_way_id": 404024407,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.02,
+   "max_grade": 0.0241,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.498232,
+     34.0191967,
+     32.729,
+     -3.027
+    ],
+    [
+     -118.4982434,
+     34.0191877,
+     32.694,
+     -3.062
+    ],
+    [
+     -118.4982862,
+     34.0191562,
+     32.646,
+     -3.11
+    ],
+    [
+     -118.4983289,
+     34.0191246,
+     32.584,
+     -3.172
+    ]
+   ]
+  },
+  {
+   "id": "e404024408_0_0",
+   "from": "4063040875",
+   "to": "12640072169",
+   "osm_way_id": 404024408,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 15.29,
+   "max_grade": 0.0122,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4986714,
+     34.0188401,
+     31.967,
+     -3.789
+    ],
+    [
+     -118.498729,
+     34.0187908,
+     31.874,
+     -3.882
+    ],
+    [
+     -118.4987866,
+     34.0187414,
+     31.783,
+     -3.973
+    ]
+   ]
+  },
+  {
+   "id": "e404024417_0_0",
+   "from": "4063040874",
+   "to": "123138346",
+   "osm_way_id": 404024417,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 45.67,
+   "max_grade": 0.0137,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5005823,
+     34.0173084,
+     29.467,
+     -6.289
+    ],
+    [
+     -118.5005139,
+     34.0173623,
+     29.587,
+     -6.169
+    ],
+    [
+     -118.5004455,
+     34.0174162,
+     29.692,
+     -6.064
+    ],
+    [
+     -118.500377,
+     34.0174702,
+     29.792,
+     -5.964
+    ],
+    [
+     -118.5003086,
+     34.0175241,
+     29.868,
+     -5.888
+    ],
+    [
+     -118.5002661,
+     34.0175576,
+     29.93,
+     -5.826
+    ],
+    [
+     -118.5002236,
+     34.0175911,
+     29.969,
+     -5.787
+    ]
+   ]
+  },
+  {
+   "id": "e406474402_0_0",
+   "from": "4085393334",
+   "to": "122898683",
+   "osm_way_id": 406474402,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 39.74,
+   "max_grade": 0.0203,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4970368,
+     34.0180238,
+     29.312,
+     -6.444
+    ],
+    [
+     -118.4969622,
+     34.0179602,
+     29.141,
+     -6.615
+    ],
+    [
+     -118.4968875,
+     34.0178965,
+     28.968,
+     -6.788
+    ],
+    [
+     -118.4968129,
+     34.0178329,
+     28.825,
+     -6.931
+    ],
+    [
+     -118.4967747,
+     34.0178004,
+     28.722,
+     -7.034
+    ],
+    [
+     -118.4967365,
+     34.0177679,
+     28.628,
+     -7.128
+    ]
+   ]
+  },
+  {
+   "id": "e406474406_0_0",
+   "from": "4085393325",
+   "to": "122898686",
+   "osm_way_id": 406474406,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 38.02,
+   "max_grade": 0.0151,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4954601,
+     34.0166804,
+     26.03,
+     -9.726
+    ],
+    [
+     -118.4953856,
+     34.0166169,
+     25.881,
+     -9.875
+    ],
+    [
+     -118.4953112,
+     34.0165535,
+     25.736,
+     -10.02
+    ],
+    [
+     -118.4952367,
+     34.01649,
+     25.603,
+     -10.153
+    ],
+    [
+     -118.4951722,
+     34.0164361,
+     25.485,
+     -10.271
+    ]
+   ]
+  },
+  {
+   "id": "e406474409_0_0",
+   "from": "4085393331",
+   "to": "4085393325",
+   "osm_way_id": 406474409,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 127.52,
+   "max_grade": 0.0235,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4964238,
+     34.0175015,
+     27.897,
+     -7.859
+    ],
+    [
+     -118.4963952,
+     34.0174771,
+     27.808,
+     -7.948
+    ],
+    [
+     -118.4963295,
+     34.0174211,
+     27.71,
+     -8.046
+    ],
+    [
+     -118.4962638,
+     34.0173652,
+     27.584,
+     -8.172
+    ],
+    [
+     -118.4961982,
+     34.0173092,
+     27.448,
+     -8.308
+    ],
+    [
+     -118.4961325,
+     34.0172533,
+     27.316,
+     -8.44
+    ],
+    [
+     -118.4960668,
+     34.0171973,
+     27.209,
+     -8.547
+    ],
+    [
+     -118.4960144,
+     34.0171526,
+     27.112,
+     -8.644
+    ],
+    [
+     -118.4959619,
+     34.017108,
+     27.016,
+     -8.74
+    ],
+    [
+     -118.4959095,
+     34.0170633,
+     26.895,
+     -8.861
+    ],
+    [
+     -118.4958346,
+     34.0169995,
+     26.757,
+     -8.999
+    ],
+    [
+     -118.4957597,
+     34.0169357,
+     26.604,
+     -9.152
+    ],
+    [
+     -118.4956848,
+     34.0168719,
+     26.458,
+     -9.298
+    ],
+    [
+     -118.4956099,
+     34.016808,
+     26.313,
+     -9.443
+    ],
+    [
+     -118.495535,
+     34.0167442,
+     26.17,
+     -9.586
+    ],
+    [
+     -118.4954601,
+     34.0166804,
+     26.03,
+     -9.726
+    ]
+   ]
+  },
+  {
+   "id": "e406474412_0_0",
+   "from": "4085393336",
+   "to": "4085393334",
+   "osm_way_id": 406474412,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 91.02,
+   "max_grade": 0.0175,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4977247,
+     34.0186098,
+     30.751,
+     -5.005
+    ],
+    [
+     -118.4976543,
+     34.01855,
+     30.598,
+     -5.158
+    ],
+    [
+     -118.497584,
+     34.0184901,
+     30.435,
+     -5.321
+    ],
+    [
+     -118.4975136,
+     34.0184303,
+     30.289,
+     -5.467
+    ],
+    [
+     -118.4974575,
+     34.0183823,
+     30.173,
+     -5.583
+    ],
+    [
+     -118.4974013,
+     34.0183343,
+     30.065,
+     -5.691
+    ],
+    [
+     -118.4973284,
+     34.0182722,
+     29.934,
+     -5.822
+    ],
+    [
+     -118.4972555,
+     34.0182101,
+     29.787,
+     -5.969
+    ],
+    [
+     -118.4971826,
+     34.018148,
+     29.632,
+     -6.124
+    ],
+    [
+     -118.4971097,
+     34.0180859,
+     29.478,
+     -6.278
+    ],
+    [
+     -118.4970368,
+     34.0180238,
+     29.312,
+     -6.444
+    ]
+   ]
+  },
+  {
+   "id": "e406492653_0_0",
+   "from": "123138346",
+   "to": "4085541599",
+   "osm_way_id": 406492653,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 45.75,
+   "max_grade": 0.024,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5002236,
+     34.0175911,
+     29.969,
+     -5.787
+    ],
+    [
+     -118.5001688,
+     34.0175461,
+     29.798,
+     -5.958
+    ],
+    [
+     -118.500114,
+     34.0175011,
+     29.655,
+     -6.101
+    ],
+    [
+     -118.5000547,
+     34.0174502,
+     29.519,
+     -6.237
+    ],
+    [
+     -118.4999954,
+     34.0173993,
+     29.391,
+     -6.365
+    ],
+    [
+     -118.499936,
+     34.0173484,
+     29.241,
+     -6.515
+    ],
+    [
+     -118.4998767,
+     34.0172975,
+     29.089,
+     -6.667
+    ]
+   ]
+  },
+  {
+   "id": "e480950360_63_0",
+   "from": "clip:480950360:63.5",
+   "to": "5052303029",
+   "osm_way_id": 480950360,
+   "name": "Main Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.98,
+   "max_grade": 0.0089,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4938028,
+     34.012215,
+     18.656,
+     -17.1
+    ],
+    [
+     -118.4938188,
+     34.0122169,
+     18.643,
+     -17.113
+    ],
+    [
+     -118.4938563,
+     34.0122251,
+     18.652,
+     -17.104
+    ],
+    [
+     -118.493906,
+     34.0122407,
+     18.685,
+     -17.071
+    ]
+   ]
+  },
+  {
+   "id": "e508404958_0_0",
    "from": "122643203",
-   "to": "clip:508404958:end",
+   "to": "clip:508404958:150.0",
    "osm_way_id": 508404958,
    "name": "California Avenue",
    "highway": "residential",
@@ -6793,7 +11099,7 @@
    ]
   },
   {
-   "id": "e508797290_0",
+   "id": "e508797290_0_0",
    "from": "6338433154",
    "to": "6338433216",
    "osm_way_id": 508797290,
@@ -6917,7 +11223,587 @@
    ]
   },
   {
-   "id": "e583536153_0",
+   "id": "e508798748_0_0",
+   "from": "4700732586",
+   "to": "2048544115",
+   "osm_way_id": 508798748,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 31.03,
+   "max_grade": 0.0122,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494313,
+     34.0145078,
+     22.353,
+     -13.403
+    ],
+    [
+     -118.4943738,
+     34.0144596,
+     22.291,
+     -13.465
+    ],
+    [
+     -118.4944345,
+     34.0144114,
+     22.205,
+     -13.551
+    ],
+    [
+     -118.4944952,
+     34.0143633,
+     22.115,
+     -13.641
+    ],
+    [
+     -118.494556,
+     34.0143151,
+     22.021,
+     -13.735
+    ]
+   ]
+  },
+  {
+   "id": "e508798749_0_0",
+   "from": "2048544115",
+   "to": "13229727540",
+   "osm_way_id": 508798749,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 75.47,
+   "max_grade": 0.0118,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494556,
+     34.0143151,
+     22.021,
+     -13.735
+    ],
+    [
+     -118.4946322,
+     34.0142528,
+     21.919,
+     -13.837
+    ],
+    [
+     -118.4947084,
+     34.0141905,
+     21.808,
+     -13.948
+    ],
+    [
+     -118.4947845,
+     34.0141281,
+     21.691,
+     -14.065
+    ],
+    [
+     -118.4948607,
+     34.0140658,
+     21.591,
+     -14.165
+    ],
+    [
+     -118.4949369,
+     34.0140035,
+     21.5,
+     -14.256
+    ],
+    [
+     -118.4950131,
+     34.0139412,
+     21.41,
+     -14.346
+    ],
+    [
+     -118.495076,
+     34.0138903,
+     21.317,
+     -14.439
+    ],
+    [
+     -118.4951388,
+     34.0138394,
+     21.229,
+     -14.527
+    ]
+   ]
+  },
+  {
+   "id": "e508821158_0_0",
+   "from": "122738697",
+   "to": "448454805",
+   "osm_way_id": 508821158,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 59.55,
+   "max_grade": 0.0122,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4936089,
+     34.0150775,
+     23.059,
+     -12.697
+    ],
+    [
+     -118.4936479,
+     34.0150451,
+     23.003,
+     -12.753
+    ],
+    [
+     -118.493687,
+     34.0150128,
+     22.94,
+     -12.816
+    ],
+    [
+     -118.4937637,
+     34.014951,
+     22.874,
+     -12.882
+    ],
+    [
+     -118.4938405,
+     34.0148892,
+     22.804,
+     -12.952
+    ],
+    [
+     -118.4939172,
+     34.0148274,
+     22.738,
+     -13.018
+    ],
+    [
+     -118.493994,
+     34.0147656,
+     22.676,
+     -13.08
+    ],
+    [
+     -118.4940707,
+     34.0147038,
+     22.624,
+     -13.132
+    ]
+   ]
+  },
+  {
+   "id": "e508821159_49_0",
+   "from": "clip:508821159:49.7",
+   "to": "122738697",
+   "osm_way_id": 508821159,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "",
+    "",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.5,
+   "max_grade": 0.0116,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4935114,
+     34.0151554,
+     23.142,
+     -12.614
+    ],
+    [
+     -118.493523,
+     34.015146,
+     23.125,
+     -12.631
+    ],
+    [
+     -118.493566,
+     34.0151118,
+     23.097,
+     -12.659
+    ],
+    [
+     -118.4936089,
+     34.0150775,
+     23.059,
+     -12.697
+    ]
+   ]
+  },
+  {
+   "id": "e517497558_0_0",
+   "from": "123244025",
+   "to": "4003221626",
+   "osm_way_id": 517497558,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 160.62,
+   "max_grade": 0.0192,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4986227,
+     34.0162265,
+     26.225,
+     -9.531
+    ],
+    [
+     -118.498558,
+     34.0161717,
+     26.061,
+     -9.695
+    ],
+    [
+     -118.4984961,
+     34.0161185,
+     25.908,
+     -9.848
+    ],
+    [
+     -118.4984342,
+     34.0160653,
+     25.771,
+     -9.985
+    ],
+    [
+     -118.4983723,
+     34.0160122,
+     25.65,
+     -10.106
+    ],
+    [
+     -118.4983104,
+     34.015959,
+     25.52,
+     -10.236
+    ],
+    [
+     -118.4982485,
+     34.0159058,
+     25.387,
+     -10.369
+    ],
+    [
+     -118.4981796,
+     34.0158469,
+     25.233,
+     -10.523
+    ],
+    [
+     -118.4981107,
+     34.015788,
+     25.089,
+     -10.667
+    ],
+    [
+     -118.4980417,
+     34.0157291,
+     24.933,
+     -10.823
+    ],
+    [
+     -118.4979728,
+     34.0156702,
+     24.78,
+     -10.976
+    ],
+    [
+     -118.4979039,
+     34.0156113,
+     24.626,
+     -11.13
+    ],
+    [
+     -118.497835,
+     34.0155524,
+     24.474,
+     -11.282
+    ],
+    [
+     -118.4977675,
+     34.0154947,
+     24.327,
+     -11.429
+    ],
+    [
+     -118.4976999,
+     34.0154369,
+     24.17,
+     -11.586
+    ],
+    [
+     -118.4976324,
+     34.0153792,
+     24.019,
+     -11.737
+    ],
+    [
+     -118.4975649,
+     34.0153215,
+     23.89,
+     -11.866
+    ],
+    [
+     -118.4975138,
+     34.0152777,
+     23.778,
+     -11.978
+    ],
+    [
+     -118.4974628,
+     34.0152338,
+     23.673,
+     -12.083
+    ],
+    [
+     -118.4974117,
+     34.01519,
+     23.554,
+     -12.202
+    ]
+   ]
+  },
+  {
+   "id": "e517497559_0_0",
+   "from": "123244025",
+   "to": "448454800",
+   "osm_way_id": 517497559,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 184.44,
+   "max_grade": 0.0167,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4986227,
+     34.0162265,
+     26.225,
+     -9.531
+    ],
+    [
+     -118.49855,
+     34.0162852,
+     26.216,
+     -9.54
+    ],
+    [
+     -118.4984835,
+     34.0163409,
+     26.286,
+     -9.47
+    ],
+    [
+     -118.498417,
+     34.0163965,
+     26.432,
+     -9.324
+    ],
+    [
+     -118.4983505,
+     34.0164522,
+     26.516,
+     -9.24
+    ],
+    [
+     -118.4982841,
+     34.0165079,
+     26.595,
+     -9.161
+    ],
+    [
+     -118.4982176,
+     34.0165635,
+     26.675,
+     -9.081
+    ],
+    [
+     -118.4981511,
+     34.0166192,
+     26.754,
+     -9.002
+    ],
+    [
+     -118.4980851,
+     34.0166736,
+     26.843,
+     -8.913
+    ],
+    [
+     -118.498019,
+     34.0167279,
+     26.936,
+     -8.82
+    ],
+    [
+     -118.497953,
+     34.0167823,
+     27.037,
+     -8.719
+    ],
+    [
+     -118.497887,
+     34.0168367,
+     27.116,
+     -8.64
+    ],
+    [
+     -118.4978209,
+     34.016891,
+     27.176,
+     -8.58
+    ],
+    [
+     -118.4977549,
+     34.0169454,
+     27.24,
+     -8.516
+    ],
+    [
+     -118.4976784,
+     34.0170046,
+     27.305,
+     -8.451
+    ],
+    [
+     -118.4976093,
+     34.0170619,
+     27.403,
+     -8.353
+    ],
+    [
+     -118.497541,
+     34.0171165,
+     27.489,
+     -8.267
+    ],
+    [
+     -118.4974726,
+     34.0171711,
+     27.596,
+     -8.16
+    ],
+    [
+     -118.4974043,
+     34.0172258,
+     27.679,
+     -8.077
+    ],
+    [
+     -118.497336,
+     34.0172804,
+     27.767,
+     -7.989
+    ],
+    [
+     -118.4972676,
+     34.017335,
+     27.835,
+     -7.921
+    ],
+    [
+     -118.4971993,
+     34.0173896,
+     27.899,
+     -7.857
+    ]
+   ]
+  },
+  {
+   "id": "e583536153_0_0",
    "from": "4808351317",
    "to": "5997087198",
    "osm_way_id": 583536153,
@@ -7107,7 +11993,7 @@
    ]
   },
   {
-   "id": "e603531511_0",
+   "id": "e603531511_0_0",
    "from": "122923740",
    "to": "123244029",
    "osm_way_id": 603531511,
@@ -7237,7 +12123,89 @@
    ]
   },
   {
-   "id": "e662724291_0",
+   "id": "e607246659_0_0",
+   "from": "448454800",
+   "to": "122898683",
+   "osm_way_id": 607246659,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 59.97,
+   "max_grade": 0.0217,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4971993,
+     34.0173896,
+     27.899,
+     -7.857
+    ],
+    [
+     -118.4971552,
+     34.0174255,
+     27.951,
+     -7.805
+    ],
+    [
+     -118.4971111,
+     34.0174613,
+     28.016,
+     -7.74
+    ],
+    [
+     -118.4970395,
+     34.0175199,
+     28.095,
+     -7.661
+    ],
+    [
+     -118.496968,
+     34.0175785,
+     28.203,
+     -7.553
+    ],
+    [
+     -118.4968964,
+     34.0176371,
+     28.299,
+     -7.457
+    ],
+    [
+     -118.4968249,
+     34.0176957,
+     28.398,
+     -7.358
+    ],
+    [
+     -118.4967807,
+     34.0177318,
+     28.504,
+     -7.252
+    ],
+    [
+     -118.4967365,
+     34.0177679,
+     28.628,
+     -7.128
+    ]
+   ]
+  },
+  {
+   "id": "e662724291_0_0",
    "from": "122738692",
    "to": "4003135364",
    "osm_way_id": 662724291,
@@ -7323,7 +12291,7 @@
    ]
   },
   {
-   "id": "e662724292_0",
+   "id": "e662724292_0_0",
    "from": "122738692",
    "to": "6204098641",
    "osm_way_id": 662724292,
@@ -7393,7 +12361,7 @@
    ]
   },
   {
-   "id": "e667762819_0",
+   "id": "e667762819_0_0",
    "from": "338399831",
    "to": "559225592",
    "osm_way_id": 667762819,
@@ -7463,7 +12431,7 @@
    ]
   },
   {
-   "id": "e676885971_0",
+   "id": "e676885971_0_0",
    "from": "6338433150",
    "to": "6338433233",
    "osm_way_id": 676885971,
@@ -7564,7 +12532,53 @@
    ]
   },
   {
-   "id": "e683382937_0",
+   "id": "e676885985_199_0",
+   "from": "clip:676885985:199.7",
+   "to": "123138346",
+   "osm_way_id": 676885985,
+   "name": "2nd Street",
+   "highway": "residential",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 13.11,
+   "max_grade": 0.006,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5003204,
+     34.0176772,
+     30.038,
+     -5.718
+    ],
+    [
+     -118.500272,
+     34.0176342,
+     29.999,
+     -5.757
+    ],
+    [
+     -118.5002236,
+     34.0175911,
+     29.969,
+     -5.787
+    ]
+   ]
+  },
+  {
+   "id": "e683382937_0_0",
    "from": "6400841169",
    "to": "4002638149",
    "osm_way_id": 683382937,
@@ -7626,7 +12640,7 @@
    ]
   },
   {
-   "id": "e709254971_0",
+   "id": "e709254971_0_0",
    "from": "5767398106",
    "to": "122922097",
    "osm_way_id": 709254971,
@@ -7672,7 +12686,211 @@
    ]
   },
   {
-   "id": "e997222832_0",
+   "id": "e722158642_0_0",
+   "from": "6774011454",
+   "to": "6770915921",
+   "osm_way_id": 722158642,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 101.86,
+   "max_grade": 0.0214,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4922998,
+     34.0139662,
+     20.538,
+     -15.218
+    ],
+    [
+     -118.4923693,
+     34.0140251,
+     20.686,
+     -15.07
+    ],
+    [
+     -118.4924388,
+     34.0140839,
+     20.84,
+     -14.916
+    ],
+    [
+     -118.4925083,
+     34.0141428,
+     21.002,
+     -14.754
+    ],
+    [
+     -118.4925778,
+     34.0142017,
+     21.19,
+     -14.566
+    ],
+    [
+     -118.4926473,
+     34.0142605,
+     21.386,
+     -14.37
+    ],
+    [
+     -118.4927168,
+     34.0143194,
+     21.577,
+     -14.179
+    ],
+    [
+     -118.4927776,
+     34.0143704,
+     21.742,
+     -14.014
+    ],
+    [
+     -118.4928383,
+     34.0144213,
+     21.885,
+     -13.871
+    ],
+    [
+     -118.4928991,
+     34.0144723,
+     22.015,
+     -13.741
+    ],
+    [
+     -118.4929573,
+     34.0145211,
+     22.123,
+     -13.633
+    ],
+    [
+     -118.4930154,
+     34.01457,
+     22.232,
+     -13.524
+    ],
+    [
+     -118.4930736,
+     34.0146188,
+     22.342,
+     -13.414
+    ]
+   ]
+  },
+  {
+   "id": "e863191264_0_0",
+   "from": "122898683",
+   "to": "clip:863191264:11.5",
+   "osm_way_id": 863191264,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.5,
+   "max_grade": 0.0233,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4967365,
+     34.0177679,
+     28.628,
+     -7.128
+    ],
+    [
+     -118.4966965,
+     34.0177996,
+     28.618,
+     -7.138
+    ],
+    [
+     -118.4966565,
+     34.0178313,
+     28.628,
+     -7.128
+    ],
+    [
+     -118.4966464,
+     34.0178393,
+     28.658,
+     -7.098
+    ]
+   ]
+  },
+  {
+   "id": "e957616969_0_0",
+   "from": "5052303029",
+   "to": "243635636",
+   "osm_way_id": 957616969,
+   "name": "Main Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 6.29,
+   "max_grade": 0.0114,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.493906,
+     34.0122407,
+     18.685,
+     -17.071
+    ],
+    [
+     -118.4939338,
+     34.0122532,
+     18.718,
+     -17.038
+    ],
+    [
+     -118.4939659,
+     34.0122677,
+     18.745,
+     -17.011
+    ]
+   ]
+  },
+  {
+   "id": "e997222832_0_0",
    "from": "7621598819",
    "to": "4003135362",
    "osm_way_id": 997222832,
@@ -7723,7 +12941,99 @@
    ]
   },
   {
-   "id": "e1017787135_0",
+   "id": "e1005900909_0_0",
+   "from": "9280781006",
+   "to": "4003221625",
+   "osm_way_id": 1005900909,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.51,
+   "max_grade": 0.0148,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4931547,
+     34.0146873,
+     22.474,
+     -13.282
+    ],
+    [
+     -118.4931987,
+     34.014724,
+     22.559,
+     -13.197
+    ],
+    [
+     -118.4932426,
+     34.0147606,
+     22.634,
+     -13.122
+    ]
+   ]
+  },
+  {
+   "id": "e1005900910_0_0",
+   "from": "6770915921",
+   "to": "9280781006",
+   "osm_way_id": 1005900910,
+   "name": "4th Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 10.68,
+   "max_grade": 0.013,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4930736,
+     34.0146188,
+     22.342,
+     -13.414
+    ],
+    [
+     -118.4931141,
+     34.014653,
+     22.411,
+     -13.345
+    ],
+    [
+     -118.4931547,
+     34.0146873,
+     22.474,
+     -13.282
+    ]
+   ]
+  },
+  {
+   "id": "e1017787135_0_0",
    "from": "5997087196",
    "to": "3260392217",
    "osm_way_id": 1017787135,
@@ -7773,7 +13083,156 @@
    ]
   },
   {
-   "id": "e1047867488_0",
+   "id": "e1031068291_0_0",
+   "from": "8219112061",
+   "to": "122898689",
+   "osm_way_id": 1031068291,
+   "name": "Colorado Avenue",
+   "highway": "secondary",
+   "legacy_role": "block",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left;through",
+    "through;right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.12,
+   "max_grade": 0.0219,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4920222,
+     34.013841,
+     20.351,
+     -15.405
+    ],
+    [
+     -118.492091,
+     34.0137822,
+     20.151,
+     -15.605
+    ]
+   ]
+  },
+  {
+   "id": "e1031297824_0_0",
+   "from": "122898689",
+   "to": "2192118034",
+   "osm_way_id": 1031297824,
+   "name": "Colorado Avenue",
+   "highway": "secondary",
+   "legacy_role": "block",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 106.18,
+   "max_grade": 0.0227,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492091,
+     34.0137822,
+     20.151,
+     -15.605
+    ],
+    [
+     -118.4921643,
+     34.0137232,
+     19.937,
+     -15.819
+    ],
+    [
+     -118.4922292,
+     34.013671,
+     19.796,
+     -15.96
+    ],
+    [
+     -118.4922942,
+     34.0136187,
+     19.73,
+     -16.026
+    ],
+    [
+     -118.4923591,
+     34.0135665,
+     19.657,
+     -16.099
+    ],
+    [
+     -118.4924241,
+     34.0135142,
+     19.584,
+     -16.172
+    ],
+    [
+     -118.492489,
+     34.013462,
+     19.504,
+     -16.252
+    ],
+    [
+     -118.4925601,
+     34.0134045,
+     19.436,
+     -16.32
+    ],
+    [
+     -118.4926312,
+     34.013347,
+     19.378,
+     -16.378
+    ],
+    [
+     -118.4927023,
+     34.0132895,
+     19.337,
+     -16.419
+    ],
+    [
+     -118.4927734,
+     34.0132319,
+     19.288,
+     -16.468
+    ],
+    [
+     -118.4928445,
+     34.0131744,
+     19.24,
+     -16.516
+    ],
+    [
+     -118.4929156,
+     34.0131169,
+     19.194,
+     -16.562
+    ]
+   ]
+  },
+  {
+   "id": "e1047867488_0_0",
    "from": "9007608754",
    "to": "122563590",
    "osm_way_id": 1047867488,
@@ -7859,7 +13318,7 @@
    ]
   },
   {
-   "id": "e1047867489_0",
+   "id": "e1047867489_0_0",
    "from": "338399831",
    "to": "13406451561",
    "osm_way_id": 1047867489,
@@ -7929,7 +13388,7 @@
    ]
   },
   {
-   "id": "e1061264802_0",
+   "id": "e1061264802_0_0",
    "from": "4003135358",
    "to": "9750783092",
    "osm_way_id": 1061264802,
@@ -7975,7 +13434,7 @@
    ]
   },
   {
-   "id": "e1086630683_0",
+   "id": "e1086630683_0_0",
    "from": "6080382431",
    "to": "9956492667",
    "osm_way_id": 1086630683,
@@ -8093,7 +13552,7 @@
    ]
   },
   {
-   "id": "e1177454791_0",
+   "id": "e1177454791_0_0",
    "from": "10938939165",
    "to": "338399829",
    "osm_way_id": 1177454791,
@@ -8163,7 +13622,7 @@
    ]
   },
   {
-   "id": "e1221506482_0",
+   "id": "e1221506482_0_0",
    "from": "9956492667",
    "to": "5997087196",
    "osm_way_id": 1221506482,
@@ -8207,7 +13666,7 @@
    ]
   },
   {
-   "id": "e1227466205_0",
+   "id": "e1227466205_0_0",
    "from": "12242473166",
    "to": "6338433125",
    "osm_way_id": 1227466205,
@@ -8259,7 +13718,7 @@
    ]
   },
   {
-   "id": "e1272526717_0",
+   "id": "e1272526717_0_0",
    "from": "6896048554",
    "to": "122563590",
    "osm_way_id": 1272526717,
@@ -8335,7 +13794,7 @@
    ]
   },
   {
-   "id": "e1290364468_0",
+   "id": "e1290364468_0_0",
    "from": "6804554283",
    "to": "122643203",
    "osm_way_id": 1290364468,
@@ -8407,6 +13866,156 @@
      34.0181695,
      32.248,
      -3.508
+    ]
+   ]
+  },
+  {
+   "id": "e1429711124_0_0",
+   "from": "4700732585",
+   "to": "4011057260",
+   "osm_way_id": 1429711124,
+   "name": "2nd Street",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 60.12,
+   "max_grade": 0.0146,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4943487,
+     34.0125861,
+     19.321,
+     -16.435
+    ],
+    [
+     -118.494415,
+     34.0126402,
+     19.434,
+     -16.322
+    ],
+    [
+     -118.4944814,
+     34.0126944,
+     19.55,
+     -16.206
+    ],
+    [
+     -118.4945477,
+     34.0127485,
+     19.663,
+     -16.093
+    ],
+    [
+     -118.494614,
+     34.0128026,
+     19.773,
+     -15.983
+    ],
+    [
+     -118.4946803,
+     34.0128567,
+     19.88,
+     -15.876
+    ],
+    [
+     -118.4947467,
+     34.0129109,
+     19.996,
+     -15.76
+    ],
+    [
+     -118.494813,
+     34.012965,
+     20.121,
+     -15.635
+    ]
+   ]
+  },
+  {
+   "id": "e1441809246_0_0",
+   "from": "13229727540",
+   "to": "122738694",
+   "osm_way_id": 1441809246,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "block",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "none",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 45.01,
+   "max_grade": 0.0095,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4951388,
+     34.0138394,
+     21.229,
+     -14.527
+    ],
+    [
+     -118.4952061,
+     34.0137849,
+     21.147,
+     -14.609
+    ],
+    [
+     -118.4952734,
+     34.0137304,
+     21.067,
+     -14.689
+    ],
+    [
+     -118.4953407,
+     34.0136759,
+     21.004,
+     -14.752
+    ],
+    [
+     -118.495408,
+     34.0136214,
+     20.969,
+     -14.787
+    ],
+    [
+     -118.495448,
+     34.0135892,
+     20.951,
+     -14.805
+    ],
+    [
+     -118.495488,
+     34.0135571,
+     20.934,
+     -14.822
     ]
    ]
   }
