@@ -135,7 +135,7 @@ private:
 
 /**
  * 과제 화면 문구 (CR-032-04): 위 가운데 줄·안내와 결과 화면의 항목. HUD(WD-030)가 위계대로 배치한다 —
- * 제목(도착·정지·실패·무효) → 과제/목적지 → 주요 값(라벨 + 큰 값) → 기록 비교 → 보조 줄 → 다시 시작(+ 다음 과제).
+ * 제목(도착·정지 성공·실패 · 선을 넘음·무효) → 과제/목적지 → 주요 값(라벨 + 큰 값) → 기록 비교 → 보조 줄 → 다시 시작(+ 다음 과제).
  */
 struct WORLDDRIVEROAD_API FDrillHudView
 {
@@ -144,7 +144,7 @@ struct WORLDDRIVEROAD_API FDrillHudView
 	bool bResult = false;
 	FString ResultTitle;
 	FString ResultSubtitle;
-	/** 큰 값의 라벨 ("걸린 시간", "정지선 앞", "선 초과"). */
+	/** 큰 값의 라벨 ("걸린 시간", "선까지 남은 거리", "초과"). */
 	FString ResultValueLabel;
 	FString ResultValue;
 	FString RecordLine;

@@ -410,14 +410,14 @@ bool FDriveDrillTextTest::RunTest(const FString&)
 	J.Update(15000.0 - 80.0, 0.0f, 4.0);
 	V = DriveDrillText::MakeView(Stop, SR, J, 4.0, TEXT("첫 기록 0.8 m"), true);
 	TestTrue(TEXT("정지: 위 줄 없음"), V.Line.IsEmpty() && V.Notice.IsEmpty());
-	TestTrue(TEXT("정지 결과: 제목·과제"), V.bResult && V.ResultTitle == TEXT("정지") && V.ResultSubtitle == TEXT("정지선 정지"));
-	TestTrue(TEXT("정지 결과: 정지선 앞 0.8 m"), V.ResultValueLabel == TEXT("정지선 앞") && V.ResultValue == TEXT("0.8 m"));
+	TestTrue(TEXT("정지 결과: 제목은 성공으로 읽힘·과제"), V.bResult && V.ResultTitle == TEXT("정지 성공") && V.ResultSubtitle == TEXT("정지선 정지"));
+	TestTrue(TEXT("정지 결과: 선까지 남은 거리 0.8 m"), V.ResultValueLabel == TEXT("선까지 남은 거리") && V.ResultValue == TEXT("0.8 m"));
 	TestEqual(TEXT("정지 결과: 기록 줄"), V.RecordLine, FString(TEXT("첫 기록 0.8 m")));
 	J.Restart();
 	J.Update(10000.0, 40.0f, 5.0);
 	J.Update(15120.0, 20.0f, 5.5);
 	V = DriveDrillText::MakeView(Stop, SR, J, 5.5, TEXT("남은 줄이 있어도"), true);
-	TestTrue(TEXT("실패 결과: 선 초과 1.2 m"), V.bResult && V.ResultTitle == TEXT("실패") && V.ResultValueLabel == TEXT("선 초과") && V.ResultValue == TEXT("1.2 m"));
+	TestTrue(TEXT("실패 결과: 실패 · 선을 넘음, 초과 1.2 m"), V.bResult && V.ResultTitle == TEXT("실패 · 선을 넘음") && V.ResultValueLabel == TEXT("초과") && V.ResultValue == TEXT("1.2 m"));
 	TestTrue(TEXT("실패 결과: 기록 줄 없음, 기록하지 않는다는 보조 줄"), V.RecordLine.IsEmpty() && V.ResultStats.Contains(TEXT("기록하지 않습니다")));
 	J.Restart();
 	J.Update(10000.0, 40.0f, 6.0);

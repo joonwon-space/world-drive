@@ -1,6 +1,7 @@
 #include "WorldDriveGameMode.h"
 #include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
+#include "StopLineMarkerActor.h"
 #include "GeoOrigin.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
@@ -723,6 +724,10 @@ void AWorldDriveGameMode::ClearDriveRoute()
 	{
 		RouteMarkers->HideMarkers();
 	}
+	if (IsValid(StopLineMarkers))
+	{
+		StopLineMarkers->HideMarkers();
+	}
 }
 
 bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
@@ -831,12 +836,24 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			}
 		}
 	}
-	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다. 정지선 과제는 정지선 한 곳에만, 결과가 나면 없다.
-	int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
 	if (bStopLine)
 	{
-		Next = StopLineJudge.HasResult() ? INDEX_NONE : 0;
+		// WD-041: 정지선 과제는 체크포인트 기둥 대신 정지선 표식(흰 선·정지 표지·접근 표지)을 쓴다.
+		// 결과가 나도 남겨 둔다 — 어디에 섰는지 눈으로 보이게. 다른 과제로 바꾸면 ClearDriveRoute 가 숨긴다.
+		if (IsValid(RouteMarkers) && RouteMarkers->AreMarkersVisible())
+		{
+			RouteMarkers->HideMarkers();
+		}
+		MarkedCheckpoint = INDEX_NONE;
+		ShowStopLineMarkers();
+		return;
 	}
+	if (IsValid(StopLineMarkers) && StopLineMarkers->IsShown())
+	{
+		StopLineMarkers->HideMarkers();
+	}
+	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다.
+	const int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
 	if (Next == MarkedCheckpoint || !IsValid(RouteMarkers))
 	{
 		return;
@@ -844,15 +861,52 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 	MarkedCheckpoint = Next;
 	FVector Point, Direction;
 	float HalfWidth = 0.0f;
-	const double MarkS = bStopLine ? StopLineJudge.GetLineS() : (Next != INDEX_NONE ? DriveRoute.GetCheckpointS(Next) : 0.0);
-	if (Next != INDEX_NONE && DriveRoute.PointAtS(MarkS, Point, Direction, HalfWidth))
+	if (Next != INDEX_NONE && DriveRoute.PointAtS(DriveRoute.GetCheckpointS(Next), Point, Direction, HalfWidth))
 	{
-		RouteMarkers->ShowAt(Point, Direction, HalfWidth, bStopLine || Next == DriveRoute.GetCheckpointCount() - 1);
+		RouteMarkers->ShowAt(Point, Direction, HalfWidth, Next == DriveRoute.GetCheckpointCount() - 1);
 	}
 	else
 	{
 		RouteMarkers->HideMarkers();
 	}
+}
+
+void AWorldDriveGameMode::ShowStopLineMarkers()
+{
+	if (IsValid(StopLineMarkers) && StopLineMarkers->IsShown())
+	{
+		return;
+	}
+	// 위치는 판정이 쓰는 바로 그 값: 판정선의 진행거리(StopLineJudge.GetLineS)를 같은 루트(DriveRoute)의 PointAtS 로 옮긴 점.
+	FVector Point, Direction;
+	float HalfWidth = 0.0f;
+	if (!StopLineJudge.IsValid() || !DriveRoute.PointAtS(StopLineJudge.GetLineS(), Point, Direction, HalfWidth))
+	{
+		return;
+	}
+	if (!IsValid(StopLineMarkers))
+	{
+		StopLineMarkers = GetWorld()->SpawnActor<AStopLineMarkerActor>();
+		if (!StopLineMarkers)
+		{
+			return;
+		}
+	}
+	// 접근 표지: 선 앞 50 m(판정 구간이 시작되는 곳)·30 m·10 m, 붉은 띠 3·2·1 줄.
+	TArray<AStopLineMarkerActor::FApproachMark> Approach;
+	for (const TPair<double, int32>& Mark : { TPair<double, int32>(5000.0, 3), TPair<double, int32>(3000.0, 2), TPair<double, int32>(1000.0, 1) })
+	{
+		FVector MarkPoint, MarkDirection;
+		float MarkHalfWidth = 0.0f;
+		if (StopLineJudge.GetLineS() > Mark.Key && DriveRoute.PointAtS(StopLineJudge.GetLineS() - Mark.Key, MarkPoint, MarkDirection, MarkHalfWidth))
+		{
+			AStopLineMarkerActor::FApproachMark& Added = Approach.AddDefaulted_GetRef();
+			Added.Point = MarkPoint;
+			Added.Stripes = Mark.Value;
+		}
+	}
+	StopLineMarkers->ShowAt(Point, Direction, HalfWidth, Approach);
+	UE_LOG(LogWorldDrive, Display, TEXT("정지선 표식: 진행거리 %.0f m, 중심 %s, 접근 표지 %d곳"), StopLineJudge.GetLineS() / 100.0, *Point.ToCompactString(), Approach.Num());
 }
 
 FString AWorldDriveGameMode::GetDataAttribution() const

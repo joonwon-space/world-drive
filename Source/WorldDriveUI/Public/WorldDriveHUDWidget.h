@@ -106,7 +106,7 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	/** 결과 제목 (WD-035): 도착 · 정지 · 실패 · 무효. 비어 있으면 "도착". */
 	UPROPERTY(BlueprintReadOnly) FString ArrivalTitle;
 	UPROPERTY(BlueprintReadOnly) FString ArrivalDestination;
-	/** 큰 값의 라벨 (WD-035): "걸린 시간", "정지선 앞", "선 초과". 비어 있으면 "걸린 시간". */
+	/** 큰 값의 라벨 (WD-035, WD-041): "걸린 시간", "선까지 남은 거리", "초과". 제목도 라벨도 비어 있으면 "걸린 시간". */
 	UPROPERTY(BlueprintReadOnly) FString ArrivalValueLabel;
 	/** 큰 값: 시간(00:13.7) 또는 정지선 거리(0.8 m). */
 	UPROPERTY(BlueprintReadOnly) FString ArrivalTime;
@@ -262,7 +262,7 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalRecordText;
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalStatsText;
 	UPROPERTY() TObjectPtr<UWidget> ArrivalNextDrillWidget;
-	/** 큰 값 위의 작은 라벨 (정지선: "정지선 앞" · "선 초과"). 시간 기록에는 보이지 않는다(WD-030 배치 그대로). */
+	/** 큰 값 위의 작은 라벨 ("걸린 시간" · "선까지 남은 거리" · "초과"). WD-041 부터 세 결과 화면 모두에 보인다(판 크기를 맞추려고). */
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalValueLabelText;
 	UPROPERTY() TObjectPtr<UWrapBox> ControlsHintRow;
 	/** 지금 키캡을 휠용으로 만들었는가 (-1 = 아직 안 만듦). */

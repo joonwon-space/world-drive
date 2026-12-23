@@ -589,7 +589,8 @@ void UWorldDriveHUDWidget::BuildTree()
 		ArrivalWidth->AddChild(Arrival);
 		ArrivalPanel = MakePanel(WidgetTree, ArrivalWidth, FMargin(48.0f, 22.0f, 48.0f, 26.0f));
 		UCanvasPanelSlot* ArrivalSlot = Root->AddChildToCanvas(ArrivalPanel);
-		ArrivalSlot->SetAnchors(FAnchors(0.5f, 0.42f));
+		// WD-041: 0.42 → 0.35. 추적 카메라에서 차 앞 약 20 m 노면(정지선 결과 화면의 정지선)이 판 아래로 드러나게. 위 안내 줄들과는 겹치지 않는다.
+		ArrivalSlot->SetAnchors(FAnchors(0.5f, 0.35f));
 		ArrivalSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 		ArrivalSlot->SetAutoSize(true);
 		ArrivalPanel->SetVisibility(ESlateVisibility::Collapsed);
@@ -748,7 +749,7 @@ FString UWorldDriveHUDWidget::GetArrivalText() const
 	Lines.Add(ArrivalTitleText->GetText().ToString());
 	Lines.Add(ArrivalDestText->GetText().ToString());
 	Lines.Add(ShownArrivalValueLabel.IsEmpty() ? ArrivalTimeText->GetText().ToString() : ShownArrivalValueLabel + TEXT(" ") + ArrivalTimeText->GetText().ToString());
-	if (!ArrivalRecordText->GetText().IsEmpty())
+	if (ArrivalRecordText->GetVisibility() != ESlateVisibility::Hidden && !ArrivalRecordText->GetText().IsEmpty())
 	{
 		Lines.Add(ArrivalRecordText->GetText().ToString());
 	}
@@ -919,12 +920,17 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	// 도착 화면 (과제 결과: 도착·정지·실패·무효)
 	ArrivalTitleText->SetText(Data.ArrivalTitle.IsEmpty() ? LOCTEXT("ArrivedTitle", "도착") : FText::FromString(Data.ArrivalTitle));
 	ShownArrivalValueLabel = Data.ArrivalValueLabel.IsEmpty() && Data.ArrivalTitle.IsEmpty() ? FString(TEXT("걸린 시간")) : Data.ArrivalValueLabel;
-	ArrivalValueLabelText->SetText(FText::FromString(ShownArrivalValueLabel));
-	SetShown(ArrivalValueLabelText, !ShownArrivalValueLabel.IsEmpty() && ShownArrivalValueLabel != TEXT("걸린 시간"));
+	// WD-041: 세 결과 화면(도착·정지 성공·실패)의 구성과 판 크기를 맞춘다 — 라벨 줄과 기록 줄은 비어도 자리를 지킨다(숨김, 접지 않음).
+	// 빈 글자는 줄 높이가 0 이 될 수 있어 공백 한 칸을 넣고 숨긴다.
+	auto KeepSlot = [](UTextBlock* ResultLineBlock, const FString& ResultLine)
+	{
+		ResultLineBlock->SetText(FText::FromString(ResultLine.IsEmpty() ? FString(TEXT(" ")) : ResultLine));
+		ResultLineBlock->SetVisibility(ResultLine.IsEmpty() ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+	};
+	KeepSlot(ArrivalValueLabelText, ShownArrivalValueLabel);
 	ArrivalDestText->SetText(FText::FromString(Data.ArrivalDestination));
 	ArrivalTimeText->SetText(FText::FromString(Data.ArrivalTime));
-	ArrivalRecordText->SetText(FText::FromString(Data.ArrivalRecordLine));
-	SetShown(ArrivalRecordText, !Data.ArrivalRecordLine.IsEmpty());
+	KeepSlot(ArrivalRecordText, Data.ArrivalRecordLine);
 	ArrivalStatsText->SetText(FText::FromString(Data.ArrivalStats));
 	SetShown(ArrivalNextDrillWidget, Data.bArrivalHasNextDrill);
 	SetShown(ArrivalPanel, Data.bRouteArrived && !IsPauseMenuVisible());

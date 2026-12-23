@@ -23,6 +23,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
+#include "StopLineMarkerActor.h"
 #include "DriveTestUtils.h"
 #include "WorldDriveHUDWidget.h"
 #include "EngineUtils.h"
@@ -1535,6 +1536,8 @@ namespace
  * 과제 결과 화면 (WD-039). 테스트 트랙(오프라인)에서만. 운전은 키 입력 주입(순간이동 없음 — 순간이동은 그 시도를 무효로 만든다).
  * - 20_lap_arrived: 한 바퀴 과제(track.lap)를 출발선에서 시작해 실제로 한 바퀴(약 1.3 km) 달린 뒤 도착 화면. 시간을 줄이는 정당한 방법이 없어
  *   (월드 시간 배율은 물리를 바꾸고, 순간이동은 바퀴를 무효로 만든다) WorldDrive.Functional.Drill.LapTrack 과 같은 50 km/h 운전자로 그대로 돈다.
+ * - 23_stopline_approach / 24_stopline_driver (WD-041): 정지선 과제에서 선을 향해 40 km/h 로 달리는 중 — 선 55 m 앞에서 추적 카메라,
+ *   이어서 약 44 m 앞에서 운전석 카메라. 흰 정지선·정지 표지·접근 표지가 앞에 보여야 한다. 찍는 순서는 23 → 24 → 21 (같은 시도).
  * - 21_stopline_result: 정지선 과제(track.stopline)에서 선 앞에 세운 결과 화면.
  * - 22_stopline_overrun: Backspace 로 다시 시작해 선을 35 m 넘겨 세운 실패 화면.
  * 개인 기록 파일을 건드리지 않게 기록 저장소를 임시 경로로 격리하고 끝나면 되돌린다. 사람이 켜 둔 주행 기록기가 있으면 아무것도 바꾸지 않고 실패한다.
@@ -1564,7 +1567,8 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
 	}
 	TActorIterator<ATestTrackActor> Track(FindGameWorld());
 	const FString Dir = ResolveCaptureDir();
-	const TArray<FString> Files = { Dir / TEXT("20_lap_arrived.png"), Dir / TEXT("21_stopline_result.png"), Dir / TEXT("22_stopline_overrun.png") };
+	const TArray<FString> Files = { Dir / TEXT("20_lap_arrived.png"), Dir / TEXT("21_stopline_result.png"), Dir / TEXT("22_stopline_overrun.png"),
+		Dir / TEXT("23_stopline_approach.png"), Dir / TEXT("24_stopline_driver.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -1745,6 +1749,65 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
 		*Deadline = FDeadline();
 		return true;
 	}));
+	// 23 (WD-041): 정지선을 향해 달리는 중, 앞끝이 선 55 m 앞에 오면 추적 카메라로 한 장 — 흰 선·정지 표지·접근 표지가 앞에 보여야 한다.
+	auto ApproachShot = [this, C, Gm, Start, Forward, Deadline, bFailed, Alive, Fail, Gap, Dir](const TCHAR* Name, double ShootGapCm, bool bDriver)
+	{
+		const FString File = Dir / FString(Name) + TEXT(".png");
+		const FString Scene(Name);
+		TSharedRef<double> SwitchedAt = MakeShared<double>(-1.0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Start, Forward, Deadline, bFailed, Alive, Fail, Gap, File, Scene, ShootGapCm, bDriver, SwitchedAt]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("차량·컨트롤러·게임모드가 사라졌습니다.")); }
+			DriveTowards(*C, Start + Forward * 30000.0, 40.0f);
+			const EWorldDriveCameraMode Want = bDriver ? EWorldDriveCameraMode::Driver : EWorldDriveCameraMode::Chase;
+			if (C->Vehicle->GetCameraMode() != Want)
+			{
+				C->Vehicle->ToggleCamera();
+				*SwitchedAt = WorldNow();
+			}
+			if (Deadline->Expired(60.0))
+			{
+				return Fail(FString::Printf(TEXT("%s: 60초 안에 선 %.0f m 앞에 오지 못했습니다 (선까지 %.1f m)."), *Scene, ShootGapCm / 100.0, Gap() / 100.0));
+			}
+			// 카메라를 바꿨으면 0.5초 기다린다 (시점이 자리를 잡게).
+			if (Gap() > ShootGapCm || (*SwitchedAt >= 0.0 && WorldNow() - *SwitchedAt < 0.5))
+			{
+				return false;
+			}
+			if (Gm->GetStopLineJudge().GetState() != EStopLineState::Approaching || !Gm->GetStopLineMarkers() || !Gm->GetStopLineMarkers()->IsShown())
+			{
+				return Fail(FString::Printf(TEXT("%s: 정지선 접근 중이 아니거나 정지선 표식이 없습니다."), *Scene));
+			}
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), *Scene, !bDriver))
+			{
+				*bFailed = true;
+				C->Keys.ReleaseAll();
+				return true;
+			}
+			LogCaptureScene(*Scene, C->Vehicle.Get(), Gm.Get());
+			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s: 카메라 %s, 앞끝에서 선까지 %.2f m, 위 가운데 줄 \"%s\""), *Scene, bDriver ? TEXT("운전석") : TEXT("추적"),
+				Gap() / 100.0, Hud ? *Hud->GetRouteText() : TEXT("?"));
+			FScreenshotRequest::RequestScreenshot(File, true, false);
+			return true;
+		}));
+		// 스크린샷은 다음 그리기에서 저장된다 — 그동안 누른 키는 그대로 (속도는 거의 그대로).
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	};
+	ApproachShot(TEXT("23_stopline_approach"), 5500.0, false);
+	// 24: 같은 주행을 이어 가며 운전석 카메라로 (선 약 44 m 앞 — 제동 시작 25 m 보다 앞).
+	ApproachShot(TEXT("24_stopline_driver"), 4400.0, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Start, Forward, bFailed]()
+	{
+		if (*bFailed) { return true; }
+		DriveTowards(*C, Start + Forward * 30000.0, 40.0f);
+		if (C->Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase)
+		{
+			C->Vehicle->ToggleCamera();
+		}
+		return true;
+	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Start, Forward, Deadline, bFailed, bBraking, Alive, Fail, Gap]()
 	{
 		if (*bFailed) { return true; }
@@ -1771,7 +1834,7 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { CapHoldStopped(*C); return true; }));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
-	AddResultShot(TEXT("21_stopline_result"), TEXT("정지\n정지선 정지\n정지선 앞 "));
+	AddResultShot(TEXT("21_stopline_result"), TEXT("정지 성공\n정지선 정지\n선까지 남은 거리 "));
 	// 22: Backspace 로 다시 시작하고, 앞끝이 선 35 m 너머에 갈 때까지 달린 뒤 세운다.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
 	AddKeyTap(&UWorldDriveInputActions::RestartRoute);
@@ -1813,7 +1876,7 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { CapHoldStopped(*C); return true; }));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
-	AddResultShot(TEXT("22_stopline_overrun"), TEXT("실패\n정지선 정지\n선 초과 "));
+	AddResultShot(TEXT("22_stopline_overrun"), TEXT("실패 · 선을 넘음\n정지선 정지\n초과 "));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
 	// 성공·실패 모두: 키를 떼고, 기록 저장소를 되돌리고, 기본 과제·시작 위치·추적 카메라로 돌린다.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Records]()
