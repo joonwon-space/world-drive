@@ -1,0 +1,165 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "RoadSurfaceData.h"
+
+/** 엣지 몸통(띠·전이를 이은 것)의 끝이 무엇으로 끝나는지. */
+enum class ERoadSurfaceChainEnd : uint8
+{
+	/** 교차로 면이나 다른 띠로 이어진다 */
+	Connected,
+	/** 주행면의 실제 끝 (boundary_edges.end) */
+	End,
+	/** 형태 파일을 자른 곳 (boundary_edges.open) */
+	Open,
+};
+
+/**
+ * 한 엣지의 이어진 몸통: 같은 엣지의 띠·전이 영역을 진행거리 순서로 이은 단면 열.
+ * 복귀 지점은 이 위에서만 고른다 (교차로 내부에는 놓지 않는다). 좌표는 주행면 액터 기준 언리얼 cm.
+ */
+struct WORLDDRIVEROAD_API FRoadSurfaceChain
+{
+	int32 EdgeIndex = INDEX_NONE;
+	/** 단면의 엣지 진행거리 (mm, from → to 오름차순) */
+	TArray<int32> StationsMm;
+	/** 단면의 가운데 (좌우 정점의 중점) */
+	TArray<FVector> Center;
+	/** 첫 단면부터의 길이 (cm) */
+	TArray<double> AlongCm;
+	ERoadSurfaceChainEnd StartKind = ERoadSurfaceChainEnd::Connected;
+	ERoadSurfaceChainEnd EndKind = ERoadSurfaceChainEnd::Connected;
+
+	double LengthCm() const { return AlongCm.IsEmpty() ? 0.0 : AlongCm.Last(); }
+	/** AlongCm 지점의 가운데 점과 진행 방향(from → to, 수평 단위 벡터), 그 지점의 진행거리(mm). */
+	void PointAlong(double InAlongCm, FVector& OutPoint, FVector& OutDir, double* OutStationMm = nullptr) const;
+};
+
+/** "이 위치가 주행면의 어디인가" 의 답. 좌표는 주행면 액터 기준 언리얼 cm. */
+struct WORLDDRIVEROAD_API FRoadSurfaceLocation
+{
+	/** 수평으로 삼각형 안인지 (높이는 보지 않는다) */
+	bool bOnSurface = false;
+	int32 Triangle = INDEX_NONE;
+	int32 Region = INDEX_NONE;
+	ERoadSurfaceRegionKind Kind = ERoadSurfaceRegionKind::Strip;
+	/** 띠·전이: 그래프 엣지 번호와 진행거리(mm). 교차로: INDEX_NONE / -1 */
+	int32 EdgeIndex = INDEX_NONE;
+	double StationMm = -1.0;
+	/** 교차로: junction_groups 번호 (엣지는 군집의 노드·흡수 엣지 목록에서 고른다) */
+	int32 Group = INDEX_NONE;
+	/** 면 위: 그 수평 위치의 면 위 점 (삼각형 보간). 면 밖: 가장 가까운 경계 위의 점. */
+	FVector SurfacePoint = FVector::ZeroVector;
+	/** 면 위: 삼각형 법선 (위쪽) */
+	FVector Normal = FVector::UpVector;
+	/** 면 위: 가장 가까운 경계(가장자리·끝·자른 곳)까지의 수평 거리(cm, MaxInsetCm 에서 자른다). 면 밖: 음수(경계까지의 거리). */
+	double EdgeInsetCm = 0.0;
+	/** 면 밖일 때 가장 가까운 경계의 종류 */
+	ERoadSurfaceBoundaryKind NearestBoundary = ERoadSurfaceBoundaryKind::Side;
+};
+
+struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryOptions
+{
+	/** 가까운 곳을 수평 거리로만 고른다 (노면 아래로 떨어진 위치에서 찾을 때) */
+	bool bHorizontalDistanceOnly = false;
+	/** false 면 앞에 끝이 있어도 방향을 바꾸지 않는다 (도로 위에서 누른 수동 리셋) */
+	bool bAvoidEndAhead = true;
+	/** 양방향 엣지만 고른다 (같은 자리로 복귀가 되풀이될 때) */
+	bool bTwoWayOnly = false;
+	/** 주행면의 끝(end·open)에서 안쪽으로 들이는 거리 (cm). v1 의 DeadEndInsetM 과 같은 값. */
+	double EndInsetCm = 800.0;
+	/** 진행 방향 이 거리 안에 끝이 있으면 끝을 향해 놓지 않는다 (cm). v1 의 DeadEndTurnAroundM. */
+	double EndTurnAroundCm = 2000.0;
+	/** 교차로 면·이어진 끝에서 떨어뜨리는 거리 (cm). 차 반길이 + 여유. */
+	double ConnectedClearCm = 400.0;
+	/** 일방통행을 거꾸로 타게 되는 엣지에 더하는 거리 (cm). v1 의 WrongWayPenaltyM. */
+	double WrongWayPenaltyCm = 1000.0;
+	/** 차량 발자국 (중심에서 앞뒤·좌우, cm). v1 의 ResetFootprintHalfCm. */
+	FVector2D FootprintHalfCm = FVector2D(200.0, 100.0);
+};
+
+struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryResult
+{
+	/** 놓을 면 위 점과 진행 방향 (수평 단위 벡터). 주행면 액터 기준. */
+	FVector Location = FVector::ZeroVector;
+	FVector Forward = FVector::ForwardVector;
+	int32 ChainIndex = INDEX_NONE;
+	int32 EdgeIndex = INDEX_NONE;
+	double StationMm = 0.0;
+	/** 엣지 진행 방향(from → to)의 반대로 놓았는지 */
+	bool bBackward = false;
+	/** 앞의 끝을 피해 방향이나 위치를 바꿨는지 */
+	bool bRedirected = false;
+};
+
+/**
+ * 새 주행면의 위치 검색 (WD-046, 자문 CONSULT-039 7.3).
+ * 삼각형을 균일 격자에 넣어 "수평 위치 → 삼각형 → 영역 → 엣지·진행거리 / 군집" 을 답하고, 경계 변으로 가장자리 여유를 잰다.
+ * 중심선 반폭 근사를 쓰지 않는다. 물리 엔진을 쓰지 않는 순수 기하다 (충돌 지지 확인은 액터가 따로 한다).
+ * 한 층짜리 면을 전제로 한다(형식이 같은 (x, y) 에 정점 하나만 허용) — 고가·지하처럼 위아래로 겹친 길은 표현하지 못한다.
+ */
+class WORLDDRIVEROAD_API FRoadSurfaceIndex
+{
+public:
+	/** 격자 한 칸 (cm). 칸 수가 너무 많아지면 Build 가 키운다. */
+	static constexpr double DefaultCellCm = 500.0;
+	/** EdgeInsetCm 을 재는 최대 거리 (cm). 이보다 안쪽이면 이 값. */
+	static constexpr double MaxInsetCm = 400.0;
+
+	void Build(const FRoadSurfaceBundle& Bundle);
+	bool IsBuilt() const { return !Vertices.IsEmpty(); }
+
+	const TArray<FVector>& GetVertices() const { return Vertices; }
+	const TArray<FRoadSurfaceChain>& GetChains() const { return Chains; }
+	const FBox& GetBounds() const { return Bounds; }
+
+	/** 수평 위치를 덮는 삼각형과 그 점의 면 높이. 없으면 false. */
+	bool FindTriangle(const FVector2D& Point, int32& OutTriangle, double& OutZ) const;
+	FVector TriangleNormal(int32 Triangle) const;
+	/** 삼각형의 영역·엣지·진행거리를 채운다 (Point 는 진행거리 보간에 쓴다). */
+	void DescribeTriangle(int32 Triangle, const FVector2D& Point, FRoadSurfaceLocation& InOut) const;
+	/** 위치 검색. 면 밖이면 bOnSurface=false 이고 가장 가까운 경계 점을 준다. 경계가 하나도 없으면 false. */
+	bool Locate(const FVector& Point, FRoadSurfaceLocation& Out) const;
+	/** 가장 가까운 경계까지의 수평 거리 (cm). MaxCm 안에 없으면 MaxCm. */
+	double DistanceToBoundaryCm(const FVector2D& Point, double MaxCm) const;
+
+	/** 발자국(네 귀퉁이 + 중심)이 모두 면 위인지. bAllowJunction=false 면 교차로 내부에 걸치지 않아야 한다. */
+	bool IsFootprintOnSurface(const FVector& SurfacePoint, const FVector& Forward2D, const FVector2D& HalfCm, bool bAllowJunction) const;
+
+	/**
+	 * 차를 놓을 지점: From 에서 가까운 엣지 몸통 위, 그 방향의 직진 가능한 가장 오른쪽 차로 (우측 통행).
+	 *  - 교차로 내부에는 놓지 않는다 (발자국이 띠·전이 위에 다 들어가야 한다).
+	 *  - 일방통행은 엣지 방향만, 양방향은 PreferredForward 에 가까운 쪽 (0 이면 엣지 방향).
+	 *  - 끝(end·open)에서는 EndInsetCm 만큼 안쪽. 진행 방향 EndTurnAroundCm 안에 끝이 있으면 양방향은 반대로 돌리고,
+	 *    일방통행은 상류로 물린다(몸통이 짧아 못 물리면 다른 엣지가 가까울 때 그쪽이 뽑히게 점수를 깎는다).
+	 *  - 들어갈 자리가 없는 짧은 몸통(예: 3 m 엣지)은 건너뛴다 — 이어진 다른 엣지가 뽑힌다.
+	 * 검증된 자리가 하나도 없으면 false (호출자가 마지막 안전 자세나 시작점으로 간다).
+	 */
+	bool FindRecoveryPoint(const FVector& From, const FVector& PreferredForward, const FRoadSurfaceRecoveryOptions& Options, FRoadSurfaceRecoveryResult& Out) const;
+
+private:
+	struct FBoundarySegment
+	{
+		FVector A = FVector::ZeroVector;
+		FVector B = FVector::ZeroVector;
+		ERoadSurfaceBoundaryKind Kind = ERoadSurfaceBoundaryKind::Side;
+	};
+
+	int32 CellOf(double Value, double Min, int32 Count) const { return FMath::Clamp(static_cast<int32>(FMath::FloorToDouble((Value - Min) / CellCm)), 0, Count - 1); }
+	void BuildChains();
+
+	TSharedPtr<const FRoadSurfaceBundle> Bundle;
+	TArray<FVector> Vertices;
+	TArray<FBoundarySegment> Boundary;
+	TArray<FRoadSurfaceChain> Chains;
+	FBox Bounds = FBox(ForceInit);
+	double CellCm = DefaultCellCm;
+	FVector2D GridMin = FVector2D::ZeroVector;
+	int32 CellsX = 0;
+	int32 CellsY = 0;
+	/** 칸 → 삼각형 목록, 칸 → 경계 변 목록 (CSR) */
+	TArray<int32> TriStart;
+	TArray<int32> TriItems;
+	TArray<int32> SegStart;
+	TArray<int32> SegItems;
+};

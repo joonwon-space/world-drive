@@ -7,6 +7,9 @@
 *.md text eol=lf
 *.uproject text eol=lf
 *.uplugin text eol=lf
+# 도로 데이터: 주행면 파일이 그래프 파일의 SHA-256 을 적어 두므로(WD-046) 체크아웃에서 줄바꿈이 바뀌면 안 된다
+Content/WorldData/Roads/*.json text eol=lf
+Data/Roads/**/*.json text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 

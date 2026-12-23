@@ -6,6 +6,7 @@
 #include "DriveRoute.h"
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
+#include "RoadSurfaceData.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveMapStatus.h"
 #include "WorldDriveGameMode.generated.h"
@@ -26,8 +27,11 @@ struct FWorldDriveFallbackOptions
 	bool bRequestStorm = false;
 	/** ?WorldSourceFallbackPrepare=1 — 지도 표시 준비 실패 (WD-038, 요청 전 점검·보호 장치 신호 없음) */
 	bool bPrepareFailed = false;
+	/** ?WorldSourceFallbackSurface=1 — 고른 새 주행면 데이터를 준비하지 못함 (WD-046) */
+	bool bSurfaceFailed = false;
 };
 class ARoadSurfaceActor;
+class ARoadNetworkSurfaceActor;
 class AWorldDriveVehiclePawn;
 class ADriveRouteMarkerActor;
 class AStopLineMarkerActor;
@@ -59,11 +63,11 @@ public:
 	 * Chosen: 자격·플러그인으로 고른 소스(직접 키 거부 전). bCesiumAvailable: 플러그인 사용 가능.
 	 */
 	static EWorldDriveMapFallback ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout, EWorldSource Chosen, bool bCesiumAvailable,
-		bool bRequestStorm = false, bool bPrepareFailed = false);
+		bool bRequestStorm = false, bool bPrepareFailed = false, bool bSurfaceFailed = false);
 	/** 맵 URL 옵션에서 대체 사실을 읽는다. 순수 함수 (InitGame 이 쓴다). */
 	static FWorldDriveFallbackOptions ParseFallbackOptions(const FString& Options);
 	/** 대체해 다시 열 때의 맵 URL 옵션. 순수 함수 (FallBackToOffline 이 쓴다). ParseFallbackOptions 와 짝이다. */
-	static FString ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed = false);
+	static FString ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed = false, bool bSurfaceFailed = false);
 	/**
 	 * Cesium 월드가 알린 실패(종류·상태 코드·메시지)를 대체 계획(화면·로그 사유와 URL 옵션)으로 바꾼다. 순수 함수.
 	 * 시작 감시 시간 초과·요청 폭주 차단은 우리 쪽 메시지를 그대로, 서버 실패는 상태 코드별 설명을 쓴다.
@@ -82,6 +86,27 @@ public:
 	/** 안내가 떠 있는 기본 시간 (초, 월드 시간 — 일시정지 중에는 흐르지 않는다). */
 	static constexpr double ScreenNoticeSeconds = 15.0;
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
+
+	/**
+	 * 새 주행면 (WD-046, worlddrive-road-surface-v1). 기본은 v1 이고, URL 옵션 ?RoadSurface=<이름·경로> 나
+	 * 설정 [WorldDrive.World] RoadSurface= 로 명시해야 켜진다 (실제 지도에서만 적용).
+	 * 새 주행면에서는 v1 의 드라이브 루트·과제·최고 기록을 쓰지 않는다 — 루트 그래프는 3단계라 지금은 자유 주행만.
+	 * 두 주행면을 함께 켜지 않는다. 새 주행면 준비에 실패하면 v1 으로 떨어지지 않는다.
+	 */
+	const FRoadSurfaceSelection& GetRoadSurfaceSelection() const { return SurfaceSelection; }
+	ARoadNetworkSurfaceActor* GetNetworkRoadSurface() const { return NetworkSurface; }
+	/**
+	 * 주행면 파일을 읽고(그래프 해시·원점 대조 포함) ActorLocation 에 충돌을 만들어 이 게임의 주행면으로 삼는다.
+	 * 실패하면 false 이고 만든 것을 지운다 — 주행면이 없는 상태로 남는다(v1 을 대신 만들지 않는다). 시험은 위로 띄운 위치를 준다.
+	 */
+	bool StartNetworkRoadSurface(const FString& SurfacePath, const FVector& ActorLocation, FString& OutError);
+	bool StartNetworkRoadSurface(const FRoadSurfaceBundle& Bundle, const FVector& ActorLocation, FString& OutError);
+	/** StartNetworkRoadSurface 로 만든 주행면을 지운다 (연습 코스가 보이면 그 루트로 돌아간다). */
+	void StopNetworkRoadSurface();
+	/** 주행면 파일 + 그래프를 읽고 원점이 지오레퍼런스 원점과 같은지 본다. 순수한 읽기 (액터를 만들지 않는다). */
+	static bool LoadNetworkSurfaceBundle(const FString& SurfacePath, FRoadSurfaceBundle& Out, FString& OutError);
+	/** 마지막 복귀 때 차를 놓은 엣지 (새 주행면). 없으면 빈 문자열. */
+	const FString& GetLastRecoveryEdgeId() const { return LastRecoveryEdgeId; }
 
 	/**
 	 * 리셋(R) 위치: 실제 지도 모드면 가장 가까운 도로의 오른쪽 차로 (양방향은 PreferredForward 에 가까운 방향).
@@ -221,7 +246,9 @@ protected:
 private:
 	bool StartCesiumWorld(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
-	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false, bool bRequestStorm = false);
+	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false, bool bRequestStorm = false, bool bSurfaceFailed = false);
+	void SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurface);
+	bool RecoverVehicleOnNetworkSurface(AWorldDriveVehiclePawn* Vehicle, bool bAutomatic, const FOffRoadSample& Sample);
 	/** 이미 만든 옵션으로 다시 연다 (FallBackToOffline 과 Cesium 실패 처리의 공통 끝). */
 	void ReopenOffline(const FString& Reason, const FString& Options);
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
@@ -272,6 +299,12 @@ private:
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
+	UPROPERTY() TObjectPtr<ARoadNetworkSurfaceActor> NetworkSurface;
+	FRoadSurfaceSelection SurfaceSelection;
+	/** 새 주행면 준비 실패로 대체하는 중인지 (대체 사유를 가른다) */
+	bool bSurfaceStartFailed = false;
+	bool bNetworkRecoveryFailureLogged = false;
+	FString LastRecoveryEdgeId;
 	UPROPERTY() TObjectPtr<ADriveRouteMarkerActor> RouteMarkers;
 	UPROPERTY() TObjectPtr<AStopLineMarkerActor> StopLineMarkers;
 };

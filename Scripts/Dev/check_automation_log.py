@@ -43,6 +43,7 @@ CESIUM_SKIPPED = (
     "WorldDrive.Functional.Road.OceanAveSurfaceAndDrive",
     "WorldDrive.Functional.Route.RealRoadRoute",
     "WorldDrive.World.Cesium.GeoreferenceOrigin",
+    "WorldDrive.World.Cesium.SurfaceTransform",
 )
 # 키·토큰 이름이 보이면 그 뒤는 줄 끝까지 가린다 (Authorization: Bearer xxx, "token": "xxx", key=xxx 모두).
 RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey\b)(.*)$")
