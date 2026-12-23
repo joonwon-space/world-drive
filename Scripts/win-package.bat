@@ -6,6 +6,13 @@ REM   - WorldDrive.exe exists
 REM   - the road data WorldDrive\Content\WorldData\Roads\ocean_ave_roads.json exists (staged as a loose file,
 REM     DefaultGame.ini DirectoriesToAlwaysStageAsNonUFS) - without it the real map has no drivable surface
 REM   - no "Secrets" file is listed in the staging manifests and no Secrets*.ini lies in the package
+REM   - (WD-052, TD-40 - NOT RUN ON WINDOWS YET) the default driving surface of the real map and what belongs to it are
+REM     staged as loose files, not empty and byte-identical to the checkout: santa_monica_surface.json,
+REM     santa_monica_network.json, santa_monica_drills.json, the data notice README.md (ODbL / OpenStreetMap) and the
+REM     test samples Data\Roads\SurfaceCases (with Routes\santa_monica_routes.json). Done by
+REM     Scripts\Dev\play_map.py check-staged (unit tests: Scripts\Dev\test_play_map.py). The default itself
+REM     (Config\DefaultGame.ini [WorldDrive.World] RoadSurface=) is checked inside the packaged game by the test
+REM     WorldDrive.World.DefaultRoadSurface (Scripts\win-package-test.bat).
 REM SECRETS: Config\Secrets.ini must never be packaged. It is excluded by [Staging] DisallowedConfigFiles in
 REM DefaultGame.ini; this script refuses to run if a Secrets*.ini with another name exists (it would be packaged).
 REM A package has no token: the real map needs the environment variable WORLDDRIVE_CESIUM_ION_TOKEN,
@@ -98,6 +105,9 @@ if not "%RC%"=="1" goto :pak_list_failed
 set "PAK_CHECK=%PAK_COUNT% pak file(s) listed, no Secrets entry"
 :pak_checked
 echo Pak content check: %PAK_CHECK%
+REM Staged road data (WD-052, TD-40). Fail closed: only an exit code of exactly 0 counts.
+"%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" check-staged --staged "%OUT%\WorldDrive" --source "%ROOT%"
+if not "%ERRORLEVEL%"=="0" goto :staged_failed
 REM Marker for win-package-test.bat: only a package that passed every check above gets it.
 echo package checks passed > "%OUT%\worlddrive-package-ok.txt"
 if not exist "%OUT%\worlddrive-package-ok.txt" goto :no_marker
@@ -121,6 +131,10 @@ echo Build label: %WD_LABEL%
 echo Package OK: "%OUT%" (executable and road data present, no secrets file in the manifests)
 echo Next: Scripts\win-package-test.bat runs the automation tests with this packaged game.
 exit /b 0
+
+:staged_failed
+echo FAILED: the staged road data is incomplete or differs from the checkout (see the lines above). Do not use this package: "%OUT%"
+exit /b 1
 
 :no_feature_marker
 echo FAILED: could not write the feature marker worlddrive-map-safe.txt into "%OUT%" (see the message above)

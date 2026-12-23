@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""play_map.py 의 단위 시험 (WD-049, CONSULT-043). 표준 라이브러리만, 네트워크·게임 없음.
+"""play_map.py 의 단위 시험 (WD-049 · WD-052, CONSULT-043). 표준 라이브러리만, 네트워크·게임 없음.
 
     python3 -I Scripts/Dev/test_play_map.py
 
@@ -8,6 +8,8 @@ shlex 로 나눠 넘기므로 Windows CreateProcess 의 인용 방식 자체는 
 가짜 패키지 폴더와 가짜 게임으로 패키지 표식 판정, 토큰을 읽기 전 거부,
 토큰이 게임 환경에만 들어가는지, 종료 코드 전파, 로그 분류, 공유 폴더에 play.log 가 들어가지 않는지 본다.
 가짜 토큰만 쓴다.
+WD-052: 실제 지도의 기본이 다운타운 블록 도로망이 됐다 — map(인자 없음) = 도로망, v1 = 예전 한 길, network·oceanave 는 별칭.
+도로망 주행면이 없거나 예전 것인 패키지로 map 을 켜면 거부(v1 로 몰래 바꾸지 않는다)하는 것까지 본다.
 """
 import os
 import shlex
@@ -18,7 +20,9 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True   # 저장소에 __pycache__ 를 남기지 않는다
 import play_map  # noqa: E402
+import summarize_map_check  # noqa: E402
 
 FAKE_TOKEN = "fake-token-for-tests-0123456789"
 
@@ -47,12 +51,15 @@ with open(os.path.join(run_dir, "token-seen.txt"), "w") as f:
     f.write("none" if tok is None else ("match" if tok == os.environ.get("FAKE_EXPECT") else "other"))
 with open(os.path.join(run_dir, "args.txt"), "w") as f:
     f.write("\n".join(args))
+network = ["LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (토큰) / ion 토큰 fake…6789 (31자) / Google 키 (없음)",
+           "LogWorldDrive: Display: 주행면=새 주행면 Content/WorldData/Roads/santa_monica_surface.json (worlddrive-road-surface-v1, 자유 주행. URL 옵션 \"santa_monica_surface\")",
+           "LogWorldDrive: Display: 새 주행면 생성: santa_monica_surface (...)"]
 lines = {
-    "map": ["LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (토큰) / ion 토큰 fake…6789 (31자) / Google 키 (없음)",
-            "LogWorldDrive: Display: 주행면=v1 (Ocean Ave 띠)"],
-    "network": ["LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (토큰)",
-                "LogWorldDrive: Display: 주행면=새 주행면 Content/WorldData/Roads/santa_monica_surface.json (worlddrive-road-surface-v1, 자유 주행. URL 옵션 \"santa_monica_surface\")",
-                "LogWorldDrive: Display: 새 주행면 생성: santa_monica_surface (...)"],
+    # map = 실제 지도 + 다운타운 블록 도로망 (기본), v1 = 실제 지도 + 예전 한 길
+    "map": network,
+    "network": network,
+    "v1": ["LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (토큰)",
+           "LogWorldDrive: Display: 주행면=v1 (Ocean Ave 띠, ocean_ave_roads.json. URL 옵션)"],
     "storm": ["LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (토큰)",
               "LogWorldDrive: Error: 지도 요청 폭주 차단: 60초 안에 5회",
               "LogWorldDrive: Warning: 실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: ...",
@@ -68,7 +75,7 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 '''
 
 
-def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, network=True, label="abc123 win64 t", ok=True):
+def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, network=True, label="abc123 win64 t", ok=True, surface_gen=3):
     pkg = os.path.join(root, "Build", name)
     game = os.path.join(pkg, play_map.GAME_REL)
     os.makedirs(os.path.dirname(game))
@@ -83,7 +90,8 @@ def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, 
     if network:
         surf = os.path.join(pkg, play_map.SURFACE_REL)
         os.makedirs(os.path.dirname(surf))
-        put(surf, "{}")
+        # 주행면 파일의 머리만 흉내 낸다 (mark-package 가 generator_version 을 읽는다: 3 = 차로 이음 뒤의 면)
+        put(surf, '{\n "format": "worlddrive-road-surface-v1",\n "generator_version": %d\n}\n' % surface_gen)
     if marker:
         ok_mark, _ = play_map.mark_package(pkg)
         assert ok_mark
@@ -112,24 +120,59 @@ class PackageMarkerTest(unittest.TestCase):
         pkg = make_package(self.root)
         values = play_map.read_marker(pkg)
         self.assertEqual(values["map_safety_level"], str(play_map.MAP_SAFETY_LEVEL))
-        self.assertEqual(values["network_surface_level"], "1")
+        self.assertEqual(values["network_surface_level"], str(play_map.NETWORK_SURFACE_LEVEL))
+        self.assertEqual(play_map.NETWORK_SURFACE_LEVEL, 2)
         self.assertEqual(values["build"], "abc123 win64 t")
+        self.assertTrue(play_map.check_package(pkg, "map")[0])
+        self.assertTrue(play_map.check_package(pkg, "v1")[0])
 
-    def test_no_surface_means_network_level_zero(self):
+    def test_modes_and_aliases(self):
+        self.assertEqual([play_map.normalize_mode(m) for m in ("map", "MAP", "network", "v1", "oceanave", "OceanAve", "offline", " map ")],
+                         ["map", "map", "map", "v1", "v1", "v1", "offline", "map"])
+        for bad in ("", "cesium", "v2", "C:\\pkg", "map;v1"):
+            self.assertEqual(play_map.normalize_mode(bad), "", bad)
+
+    def test_no_surface_means_map_refused_but_v1_allowed(self):
+        # WD-052: 도로망 주행면이 없는 패키지 — 기본 실행(map)은 거부한다(v1 로 몰래 바꾸지 않는다). 예전 한 길은 명시하면 된다.
         pkg = make_package(self.root, network=False)
         self.assertEqual(play_map.read_marker(pkg)["network_surface_level"], "0")
-        self.assertTrue(play_map.check_package(pkg, "map")[0])
-        self.assertFalse(play_map.check_package(pkg, "network")[0])
+        ok, why = play_map.check_package(pkg, "map")
+        self.assertFalse(ok)
+        self.assertIn("v1", why)
+        self.assertTrue(play_map.check_package(pkg, "v1")[0])
+        self.assertTrue(play_map.check_package(pkg, "offline")[0])
+
+    def test_old_surface_means_map_refused_but_v1_allowed(self):
+        # 차로 이음 이전의 면(generator_version 2 — 바깥 차로 낙하 결함)이 든 패키지: 수준 1 → map 거부, v1 허용
+        pkg = make_package(self.root, surface_gen=2)
+        self.assertEqual(play_map.read_marker(pkg)["network_surface_level"], "1")
+        self.assertFalse(play_map.check_package(pkg, "map")[0])
+        self.assertTrue(play_map.check_package(pkg, "v1")[0])
+        # 머리에 generator_version 이 없는 파일도 예전 면으로 본다
+        put(os.path.join(pkg, play_map.SURFACE_REL), "{}")
+        self.assertEqual(play_map.surface_level(os.path.join(pkg, play_map.SURFACE_REL)), 1)
+        put(os.path.join(pkg, play_map.SURFACE_REL), "")
+        self.assertEqual(play_map.surface_level(os.path.join(pkg, play_map.SURFACE_REL)), 0)
+
+    def test_surface_swapped_after_marking_is_refused(self):
+        # 표식은 수준 2 인데 파일이 예전 것으로 바뀌었으면(또는 없어졌으면) map 을 거부한다 — 표식만 믿지 않는다
+        pkg = make_package(self.root)
+        put(os.path.join(pkg, play_map.SURFACE_REL), '{"generator_version": 2}')
+        self.assertFalse(play_map.check_package(pkg, "map")[0])
+        os.remove(os.path.join(pkg, play_map.SURFACE_REL))
+        self.assertFalse(play_map.check_package(pkg, "map")[0])
+        self.assertTrue(play_map.check_package(pkg, "v1")[0])
 
     def test_old_package_without_marker(self):
         pkg = make_package(self.root, marker=False)
         self.assertFalse(play_map.check_package(pkg, "map")[0])
-        self.assertFalse(play_map.check_package(pkg, "network")[0])
+        self.assertFalse(play_map.check_package(pkg, "v1")[0])
         self.assertTrue(play_map.check_package(pkg, "offline")[0])
 
     def test_lower_level_refused(self):
         pkg = make_package(self.root, level=play_map.MAP_SAFETY_LEVEL - 1)
         self.assertFalse(play_map.check_package(pkg, "map")[0])
+        self.assertFalse(play_map.check_package(pkg, "v1")[0])
 
     def test_marker_from_other_package_refused(self):
         pkg = make_package(self.root)
@@ -178,20 +221,37 @@ class ClassifyTest(unittest.TestCase):
     def test_cases(self):
         src_map = "LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (x)"
         src_off = "LogWorldDrive: Display: 월드 소스=OfflineTestTrack (x)"
-        self.assertEqual(self.c([src_map], "map"), ("map", 0))
+        net = ["주행면=새 주행면 a.json (worlddrive-road-surface-v1, 자유 주행. 기본 — 설정 \"santa_monica_surface\")", "새 주행면 생성: x"]
+        v1 = ["LogWorldDrive: Display: 주행면=v1 (Ocean Ave 띠, ocean_ave_roads.json. URL 옵션)"]
+        # map = 도로망이 실제로 깔려야 한다 (WD-052)
+        self.assertEqual(self.c([src_map] + net, "map"), ("map", 0))
+        self.assertEqual(self.c([src_map], "map"), ("map_without_network", 5))
+        self.assertEqual(self.c([src_map] + v1, "map"), ("map_without_network", 5))
+        self.assertEqual(self.c([src_map, "주행면=새 주행면 요청 \"x\" — 파일을 찾지 못했거나", "새 주행면 생성: x"], "map")[1], 5)
+        self.assertEqual(self.c([src_map, net[0]], "map")[1], 5, "고르기만 하고 만들지 못했다")
+        # v1 = 예전 한 길이어야 한다: 도로망이 깔렸거나 주행면 줄이 없으면 5
+        self.assertEqual(self.c([src_map] + v1, "v1"), ("v1", 0))
+        self.assertEqual(self.c([src_map] + net, "v1"), ("v1_not_selected", 5))
+        self.assertEqual(self.c([src_map], "v1"), ("v1_not_selected", 5))
         self.assertEqual(self.c([src_off], "map"), ("not_map", 4))
+        self.assertEqual(self.c([src_off], "v1"), ("not_map", 4))
         self.assertEqual(self.c([], "map"), ("unknown", 4))
         self.assertEqual(self.c([src_map, "Warning: ... 오프라인 테스트 트랙으로 다시 엽니다: x", src_off], "map")[1], 3)
-        self.assertEqual(self.c([src_map, src_off], "network")[1], 3)
-        self.assertEqual(self.c([src_map, "LogWorldDrive: Display: 주행면=v1 (...)"], "network"), ("map_without_network", 5))
-        self.assertEqual(self.c([src_map, "주행면=새 주행면 요청 \"x\" — 파일을 찾지 못했거나", "새 주행면 생성: x"], "network")[1], 5)
-        self.assertEqual(self.c([src_map, "주행면=새 주행면 a.json (v1)", "새 주행면 생성: x"], "network"), ("network", 0))
+        self.assertEqual(self.c([src_map] + net + [src_off], "map")[1], 3)
+        self.assertEqual(self.c([src_map] + v1 + [src_off], "v1")[1], 3)
         self.assertEqual(self.c([src_off], "offline"), ("offline", 0))
         self.assertEqual(self.c([src_map], "offline")[1], 4)
         # 공유 요약에는 알려진 월드 소스 이름만 (임의 글자를 옮기지 않는다)
         self.assertEqual(play_map.classify_log("월드 소스=Secret123abc (x)", "map")[2], "started as unknown (token or plugin not usable)")
         # 자동화 컨트롤러가 다시 찍은 줄은 세지 않는다
         self.assertEqual(self.c(["LogAutomationController: " + src_map], "map")[1], 4)
+        # 명령줄의 classify-log 는 별칭도 받는다
+        with tempfile.TemporaryDirectory() as d:
+            log = os.path.join(d, "play.log")
+            put(log, "\n".join([src_map] + net) + "\n")
+            for mode, code in (("map", 0), ("network", 0), ("v1", 5), ("oceanave", 5)):
+                r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "play_map.py"), "classify-log", log, "--mode", mode], capture_output=True, text=True)
+                self.assertEqual(r.returncode, code, mode)
 
     def test_reason_categories(self):
         base = ["월드 소스=CesiumIonGoogleTiles (x)"]
@@ -211,7 +271,7 @@ class GateTest(unittest.TestCase):
         return r.returncode, r.stdout + r.stderr
 
     def test_rule(self):
-        self.assertTrue(play_map.gate_passed(0, "OK: map safety level 1\n"))
+        self.assertTrue(play_map.gate_passed(0, "OK: map safety level 1, network surface level 2\n"))
         self.assertFalse(play_map.gate_passed(0, ""), "출력 없음")
         self.assertFalse(play_map.gate_passed(0, "Traceback (most recent call last):\nOK: x"), "첫 줄이 OK 가 아님")
         for code in (1, 2, -1, -1073741819, 3221225477, 255):
@@ -221,8 +281,11 @@ class GateTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             new = make_package(root, name="Win64-20261224-100000-1")
             old = make_package(root, name="Win64-20261222-090000-7", marker=False)
+            no_net = make_package(root, name="Win64-20261223-090000-3", network=False)
             self.assertTrue(play_map.gate_passed(*self.check(new)))
             self.assertFalse(play_map.gate_passed(*self.check(old)))
+            # win-map-check.bat 은 --mode map 으로 묻는다: 도로망 주행면이 없는 패키지는 기본 실행 점검도 거부된다
+            self.assertFalse(play_map.gate_passed(*self.check(no_net)))
             self.assertFalse(play_map.gate_passed(*self.check(os.path.join(root, "nope"))))
 
     def test_checker_crash_is_refused(self):
@@ -232,6 +295,159 @@ class GateTest(unittest.TestCase):
             r = subprocess.run([sys.executable, "-I", "-c", snippet], capture_output=True, text=True)
             self.assertNotEqual(r.returncode, 0, snippet)
             self.assertFalse(play_map.gate_passed(r.returncode, r.stdout + r.stderr), snippet)
+
+
+class StagedDataTest(unittest.TestCase):
+    """패키징 스크립트의 스테이징 검사 (WD-052, TD-40): 주행면·그래프·과제 정의·고지·시험 표본이 실렸고 원본과 같은가."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.src = os.path.join(self.tmp.name, "src")
+        self.staged = os.path.join(self.tmp.name, "pkg", "WorldDrive")
+        files = {
+            "Content/WorldData/Roads/ocean_ave_roads.json": '{"format": "worlddrive-roads-v1"}',
+            "Content/WorldData/Roads/santa_monica_network.json": '{"format": "worlddrive-road-network-v2"}',
+            "Content/WorldData/Roads/santa_monica_surface.json": '{\n "format": "worlddrive-road-surface-v1",\n "generator_version": 3\n}',
+            "Content/WorldData/Roads/santa_monica_drills.json": '{"format": "worlddrive-road-drills-v1"}',
+            "Content/WorldData/Roads/README.md": "도로: © OpenStreetMap contributors, ODbL 1.0\n",
+            "Data/Roads/SurfaceCases/case1.json": '{"generator_version": 3}',
+            "Data/Roads/SurfaceCases/case2.json": '{"generator_version": 3}',
+            "Data/Roads/SurfaceCases/Routes/santa_monica_routes.json": '{"format": "worlddrive-surface-test-routes-v1"}',
+        }
+        for base in (self.src, self.staged):
+            for rel, text in files.items():
+                path = os.path.join(base, *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                put(path, text)
+        self.set_default("santa_monica_surface")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def set_default(self, value, commented=False):
+        os.makedirs(os.path.join(self.src, "Config"), exist_ok=True)
+        put(os.path.join(self.src, "Config", "DefaultGame.ini"),
+            "[Other]\nRoadSurface=nope\n[WorldDrive.World]\n; 주석\n;RoadSurface=commented\n%sRoadSurface=%s\n[Staging]\n" % (";" if commented else "", value))
+
+    def staged_path(self, rel):
+        return os.path.join(self.staged, *rel.split("/"))
+
+    def check(self):
+        return play_map.check_staged(self.staged, self.src)
+
+    def test_complete_package_passes(self):
+        problems, notes = self.check()
+        self.assertEqual(problems, [])
+        self.assertIn("default driving surface (source config): santa_monica_surface", notes)
+        self.assertIn("road data files identical to the source: 8 of 8", notes)
+
+    def test_default_read_from_the_right_section(self):
+        self.assertEqual(play_map.read_default_surface(self.src), "santa_monica_surface")
+        self.set_default("santa_monica_surface", commented=True)
+        self.assertEqual(play_map.read_default_surface(self.src), "")
+        problems, notes = self.check()
+        self.assertEqual(problems, [])
+        self.assertIn("default driving surface (source config): v1 - old single road", notes)
+        # 이 저장소의 실제 설정: 기본은 다운타운 블록 도로망 (WD-052). 되돌리면 이 줄도 고친다.
+        repo = os.path.dirname(os.path.dirname(HERE))
+        self.assertEqual(play_map.read_default_surface(repo), play_map.NETWORK_SURFACE_NAME)
+
+    def test_each_missing_or_empty_file_is_a_problem(self):
+        for rel in play_map.STAGED_REQUIRED + ("Data/Roads/SurfaceCases/case2.json",):
+            path = self.staged_path(rel)
+            with open(path, "rb") as f:
+                keep = f.read()
+            os.remove(path)
+            self.assertTrue(any(rel in p for p in self.check()[0]), "없음: " + rel)
+            put(path, b"")
+            self.assertTrue(any(rel in p for p in self.check()[0]), "빈 파일: " + rel)
+            put(path, keep)
+        self.assertEqual(self.check()[0], [])
+
+    def test_changed_file_is_a_problem(self):
+        put(self.staged_path("Content/WorldData/Roads/santa_monica_drills.json"), '{"format": "other"}')
+        problems, _ = self.check()
+        self.assertEqual(len(problems), 1)
+        self.assertIn("differs", problems[0])
+
+    def test_notice_must_name_the_sources(self):
+        for base in (self.src, self.staged):
+            put(os.path.join(base, "Content", "WorldData", "Roads", "README.md"), "도로 데이터\n")
+        problems, _ = self.check()
+        self.assertTrue(any("ODbL" in p and "OpenStreetMap" in p for p in problems), problems)
+
+    def test_old_surface_is_a_problem(self):
+        for base in (self.src, self.staged):
+            put(os.path.join(base, "Content", "WorldData", "Roads", "santa_monica_surface.json"), '{"generator_version": 2}')
+        self.assertTrue(any("not the current one" in p for p in self.check()[0]))
+
+    def test_default_surface_must_be_staged(self):
+        self.set_default("other_surface")
+        self.assertTrue(any("other_surface.json is not staged" in p for p in self.check()[0]))
+        self.set_default("case1")   # 표본 폴더의 이름도 게임이 받는다
+        self.assertEqual(self.check()[0], [])
+        self.set_default("../x")
+        self.assertTrue(any("not a plain name" in p for p in self.check()[0]))
+
+    def test_command_line_first_line_and_exit_code(self):
+        tool = [sys.executable, "-I", os.path.join(HERE, "play_map.py"), "check-staged", "--staged", self.staged, "--source", self.src]
+        r = subprocess.run(tool, capture_output=True, text=True)
+        self.assertEqual((r.returncode, r.stdout.splitlines()[0]), (0, "OK: staged road data"))
+        os.remove(self.staged_path("Content/WorldData/Roads/santa_monica_surface.json"))
+        r = subprocess.run(tool, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+        self.assertTrue(r.stdout.startswith("FAILED: staged road data"))
+        r = subprocess.run(tool[:-4] + ["--staged", os.path.join(self.tmp.name, "nope"), "--source", self.src], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 1)
+
+
+class MapCheckSurfaceTest(unittest.TestCase):
+    """win-map-check.bat 의 요약(summarize_map_check.py)이 주행면을 판정하는 규칙 (WD-052): 옵션 없이 띄운 패키지는 도로망으로 시작해야 한다."""
+
+    HEAD = ["LogWorldDrive: Display: 월드 소스=CesiumIonGoogleTiles (x)", "LogWorldDrive: Display: 지도 요청 폭주 차단기: 켜짐",
+            "LogWorldDrive: Display: 차단기 신호 확인: 로그 줄 1, 타일셋 세대 1", "LogWorldDrive: Display: 루트 타일셋 도착 (감시 시간 3.2초)",
+            "LogCesium: Loading tileset x"]
+    NET = ['LogWorldDrive: Display: 주행면=새 주행면 /p/santa_monica_surface.json (worlddrive-road-surface-v1, 자유 주행. 기본 — 설정 [WorldDrive.World] RoadSurface "santa_monica_surface")',
+           "LogWorldDrive: Display: 새 주행면 생성: santa_monica_surface (...)"]
+    V1 = ['LogWorldDrive: Display: 주행면=v1 (Ocean Ave 띠 — 예전 한 길, ocean_ave_roads.json. URL 옵션 "v1")']
+
+    def problems(self, lines, expect):
+        s = summarize_map_check.summarize(lines)
+        return s, summarize_map_check.verdict(s, 124, expect)
+
+    def test_default_run_must_be_the_network_surface(self):
+        s, problems = self.problems(self.HEAD + self.NET, "network")
+        self.assertEqual(problems, [])
+        self.assertEqual((s["surface"], s["surface_origin"], s["surface_built"]), ("network", "default", True))
+        self.assertIn("chosen by default (config), built", summarize_map_check.surface_text(s))
+        # 옵션 없이 띄웠는데 v1 이면(예전 패키지·되돌린 설정) 실패
+        s, problems = self.problems(self.HEAD + [self.V1[0].replace("URL 옵션 \"v1\"", "기본 — 설정 없음")], "network")
+        self.assertTrue(any("not the downtown block network" in p for p in problems))
+        self.assertEqual(s["surface_origin"], "default")
+        # 골랐지만 만들지 못했다 / 파일이 없다 / 주행면 줄이 없다
+        self.assertTrue(any("not built" in p for p in self.problems(self.HEAD + self.NET[:1], "network")[1]))
+        missing = ['LogWorldDrive: Display: 주행면=새 주행면 요청 "santa_monica_surface" — 파일을 찾지 못했거나 받을 수 없는 값 (기본 — 설정 [WorldDrive.World] RoadSurface)']
+        s, problems = self.problems(self.HEAD + missing, "network")
+        self.assertEqual(s["surface"], "network_missing")
+        self.assertTrue(problems)
+        self.assertTrue(self.problems(self.HEAD, "network")[1])
+
+    def test_v1_run_and_any(self):
+        s, problems = self.problems(self.HEAD + self.V1, "v1")
+        self.assertEqual(problems, [])
+        self.assertEqual((s["surface"], s["surface_origin"]), ("v1", "url"))
+        self.assertTrue(self.problems(self.HEAD + self.NET, "v1")[1])
+        self.assertEqual(self.problems(self.HEAD + self.V1, "any")[1], [])
+        self.assertEqual(self.problems(self.HEAD + self.NET, "any")[1], [])
+
+    def test_surface_prepare_failure_is_always_a_problem(self):
+        lines = self.HEAD + self.NET[:1] + ["LogWorldDrive: Warning: 새 주행면 준비 실패: x"]
+        self.assertTrue(any("could not be prepared" in p for p in self.problems(lines, "any")[1]))
+
+    def test_only_the_first_world_counts_and_controller_echo_is_ignored(self):
+        lines = ["LogAutomationController: " + self.V1[0]] + self.HEAD + self.NET + ["LogWorldDrive: Display: 주행면=v1 (다시 연 월드)"]
+        s, _ = self.problems(lines, "network")
+        self.assertEqual(s["surface"], "network")
 
 
 class RunTest(unittest.TestCase):
@@ -299,8 +515,10 @@ class RunTest(unittest.TestCase):
         self.assertEqual(sorted(share), ["drive.csv", "summary.txt"])
         self.assertNotIn(FAKE_TOKEN, get(os.path.join(d, "share", "summary.txt")))
         args = get(os.path.join(d, "args.txt")).splitlines()
-        self.assertEqual(args[0], "/Game/Maps/TestTrack")
+        # 인자 없음(map) = 다운타운 블록 도로망을 명시해 연다 (WD-052)
+        self.assertEqual(args[0], "/Game/Maps/TestTrack?RoadSurface=santa_monica_surface")
         self.assertIn("-windowed", args)
+        self.assertIn("downtown block network", self.all_output())
         self.assertNotIn(FAKE_TOKEN, "\n".join(args))
 
     def test_yes_env_skips_question(self):
@@ -308,12 +526,52 @@ class RunTest(unittest.TestCase):
         write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
         self.assertEqual(self.go(["map"], env={"WD_PLAY_MAP_YES": "1"}, answer="n"), 0)
 
-    def test_network_url_and_result(self):
+    def test_network_is_the_same_as_map(self):
+        # 예전 이름 network 는 map 과 같은 뜻으로 남아 있다 (호환)
         make_package(self.root)
         write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
         self.assertEqual(self.go(["network"], scenario="network"), 0)
-        args = get(os.path.join(self.run_dir(), "args.txt")).splitlines()
+        d = self.run_dir()
+        self.assertTrue(d.endswith("-map"), d)
+        args = get(os.path.join(d, "args.txt")).splitlines()
         self.assertEqual(args[0], "/Game/Maps/TestTrack?RoadSurface=santa_monica_surface")
+
+    def test_v1_url_and_result(self):
+        make_package(self.root)
+        write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
+        for name in ("v1", "oceanave"):
+            self.assertEqual(self.go([name], scenario="v1"), 0, name)
+            d = self.run_dir()
+            self.assertEqual(get(os.path.join(d, "args.txt")).splitlines()[0], "/Game/Maps/TestTrack?RoadSurface=v1")
+            self.assertEqual(get(os.path.join(d, "token-seen.txt")), "match")
+            self.assertIn("result: v1", get(os.path.join(d, "share", "summary.txt")))
+        self.assertIn("old single road", self.all_output())
+        # 요청한 면이 아니면 5: v1 을 요청했는데 도로망이 깔렸다 / map 을 요청했는데 예전 한 길이다
+        self.assertEqual(self.go(["v1"], scenario="map"), 5)
+        self.assertEqual(self.go(["map"], scenario="v1"), 5)
+
+    def test_package_without_network_surface(self):
+        # 도로망 주행면이 없는(또는 예전 면인) 패키지: map 은 토큰을 읽기 전에 거부하고 아무것도 띄우지 않는다. v1 은 열린다.
+        for kwargs in ({"network": False}, {"surface_gen": 2}):
+            with tempfile.TemporaryDirectory() as root:
+                self.root, self.msgs = root, []
+                make_package(root, **kwargs)
+                self.assertEqual(self.go(["map"]), 1)          # 토큰 파일이 없는데도 2 가 아니라 1 = 토큰을 찾기 전에 멈췄다
+                self.assertIn("REFUSED", self.all_output())
+                self.assertIn("v1", self.all_output())
+                self.assertEqual(self.run_dir(), "")
+                write_secrets(root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
+                self.assertEqual(self.go(["network"]), 1)
+                self.assertEqual(self.run_dir(), "")
+                self.assertEqual(self.go(["v1"], scenario="v1"), 0)
+                self.assertEqual(get(os.path.join(self.run_dir(), "args.txt")).splitlines()[0], "/Game/Maps/TestTrack?RoadSurface=v1")
+        self.root = self.tmp.name
+
+    def test_unknown_mode_starts_nothing(self):
+        make_package(self.root)
+        write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
+        self.assertEqual(self.go(["cesium"]), 1)
+        self.assertEqual(self.run_dir(), "")
 
     def test_fallback_and_crash_codes(self):
         make_package(self.root)
@@ -321,7 +579,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.go(["map"], scenario="storm"), 3)
         self.assertEqual(self.go(["map"], game_exit="7"), 7)
         self.assertEqual(self.go(["map"], scenario="nolog", game_exit="0"), 1)
-        self.assertEqual(self.go(["network"], scenario="map"), 5)
+        self.assertEqual(self.go(["network"], scenario="v1"), 5)
 
     def test_offline_no_token_passed(self):
         make_package(self.root, marker=False)   # 오프라인은 옛 패키지도 된다

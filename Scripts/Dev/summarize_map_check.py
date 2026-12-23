@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """실제 지도 한 번 실행(win-map-check.bat, WD-038)의 로그를 요약하고 판정한다.
 
-    python summarize_map_check.py <로그> [--engine-exit N] [--timed-out]
+    python summarize_map_check.py <로그> [--engine-exit N] [--timed-out] [--expect-surface network|v1|any]
 
 출력은 숫자와 고정 문구만 쓴다 — 로그 줄을 그대로 옮기지 않는다(URL·토큰이 섞여 있을 수 있다, KI-40).
 판정(종료 코드 0 = PASS):
@@ -12,6 +12,9 @@
   - 루트 타일셋이 도착했다 (시작 감시 줄 "루트 타일셋 도착")
   - 차단기의 두 신호(로그 줄, 타일셋 세대)가 모두 1 이상, 준비 실패 없음
   - 엔진 종료 코드가 0 또는 124(시간 제한으로 멈춤)
+  - 주행면 (WD-052): --expect-surface network (기본 — 옵션 없이 띄운 패키지는 다운타운 블록 도로망으로 시작해야 한다) 면
+    시작 로그의 "주행면=새 주행면 …" 줄과 "새 주행면 생성:" 줄이 있어야 하고, v1 이면 "주행면=v1 …" 줄이 있고 새 주행면이 없어야 한다.
+    any 는 주행면을 판정하지 않는다. 누가 골랐는지(기본 — 설정 / URL 옵션)도 요약에 적는다.
 """
 import argparse
 import re
@@ -29,6 +32,14 @@ STORM_BLIND = "신호를 하나도 받지 못했습니다"
 PREPARE_FAILED = "지도 표시 준비 실패"
 FALLBACK = "오프라인 테스트 트랙으로 다시 엽니다"
 MAX_LOAD_STARTS = 2
+# 주행면 (RoadSurfaceData.cpp FRoadSurfaceSelection::DescribeForLog 의 고정 문구)
+SURFACE_NETWORK = "주행면=새 주행면 "
+SURFACE_NETWORK_MISSING = "주행면=새 주행면 요청"
+SURFACE_V1 = "주행면=v1 "
+SURFACE_BUILT = "새 주행면 생성:"
+SURFACE_BY_DEFAULT = "기본 — 설정"
+SURFACE_BY_URL = "URL 옵션"
+SURFACE_FAILED = "새 주행면 준비 실패"
 
 
 def read_log(path):
@@ -42,7 +53,8 @@ def read_log(path):
 def summarize(lines):
     s = {"load_starts": 0, "statuses": {}, "failures": [], "sources": [], "root_seconds": None,
          "storm": False, "storm_armed": False, "storm_blind": False, "fallback": False,
-         "signals": None, "prepare_failed": False}
+         "signals": None, "prepare_failed": False,
+         "surface": None, "surface_origin": None, "surface_built": False, "surface_failed": False}
     for line in lines:
         if "LogAutomationController:" in line:
             continue   # 자동화 컨트롤러가 시험 중의 로그를 한 번 더 찍는다 — 두 번 세지 않는다
@@ -62,6 +74,18 @@ def summarize(lines):
         m = RE_SIGNALS.search(line)
         if m and s["signals"] is None:
             s["signals"] = (int(m.group(1)), int(m.group(2)))
+        if s["surface"] is None and "주행면=" in line:
+            # 첫 월드의 줄만 본다 (대체돼 다시 열린 연습 코스의 줄은 보지 않는다)
+            if SURFACE_NETWORK_MISSING in line:
+                s["surface"] = "network_missing"
+            elif SURFACE_NETWORK in line:
+                s["surface"] = "network"
+            elif SURFACE_V1 in line:
+                s["surface"] = "v1"
+            if s["surface"]:
+                s["surface_origin"] = "default" if SURFACE_BY_DEFAULT in line else ("url" if SURFACE_BY_URL in line else "unknown")
+        s["surface_built"] |= SURFACE_BUILT in line
+        s["surface_failed"] |= SURFACE_FAILED in line
         s["prepare_failed"] |= PREPARE_FAILED in line
         s["storm"] |= STORM in line
         s["storm_armed"] |= STORM_ARMED in line
@@ -70,8 +94,31 @@ def summarize(lines):
     return s
 
 
-def verdict(s, engine_exit=None):
+def surface_text(s):
+    """요약의 주행면 줄 (고정 문구만)."""
+    names = {"network": "downtown block network", "v1": "old single road (v1, Ocean Ave)",
+             "network_missing": "network surface requested but its file was not found", None: "not logged"}
+    origin = {"default": "chosen by default (config)", "url": "chosen by URL option", "unknown": "origin not logged", None: ""}
+    text = names.get(s["surface"], "not logged")
+    if s["surface"]:
+        text += ", " + origin.get(s["surface_origin"], "")
+    if s["surface"] == "network":
+        text += ", built" if s["surface_built"] else ", NOT built"
+    return text
+
+
+def verdict(s, engine_exit=None, expect_surface="any"):
     problems = []
+    if expect_surface == "network":
+        if s["surface"] != "network":
+            problems.append("the driving surface is not the downtown block network (expected by default since WD-052)")
+        elif not s["surface_built"]:
+            problems.append("the downtown block network surface was selected but not built")
+    elif expect_surface == "v1":
+        if s["surface"] != "v1" or s["surface_built"]:
+            problems.append("the driving surface is not the old single road (v1) that was requested")
+    if s["surface_failed"]:
+        problems.append("the driving surface data could not be prepared")
     # 이 점검은 시간 제한에 닿아 끝나는 것이 정상이다(124). 그 밖의 0 이 아닌 코드는 크래시·비정상 종료로 본다.
     if engine_exit is not None and engine_exit not in (0, 124):
         problems.append("engine exit code %d (expected 0 or 124 = stopped by the time limit)" % engine_exit)
@@ -108,6 +155,8 @@ def main():
     ap.add_argument("log")
     ap.add_argument("--engine-exit", type=int, default=None)
     ap.add_argument("--timed-out", action="store_true", help="the run was stopped by the time limit")
+    ap.add_argument("--expect-surface", choices=("network", "v1", "any"), default="network",
+                    help="driving surface the run must start on (default network = the game default since WD-052)")
     a = ap.parse_args()
     s = summarize(read_log(a.log))
     print("world sources      : %s" % (" -> ".join(s["sources"]) or "(none)"))
@@ -117,9 +166,10 @@ def main():
     print("root tileset       : %s" % ("arrived after %.1f s" % s["root_seconds"] if s["root_seconds"] is not None else "not logged"))
     print("breaker signals    : %s" % ("log lines %d, tileset generations %d" % s["signals"] if s["signals"] else "not logged"))
     print("storm breaker      : %s" % ("TRIPPED" if s["storm"] else ("armed" if s["storm_armed"] else "not armed")))
+    print("driving surface    : %s (expected: %s)" % (surface_text(s), a.expect_surface))
     if a.engine_exit is not None:
         print("engine exit code   : %d%s" % (a.engine_exit, " (stopped by the time limit)" if a.timed_out else ""))
-    problems = verdict(s, a.engine_exit)
+    problems = verdict(s, a.engine_exit, a.expect_surface)
     for p in problems:
         print("PROBLEM: " + p)
     print("RESULT: " + ("PASS" if not problems else "FAIL"))

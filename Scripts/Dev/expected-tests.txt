@@ -153,6 +153,7 @@ WorldDrive.World.Cesium.TilesetPreflight
 WorldDrive.World.Cesium.VerdictWithExpectedLogs
 WorldDrive.World.ChooseSource
 WorldDrive.World.Credentials
+WorldDrive.World.DefaultRoadSurface
 WorldDrive.World.GeoOrigin
 WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog

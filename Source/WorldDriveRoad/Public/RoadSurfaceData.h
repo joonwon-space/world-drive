@@ -328,7 +328,10 @@ namespace RoadSurfaceGeo
 	}
 }
 
-/** 어느 주행면으로 달릴지 (WD-046). 기본은 v1 — 새 주행면은 URL 옵션이나 설정으로 명시해야 켜진다. */
+/**
+ * 어느 주행면으로 달릴지 (WD-046). URL 옵션이 없으면 설정 [WorldDrive.World] RoadSurface= 의 값이 기본이다 —
+ * WD-052 부터 그 값은 santa_monica_surface (다운타운 블록 도로망)다. 설정이 비어 있으면 v1.
+ */
 struct WORLDDRIVEROAD_API FRoadSurfaceSelection
 {
 	/** false = v1 (ocean_ave_roads.json 의 띠), true = 새 주행면 파일 */
@@ -337,8 +340,10 @@ struct WORLDDRIVEROAD_API FRoadSurfaceSelection
 	FString Path;
 	/** 요청 값 (옵션·설정에 적힌 그대로. 경로 문자만 남긴다) */
 	FString Requested;
-	/** "URL 옵션" / "설정" / "기본" */
+	/** 누가 골랐나 — 시작 로그에 그대로 찍는다: "URL 옵션" / "기본 — 설정 [WorldDrive.World] RoadSurface" / "기본 — 설정 없음" */
 	FString Origin;
+	/** URL 옵션으로 고른 것이 아니다 (설정의 기본값이거나, 설정도 없어 v1) */
+	bool bDefault = true;
 
 	/** 시작 로그의 "주행면=" 한 줄. */
 	FString DescribeForLog() const;
@@ -356,12 +361,19 @@ namespace RoadSurfaceSelection
 	/** 고정 표본(난제 교차로 형태) 폴더. */
 	WORLDDRIVEROAD_API FString SampleDir();
 
+	/** Origin 의 고정 문구 (시험·로그 분류가 쓴다) */
+	static constexpr const TCHAR* OriginUrl = TEXT("URL 옵션");
+	static constexpr const TCHAR* OriginConfigDefault = TEXT("기본 — 설정 [WorldDrive.World] RoadSurface");
+	static constexpr const TCHAR* OriginNoConfig = TEXT("기본 — 설정 없음");
+
 	/**
 	 * 요청 값 → 선택. URL 옵션이 설정보다 먼저다. 순수 함수 (파일이 있는지는 FileExists 로 묻는다).
-	 *  - 빈 값·"v1"·"legacy"·"default": v1.
+	 *  - URL 옵션이 비었거나 "default": 설정의 값을 쓴다 (기본). 설정도 비었으면 v1.
+	 *  - "v1"·"legacy"·"oceanave" (설정에서는 "default" 도): v1 — 예전 한 길(Ocean Ave 띠).
 	 *  - 이름(영숫자·밑줄·하이픈): Content/WorldData/Roads/<이름>.json → 없으면 Data/Roads/SurfaceCases/<이름>.json.
 	 *  - 그 밖(/ 가 있거나 .json 으로 끝남): 프로젝트 폴더 기준 상대 경로. 절대 경로와 ".." 은 받지 않는다.
-	 * 받지 않는 값·없는 파일이면 bNetworkSurface=true, Path 는 빈 문자열 (v1 으로 조용히 떨어지지 않는다).
+	 * 받지 않는 값·없는 파일이면 bNetworkSurface=true, Path 는 빈 문자열 (v1 으로 조용히 떨어지지 않는다 —
+	 * 기본값으로 고른 것이어도 같다: 호출자가 "주행면 준비 실패" 로 처리한다).
 	 */
 	WORLDDRIVEROAD_API FRoadSurfaceSelection Resolve(const FString& UrlOptionValue, const FString& ConfigValue,
 		const FString& ProjectDir, TFunctionRef<bool(const FString&)> FileExists);

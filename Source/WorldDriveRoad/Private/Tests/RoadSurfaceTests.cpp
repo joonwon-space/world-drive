@@ -506,17 +506,46 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceSelectionTest, "WorldDrive.Road.Sur
 
 bool FRoadSurfaceSelectionTest::RunTest(const FString& Parameters)
 {
-	// 1) 선택: 기본은 v1, 명시해야 새 주행면
+	// 1) 선택: URL 옵션이 없으면 설정의 값이 기본이다 (WD-052 — 그 값이 santa_monica_surface 다). 설정도 없으면 v1.
 	const FString Root = TEXT("/P");
 	const TSet<FString> Existing = { TEXT("/P/Content/WorldData/Roads/santa_monica_surface.json"), TEXT("/P/Data/Roads/SurfaceCases/case1.json"), TEXT("/P/Data/Other/x.json") };
 	auto Exists = [&Existing](const FString& Path) { return Existing.Contains(Path); };
 	auto Resolve = [&](const TCHAR* Url, const TCHAR* Config) { return RoadSurfaceSelection::Resolve(Url, Config, Root, Exists); };
 
 	TestFalse(TEXT("옵션·설정 없음 → v1"), Resolve(TEXT(""), TEXT("")).bNetworkSurface);
-	TestTrue(TEXT("기본의 로그 줄"), Resolve(TEXT(""), TEXT("")).DescribeForLog().StartsWith(TEXT("주행면=v1")));
-	for (const TCHAR* Legacy : { TEXT("v1"), TEXT("V1"), TEXT("legacy"), TEXT("default"), TEXT("  ") })
+	TestTrue(TEXT("설정이 없을 때의 로그 줄"), Resolve(TEXT(""), TEXT("")).DescribeForLog().StartsWith(TEXT("주행면=v1")) && Resolve(TEXT(""), TEXT("")).DescribeForLog().Contains(RoadSurfaceSelection::OriginNoConfig));
+	for (const TCHAR* Legacy : { TEXT("v1"), TEXT("V1"), TEXT("legacy"), TEXT("oceanave"), TEXT("OceanAve"), TEXT("default"), TEXT("  ") })
 	{
-		TestFalse(FString::Printf(TEXT("\"%s\" → v1"), Legacy), Resolve(Legacy, TEXT("")).bNetworkSurface);
+		TestFalse(FString::Printf(TEXT("\"%s\" → v1 (설정 없음)"), Legacy), Resolve(Legacy, TEXT("")).bNetworkSurface);
+	}
+	{
+		// WD-052 — 기본 전환: 옵션 없이 시작하면 설정의 새 주행면이고, 로그 줄이 "기본" 으로 골랐음을 말한다
+		const FRoadSurfaceSelection Default = Resolve(TEXT(""), TEXT("santa_monica_surface"));
+		TestTrue(TEXT("옵션 없음 + 설정 santa_monica_surface → 새 주행면"), Default.bNetworkSurface && Default.Path == TEXT("/P/Content/WorldData/Roads/santa_monica_surface.json"));
+		TestTrue(TEXT("기본으로 골랐다"), Default.bDefault && Default.Origin == RoadSurfaceSelection::OriginConfigDefault);
+		TestTrue(TEXT("기본의 로그 줄: 새 주행면 + 기본"), Default.DescribeForLog().StartsWith(TEXT("주행면=새 주행면 ")) && Default.DescribeForLog().Contains(TEXT("기본 — 설정")) && !Default.DescribeForLog().Contains(TEXT("URL 옵션")));
+		// 옵션으로 같은 면을 고르면 로그 줄이 다르다
+		const FRoadSurfaceSelection ByUrl = Resolve(TEXT("santa_monica_surface"), TEXT("santa_monica_surface"));
+		TestTrue(TEXT("옵션으로 골랐다"), ByUrl.bNetworkSurface && !ByUrl.bDefault && ByUrl.Origin == RoadSurfaceSelection::OriginUrl);
+		TestTrue(TEXT("옵션의 로그 줄"), ByUrl.DescribeForLog().Contains(TEXT("URL 옵션")) && !ByUrl.DescribeForLog().Contains(TEXT("기본")));
+		// 예전 한 길로 돌아가는 길: URL 옵션 v1 (또는 legacy · oceanave) — 설정의 기본보다 먼저다
+		for (const TCHAR* Old : { TEXT("v1"), TEXT("V1"), TEXT("legacy"), TEXT("oceanave") })
+		{
+			const FRoadSurfaceSelection V1 = Resolve(Old, TEXT("santa_monica_surface"));
+			TestTrue(FString::Printf(TEXT("옵션 \"%s\" → v1 (기본이 새 주행면이어도)"), Old), !V1.bNetworkSurface && !V1.bDefault && V1.Path.IsEmpty());
+			TestTrue(FString::Printf(TEXT("옵션 \"%s\" 의 로그 줄"), Old), V1.DescribeForLog().StartsWith(TEXT("주행면=v1 ")) && V1.DescribeForLog().Contains(TEXT("URL 옵션")));
+		}
+		// 옵션 "default" = 고르지 않은 것: 설정의 기본을 따른다 (v1 이 아니다)
+		const FRoadSurfaceSelection Word = Resolve(TEXT("default"), TEXT("santa_monica_surface"));
+		TestTrue(TEXT("옵션 \"default\" → 설정의 기본"), Word.bNetworkSurface && Word.bDefault && Word.Path == Default.Path);
+		// 조용한 대체 금지: 기본으로 고른 면의 파일이 없으면 v1 이 아니라 "새 주행면 요청, 경로 없음" (호출자가 주행면 준비 실패로 처리)
+		const FRoadSurfaceSelection Missing = RoadSurfaceSelection::Resolve(TEXT(""), TEXT("santa_monica_surface"), Root, [](const FString&) { return false; });
+		TestTrue(TEXT("기본 면의 파일이 없음 → v1 로 떨어지지 않는다"), Missing.bNetworkSurface && Missing.Path.IsEmpty() && Missing.bDefault);
+		TestTrue(TEXT("그때의 로그 줄"), Missing.DescribeForLog().Contains(TEXT("찾지 못했거나")) && Missing.DescribeForLog().Contains(TEXT("기본 — 설정")));
+		const FRoadSurfaceSelection BadConfig = Resolve(TEXT(""), TEXT("../x.json"));
+		TestTrue(TEXT("설정의 값이 받을 수 없는 값 → v1 로 떨어지지 않는다"), BadConfig.bNetworkSurface && BadConfig.Path.IsEmpty());
+		// 설정을 비우면(되돌리기) v1
+		TestTrue(TEXT("설정을 비우면 v1"), !Resolve(TEXT(""), TEXT("  ")).bNetworkSurface && Resolve(TEXT(""), TEXT("  ")).bDefault);
 	}
 	{
 		const FRoadSurfaceSelection S = Resolve(TEXT("santa_monica_surface"), TEXT(""));
@@ -525,7 +554,7 @@ bool FRoadSurfaceSelectionTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("이름 → 표본 폴더"), Resolve(TEXT("case1"), TEXT("")).Path, FString(TEXT("/P/Data/Roads/SurfaceCases/case1.json")));
 	TestEqual(TEXT("설정으로도 켠다"), Resolve(TEXT(""), TEXT("case1")).Path, FString(TEXT("/P/Data/Roads/SurfaceCases/case1.json")));
-	TestTrue(TEXT("설정에서 왔음을 적는다"), Resolve(TEXT(""), TEXT("case1")).Origin == TEXT("설정"));
+	TestTrue(TEXT("설정에서 왔음을 적는다 (기본)"), Resolve(TEXT(""), TEXT("case1")).Origin == RoadSurfaceSelection::OriginConfigDefault);
 	TestEqual(TEXT("URL 옵션이 설정보다 먼저"), Resolve(TEXT("santa_monica_surface"), TEXT("case1")).Path, FString(TEXT("/P/Content/WorldData/Roads/santa_monica_surface.json")));
 	TestFalse(TEXT("URL 옵션 v1 이 설정의 새 주행면을 끈다"), Resolve(TEXT("v1"), TEXT("case1")).bNetworkSurface);
 	TestEqual(TEXT("프로젝트 기준 경로"), Resolve(TEXT("Data/Other/x.json"), TEXT("")).Path, FString(TEXT("/P/Data/Other/x.json")));

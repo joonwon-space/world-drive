@@ -1142,7 +1142,8 @@ FString FRoadSurfaceSelection::DescribeForLog() const
 {
 	if (!bNetworkSurface)
 	{
-		return FString::Printf(TEXT("주행면=v1 (Ocean Ave 띠, ocean_ave_roads.json. %s)"), *Origin);
+		const FString Asked = Requested.IsEmpty() ? FString() : FString::Printf(TEXT(" \"%s\""), *Requested);
+		return FString::Printf(TEXT("주행면=v1 (Ocean Ave 띠 — 예전 한 길, ocean_ave_roads.json. %s%s)"), *Origin, *Asked);
 	}
 	if (Path.IsEmpty())
 	{
@@ -1165,9 +1166,16 @@ FRoadSurfaceSelection RoadSurfaceSelection::Resolve(const FString& UrlOptionValu
 	const FString& ProjectDir, TFunctionRef<bool(const FString&)> FileExists)
 {
 	FRoadSurfaceSelection Out;
-	const FString Url = UrlOptionValue.TrimStartAndEnd(), Config = ConfigValue.TrimStartAndEnd();
+	FString Url = UrlOptionValue.TrimStartAndEnd();
+	const FString Config = ConfigValue.TrimStartAndEnd();
+	// URL 옵션 "default" = 고르지 않은 것과 같다: 설정의 기본값을 쓴다 (WD-052 — 기본이 더는 v1 이 아니다).
+	if (Url.Equals(TEXT("default"), ESearchCase::IgnoreCase))
+	{
+		Url.Reset();
+	}
 	const FString& Raw = !Url.IsEmpty() ? Url : Config;
-	Out.Origin = !Url.IsEmpty() ? TEXT("URL 옵션") : (!Config.IsEmpty() ? TEXT("설정") : TEXT("기본"));
+	Out.bDefault = Url.IsEmpty();
+	Out.Origin = !Url.IsEmpty() ? OriginUrl : (!Config.IsEmpty() ? OriginConfigDefault : OriginNoConfig);
 	// 로그·화면에 옮길 글자: 경로에 쓰는 문자만 남긴다 (옵션은 누구든 임의 문자열을 넣을 수 있다).
 	// 길이를 먼저 본다 (200자 넘는 값은 이름으로도 경로로도 받지 않는다). 문자 검사는 전체에 한다.
 	const bool bTooLong = Raw.Len() > 200;
@@ -1182,7 +1190,7 @@ FRoadSurfaceSelection RoadSurfaceSelection::Resolve(const FString& UrlOptionValu
 		Out.Requested.AppendChar(bPath ? C : TEXT('?'));
 	}
 	const FString Lower = Raw.ToLower();
-	if (Raw.IsEmpty() || Lower == TEXT("v1") || Lower == TEXT("legacy") || Lower == TEXT("default"))
+	if (Raw.IsEmpty() || Lower == TEXT("v1") || Lower == TEXT("legacy") || Lower == TEXT("oceanave") || Lower == TEXT("default"))
 	{
 		return Out;
 	}
