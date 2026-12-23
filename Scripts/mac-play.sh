@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # 직접 운전해 보기 (WD-018): 빌드를 확인하고 게임 창을 띄운다. 에디터를 열 필요가 없다.
 #   ./Scripts/mac-play.sh                 # 오프라인 테스트 트랙 (토큰을 읽지 않는다, 네트워크를 쓰지 않는다)
-#   ./Scripts/mac-play.sh map             # 실제 지도 (Config/Secrets.ini 또는 환경변수의 Cesium ion 토큰 사용 — Google 타일 무료 한도를 쓴다)
-#   ./Scripts/mac-play.sh network         # 실제 지도 + 다운타운 블록 도로망 주행면 (?RoadSurface=santa_monica_surface, 자유 주행만 — WD-046)
+#   ./Scripts/mac-play.sh map             # 실제 지도 + 다운타운 블록 도로망 (기본 주행면, WD-052 — ?RoadSurface=santa_monica_surface 를 명시해 넘긴다.
+#                                         #   한 바퀴 과제 하나와 자유 주행). Config/Secrets.ini 또는 환경변수의 Cesium ion 토큰 사용 — Google 타일 무료 한도를 쓴다
+#   ./Scripts/mac-play.sh network         # map 과 같다 (예전 이름)
+#   ./Scripts/mac-play.sh v1              # 실제 지도 + 예전 한 길: Ocean Ave 띠와 드라이브 루트 (?RoadSurface=v1). oceanave 도 같다
+#       인자 뜻은 Scripts/win-play-map.bat 과 같다. 다만 여기서는 인자가 없으면 연습 코스다 (지도 요청을 내지 않는 쪽이 기본).
 #   ./Scripts/mac-play.sh --tune MaxTorque=280 --tune EngineBrakeEffect=0.04
 #       차량 값을 이번 실행에만 바꿔 본다 (재컴파일 없음). 항목 이름: Source/WorldDriveVehicle/Public/WorldDriveVehicleTuning.h
 #       계속 쓸 값은 Config/DefaultGame.ini 의 [/Script/WorldDriveVehicle.WorldDriveVehicleTuning] 에 적는다.
@@ -20,14 +23,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)" || { echo "실패: 저장소 경로�
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 TUNING_HEADER="$ROOT/Source/WorldDriveVehicle/Public/WorldDriveVehicleTuning.h"
 TUNE_SECTION="/Script/WorldDriveVehicle.WorldDriveVehicleTuning"
-usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 MODE=offline; SURFACE=""; BUILD=1; WINDOW="-windowed"; RESX=1600; RESY=900
 TUNE_ARGS=(); TUNE_TEXT=""; TUNE_KEYS=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    map) MODE=map; SURFACE="" ;;
-    network) MODE=map; SURFACE=santa_monica_surface ;;
+    map|network) MODE=map; SURFACE=santa_monica_surface ;;
+    v1|oceanave) MODE=map; SURFACE=v1 ;;
     offline) MODE=offline; SURFACE="" ;;
     --no-build) BUILD=0 ;;
     --fullscreen) WINDOW="-fullscreen" ;;
@@ -60,8 +63,13 @@ done
   || { echo "실패: 차량 에셋이 없습니다. 먼저 ./Scripts/import-engine-vehicle.sh 를 실행하세요."; exit 1; }
 
 if [ "$MODE" = "map" ]; then
-  MAP_URL="/Game/Maps/TestTrack${SURFACE:+?RoadSurface=$SURFACE}"
-  [ -z "$SURFACE" ] || echo "주행면: $SURFACE (새 주행면 — 한 바퀴 과제 하나와 자유 주행. 데이터를 준비하지 못하면 연습 코스로 갑니다)"
+  # 주행면은 늘 명시한다 (설정의 기본값에 맡기지 않는다 — 요청한 면으로 열린다)
+  MAP_URL="/Game/Maps/TestTrack?RoadSurface=$SURFACE"
+  if [ "$SURFACE" = "v1" ]; then
+    echo "주행면: v1 (예전 한 길 — Ocean Ave 띠와 드라이브 루트)"
+  else
+    echo "주행면: $SURFACE (다운타운 블록 도로망 — 한 바퀴 과제 하나와 자유 주행. 데이터를 준비하지 못하면 예전 한 길로 바꾸지 않고 연습 코스로 갑니다)"
+  fi
   echo "실제 지도 모드: Cesium ion 토큰으로 Google 3D Tiles 를 불러옵니다 (무료 한도 사용). 토큰이 없거나 실패하면 테스트 트랙으로 열립니다."
 else
   MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"
@@ -98,6 +106,7 @@ echo "── 실행 요약 ──"
 [ -s "$LOG" ] || { echo "실패: 게임 로그가 없습니다 (게임이 뜨지 않았습니다). 종료 코드 $GAME_EXIT, 출력: $RUN/stdout.log"; exit 1; }
 show() { grep -a -F -- "$1" "$LOG" | sed 's/^\[[^]]*\]\[[^]]*\]//' | cut -c1-"${2:-300}" | head -"${3:-3}"; }
 show "LogWorldDrive: Display: 월드 소스="
+show "LogWorldDrive: Display: 주행면="
 show "LogWorldDrive: Display: 차량 설정: " 100
 for KEY in $TUNE_KEYS; do
   # 실제로 쓴 값 (게임이 값을 거부했으면 기본값이 나온다)

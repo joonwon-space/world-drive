@@ -57,19 +57,8 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	}
 	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
 
-	// 주행면 선택 (WD-046): 기본은 v1. URL 옵션이 설정보다 먼저다.
-	FString ConfigSurface;
-	if (GConfig)
-	{
-		GConfig->GetString(RoadSurfaceSelection::ConfigSection, RoadSurfaceSelection::OptionName, ConfigSurface, GGameIni);
-	}
-	// URL 에 옵션이 빈 값으로 있으면(?RoadSurface=) 설정보다 먼저다: v1 을 고른 것으로 본다.
-	FString UrlSurface = UGameplayStatics::ParseOption(Options, RoadSurfaceSelection::OptionName);
-	if (UrlSurface.TrimStartAndEnd().IsEmpty() && UGameplayStatics::HasOption(Options, RoadSurfaceSelection::OptionName))
-	{
-		UrlSurface = TEXT("v1");
-	}
-	SurfaceSelection = RoadSurfaceSelection::ResolveForProject(UrlSurface, ConfigSurface);
+	// 주행면 선택 (WD-046 · WD-052): 기본은 설정의 값(다운타운 블록 도로망). URL 옵션이 설정보다 먼저다.
+	SurfaceSelection = SelectRoadSurface(Options);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -77,6 +66,27 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 		Decision.Source = EWorldSource::OfflineTestTrack;
 		Decision.Reason = TEXT("Google 직접 키 경로는 아직 구현되지 않아 오프라인 테스트 트랙을 사용합니다. (Cesium ion 토큰을 쓰세요)");
 	}
+}
+
+FString AWorldDriveGameMode::ReadConfiguredRoadSurface()
+{
+	FString ConfigSurface;
+	if (GConfig)
+	{
+		GConfig->GetString(RoadSurfaceSelection::ConfigSection, RoadSurfaceSelection::OptionName, ConfigSurface, GGameIni);
+	}
+	return ConfigSurface;
+}
+
+FRoadSurfaceSelection AWorldDriveGameMode::SelectRoadSurface(const FString& Options)
+{
+	// URL 에 옵션이 빈 값으로 있으면(?RoadSurface=) 설정보다 먼저다: v1 을 고른 것으로 본다.
+	FString UrlSurface = UGameplayStatics::ParseOption(Options, RoadSurfaceSelection::OptionName);
+	if (UrlSurface.TrimStartAndEnd().IsEmpty() && UGameplayStatics::HasOption(Options, RoadSurfaceSelection::OptionName))
+	{
+		UrlSurface = TEXT("v1");
+	}
+	return RoadSurfaceSelection::ResolveForProject(UrlSurface, ReadConfiguredRoadSurface());
 }
 
 bool AWorldDriveGameMode::ShouldSpawnAtStartSpot(AController* Player)

@@ -56,11 +56,17 @@ namespace WorldDriveSurfaceIT
 		/** 과제마다 달리 적어 두는 값 (표의 열) */
 		double TurnDeg = 0.0;
 		FString Group;
+		/** 틱마다 실제 네 바퀴 자리(보이는 바퀴의 중심)를 위치 검색해 가장자리 여유를 잰다 (WD-052 — 갈림의 차로 유지) */
+		bool bTrackWheels = false;
 
 		// 결과
 		bool bStarted = false, bCompleted = false, bFlipped = false, bTimedOut = false;
 		int32 Recoveries = 0;
 		double WorldSeconds = 0.0, MaxCrossTrackCm = 0.0, MinCenterInsetCm = 1.0e9, EndProgressCm = 0.0;
+		/** bTrackWheels: 실제 바퀴 자리의 가장자리 여유 최소 (cm), 바퀴 하나라도 면 밖이던 틱 수, 여유가 최소이던 자리 */
+		double MinWheelInsetCm = 1.0e9;
+		int32 WheelOffTicks = 0;
+		FVector2D MinWheelAt = FVector2D::ZeroVector;
 		FRideStats All, Straight, Turn;
 		FRecoveryOutcome Outcome;
 		FString Note;
@@ -464,6 +470,21 @@ namespace WorldDriveSurfaceIT
 				bLocated = Net->Locate(V->GetActorLocation(), Where);
 				S.LocateMicros.Add(static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0) * 1000.0));
 				if (bLocated && bMeasure) { Job.MinCenterInsetCm = FMath::Min(Job.MinCenterInsetCm, Where.EdgeInsetCm); }
+				if (Job.bTrackWheels)
+				{
+					bool bAnyOff = false;
+					for (const TObjectPtr<UStaticMeshComponent>& Wheel : V->GetWheelVisuals())
+					{
+						if (!Wheel) { continue; }
+						FRoadSurfaceLocation WheelWhere;
+						const FVector WheelAt = Wheel->GetComponentLocation();
+						const bool bWheelOn = Net->Locate(WheelAt, WheelWhere) && WheelWhere.bOnSurface;
+						bAnyOff |= !bWheelOn;
+						const double Inset = bWheelOn ? WheelWhere.EdgeInsetCm : -1.0;
+						if (Inset < Job.MinWheelInsetCm) { Job.MinWheelInsetCm = Inset; Job.MinWheelAt = FVector2D(WheelAt - Net->GetActorLocation()); }
+					}
+					Job.WheelOffTicks += bAnyOff ? 1 : 0;
+				}
 				const int32 Group = bLocated && Where.bOnSurface && Where.Kind == ERoadSurfaceRegionKind::Junction ? Where.Group : INDEX_NONE;
 				if (S.PassIndex != INDEX_NONE && S.Passes[S.PassIndex].Group != Group)
 				{

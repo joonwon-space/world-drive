@@ -724,9 +724,17 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 	AddExpectedMessage(TEXT("새 주행면이 켜져 있어 v1 주행면을 넣지 않습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 	AddExpectedMessage(TEXT("도로 복귀 실패: 새 주행면에서"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
-	// 1) 기본은 v1: 이 실행은 옵션·설정으로 새 주행면을 고르지 않았다.
-	TestFalse(TEXT("기본 선택은 v1 (동작 불변)"), Gm->GetRoadSurfaceSelection().bNetworkSurface);
-	TestTrue(TEXT("시작할 때 새 주행면 없음"), Gm->GetNetworkRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0);
+	// 1) 연습 코스(오프라인)에서는 어느 주행면도 만들지 않는다 — 기본 선택이 새 주행면이 된 뒤에도 (WD-052).
+	//    선택은 설정의 기본값을 따른다(이 실행의 URL 에 RoadSurface 옵션이 없다): 설정이 santa_monica_surface 면 새 주행면, 비었으면 v1.
+	{
+		const FRoadSurfaceSelection& Selected = Gm->GetRoadSurfaceSelection();
+		const FString Configured = AWorldDriveGameMode::ReadConfiguredRoadSurface().TrimStartAndEnd();
+		TestTrue(TEXT("이 실행은 URL 옵션으로 주행면을 고르지 않았다 (기본)"), Selected.bDefault);
+		TestEqual(TEXT("기본 선택 = 설정 [WorldDrive.World] RoadSurface 의 값"), Selected.bNetworkSurface, !Configured.IsEmpty() && !Configured.Equals(TEXT("v1"), ESearchCase::IgnoreCase));
+		TestTrue(TEXT("연습 코스에서 시작했다"), Gm->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack);
+	}
+	TestTrue(TEXT("시작할 때 새 주행면 없음 (선택이 새 주행면이어도 연습 코스에서는 만들지 않는다)"), Gm->GetNetworkRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0);
+	TestTrue(TEXT("시작할 때 v1 주행면도 없음"), Gm->GetRoadSurface() == nullptr);
 	TestTrue(TEXT("연습 코스의 과제가 살아 있다"), Gm->GetCurrentDrill().IsValid() && Gm->GetDriveRoute().IsValid());
 	const FString DrillBefore = Gm->GetCurrentDrill().Id;
 	const AWorldDriveGameMode::FRouteRecordsState RecordsBefore = Gm->CaptureRouteRecordsStateForTest();
@@ -927,6 +935,92 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("옛 옵션 모양 유지"), AWorldDriveGameMode::ComposeFallbackOptions(401, false, false), FString::Printf(TEXT("%s?WorldSourceFallbackHttp=401"), AWorldDriveGameMode::OfflineOption));
 		TestTrue(TEXT("표시가 없으면 예전 사유 그대로"), AWorldDriveGameMode::ClassifyMapFallback(true, true, false, EWorldSource::OfflineTestTrack, true) == EFallback::LoadFailed);
 	}
+	return true;
+}
+
+/**
+ * 실제 지도의 기본 주행면 (WD-052): 맵 URL 에 RoadSurface 옵션이 없으면 **이 빌드에 실린 설정과 파일로** 다운타운 블록 도로망이 잡히는가.
+ * 지도 요청·자격 읽기 없이 결정 로직(InitGame 이 쓰는 SelectRoadSurface)과 그 면의 읽기·검증까지만 본다 — 패키지된 게임에서도 같은 시험이 돈다
+ * (mac-package-check.sh · win-package-test.bat). 패키지에서 설정이 빠지거나 주행면·그래프·과제 정의·고지 파일이 스테이징되지 않으면 여기서 실패한다.
+ * 예전 한 길(v1)로 돌아가는 길(?RoadSurface=v1)과, 기본 면을 준비하지 못할 때 v1 로 몰래 떨어지지 않는 것도 본다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveDefaultRoadSurfaceTest, "WorldDrive.World.DefaultRoadSurface",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveDefaultRoadSurfaceTest::RunTest(const FString& Parameters)
+{
+	using EFallback = EWorldDriveMapFallback;
+	AddExpectedMessage(TEXT("새 주행면 준비 실패"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	// 1) 이 빌드에 실린 설정의 기본값
+	const FString Configured = AWorldDriveGameMode::ReadConfiguredRoadSurface().TrimStartAndEnd();
+	TestEqual(TEXT("설정 [WorldDrive.World] RoadSurface (Config/DefaultGame.ini — 패키지에도 실려야 한다)"), Configured, FString(TEXT("santa_monica_surface")));
+
+	// 2) 옵션 없이 시작: 새 주행면, 기본으로 골랐다고 적는다, 파일이 있다
+	const FRoadSurfaceSelection Default = AWorldDriveGameMode::SelectRoadSurface(TEXT(""));
+	Log(*this, FString::Printf(TEXT("옵션 없이 시작했을 때: %s"), *Default.DescribeForLog()));
+	TestTrue(TEXT("옵션 없음 → 새 주행면"), Default.bNetworkSurface);
+	TestTrue(TEXT("기본으로 골랐다 (URL 옵션이 아니다)"), Default.bDefault && Default.Origin == RoadSurfaceSelection::OriginConfigDefault);
+	TestFalse(TEXT("기본 주행면의 파일을 찾았다 (스테이징)"), Default.Path.IsEmpty());
+	TestTrue(TEXT("기본 주행면 = 전체 도로망 주행면 파일"), FPaths::IsSamePath(Default.Path, RoadSurfaceSelection::NetworkSurfacePath()));
+	TestTrue(TEXT("시작 로그 줄: 새 주행면 + 기본"), Default.DescribeForLog().StartsWith(TEXT("주행면=새 주행면 ")) && Default.DescribeForLog().Contains(TEXT("기본 — 설정")));
+	// 다른 옵션(월드 소스 등)만 있을 때도 같다
+	TestTrue(TEXT("다른 옵션만 있어도 기본"), AWorldDriveGameMode::SelectRoadSurface(TEXT("?WorldSource=Offline?Foo=1")).Path == Default.Path);
+
+	// 3) 예전 한 길로 돌아가는 길과 옵션의 우선순위
+	for (const TCHAR* Old : { TEXT("?RoadSurface=v1"), TEXT("?RoadSurface=V1"), TEXT("?RoadSurface=legacy"), TEXT("?RoadSurface=oceanave"), TEXT("?RoadSurface="), TEXT("?Foo=1?RoadSurface=v1") })
+	{
+		const FRoadSurfaceSelection V1 = AWorldDriveGameMode::SelectRoadSurface(Old);
+		TestTrue(FString::Printf(TEXT("%s → v1 (옵션으로 골랐다)"), Old), !V1.bNetworkSurface && !V1.bDefault && V1.DescribeForLog().StartsWith(TEXT("주행면=v1 ")) && V1.DescribeForLog().Contains(TEXT("URL 옵션")));
+	}
+	{
+		const FRoadSurfaceSelection ByUrl = AWorldDriveGameMode::SelectRoadSurface(TEXT("?RoadSurface=santa_monica_surface"));
+		TestTrue(TEXT("?RoadSurface=santa_monica_surface → 새 주행면 (옵션으로 골랐다)"), ByUrl.bNetworkSurface && !ByUrl.bDefault && ByUrl.Path == Default.Path && ByUrl.DescribeForLog().Contains(TEXT("URL 옵션")));
+		const FRoadSurfaceSelection Word = AWorldDriveGameMode::SelectRoadSurface(TEXT("?RoadSurface=default"));
+		TestTrue(TEXT("?RoadSurface=default → 설정의 기본"), Word.bNetworkSurface && Word.bDefault && Word.Path == Default.Path);
+	}
+
+	// 4) 조용한 대체 금지: 기본 면을 준비하지 못하면 v1 이 아니라 "주행면 준비 실패" 로 연습 코스에 간다
+	{
+		const FRoadSurfaceSelection Missing = RoadSurfaceSelection::Resolve(TEXT(""), Configured, TEXT("/NoSuchProject"), [](const FString&) { return false; });
+		TestTrue(TEXT("기본 면의 파일이 없음 → 새 주행면 요청이되 경로 없음 (v1 아님)"), Missing.bNetworkSurface && Missing.Path.IsEmpty());
+		FRoadSurfaceBundle Nothing;
+		FString Error;
+		TestFalse(TEXT("경로가 비면 읽기가 실패한다 (StartCesiumWorld 가 지도 요청 앞에서 멈춘다)"), AWorldDriveGameMode::LoadNetworkSurfaceBundle(Missing.Path, Nothing, Error));
+		TestFalse(TEXT("실패 사유가 있다"), Error.IsEmpty());
+		const FString Options = AWorldDriveGameMode::ComposeFallbackOptions(0, false, false, false, true);
+		const FWorldDriveFallbackOptions Reopened = AWorldDriveGameMode::ParseFallbackOptions(TEXT("?") + Options);
+		TestTrue(TEXT("다시 여는 옵션이 주행면 실패를 싣는다"), Reopened.bSurfaceFailed);
+		TestTrue(TEXT("다시 연 월드의 분류 = 주행면 준비 실패"), AWorldDriveGameMode::ClassifyMapFallback(true, true, false, EWorldSource::OfflineTestTrack, true, false, false, true) == EFallback::RoadSurfaceFailed);
+		// 다시 연 월드(연습 코스)의 URL 에는 RoadSurface 옵션이 없다 → 선택은 다시 기본이지만 연습 코스라 주행면을 만들지 않는다 (GameModeIsolation 이 본다)
+		TestFalse(TEXT("다시 여는 옵션은 주행면을 바꾸지 않는다 (v1 을 명시하지 않는다)"), Options.Contains(RoadSurfaceSelection::OptionName));
+	}
+
+	// 5) 기본 면이 실제로 읽히고 검증된다 (그래프 해시·원점 대조 포함) — 이 빌드에 실린 파일로
+	FRoadSurfaceBundle Bundle;
+	FString Error;
+	if (TestTrue(FString::Printf(TEXT("기본 주행면 읽기·검증 (%s)"), *Error), !Default.Path.IsEmpty() && AWorldDriveGameMode::LoadNetworkSurfaceBundle(Default.Path, Bundle, Error)))
+	{
+		// 차로 이음(WD-050) 뒤의 면이어야 한다: 그 전의 면은 바깥 차로를 그대로 가면 떨어진다 — 기본으로 삼지 않는다
+		TestTrue(FString::Printf(TEXT("generator_version %d ≥ 3 (차로 이음 뒤의 면)"), Bundle.Surface.GeneratorVersion), Bundle.Surface.GeneratorVersion >= 3);
+		TestTrue(TEXT("삼각형·군집이 있다"), Bundle.Surface.Triangles.Num() / 3 > 1000 && Bundle.Surface.JunctionGroups.Num() > 10);
+		Log(*this, FString::Printf(TEXT("기본 주행면: %s — generator_version %d, 정점 %d, 삼각형 %d, 군집 %d, 그래프 엣지 %d"), *FPaths::GetCleanFilename(Default.Path), Bundle.Surface.GeneratorVersion,
+			Bundle.Surface.VerticesMm.Num(), Bundle.Surface.Triangles.Num() / 3, Bundle.Surface.JunctionGroups.Num(), Bundle.Graph.Edges.Num()));
+	}
+
+	// 6) 함께 실려야 하는 것: 과제 정의, v1 데이터(되돌아갈 길), 고지(ODbL), 시험의 경로 목록
+	FRoadDrillFile Drills;
+	FString DrillError;
+	TestTrue(FString::Printf(TEXT("한 바퀴 과제 정의 읽기 (%s)"), *DrillError), FRoadDrillFile::LoadFromFile(FRoadDrillFile::DefaultPath(), Drills, DrillError));
+	TestTrue(TEXT("과제 정의가 같은 그래프를 가리킨다"), Bundle.Graph.Edges.Num() == 0 || Drills.NetworkSha256 == Bundle.Surface.NetworkSha256);
+	TestTrue(TEXT("v1 도로 데이터가 있다 (?RoadSurface=v1 로 돌아갈 수 있다)"), FPaths::FileExists(FRoadNetwork::DefaultDataPath()));
+	{
+		const FString Notice = FPaths::ProjectContentDir() / TEXT("WorldData/Roads/README.md");
+		FString Text;
+		TestTrue(TEXT("도로 데이터 고지 파일 (Content/WorldData/Roads/README.md)"), FFileHelper::LoadFileToString(Text, *Notice));
+		TestTrue(TEXT("고지에 ODbL 과 OpenStreetMap 이 있다"), Text.Contains(TEXT("ODbL")) && Text.Contains(TEXT("OpenStreetMap")));
+		TestTrue(TEXT("주행면 파일 안의 고지"), Bundle.Graph.Edges.Num() == 0 || FString::Join(Bundle.Surface.Attribution, TEXT(" ")).Contains(TEXT("OpenStreetMap")));
+	}
+	TestTrue(TEXT("통합 시험의 경로 목록이 있다 (Data/Roads/SurfaceCases/Routes)"), FPaths::FileExists(RoadSurfaceSelection::SampleDir() / TEXT("Routes") / TEXT("santa_monica_routes.json")));
 	return true;
 }
 

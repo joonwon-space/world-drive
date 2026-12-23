@@ -29,6 +29,7 @@ sys.dont_write_bytecode = True
 import road_surface as rs  # noqa: E402  (import 하면서 소켓 연결을 막는다)
 import build_road_surface as brs  # noqa: E402
 import compare_surface_v1 as cmp_v1  # noqa: E402
+import export_surface_routes as esr  # noqa: E402
 import road_surface_connect as rc  # noqa: E402
 import scan_report  # noqa: E402
 import test_road_network as trn  # noqa: E402
@@ -485,6 +486,31 @@ class NetworkSurfaceTest(unittest.TestCase):
             self.assertGreater(after, 0.5, rt["node"])
             long_enough += 1 if after >= rs.LIMITS["lane_keep_after_m"] - 1.0 else 0
         self.assertGreater(long_enough, 150)
+
+    def test_route_list_carries_the_lane_keep_routes(self):
+        # WD-052: UE 시험의 경로 목록이 지금의 생성기에서 뽑은 것이고, 차로 유지 경로 전부와 갈림을 싣고 있다
+        # (런타임 시험이 이 경로들의 바퀴선을 런타임의 색인·충돌면에 쏘고, 갈림은 실제 차량으로 달린다).
+        text = esr.dumps(esr.build(self.s.nw, self.s.an, self.doc))
+        with open(esr.OUT, "rb") as f:
+            self.assertEqual(f.read(), text.encode("utf-8"), "경로 목록을 다시 만들 것: python3 -I Scripts/Data/export_surface_routes.py")
+        doc = json.loads(text)
+        lk, routes = doc["lane_keep"], doc["lane_keep_routes"]
+        self.assertEqual(len(routes), LANE_KEEP_ROUTES)
+        self.assertEqual(lk["generator_check"]["routes"], LANE_KEEP_ROUTES)
+        self.assertEqual(lk["generator_check"]["routes_off"], 0)
+        self.assertEqual((lk["track_m"], lk["margin_m"], lk["after_m"]),
+                         (rs.LIMITS["lane_keep_track_m"], rs.LIMITS["lane_keep_margin_m"], rs.LIMITS["lane_keep_after_m"]))
+        forks = [r for r in routes if r["kind"] == "fork"]
+        # 갈림 = 쐐기 삼각형으로 메운 곳 (13.2 의 4): 수가 같고 노드도 같다
+        fills = self.doc["width_tapers"]["fills"]
+        self.assertEqual(len(forks), len(fills))
+        self.assertEqual(sorted(r["node"] for r in forks), sorted(f["node"] for f in fills))
+        self.assertEqual(len(forks), 4)
+        for r in routes:
+            self.assertGreaterEqual(r["after_from"], 2, r["node"])
+            self.assertGreater(len(r["pts_mm"]) // 2, r["after_from"], r["node"])
+            self.assertIn(r["edge_in"], doc["edges"])
+            self.assertIn(r["edge_out"], doc["edges"])
 
     def test_lane_keep_check_catches_the_width_steps(self):
         # 검사가 결함을 실제로 잡는가: 차로 이음을 끄고 만든 면(폭이 계단으로 바뀐다)에서는 UE 실측(WD-047)의 낙하 지점이 모두 나온다

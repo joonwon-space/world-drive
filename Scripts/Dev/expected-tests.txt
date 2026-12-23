@@ -46,8 +46,10 @@ WorldDrive.Functional.Surface.DriveSixway
 WorldDrive.Functional.Surface.FullNetwork
 WorldDrive.Functional.Surface.GameModeIsolation
 WorldDrive.Functional.Surface.Integration.EndsAndRecovery
+WorldDrive.Functional.Surface.Integration.ForkLaneKeep
 WorldDrive.Functional.Surface.Integration.JunctionTraces
 WorldDrive.Functional.Surface.Integration.Junctions
+WorldDrive.Functional.Surface.Integration.LaneKeepTraces
 WorldDrive.Functional.Surface.Integration.Loops
 WorldDrive.Functional.Surface.Integration.Performance
 WorldDrive.Functional.Surface.Integration.WidthSteps
@@ -151,6 +153,7 @@ WorldDrive.World.Cesium.TilesetPreflight
 WorldDrive.World.Cesium.VerdictWithExpectedLogs
 WorldDrive.World.ChooseSource
 WorldDrive.World.Credentials
+WorldDrive.World.DefaultRoadSurface
 WorldDrive.World.GeoOrigin
 WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog
