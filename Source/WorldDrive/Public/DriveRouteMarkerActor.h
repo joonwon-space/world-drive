@@ -29,7 +29,7 @@ public:
 	UStaticMeshComponent* GetRightPost() const { return RightPost; }
 	/** 지금 기둥에 넣은 색 (머티리얼의 Color 파라미터). */
 	FLinearColor GetMarkerColor() const { return MarkerColor; }
-	/** 기둥 머티리얼의 바탕(엔진 기본 도형 머티리얼)에 Color 파라미터가 실제로 있는지. 없으면 색이 들어가지 않는다. */
+	/** 기둥 머티리얼의 바탕(트랙 소품 머티리얼, 없으면 엔진 기본 도형 머티리얼)에 Color 파라미터가 실제로 있는지. 없으면 색이 들어가지 않는다. */
 	bool HasColorParameter() const;
 	/** 기둥 머티리얼의 바탕 경로와 벡터 파라미터 이름들 (확인용). */
 	FString DescribeMaterial() const;
@@ -47,4 +47,6 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
 	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> PostMaterial;
 	FLinearColor MarkerColor = FLinearColor::Black;
+	/** 바탕이 트랙 소품 머티리얼(M_WD_Prop)이다 — 자체 발광 파라미터가 있다. */
+	bool bGlowingMaterial = false;
 };

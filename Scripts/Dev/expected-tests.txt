@@ -36,6 +36,9 @@ WorldDrive.Functional.TestTrack.ThrottleLinkedShifting
 WorldDrive.Functional.TestTrack.WheelDirectionSelect
 WorldDrive.Functional.TestTrack.WheelDriveAndFallback
 WorldDrive.Functional.TestTrack.WheelVisualOrientation
+WorldDrive.Graphics.CVarEntry
+WorldDrive.Graphics.ConfigLevels
+WorldDrive.Graphics.QualityParse
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
@@ -62,6 +65,10 @@ WorldDrive.SteeringWheel.Calibration.Invalid
 WorldDrive.SteeringWheel.DirectionSelect
 WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
+WorldDrive.Track.BarrierSkinMatchesCollision
+WorldDrive.Track.MaterialAssets
+WorldDrive.Track.SceneryHasNoCollision
+WorldDrive.Track.SurfacePhysicalMaterials
 WorldDrive.UI.HUD.Arrival
 WorldDrive.UI.HUD.ControlsHint
 WorldDrive.UI.HUD.FormatDirection

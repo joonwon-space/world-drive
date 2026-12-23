@@ -1,6 +1,7 @@
 #include "DriveRouteMarkerActor.h"
 #include "Engine/CollisionProfile.h"
 #include "RoadNetwork.h"
+#include "TrackAssets.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -18,6 +19,18 @@ ADriveRouteMarkerActor::ADriveRouteMarkerActor()
 	// 화면이 없는 실행에서는 슬롯이 DefaultMaterial 로 나와 색이 들어가지 않았다.
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMaterial(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	BaseMaterial = ShapeMaterial.Object;
+	// 트랙 소품 머티리얼(WD-033)이 있으면 그것을 쓴다: 같은 Color 파라미터에 약한 자체 발광이 더해져 멀리서도 읽힌다.
+	// 없으면 엔진 기본 도형 머티리얼 그대로다.
+	struct FMarkerAssets
+	{
+		UMaterialInterface* Prop = WorldDriveTrackAssets::FindOptional<UMaterialInterface>(WorldDriveTrackAssets::PropMaterial);
+	};
+	static FMarkerAssets Assets;
+	if (Assets.Prop)
+	{
+		BaseMaterial = Assets.Prop;
+		bGlowingMaterial = true;
+	}
 	auto MakePost = [this](const TCHAR* Name)
 	{
 		UStaticMeshComponent* Post = CreateDefaultSubobject<UStaticMeshComponent>(Name);
@@ -41,6 +54,11 @@ void ADriveRouteMarkerActor::ShowAt(const FVector& Point, const FVector& Directi
 	if (!PostMaterial && BaseMaterial)
 	{
 		PostMaterial = UMaterialInstanceDynamic::Create(BaseMaterial, this);
+		if (bGlowingMaterial)
+		{
+			PostMaterial->SetScalarParameterValue(TEXT("Emissive"), 1.5f);
+			PostMaterial->SetScalarParameterValue(TEXT("Roughness"), 0.4f);
+		}
 		LeftPost->SetMaterial(0, PostMaterial);
 		RightPost->SetMaterial(0, PostMaterial);
 	}
