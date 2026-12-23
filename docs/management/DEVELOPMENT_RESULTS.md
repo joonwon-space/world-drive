@@ -758,3 +758,12 @@ CEO 지시로 CTO 가 Cesium ion 사용량 화면을 직접 확인(브라우저�
 - **미검증**: 실제 지도에서 `?RoadSurface=santa_monica_surface` 로 시작하는 갈래의 실제 실행(지도 요청이 나감 — 함수 단위 시험만), 회전·다른 속도·바깥 차로, 한 바퀴 고리 주행(WD-047), 표본 ②④⑤⑥의 차량 관통, 화면(Google 타일)과의 정합, 사람 주행, Shipping.
 - **남긴 것**(TD-40): 복귀가 계속 실패할 때의 탈출, 되풀이 복귀의 시작 자세 제외 반경, `excluded_edges[].ends` 미사용, 공유 변 위 영역 판정이 입력 순서를 따름, 주행 기준선의 흔들림(2.4~9.6 cm/s), 패키지 스크립트가 표본·고지 파일 존재를 확인하지 않음.
 - 상태: **DONE**.
+
+## WD-049 · 실제 지도 화면 프리셋 + 실제 지도 실행 스크립트 + 안내문 · 2026-12-23
+
+- **구현**(서브에이전트, 커밋 `c6dc890`·`5d2022b`·`6ffe9da`): (A) `Source/WorldDrive/…/WorldDriveMapLook.*` — 실제 지도 시작이 성공했을 때만 조명·후처리를 바꾸는 프리셋(`[WorldDrive.MapLook]`, **전부 제안값**: 태양 고도 13 → 26°, 세기 8 → 6 lux, 그림자 진하기 1 → 0.5, 스카이라이트 2.2 → 3.0, 노출 0.2 → 0.3, 안개 0.006 → 0.015, 대비 1.05 → 0.95, 채도 1.10 → 1.0), 연습 코스로 대체되면 스냅숏으로 복원, 콘솔 `WorldDrive.MapLook on|off`. 캡처 장면 `29_map_look_preset`. (B) `Scripts/win-play-map.bat` + `Scripts/Dev/play_map.py`: 저장소 `Config\Secrets.ini` 의 토큰을 게임 프로세스 환경에만 넣어 패키지를 창 모드로 띄움(`map`/`network`/`offline`), 실제 지도 전 Y/N 확인, 결과 구분과 종료 코드, 공유용 `share\` 폴더(토큰이 들어갈 수 있는 `play.log` 는 빼고). **패키지 안전 표식 `worlddrive-map-safe.txt`**(`win-package.bat` 이 씀) — 표식이 없거나 낮은 패키지는 토큰을 읽기 전에 거부(`win-map-check.bat` 도 같은 검사, 검사가 명시적으로 통과를 돌려줄 때만 진행). `collect-feedback.bat` 이 실제 지도 실행의 게임 로그를 zip 에서 뺌. `mac-play.sh network`. (C) `Packaging/README_PLAY.txt`·`docs/FIRST_DRIVE.md`.
+- **검증**: Mac 격리 139개 PASS, 공유 빌드 성공, Mac 패키지 확인 PASS, Windows 에디터·패키지 게임 139개 PASS, Windows 캡처 두 번 PASS(`5d2022b` 기준 — 이후 `6ffe9da` 는 스크립트만). `test_play_map.py` 24개. **Windows 에서 직접 확인(CTO)**: 최종본으로 패키징 → 새 패키지 `Win64-20261223-225213-22674` 에 표식 생성 / 표식 없는 옛 패키지(12월 22일 판 포함)는 `win-play-map.bat map`·`win-map-check.bat`·`check-package` 모두 거부하고 게임이 뜨지 않음 / 새 패키지는 map·network 통과. 가짜 토큰 값으로 거부 순서만 확인했고 지도 요청은 0회.
+- **독립 리뷰 CONSULT-043**: 3회 — 반려(구형 패키지에 토큰 전달 가능 / 로그 공유 안내가 KI-40 과 불일치 / 실패를 성공 종료로) → 반려(점검 스크립트가 검사 프로세스 비정상 종료 시 통과) → APPROVE.
+- **독립 화면 검수**(sonnet): 연습 코스 01·02·11·12·05·25 전후 동일(눈으로), 29 는 그림자가 옅고 깨짐 없음. 그늘 면이 여전히 푸르게 보여 실제 타일에서의 효과는 불확실.
+- **미검증**: 실제 지도에서의 프리셋 효과 전부(다음 실제 지도 실행 때 `WorldDrive.MapLook off/on` 으로 전후 비교), `win-play-map.bat` 의 **창 모드 실행**(SSH 세션에는 화면이 없어 D3D12 뷰포트 생성에서 종료 코드 3 — 스크립트는 "비정상 종료" 로 정확히 보고함. 모니터 앞에서 사람이 확인해야 한다), 사람이 본 화면.
+- 상태: **DONE**.
