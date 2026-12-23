@@ -26,6 +26,7 @@
 #include "StopLineMarkerActor.h"
 #include "DriveTestUtils.h"
 #include "WorldDriveHUDWidget.h"
+#include "WorldDriveHUDTestHooks.h"
 #include "EngineUtils.h"
 #include "TestTrackActor.h"
 #include "DriveDrill.h"
@@ -495,7 +496,8 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		Preview.MapPlaceName = TEXT("산타모니카 Ocean Ave");
 		Preview.RouteLine = TEXT("목적지 Ocean Avenue 북쪽 끝 · 남은 거리 12.4 km · 체크포인트 12/12 · 12:34");
 		Preview.RouteNotice = TEXT("체크포인트 12/12 통과");
-		Hud->SetPreviewOverride(Preview);
+		Preview.bForceControlsHint = true; // 키캡이 크레딧 줄 자리 위로 올라간 모습도 함께 본다
+		WorldDriveHUDTestHooks::SetPreview(Hud, Preview);
 		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 25_attribution_layout 시험용 HUD 문자열 (실제 지도 아님): 출처=\"%s\" 맵=실제 지도 · %s 루트=\"%s\" 알림=\"%s\""),
 			*Preview.DataAttribution, *Preview.MapPlaceName, *Preview.RouteLine, *Preview.RouteNotice);
 		return true;
@@ -527,7 +529,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		{
 			if (UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr)
 			{
-				Hud->SetPreviewOverride(TOptional<FWorldDriveHUDPreview>());
+				WorldDriveHUDTestHooks::SetPreview(Hud, TOptional<FWorldDriveHUDPreview>());
 			}
 			return true;
 		}));
@@ -652,7 +654,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		if (Gm.IsValid()) { Gm->ShowScreenNotice(FString()); }
 		if (UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr)
 		{
-			Hud->SetPreviewOverride(TOptional<FWorldDriveHUDPreview>());
+			WorldDriveHUDTestHooks::SetPreview(Hud, TOptional<FWorldDriveHUDPreview>());
 		}
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;

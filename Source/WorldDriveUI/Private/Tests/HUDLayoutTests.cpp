@@ -17,7 +17,9 @@
  * 1) 순수 배치 계산(ComputeLayout)을 대표 크기로 여러 화면 크기에서 본다.
  * 2) 실제 위젯 트리를 만들어 Slate 로 크기를 재고(prepass) 배치해(ArrangeChildren) 그려질 사각형끼리 겹치지 않음을 본다.
  *    렌더링이 없는 실행(-nullrhi)에서 글자를 잴 수 없으면 2) 는 경고와 함께 건너뛴다 — 그 경우 결과에 남는다.
- * Cesium·Google 크레딧은 Cesium 이 그리는 것이라 위젯 트리에 없다: 1280x720 실제 지도 캡처에서 잰 크기의 사각형으로 대신한다.
+ * Cesium·Google 크레딧은 Cesium 이 그리는 것이라 위젯 트리에 없다: 1280x720 실제 지도 캡처에서 잰 높이(45 단위)의
+ * 화면 아래 전체 폭 띠로 대신한다(크레딧 폭은 표시할 출처에 따라 바뀌므로 보수적으로).
+ * 실제 위젯 검사는 수렴한 배치뿐 아니라 수렴 전의 첫 프레임(새 HUD, 출처 없음→있음, 일시정지 중 화면 크기 변경)도 본다 (CR-043-01).
  */
 namespace WorldDriveHUDLayoutTest
 {
@@ -38,7 +40,7 @@ namespace WorldDriveHUDLayoutTest
 		int32 Width;
 		int32 Height;
 	};
-	const FScreen Screens[] = { { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 1024, 768 }, { 1600, 1200 }, { 1280, 1024 }, { 3440, 1440 } };
+	const FScreen Screens[] = { { 1280, 720 }, { 1920, 1080 }, { 2560, 1440 }, { 1024, 768 }, { 1600, 1200 }, { 1280, 1024 }, { 3440, 1440 }, { 1080, 1080 }, { 1080, 1920 } };
 
 	bool Overlaps(const FSlateRect& A, const FSlateRect& B)
 	{
@@ -84,8 +86,142 @@ namespace WorldDriveHUDLayoutTest
 		}
 	}
 
+	struct FScenario
+	{
+		const TCHAR* Name;
+		FWorldDriveHUDData Data;
+	};
+
+	/** 출처 표시와 다른 묶음 사이의 최소 간격 (Slate 단위). V30 "닿지 않는다". */
+	constexpr float AttributionMinGap = 6.0f;
+
+	float ScaleOf(const FScreen& S)
+	{
+		return GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(S.Width, S.Height));
+	}
+
+	FVector2D ViewOf(const FScreen& S)
+	{
+		return FVector2D(S.Width, S.Height) / ScaleOf(S);
+	}
+
+	/** 시험 중인 HUD 와 그 Slate 트리. 트리를 붙잡아 두지 않으면 프레임 사이에 사라져 다시 만들어진다(게임에서는 뷰포트가 붙잡는다). */
+	struct FHud
+	{
+		UWorldDriveHUDWidget* Widget = nullptr;
+		TSharedPtr<SWidget> Root;
+	};
+
+	/** 게임의 한 프레임을 흉내 낸다: (값이 있으면) SetHUDData → prepass → 위젯 Tick. 배치는 Check 가 한다. */
+	void RunFrame(const FHud& Hud, const FWorldDriveHUDData* Data, const FScreen& S)
+	{
+		if (Data)
+		{
+			Hud.Widget->SetHUDData(*Data);
+		}
+		const TSharedRef<SWidget> Root = Hud.Root.ToSharedRef();
+		Root->SlatePrepass(ScaleOf(S));
+		Root->Tick(FGeometry::MakeRoot(ViewOf(S), FSlateLayoutTransform()), FPlatformTime::Seconds(), 1.0f / 60.0f);
+	}
+
+	void LogGroup(const TCHAR* Group, int32 Errors)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] %s: 오류 %d"), Group, Errors);
+	}
+
+	const TCHAR* PartName(EWorldDriveHUDPart Part)
+	{
+		switch (Part)
+		{
+		case EWorldDriveHUDPart::MapLabel: return TEXT("맵 표시");
+		case EWorldDriveHUDPart::Attribution: return TEXT("출처");
+		case EWorldDriveHUDPart::RoutePanel: return TEXT("루트 판");
+		case EWorldDriveHUDPart::Warning: return TEXT("경고");
+		case EWorldDriveHUDPart::SystemNotice: return TEXT("시스템 안내");
+		case EWorldDriveHUDPart::ControlsHint: return TEXT("키캡");
+		case EWorldDriveHUDPart::Gauge: return TEXT("계기");
+		}
+		return TEXT("?");
+	}
+
+	/** 지금 상태로 배치해 각 묶음의 사각형을 모으고, 화면 안·서로 겹치지 않음·출처와의 간격을 본다. */
+	void CheckArranged(FAutomationTestBase& Test, const FHud& Under, const FWorldDriveHUDData& Data, const FString& Where, const FScreen& S, bool bLogRects, bool bConverged)
+	{
+		UWorldDriveHUDWidget* Hud = Under.Widget;
+		const FVector2D View = ViewOf(S);
+		TMap<const SWidget*, FSlateRect> Arranged;
+		Collect(Under.Root.ToSharedRef(), FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
+		TArray<FNamedRect> Rects;
+		const EWorldDriveHUDPart Parts[] = { EWorldDriveHUDPart::MapLabel, EWorldDriveHUDPart::Attribution, EWorldDriveHUDPart::RoutePanel,
+			EWorldDriveHUDPart::Warning, EWorldDriveHUDPart::SystemNotice, EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge };
+		for (const EWorldDriveHUDPart Part : Parts)
+		{
+			const UWidget* Widget = Hud->GetPartWidget(Part);
+			const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
+			const FSlateRect* Rect = Slate ? Arranged.Find(Slate.Get()) : nullptr;
+			if (Rect && Rect->GetArea() > 0.0f)
+			{
+				Rects.Add({ PartName(Part), *Rect });
+			}
+		}
+		auto Find = [&Rects](const TCHAR* PartLabel) { return Rects.FindByPredicate([PartLabel](const FNamedRect& R) { return R.Name == PartLabel; }); };
+		const bool bRealMap = Data.MapFallback == EWorldDriveMapFallback::None;
+		Test.TestTrue(*FString::Printf(TEXT("%s: 맵 표시·루트 판·키캡·계기가 배치됨"), *Where),
+			Find(TEXT("맵 표시")) && Find(TEXT("루트 판")) && Find(TEXT("키캡")) && Find(TEXT("계기")));
+		Test.TestEqual(*FString::Printf(TEXT("%s: 출처 표시는 실제 지도에서만"), *Where), Find(TEXT("출처")) != nullptr, bRealMap && !Data.DataAttribution.IsEmpty());
+		Test.TestEqual(*FString::Printf(TEXT("%s: 시스템 안내"), *Where), Find(TEXT("시스템 안내")) != nullptr, !Data.SystemNotice.IsEmpty());
+		Test.TestEqual(*FString::Printf(TEXT("%s: 차량 없음 경고"), *Where), Find(TEXT("경고")) != nullptr, !Data.bVehicleReady);
+		// 줄바꿈이 열 폭을 쓰는가 (수렴한 배치에서): 긴 루트 줄은 열 폭의 절반보다 넓게 그려져야 한다 (한 단어씩 접히는 회귀를 잡는다).
+		// 화면이 넓어진 첫 프레임에는 지난 크기의 줄바꿈이 한 프레임 남을 수 있다 — 좁게 보일 뿐 겹치지 않는다.
+		if (const FNamedRect* Route = Find(TEXT("루트 판")))
+		{
+			const float ColumnWidth = Hud->GetAppliedLayout().TopColumnWidth;
+			if (bConverged && Data.RouteLine.Len() > 40 && Hud->GetAppliedLayout().TopColumnWidth > 0.0f)
+			{
+				Test.TestTrue(*FString::Printf(TEXT("%s: 루트 판이 열 폭을 쓴다 (판 %.0f, 열 %.0f)"), *Where, Route->Rect.GetSize().X, ColumnWidth),
+					Route->Rect.GetSize().X >= 0.5f * ColumnWidth);
+			}
+			Test.TestTrue(*FString::Printf(TEXT("%s: 루트 판이 열 폭 안 (판 %.0f, 열 %.0f)"), *Where, Route->Rect.GetSize().X, ColumnWidth),
+				Route->Rect.GetSize().X <= ColumnWidth + 0.5f);
+		}
+		if (const FNamedRect* Attr = Find(TEXT("출처")))
+		{
+			// 출처 표시는 줄이지 않는다: 그려지는 폭 = 글자가 원하는 폭.
+			const UWidget* AttrWidget = Hud->GetPartWidget(EWorldDriveHUDPart::Attribution);
+			Test.TestTrue(*FString::Printf(TEXT("%s: 출처 표시가 줄지 않음 (폭 %.0f, 원하는 폭 %.0f)"), *Where, Attr->Rect.GetSize().X, AttrWidget->GetDesiredSize().X),
+				Attr->Rect.GetSize().X >= AttrWidget->GetDesiredSize().X - 0.5);
+			// 닿지도 않는다: 다른 묶음과 최소 간격.
+			const FSlateRect Grown(Attr->Rect.Left - AttributionMinGap, Attr->Rect.Top - AttributionMinGap, Attr->Rect.Right + AttributionMinGap, Attr->Rect.Bottom + AttributionMinGap);
+			for (const FNamedRect& Other : Rects)
+			{
+				if (&Other != Attr)
+				{
+					Test.TestFalse(*FString::Printf(TEXT("%s: 출처 %s 와 %s %s 사이가 %.0f 단위 미만"), *Where, *Describe(Attr->Rect), *Other.Name, *Describe(Other.Rect), AttributionMinGap),
+						Overlaps(Grown, Other.Rect));
+				}
+			}
+		}
+		if (bRealMap)
+		{
+			// 크레딧(Cesium 이 그린다)은 폭을 모른다: 화면 아래 전체 폭의 띠로 보수적으로 본다.
+			Rects.Add({ TEXT("크레딧 줄(추정, 전체 폭)"), FSlateRect(0.0f, static_cast<float>(View.Y - CreditsSize.Y), static_cast<float>(View.X), static_cast<float>(View.Y)) });
+		}
+		CheckRects(Test, Where, View, Rects);
+		if (bLogRects)
+		{
+			FString Line = Where + TEXT(":");
+			for (const FNamedRect& R : Rects) { Line += FString::Printf(TEXT(" %s%s"), *R.Name, *Describe(R.Rect)); }
+			Test.AddInfo(Line);
+			UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] %s"), *Line);
+		}
+	}
+
 	UWorld* FindWorld()
 	{
+		if (!GEngine)
+		{
+			return nullptr;
+		}
 		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
 		{
 			if ((Ctx.WorldType == EWorldType::Game || Ctx.WorldType == EWorldType::PIE) && Ctx.World())
@@ -128,11 +264,12 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 			const FSlateRect Map(M, M, M + 350.0f, M + 38.0f);
 			// 위 가운데 열: 허용 폭 전부를 쓰고 세 줄(루트 두 줄 + 시스템 안내) 높이까지 내려온다고 본다.
 			const FSlateRect Top((ViewW - L.TopColumnWidth) * 0.5f, L.TopColumnTop, (ViewW + L.TopColumnWidth) * 0.5f, L.TopColumnTop + 200.0f);
-			const FSlateRect Gauge(ViewW - M - 344.0f, ViewH - M - 195.0f, ViewW - M, ViewH - M);
+			const FSlateRect Gauge(ViewW - M - 344.0f, ViewH - L.GaugeBottomOffset - 195.0f, ViewW - M, ViewH - L.GaugeBottomOffset);
 			const FSlateRect Hint((ViewW - L.HintColumnWidth) * 0.5f, ViewH - L.HintBottomOffset - 60.0f, (ViewW + L.HintColumnWidth) * 0.5f, ViewH - L.HintBottomOffset);
-			const FSlateRect Credits(0.0f, ViewH - static_cast<float>(CreditsSize.Y), static_cast<float>(CreditsSize.X), ViewH);
+			// 크레딧 폭은 모른다: 화면 아래 전체 폭의 띠로 본다(보수적).
+			const FSlateRect Credits(0.0f, ViewH - static_cast<float>(CreditsSize.Y), ViewW, ViewH);
 			CheckRects(*this, Where, In.ViewSize, { { TEXT("출처"), Attr }, { TEXT("맵 표시"), Map }, { TEXT("위 가운데 열"), Top },
-				{ TEXT("계기"), Gauge }, { TEXT("키캡"), Hint }, { TEXT("크레딧(추정)"), Credits } });
+				{ TEXT("계기"), Gauge }, { TEXT("키캡"), Hint }, { TEXT("크레딧 줄(추정, 전체 폭)"), Credits } });
 			TestTrue(*FString::Printf(TEXT("%s: 루트 줄바꿈 폭이 양수 (%.0f)"), *Where, L.TopColumnWidth - 2.0f * W::RoutePanelPadX), L.TopColumnWidth - 2.0f * W::RoutePanelPadX > 100.0f);
 		}
 	}
@@ -146,42 +283,31 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("출처 없음: 위 가운데 열은 화면 여백에서"), L.TopColumnTop, M);
 		TestEqual(TEXT("출처 없음: 위 가운데 열 폭 (16:9)"), L.TopColumnWidth, 1920.0f - 2.0f * W::TopSideReserve);
 		TestEqual(TEXT("크레딧 없음: 키캡은 화면 여백에"), L.HintBottomOffset, M);
+		TestEqual(TEXT("크레딧 없음: 계기는 화면 여백에"), L.GaugeBottomOffset, M);
 		In.bMapCredits = true;
 		TestTrue(TEXT("크레딧 있음: 키캡이 크레딧 줄 위"), W::ComputeLayout(In).HintBottomOffset >= W::MapCreditsHeight);
+		TestTrue(TEXT("크레딧 있음: 계기도 크레딧 줄 위"), W::ComputeLayout(In).GaugeBottomOffset >= W::MapCreditsHeight);
 		// 폭을 모르는 입력도 안전한 값.
 		In.ViewSize = FVector2D(0.0, 0.0);
 		TestTrue(TEXT("폭을 모르면 기본 폭"), W::ComputeLayout(In).TopColumnWidth > 0.0f);
 	}
 
-	// ── 2) 실제 위젯 트리 ─────────────────────────────────────────────
+	// ── 2) 실제 위젯 트리 — 게임과 같은 순서로 프레임을 돌린다 ──────────────
+	// 한 프레임 = (있으면) SetHUDData → Slate prepass(크기 재기) → 위젯 Tick(지금 화면 크기) → 배치(ArrangeChildren).
+	// 게임에서도 컨트롤러 틱이 먼저 HUD 값을 넣고, 그 뒤 Slate 가 재고 그리면서 위젯을 틱한다. 일시정지 중에는 SetHUDData 가 없다.
+	// -nullrhi 에서도 Slate 의 빈 렌더러가 글꼴을 잰다 — 렌더러가 없으면 실패로 본다(검사가 0 건이면 아무것도 지키지 않는다).
 	if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
 	{
-		AddWarning(TEXT("Slate 렌더러가 없어 글자를 잴 수 없습니다 — 실제 위젯 배치 검사는 건너뜁니다(순수 배치 계산만 확인)."));
-		UE_LOG(LogWorldDrive, Warning, TEXT("[HUD 배치] Slate 렌더러가 없어 실제 위젯 배치 검사를 건너뜀"));
-		return true;
+		AddError(TEXT("Slate 렌더러가 없어 글자를 잴 수 없습니다 — 실제 위젯 배치 검사를 할 수 없습니다."));
+		return false;
 	}
-	UWorld* World = FindWorld();
+	UWorld* World = GEngine ? FindWorld() : nullptr;
 	if (!TestNotNull(TEXT("게임 월드"), World))
 	{
 		return false;
 	}
-	UWorldDriveHUDWidget* Hud = CreateWidget<UWorldDriveHUDWidget>(World);
-	if (!TestNotNull(TEXT("HUD 위젯"), Hud))
-	{
-		return false;
-	}
-	const TSharedRef<SWidget> Root = Hud->TakeWidget();
-	if (!TestTrue(TEXT("위젯 트리"), Hud->IsBuilt()))
-	{
-		return false;
-	}
 
-	struct FScenario
-	{
-		const TCHAR* Name;
-		FWorldDriveHUDData Data;
-	};
-	auto MakeData = [](EWorldDriveMapFallback Fallback, const TCHAR* Attr, const TCHAR* Line, const TCHAR* Notice, const TCHAR* System)
+	auto MakeData = [](EWorldDriveMapFallback Fallback, const TCHAR* Attr, const TCHAR* RouteLineText, const TCHAR* RouteNoticeText, const TCHAR* SystemText)
 	{
 		FWorldDriveHUDData D;
 		D.bVehicleReady = true;
@@ -195,85 +321,135 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		D.MapFallback = Fallback;
 		D.MapPlaceName = TEXT("산타모니카 Ocean Ave");
 		D.DataAttribution = Attr;
-		D.RouteLine = Line;
-		D.RouteNotice = Notice;
-		D.SystemNotice = System;
+		D.RouteLine = RouteLineText;
+		D.RouteNotice = RouteNoticeText;
+		D.SystemNotice = SystemText;
 		return D;
 	};
+	FWorldDriveHUDData NoVehicle = MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, LongNotice);
+	NoVehicle.bVehicleReady = false; // 차량 없음 경고 판이 루트 판과 시스템 안내 사이에 들어간다
+	FWorldDriveHUDData Wheel = MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT(""));
+	Wheel.bWheelConnected = true; // 휠 전용 키캡(5개, 긴 설명) + 계기의 조향 막대·휠 상태 줄
+	Wheel.WheelStatus = TEXT("연결됨(LogitechG29 · 보정 필요 없음)");
+	Wheel.Input.Direction = EVehicleDriveDirection::Forward;
+	Wheel.bDirectionChangePending = true;
 	const FScenario Scenarios[] = {
 		{ TEXT("실제 지도·긴 루트+통과 알림"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT("")) },
 		{ TEXT("실제 지도·출발 전"), MakeData(EWorldDriveMapFallback::None, Attribution, WaitingLine, TEXT(""), TEXT("")) },
 		{ TEXT("실제 지도·긴 루트+시스템 안내"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, LongNotice) },
+		{ TEXT("실제 지도·차량 없음 경고"), NoVehicle },
+		{ TEXT("실제 지도·휠 연결"), Wheel },
 		{ TEXT("연습 코스(대체 사유 두 줄)·시스템 안내"), MakeData(EWorldDriveMapFallback::LoadFailed, TEXT(""), LongRouteLine, LongRouteNotice, LongNotice) },
 	};
-	struct FPart
-	{
-		EWorldDriveHUDPart Part;
-		const TCHAR* Name;
-	};
-	const FPart Parts[] = { { EWorldDriveHUDPart::MapLabel, TEXT("맵 표시") }, { EWorldDriveHUDPart::Attribution, TEXT("출처") },
-		{ EWorldDriveHUDPart::RoutePanel, TEXT("루트 판") }, { EWorldDriveHUDPart::SystemNotice, TEXT("시스템 안내") },
-		{ EWorldDriveHUDPart::ControlsHint, TEXT("키캡") }, { EWorldDriveHUDPart::Gauge, TEXT("계기") } };
+	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 
 	int32 Checked = 0;
-	for (const FScenario& Scenario : Scenarios)
+	auto NewHud = [World]() -> FHud
 	{
-		Hud->SetHUDData(Scenario.Data);
-		const bool bRealMap = Scenario.Data.MapFallback == EWorldDriveMapFallback::None;
+		FHud Out;
+		Out.Widget = CreateWidget<UWorldDriveHUDWidget>(World);
+		if (Out.Widget)
+		{
+			Out.Root = Out.Widget->TakeWidget();
+		}
+		if (!Out.Widget || !Out.Widget->IsBuilt())
+		{
+			Out.Widget = nullptr;
+		}
+		return Out;
+	};
+	auto Check = [this, &Checked](const FHud& Hud, const FWorldDriveHUDData& Data, const FString& Where, const FScreen& S, bool bLogRects, bool bConverged)
+	{
+		CheckArranged(*this, Hud, Data, Where, S, bLogRects, bConverged);
+		++Checked;
+	};
+
+	// 2-1) 수렴한 배치: 장면마다 같은 HUD 로 세 프레임을 돌린 뒤.
+	{
+		const int32 ErrorsBefore = ExecutionInfo.GetErrorTotal();
+		const FHud Hud = NewHud();
+		if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
+		{
+			return false;
+		}
+		for (const FScenario& Scenario : Scenarios)
+		{
+			for (const FScreen& S : Screens)
+			{
+				for (int32 Frame = 0; Frame < 3; ++Frame)
+				{
+					RunFrame(Hud, &Scenario.Data, S);
+				}
+				Check(Hud, Scenario.Data, FString::Printf(TEXT("수렴 · %s %dx%d"), Scenario.Name, S.Width, S.Height), S, S.Width == 1280 && S.Height == 720, true);
+			}
+		}
+		LogGroup(TEXT("수렴한 배치"), ExecutionInfo.GetErrorTotal() - ErrorsBefore);
+	}
+	// 2-2) 새 HUD 의 첫 프레임 (실제 지도 HUD 를 처음 띄울 때): 값을 넣은 바로 그 프레임의 배치.
+	{
+		const int32 ErrorsBefore = ExecutionInfo.GetErrorTotal();
+		for (const FScenario& Scenario : Scenarios)
+		{
+			for (const FScreen& S : Screens)
+			{
+				const FHud Hud = NewHud();
+				if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
+				{
+					return false;
+				}
+				RunFrame(Hud, &Scenario.Data, S);
+				Check(Hud, Scenario.Data, FString::Printf(TEXT("첫 프레임 · %s %dx%d"), Scenario.Name, S.Width, S.Height), S, false, false);
+			}
+		}
+		LogGroup(TEXT("새 HUD 의 첫 프레임"), ExecutionInfo.GetErrorTotal() - ErrorsBefore);
+	}
+	// 2-3) 출처 없음 → 있음: 연습 코스로 수렴한 HUD 에 실제 지도 값이 처음 들어온 프레임.
+	{
+		const int32 ErrorsBefore = ExecutionInfo.GetErrorTotal();
 		for (const FScreen& S : Screens)
 		{
-			const float Scale = GetDefault<UUserInterfaceSettings>()->GetDPIScaleBasedOnSize(FIntPoint(S.Width, S.Height));
-			const FVector2D View = FVector2D(S.Width, S.Height) / Scale;
-			// 크기를 재고 → 배치를 정하고 → 줄바꿈이 바뀐 크기를 다시 잰다 (게임에서는 프레임마다 한 번씩 일어나는 일).
-			for (int32 Pass = 0; Pass < 3; ++Pass)
+			const FHud Hud = NewHud();
+			if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
 			{
-				Root->SlatePrepass(Scale);
-				Hud->ApplyLayoutForView(View);
+				return false;
 			}
-			Root->SlatePrepass(Scale);
-			TMap<const SWidget*, FSlateRect> Arranged;
-			Collect(Root, FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
-
-			const FString Where = FString::Printf(TEXT("%s %dx%d"), Scenario.Name, S.Width, S.Height);
-			TArray<FNamedRect> Rects;
-			for (const FPart& P : Parts)
+			for (int32 Frame = 0; Frame < 3; ++Frame)
 			{
-				const UWidget* Widget = Hud->GetPartWidget(P.Part);
-				const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
-				const FSlateRect* Rect = Slate ? Arranged.Find(Slate.Get()) : nullptr;
-				if (Rect && Rect->GetArea() > 0.0f)
-				{
-					Rects.Add({ P.Name, *Rect });
-				}
+				RunFrame(Hud, &Offline, S);
 			}
-			auto Has = [&Rects](const TCHAR* Name) { return Rects.ContainsByPredicate([Name](const FNamedRect& R) { return R.Name == Name; }); };
-			TestTrue(*FString::Printf(TEXT("%s: 맵 표시·루트 판·키캡·계기가 배치됨"), *Where), Has(TEXT("맵 표시")) && Has(TEXT("루트 판")) && Has(TEXT("키캡")) && Has(TEXT("계기")));
-			TestEqual(*FString::Printf(TEXT("%s: 출처 표시는 실제 지도에서만"), *Where), Has(TEXT("출처")), bRealMap);
-			TestEqual(*FString::Printf(TEXT("%s: 시스템 안내"), *Where), Has(TEXT("시스템 안내")), !Scenario.Data.SystemNotice.IsEmpty());
-			if (const FNamedRect* Attr = Rects.FindByPredicate([](const FNamedRect& R) { return R.Name == TEXT("출처"); }))
-			{
-				// 출처 표시는 줄이지 않는다: 그려지는 폭 = 글자가 원하는 폭.
-				const UWidget* AttrWidget = Hud->GetPartWidget(EWorldDriveHUDPart::Attribution);
-				TestTrue(*FString::Printf(TEXT("%s: 출처 표시가 줄지 않음 (폭 %.0f, 원하는 폭 %.0f)"), *Where, Attr->Rect.GetSize().X, AttrWidget->GetDesiredSize().X),
-					Attr->Rect.GetSize().X >= AttrWidget->GetDesiredSize().X - 0.5);
-			}
-			if (bRealMap)
-			{
-				Rects.Add({ TEXT("크레딧(추정)"), FSlateRect(0.0f, static_cast<float>(View.Y - CreditsSize.Y), static_cast<float>(CreditsSize.X), static_cast<float>(View.Y)) });
-			}
-			CheckRects(*this, Where, View, Rects);
-			if (S.Width == 1280 && S.Height == 720)
-			{
-				FString Line = Where + TEXT(":");
-				for (const FNamedRect& R : Rects) { Line += FString::Printf(TEXT(" %s%s"), *R.Name, *Describe(R.Rect)); }
-				AddInfo(Line);
-				UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] %s"), *Line);
-			}
-			++Checked;
+			RunFrame(Hud, &Scenarios[0].Data, S);
+			Check(Hud, Scenarios[0].Data, FString::Printf(TEXT("출처가 처음 나타난 프레임 · %dx%d"), S.Width, S.Height), S, false, false);
 		}
+		LogGroup(TEXT("출처 없음 → 있음"), ExecutionInfo.GetErrorTotal() - ErrorsBefore);
 	}
-	AddInfo(FString::Printf(TEXT("실제 위젯 배치 검사 %d 건 (장면 %d × 화면 크기 %d)"), Checked, UE_ARRAY_COUNT(Scenarios), UE_ARRAY_COUNT(Screens)));
-	UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] 실제 위젯 배치 검사 %d 건 (장면 %d × 화면 크기 %d)"), Checked, UE_ARRAY_COUNT(Scenarios), UE_ARRAY_COUNT(Screens));
+	// 2-4) 일시정지 중 화면 크기 변경: 다른 크기로 수렴한 HUD 에서 값 없이(SetHUDData 없음) 새 크기의 첫 프레임.
+	{
+		const int32 ErrorsBefore = ExecutionInfo.GetErrorTotal();
+		for (const FScreen& S : Screens)
+		{
+			const FScreen Before = (S.Width == 3440) ? FScreen{ 1024, 768 } : FScreen{ 3440, 1440 };
+			const FHud Hud = NewHud();
+			if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
+			{
+				return false;
+			}
+			for (int32 Frame = 0; Frame < 3; ++Frame)
+			{
+				RunFrame(Hud, &Scenarios[2].Data, Before);
+			}
+			RunFrame(Hud, nullptr, S);
+			Check(Hud, Scenarios[2].Data, FString::Printf(TEXT("일시정지 중 %dx%d → %dx%d 첫 프레임"), Before.Width, Before.Height, S.Width, S.Height), S, false, false);
+		}
+		LogGroup(TEXT("일시정지 중 화면 크기 변경"), ExecutionInfo.GetErrorTotal() - ErrorsBefore);
+	}
+
+	const int32 ScenarioCount = static_cast<int32>(UE_ARRAY_COUNT(Scenarios));
+	const int32 ScreenCount = static_cast<int32>(UE_ARRAY_COUNT(Screens));
+	const int32 Expected = 2 * ScenarioCount * ScreenCount + 2 * ScreenCount;
+	TestEqual(TEXT("실제 위젯 배치 검사 건수"), Checked, Expected);
+	AddInfo(FString::Printf(TEXT("실제 위젯 배치 검사 %d 건"), Checked));
+	UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] 실제 위젯 배치 검사 %d 건 (장면 %d, 화면 크기 %d)"), Checked,
+		static_cast<int32>(UE_ARRAY_COUNT(Scenarios)), static_cast<int32>(UE_ARRAY_COUNT(Screens)));
 	return true;
 }
 

@@ -13,6 +13,7 @@ class UBorder;
 class UHorizontalBox;
 class UWrapBox;
 class UCanvasPanelSlot;
+class UVerticalBoxSlot;
 
 /** HUD 의 색 역할 (WD-030). 화면 전체가 이 다섯 가지만 쓴다. */
 enum class EWorldDriveHUDTone : uint8
@@ -156,6 +157,8 @@ struct WORLDDRIVEUI_API FWorldDriveHUDLayout
 	float HintBottomOffset = 0.0f;
 	/** 아래 가운데 조작 키캡 판이 차지할 수 있는 최대 폭 (판 테두리 포함). */
 	float HintColumnWidth = 0.0f;
+	/** 오른쪽 아래 계기 묶음의 아래쪽 여백. 실제 지도에서는 크레딧 줄 위로 올린다(크레딧 폭을 모르므로 화면 아래 줄 전체를 비운다). */
+	float GaugeBottomOffset = 0.0f;
 };
 
 /** HUD 의 각 묶음 (배치 시험용, WD-043). */
@@ -164,25 +167,18 @@ enum class EWorldDriveHUDPart : uint8
 	MapLabel,
 	Attribution,
 	RoutePanel,
+	/** 차량 없음 경고 판 (루트 판 아래). */
+	Warning,
 	SystemNotice,
 	ControlsHint,
 	Gauge,
-};
-
-/** 시험·캡처 전용 덮어쓰기 (WD-043): 실제 지도 없이 실제 지도의 출처 표시·맵 표시·루트 문구를 화면에 넣는다. */
-struct FWorldDriveHUDPreview
-{
-	FString DataAttribution;
-	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::None;
-	FString MapPlaceName;
-	FString RouteLine;
-	FString RouteNotice;
 };
 
 /**
  * 계기판 HUD (WD-030 재구성). 위젯 트리를 C++ 에서 만들어 .uasset 없이 동작한다.
  * 배치: 왼쪽 위 맵 표시, 위 가운데 루트 판, 오른쪽 위 우리 데이터 출처, 오른쪽 아래 계기 묶음,
  * 아래 가운데 시작 직후의 조작 키캡, 가운데 도착·일시정지 판. 왼쪽 아래는 Google·Cesium 크레딧 자리라 비운다.
+ * 출처 표시와 위 가운데 열은 한 세로 상자(위쪽 띠)에 있어 높이가 겹치지 않는다. 배치는 SetHUDData 와 NativeTick(일시정지 중에도) 이 정한다 (WD-043).
  */
 UCLASS()
 class WORLDDRIVEUI_API UWorldDriveHUDWidget : public UUserWidget
@@ -270,13 +266,11 @@ public:
 
 	/** 배치 시험용: 각 묶음의 위젯 (트리가 없으면 nullptr). */
 	UWidget* GetPartWidget(EWorldDriveHUDPart Part) const;
-	/** 배치 시험용: 지정한 화면 크기(Slate 단위)로 배치를 다시 계산해 적용한다. 지금 위젯들의 원하는 크기를 입력으로 쓴다. */
-	void ApplyLayoutForView(const FVector2D& ViewSize);
 	/** 마지막으로 적용한 배치 (시험·확인용). */
 	const FWorldDriveHUDLayout& GetAppliedLayout() const { return AppliedLayout; }
-
-	/** 시험·캡처 전용 (WD-043): 이후 SetHUDData 의 출처 표시·맵 표시·루트 문구를 이 값으로 바꿔 그린다. Reset 하면 끈다. */
-	void SetPreviewOverride(const TOptional<FWorldDriveHUDPreview>& Preview) { PreviewOverride = Preview; }
+	/** 출처 표시가 있는데 아직 잰 크기가 없을 때(처음 나타난 프레임) 배치 계산에 쓰는 보수적인 크기. */
+	static constexpr float AttributionFallbackWidth = 760.0f;
+	static constexpr float AttributionFallbackHeight = 28.0f;
 
 	/** 위젯 트리가 만들어졌는지 (화면이 없는 실행에서는 만들어지지 않을 수 있다). */
 	bool IsBuilt() const { return SpeedText != nullptr; }
@@ -321,28 +315,37 @@ public:
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
+	/** 화면 크기가 바뀌면 여기서 배치를 다시 정한다 — 일시정지 중(SetHUDData 가 불리지 않을 때)에도 Slate 는 위젯을 틱한다. */
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
 	void BuildTree();
 	void RebuildControlsHint(bool bWheelHints);
-	/** 화면 크기와 묶음 크기에 맞춰 배치를 정한다 (지난 프레임의 배치 크기 기준, WD-043). */
-	void UpdateCenterColumns();
-	/** 배치 입력을 지금 위젯들에서 모은다. */
-	FWorldDriveHUDLayoutInput GatherLayoutInput(const FVector2D& ViewSize) const;
+	/**
+	 * 배치를 다시 정한다 (WD-043, CR-043-01). 출처 유무는 이번 SetHUDData 의 값(bAttributionShown)으로, 화면 크기는 마지막 틱의
+	 * 크기(모르면 1920x1080)로, 묶음 크기는 잰 값(아직 없으면 보수적인 값)으로 정한다. 입력이 같으면 아무것도 하지 않는다.
+	 * 출처 줄과 위 가운데 열은 같은 세로 상자에 있어, 이 계산이 한 프레임 늦어도 열은 늘 출처 줄 아래에 놓인다.
+	 */
+	void RefreshLayout();
+	FWorldDriveHUDLayoutInput GatherLayoutInput() const;
 	void ApplyLayout(const FWorldDriveHUDLayoutInput& Input);
 	FWorldDriveHUDLayoutInput AppliedLayoutInput;
 	bool bLayoutApplied = false;
 	FWorldDriveHUDLayout AppliedLayout;
+	/** 마지막 틱의 화면 크기 (Slate 단위). 아직 없으면 0. */
+	FVector2D LastViewSize = FVector2D::ZeroVector;
+	/** 이번 값에 출처 표시가 있는가 — SetHUDData 가 정한다. */
+	bool bAttributionShown = false;
 	/** 지금 실제 지도(크레딧이 그려지는 상태)인가 — SetHUDData 가 정한다. */
 	bool bShowingMapCredits = false;
-	TOptional<FWorldDriveHUDPreview> PreviewOverride;
 
 	UPROPERTY() TObjectPtr<UWidget> MapPanel;
 	UPROPERTY() TObjectPtr<UWidget> GaugePanel;
-	UPROPERTY() TObjectPtr<UWidget> TopColumn;
-	UPROPERTY() TObjectPtr<UCanvasPanelSlot> AttributionSlot;
-	UPROPERTY() TObjectPtr<UCanvasPanelSlot> TopColumnSlot;
+	/** 위쪽 띠: 출처 줄(오른쪽 정렬) 아래에 위 가운데 열. 한 세로 상자라 둘의 높이가 겹칠 수 없다. */
+	UPROPERTY() TObjectPtr<UVerticalBoxSlot> AttributionRowSlot;
+	UPROPERTY() TObjectPtr<UVerticalBoxSlot> TopColumnRowSlot;
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> HintSlot;
+	UPROPERTY() TObjectPtr<UCanvasPanelSlot> GaugeSlot;
 
 	UPROPERTY() TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
