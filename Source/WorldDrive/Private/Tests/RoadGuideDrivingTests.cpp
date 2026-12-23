@@ -14,6 +14,8 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "RoadGuide.h"
+#include "RoadLaneModel.h"
+#include "RoadNetwork.h"
 #include "RoadNetworkSurfaceActor.h"
 #include "TestTrackActor.h"
 #include "WorldDriveGameMode.h"
@@ -146,6 +148,21 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 		FVector::Dist2D(Start.GetLocation(), Plan->StartPoint) / 100.0, FVector::DotProduct(StartForward, Plan->StartDirection)));
 	TestTrue(TEXT("시작 자세: 과제의 첫 엣지 띠 위, 출발선에서 도로 폭 안, 고리의 진행 방향"), bStart && Where.bOnSurface && Where.Kind != ERoadSurfaceRegionKind::Junction
 		&& Where.EdgeIndex == Plan->StartEdgeIndex && FVector::Dist2D(Start.GetLocation(), Plan->StartPoint) < 1200.0 && FVector::DotProduct(StartForward, Plan->StartDirection) > 0.99);
+	if (bStart && Surface->GetBundle().Graph.Edges.IsValidIndex(Plan->StartEdgeIndex))
+	{
+		// 시작 자세의 차로 = 차로 모델 (WD-054): 출발선(몸통의 가운데 선)에서 진행 방향 오른쪽으로, 첫 엣지·그 방향의 기본 차로만큼.
+		// 다운타운 한 바퀴 A 의 첫 엣지(Ocean Ave e662724291, 5차로 f2/b3)는 정방향 2차로의 바깥 = 5.25 m — WD-054 전의 식은 7.0 m 였다.
+		const FRoadGraphEdge& StartEdge = Surface->GetBundle().Graph.Edges[Plan->StartEdgeIndex];
+		const double ModelCm = RoadLaneModel::OffsetCm(StartEdge, !Plan->bStartBackward, ERoadLanePick::Default, Gm->NetworkRecoveryOptions.LaneWidthCm);
+		const double SideCm = FVector::DotProduct(Start.GetLocation() - Plan->StartPoint, RoadLane::RightOf(Plan->StartDirection));
+		Log(*this, FString::Printf(TEXT("시작 자세의 차로: 가운데 선에서 오른쪽 %.2f m (차로 모델 %.2f m, 차로 폭 %.2f m, 엣지 %s %d차로 f%d/b%d)"), SideCm / 100.0, ModelCm / 100.0,
+			Gm->NetworkRecoveryOptions.LaneWidthCm / 100.0, *StartEdge.Id, StartEdge.Lanes, StartEdge.LanesForward, StartEdge.LanesBackward));
+		TestEqual(TEXT("시작 자세의 차로 = 차로 모델의 기본 차로"), SideCm, ModelCm, 5.0);
+		if (StartEdge.Id == TEXT("e662724291_0_0") && !Plan->bStartBackward)
+		{
+			TestEqual(TEXT("한 바퀴 A 의 시작 자세: 가운데 선에서 5.25 m (전에는 7.0 m)"), SideCm, 525.0, 5.0);
+		}
+	}
 	TestTrue(TEXT("시작 자세의 발자국을 실제 충돌면이 받친다"), bStart && Surface->IsFootprintSupported(Start.GetLocation(), StartForward));
 	TestTrue(TEXT("다시 시작 자세 = 시작 자세 + 노면 위 80 cm"), FVector::Dist2D(Gm->GetDriveRouteStartTransform().GetLocation(), Start.GetLocation()) < 1.0
 		&& FMath::IsNearlyEqual(Gm->GetDriveRouteStartTransform().GetLocation().Z - Start.GetLocation().Z, AWorldDriveGameMode::ResetHeightCm, 0.01));
@@ -428,7 +445,7 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 	}
 	const TCHAR* const WorldKeys[] = { TEXT("MapConnectTimeoutSeconds"), TEXT("RequestStormMaxLoadStarts"), TEXT("RequestStormWindowSeconds"), TEXT("RequestStormMaxTotalLoadStarts") };
 	const TCHAR* const GuidanceKeys[] = { TEXT("EndWarningM"), TEXT("EndWarningHysteresisM"), TEXT("TurnAnnounceM"), TEXT("TurnAngleDeg"), TEXT("CompassHysteresisDeg"),
-		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds") };
+		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds"), TEXT("LaneWidthM") };
 	const TSet<FString>* World = Keys.Find(TEXT("WorldDrive.World"));
 	const TSet<FString>* Guidance = Keys.Find(TEXT("WorldDrive.Guidance"));
 	if (!TestTrue(TEXT("[WorldDrive.World] 와 [WorldDrive.Guidance] 구역이 있다"), World && Guidance))

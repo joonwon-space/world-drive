@@ -13,6 +13,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ProceduralMeshComponent.h"
+#include "RoadLaneModel.h"
 #include "RoadNetwork.h"
 #include "RoadNetworkSurfaceActor.h"
 #include "Serialization/JsonReader.h"
@@ -475,38 +476,40 @@ namespace WorldDriveSurfaceIT
 
 	enum class ELaneChoice : uint8
 	{
-		/** 직진 가능한 가장 오른쪽 차로 (복귀 지점과 같은 규칙, RoadLane::ResetLaneOffsetCm) */
+		/** 직진 가능한 가장 오른쪽 차로 (복귀 지점과 같은 규칙 — 차로 모델 RoadLaneModel, WD-054) */
 		Default,
 		/** 그 방향의 가장 바깥(오른쪽) 차로 */
 		Rightmost,
 		/** 그 방향의 가장 안쪽(왼쪽) 차로 */
 		Leftmost,
+		/**
+		 * 생성기가 지키는 차로 (WD-054): 차로 이음이 "노드 뒤 30 m 까지 면 위" 를 약속한 차로 — 기본 차로의 자리를 두 가정(OSM 선이 두 방향의 경계 /
+		 * 포장의 한가운데)으로 낸 것 가운데 바깥쪽. Scripts/Data/road_surface.py 의 keep_lane_offset 과 같은 값이다. 충돌면의 약속을 재는 시험이 쓴다
+		 * (폭 계단의 차로 유지, 갈림의 차로 유지). 게임이 차를 놓는 자리(Default)는 이보다 바깥이 아니다.
+		 */
+		Keep,
 	};
 
 	/**
-	 * 엣지를 그 방향으로 달릴 때의 차로 중심: 중심선에서 진행 방향 오른쪽으로의 거리 (cm). 우측 통행, 차로 폭 = 폭 / 차로 수 (그래프).
+	 * 엣지를 그 방향으로 달릴 때의 차로 중심: 중심선에서 진행 방향 오른쪽으로의 거리 (cm). 우측 통행.
+	 * **게임의 차로 모델(RoadLaneModel::OffsetCm)을 그대로 쓴다** (WD-054) — 방향별 차로 수 · 회전 전용 차로 · 차로 폭 3.5 m(기본).
+	 * WD-054 전에는 폭 / 차로 수로 나눈 차로를 도로 폭의 오른쪽 끝에서부터 셌다(방향별 차로 수가 달라도 좌우 대칭).
 	 * 일방통행을 거꾸로 달리면 bOutLegal = false.
 	 */
 	inline double LaneOffsetCm(const FRoadGraphEdge& Edge, bool bForward, ELaneChoice Lane, bool& bOutLegal)
 	{
 		bOutLegal = !Edge.bOneway || bForward;
-		const double WidthCm = Edge.WidthM * 100.0;
-		if (Edge.Lanes <= 1 || WidthCm <= 0.0)
+		if (Lane == ELaneChoice::Keep)
 		{
-			return 0.0;
+			const double Model = RoadLaneModel::OffsetCm(Edge, bForward, ERoadLanePick::Default);
+			if (Edge.Lanes <= 1 || !(Edge.WidthM > 0.0f)) { return Model; }
+			// 같은 차로를 "OSM 선 = 포장의 한가운데" 로 본 자리 (WD-054 전의 식): 폭/2 − (폭/차로 수)·(오른쪽에서 센 번호 + 0.5)
+			const double WidthCm = Edge.WidthM * 100.0;
+			const double Centered = WidthCm * 0.5 - WidthCm / Edge.Lanes * (RoadLaneModel::Layout(Edge, bForward).ThroughFromRight + 0.5);
+			return FMath::Max(Model, Centered);
 		}
-		int32 InDirection = Edge.bOneway ? Edge.Lanes : (bForward ? Edge.LanesForward : Edge.LanesBackward);
-		if (InDirection <= 0 || InDirection > Edge.Lanes)
-		{
-			InDirection = Edge.bOneway ? Edge.Lanes : FMath::Max(1, Edge.Lanes / 2);
-		}
-		const double LaneCm = WidthCm / Edge.Lanes;
-		if (Lane == ELaneChoice::Default)
-		{
-			return RoadLane::ResetLaneOffsetCm(static_cast<float>(WidthCm), Edge.Lanes, InDirection, bForward ? Edge.TurnLanesForward : Edge.TurnLanesBackward);
-		}
-		const int32 FromRight = Lane == ELaneChoice::Rightmost ? 0 : InDirection - 1;
-		return WidthCm * 0.5 - LaneCm * (FromRight + 0.5);
+		return RoadLaneModel::OffsetCm(Edge, bForward,
+			Lane == ELaneChoice::Default ? ERoadLanePick::Default : Lane == ELaneChoice::Rightmost ? ERoadLanePick::Rightmost : ERoadLanePick::Leftmost);
 	}
 
 	/** 차의 치수 (보이는 바퀴 넷의 위치에서 읽는다 — 값을 가정하지 않는다). 축 위치는 차량 원점 기준 앞쪽 거리 (cm). */
@@ -804,7 +807,8 @@ namespace WorldDriveSurfaceIT
 		{
 			if (Options.bHoldLaneOffset)
 			{
-				// 차로 유지: 앞에서 지키던 거리보다 안쪽으로 들어가지 않는다
+				// 차로 유지: 앞에서 지키던 거리보다 안쪽(왼쪽)으로 들어가지 않는다. 부호 있는 거리로 본다 (WD-054): 지키는 차로가 중심선의 왼쪽일 수 있다
+				// (일방통행의 왼쪽 직진 차로 — 오른쪽이 회전 전용). 그때 다음 다리의 차로가 더 오른쪽이면 그리로 옮긴다
 				for (int32 k = 1; k < Run.Num(); ++k) { Run[k]->Offset = FMath::Max(Run[k]->Offset, Run[k - 1]->Offset); }
 				Run.Reset();
 				return;
@@ -845,7 +849,8 @@ namespace WorldDriveSurfaceIT
 				FLaneSample& Sample = Samples[Step][k];
 				Sample.Center = E.At(Station, &Dir);
 				Sample.Right = RightOf(Dir * (Leg.IsForward() ? 1.0 : -1.0));
-				Sample.Offset = FMath::Abs(Offsets[i]); // 크기만 다듬는다 (부호는 다리의 것)
+				// 미리 합류: 크기만 다듬는다 (부호는 다리의 것). 차로 유지: 부호 있는 거리 그대로
+				Sample.Offset = Options.bHoldLaneOffset ? Offsets[i] : FMath::Abs(Offsets[i]);
 				Sample.RunS = RunS + FMath::Abs(Station - Leg.FromCm);
 				if (Options.bMergeEarly || Options.bHoldLaneOffset) { Run.Add(&Sample); }
 			}
@@ -855,7 +860,7 @@ namespace WorldDriveSurfaceIT
 		TArray<FVector2D> Raw;
 		for (int32 Step = 0; Step < LegCount; ++Step)
 		{
-			const double Sign = Offsets[Step % N] < 0.0 ? -1.0 : 1.0;
+			const double Sign = !Options.bHoldLaneOffset && Offsets[Step % N] < 0.0 ? -1.0 : 1.0;
 			TArray<FVector2D> Pts;
 			for (const FLaneSample& Sample : Samples[Step]) { Pts.Add(Sample.Center + Sample.Right * (Sample.Offset * Sign)); }
 			if (Raw.IsEmpty()) { Raw = MoveTemp(Pts); continue; }

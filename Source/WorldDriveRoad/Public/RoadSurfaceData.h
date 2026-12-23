@@ -61,6 +61,8 @@ enum class ERoadSurfaceLoadError : uint8
 	GraphInvalid,
 	/** excluded_edges 의 항목이 객체가 아니거나 edge 가 없거나, 겹치거나, 면을 만든 엣지·흡수 엣지와 같다 */
 	BadExcludedEdge,
+	/** lane_model(차로 모델의 덮어쓰기 — WD-054)의 내용이 틀렸다: 객체·배열이 아님, 엣지 겹침, 차로 수·폭이 범위 밖, 그래프의 폭보다 좁음 */
+	BadLaneModel,
 	/** JSON 이 너무 깊게 중첩됐거나 값이 너무 많다 (JSON 전체를 메모리에 올리기 전에 글자를 훑어 거부한다) */
 	JsonTooComplex,
 	/** junction_groups 의 노드·진입부(arms)가 서로, 또는 영역의 단면·그래프와 맞지 않는다 */
@@ -125,6 +127,21 @@ struct WORLDDRIVEROAD_API FRoadSurfaceExcludedEdge
 	FString Reason;
 	/** 그래프 엣지 번호 (FRoadSurfaceBundle::Bind 가 채운다) */
 	int32 EdgeIndex = INDEX_NONE;
+};
+
+/**
+ * 그래프의 값 대신 쓰는 엣지의 차로 수·폭 (주행면 파일의 lane_model.overrides, WD-054).
+ * 생성기가 `lanes` 태그가 없는 짧은 조각의 차로 수를 같은 이름의 이웃에서 물려받은 것이다 — 그래프 파일은 그대로 두고 여기에 적는다.
+ * FRoadSurfaceBundle::Bind 가 그래프 엣지에 덮어쓴다 (회전 차로는 그래프의 것 그대로).
+ */
+struct WORLDDRIVEROAD_API FRoadSurfaceLaneOverride
+{
+	FString Edge;
+	int32 Lanes = 0;
+	float WidthM = 0.0f;
+	/** 방향별 차로 수 (-1 = 모름) */
+	int32 LanesForward = -1;
+	int32 LanesBackward = -1;
 };
 
 struct WORLDDRIVEROAD_API FRoadSurfaceJunctionGroup
@@ -206,6 +223,9 @@ struct WORLDDRIVEROAD_API FRoadSurfaceData
 	TArray<FRoadSurfaceExcludedEdge> ExcludedEdges;
 	bool IsEdgeExcluded(const FString& EdgeId) const { return ExcludedEdges.ContainsByPredicate([&EdgeId](const FRoadSurfaceExcludedEdge& E) { return E.Edge == EdgeId; }); }
 	FRoadSurfaceQuality Quality;
+	/** 차로 수·폭의 덮어쓰기 (없으면 빈 목록 — WD-054 전의 파일). 개수 상한 MaxLaneOverrides. */
+	TArray<FRoadSurfaceLaneOverride> LaneOverrides;
+	static constexpr int32 MaxLaneOverrides = 10000;
 
 	int32 NumVertices() const { return VerticesMm.Num(); }
 	int32 NumTriangles() const { return Triangles.Num() / 3; }
@@ -287,6 +307,7 @@ struct WORLDDRIVEROAD_API FRoadSurfaceBundle
 {
 	FRoadSurfaceData Surface;
 	FRoadGraphInfo Graph;
+	/** Graph 의 엣지에는 Surface.LaneOverrides 가 이미 덮어써져 있다 (차로 수·폭 — WD-054). 파일의 그래프와 다를 수 있는 것은 그 엣지들뿐이다. */
 	/** Surface.Regions 와 같은 길이: 띠·전이 영역의 그래프 엣지 번호 (교차로는 INDEX_NONE) */
 	TArray<int32> RegionEdgeIndex;
 	/** 읽은 파일 (로그용) */

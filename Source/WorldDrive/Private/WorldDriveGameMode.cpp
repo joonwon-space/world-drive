@@ -136,6 +136,13 @@ void AWorldDriveGameMode::BeginPlay()
 	// 새 주행면에서도 기록 파일을 연다 (WD-048): 한 바퀴 과제의 기록을 같은 파일에 새 키(과제 id)로 남긴다.
 	// v1·연습 코스의 키와 섞이지 않고, 새 주행면에서 그 밖의 과제 id 는 여전히 받지 않는다 (SubmitRouteArrival).
 	RoadGuide.Config = LoadRoadGuideConfig();
+	// 차로 모델의 차로 폭 (WD-054): 새 주행면에서 차를 놓는 차로의 자리. 충돌면의 폭과 별개다.
+	NetworkRecoveryOptions.LaneWidthCm = RoadGuide.Config.LaneWidthCm;
+	if (!FMath::IsNearlyEqual(RoadGuide.Config.LaneWidthCm, FRoadGuideConfig().LaneWidthCm))
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("차로 모델: 차로 폭 %.2f m (설정 [WorldDrive.Guidance] LaneWidthM — 기본 %.2f m. 충돌면의 폭은 그대로)"),
+			RoadGuide.Config.LaneWidthCm / 100.0, FRoadGuideConfig().LaneWidthCm / 100.0);
+	}
 	if (ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
 	{
 		// v2 기록은 새 파일에 쓴다. WD-026 의 route-best.tsv 는 첫 이전의 읽기 원본으로만 쓰고 건드리지 않는다 —
@@ -1501,6 +1508,7 @@ FRoadGuideConfig AWorldDriveGameMode::LoadRoadGuideConfig()
 		ReadMeters(TEXT("CheckpointAfterJunctionM"), Config.CheckpointAfterJunctionCm);
 		ReadMeters(TEXT("CheckpointMinGapM"), Config.CheckpointMinGapCm);
 		ReadMeters(TEXT("StartMaxShiftM"), Config.StartMaxShiftCm);
+		ReadMeters(TEXT("LaneWidthM"), Config.LaneWidthCm);
 		GConfig->GetDouble(Section, TEXT("TurnAngleDeg"), Config.TurnAngleDeg, GGameIni);
 		GConfig->GetDouble(Section, TEXT("CompassHysteresisDeg"), Config.CompassHysteresisDeg, GGameIni);
 		GConfig->GetDouble(Section, TEXT("OffRouteSeconds"), Config.OffRouteSeconds, GGameIni);

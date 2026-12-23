@@ -1,5 +1,6 @@
 #include "RoadGuide.h"
 #include "DriveDrill.h"
+#include "RoadLaneModel.h"
 #include "Misc/Crc.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -126,6 +127,7 @@ bool FRoadGuideConfig::Sanitize()
 	Fix(StartMaxShiftCm, Defaults.StartMaxShiftCm, 0.0, 10000.0);
 	Fix(OffRouteSeconds, Defaults.OffRouteSeconds, 0.0, 60.0);
 	Fix(LengthTolerance, Defaults.LengthTolerance, 0.0, 1.0);
+	Fix(LaneWidthCm, Defaults.LaneWidthCm, RoadLaneModel::MinLaneWidthCm, RoadLaneModel::MaxLaneWidthCm);
 	return bChanged;
 }
 

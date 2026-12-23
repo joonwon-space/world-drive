@@ -33,6 +33,11 @@ struct WORLDDRIVEROAD_API FRoadGuideConfig
 	double StartMaxShiftCm = 1500.0;
 	/** 과제 경로가 아닌 길 위에 이 시간 넘게 있으면 "경로를 벗어났습니다" (월드 초). */
 	double OffRouteSeconds = 1.0;
+	/**
+	 * 차로 모델의 차로 폭 (cm, WD-054): 차를 놓는 차로의 자리(시작·복귀)를 정한다. **충돌면의 폭(차로 수 × 3.5 m)과 별개의 값이다.**
+	 * 기본 3.5 m 는 충돌면의 추정값을 그대로 둔 것이다 — 실제 지도에서 3.5 / 3.2 / 3.0 을 견줘 본 뒤 정한다 (계획 문서 15장).
+	 */
+	double LaneWidthCm = 350.0;
 	/** 과제 경로의 길이가 정의의 expected_length_m 과 이 비율 넘게 다르면 거부한다. */
 	double LengthTolerance = 0.05;
 

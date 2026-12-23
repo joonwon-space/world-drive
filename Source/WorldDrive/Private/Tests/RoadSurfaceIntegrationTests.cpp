@@ -179,15 +179,22 @@ namespace WorldDriveSurfaceIT
 	 *   loops 1·0·0 그대로 / junctions 3·4·4 → 5·5·5 / width-steps 0·1·1 → 0·0·0 / junctions-all 8·8·8 → 11·11·10.
 	 *   늘어난 것은 4th St 의 엣지 e256206049 의 전이(넓힌 갈래 — 18.4 ~ 20.6 cm/s, 두 방향)와 Moomat Ahiko 직진(30 · 60 fps 에서도 17.6 ~ 17.8).
 	 *   줄어든 것은 ⑥ 을 지나는 폭 계단 경로. 계획 문서 13.9.
+	 * WD-054 (차로 모델 — 시험 운전자가 달리는 차로가 44개 (엣지, 방향)에서 달라졌다. 주행면은 정점 56개만 달라졌다. 2026-12-24 실측, 30 · 60 · 120 fps):
+	 *   loops 1·0·0 → 0·1·0 / junctions 5·5·5 → 5·6·6 / width-steps 0·0·0 → 1·3·3 / junctions-all 11·11·10 → 8·10·9 / fork-lane-keep 0·0·0 그대로.
+	 *   실측 최대는 직선 20.6 · 회전 21.1 cm/s 로 전과 같다(상한 22.5 안). 늘어난 것:
+	 *    - width-steps: 122906008 (Ocean Ave e13463299 → Ocean Way)의 두 과제와 그 앞 이음의 미리 합류 — 지키는 차로가 오른쪽의 우회전 전용 차로에서
+	 *      왼쪽의 직진 차로로 바뀌어, 40° 꺾이는 이음을 왼쪽 차로에서 들어간다 (회전 구간 17.4 ~ 19.8 cm/s. 전에는 13 아래).
+	 *    - junctions: ⑤-b 군집(g3260392217)의 좌회전 e185735909 → e384961127 이 목표 15.1 을 조금 넘는다 (15.3 ~ 15.9). 60 fps 의 고리 3 은 17.1 → 17.6 (목표 17.4).
+	 *   줄어든 것은 junctions-all 의 Moomat Ahiko · 4th St 쪽 과제 (30 fps 의 고리 하나도). 계획 문서 15.9.
 	 */
 	static int32 PinnedTargetMisses(const FString& CsvName, const FString& Fps)
 	{
 		struct FPin { const TCHAR* Csv; int32 At30, At60, At120; };
 		static const FPin Pins[] = {
-			{ TEXT("loops"), 1, 0, 0 },
-			{ TEXT("junctions"), 5, 5, 5 },
-			{ TEXT("width-steps"), 0, 0, 0 },
-			{ TEXT("junctions-all"), 11, 11, 10 },
+			{ TEXT("loops"), 0, 1, 0 },
+			{ TEXT("junctions"), 5, 6, 6 },
+			{ TEXT("width-steps"), 1, 3, 3 },
+			{ TEXT("junctions-all"), 8, 10, 9 },
 			{ TEXT("fork-lane-keep"), 0, 0, 0 }, // WD-052: 갈림 4곳의 차로 유지 (실측 최대 14.3 / 14.0 / 13.9 cm/s — 목표 17.3 아래)
 		};
 		for (const FPin& Pin : Pins)
@@ -801,7 +808,8 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 				FRouteBuildOptions Options;
 				Options.bStopAtEnd = false;
 				Options.bForceLane = true;
-				Options.ForcedLane = ELaneChoice::Rightmost;
+				// 바깥 차로 = 생성기가 지키는 차로 (WD-054 — 전에는 폭/2 − 차로 반 개. 오른쪽 끝이 회전 전용 차로인 한 곳(122906008 로 들어가는 e13463299)만 달라진다)
+				Options.ForcedLane = ELaneChoice::Keep;
 				const FString Direction = FString::Printf(TEXT("%s(%.1f m)→%s(%.1f m)"), *First.Id, bWideToNarrow ? Step.WideM : Step.NarrowM, *Second.Id, bWideToNarrow ? Step.NarrowM : Step.WideM);
 				// (가) 미리 합류
 				{
@@ -1081,7 +1089,8 @@ bool FWorldDriveSurfaceITForkLaneKeepTest::RunTest(const FString& Parameters)
 			ExtendLegs(In.Routes, Graph, Legs, FMath::Max(0.0, 5000.0 - Take), true);
 			FRouteBuildOptions Options;
 			Options.bForceLane = true;
-			Options.ForcedLane = ELaneChoice::Rightmost;
+			// 접근은 생성기의 경로와 같은 차로 — 생성기가 지키는 차로 (WD-054)
+			Options.ForcedLane = ELaneChoice::Keep;
 			Options.bMergeEarly = false;
 			Options.bStopAtEnd = false;
 			const FRefPath Approach = BuildRefPath(In.Routes, Legs, Graph, In.Dims, nullptr, Options);
