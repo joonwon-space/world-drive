@@ -10,13 +10,15 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/ArrangedChildren.h"
 #include "Rendering/SlateRenderer.h"
+#include "Blueprint/WidgetTree.h"
 #include "WorldDriveCore.h"
 
 /**
  * HUD 배치 시험 (WD-043, KI-48): 출처 표시·맵 표시·루트 판·시스템 안내·조작 키캡·계기 묶음이 서로 겹치지 않는지.
  * 1) 순수 배치 계산(ComputeLayout)을 대표 크기로 여러 화면 크기에서 본다.
  * 2) 실제 위젯 트리를 만들어 Slate 로 크기를 재고(prepass) 배치해(ArrangeChildren) 그려질 사각형끼리 겹치지 않음을 본다.
- *    렌더링이 없는 실행(-nullrhi)에서 글자를 잴 수 없으면 2) 는 경고와 함께 건너뛴다 — 그 경우 결과에 남는다.
+ *    -nullrhi 에서도 Slate 의 빈 렌더러가 글꼴을 잰다. 렌더러가 없으면 실패다.
+ *    묶음의 판뿐 아니라 판 안의 모든 자식(키캡 하나하나, 글자 줄)이 판 안에 있는지도 본다 (CR-043-02).
  * Cesium·Google 크레딧은 Cesium 이 그리는 것이라 위젯 트리에 없다: 1280x720 실제 지도 캡처에서 잰 높이(45 단위)의
  * 화면 아래 전체 폭 띠로 대신한다(크레딧 폭은 표시할 출처에 따라 바뀌므로 보수적으로).
  * 실제 위젯 검사는 수렴한 배치뿐 아니라 수렴 전의 첫 프레임(새 HUD, 출처 없음→있음, 일시정지 중 화면 크기 변경)도 본다 (CR-043-01).
@@ -207,6 +209,36 @@ namespace WorldDriveHUDLayoutTest
 			Rects.Add({ TEXT("크레딧 줄(추정, 전체 폭)"), FSlateRect(0.0f, static_cast<float>(View.Y - CreditsSize.Y), static_cast<float>(View.X), static_cast<float>(View.Y)) });
 		}
 		CheckRects(Test, Where, View, Rects);
+		// 판 안의 자식이 판 밖으로 나가지 않는다 (CR-043-02): 줄바꿈 폭이 바뀐 프레임에 키캡 줄이 판 아래(크레딧 띠)로 내려가는 것을 잡는다.
+		// 판끼리 겹치지 않으므로, 자식이 판 안에 있으면 다른 묶음·크레딧 띠와도 겹치지 않는다.
+		for (const EWorldDriveHUDPart Part : Parts)
+		{
+			UWidget* PartWidget = Hud->GetPartWidget(Part);
+			const TSharedPtr<SWidget> PartSlate = PartWidget ? PartWidget->GetCachedWidget() : nullptr;
+			const FSlateRect* PartRect = PartSlate ? Arranged.Find(PartSlate.Get()) : nullptr;
+			if (!PartRect || PartRect->GetArea() <= 0.0f)
+			{
+				continue;
+			}
+			int32 Children = 0;
+			UWidgetTree::ForWidgetAndChildren(PartWidget, [&](UWidget* Child)
+			{
+				const TSharedPtr<SWidget> ChildSlate = Child && Child != PartWidget ? Child->GetCachedWidget() : nullptr;
+				const FSlateRect* ChildRect = ChildSlate ? Arranged.Find(ChildSlate.Get()) : nullptr;
+				if (!ChildRect || ChildRect->GetArea() <= 0.0f)
+				{
+					return;
+				}
+				++Children;
+				const bool bInside = ChildRect->Left >= PartRect->Left - 0.5f && ChildRect->Top >= PartRect->Top - 0.5f
+					&& ChildRect->Right <= PartRect->Right + 0.5f && ChildRect->Bottom <= PartRect->Bottom + 0.5f;
+				Test.TestTrue(*FString::Printf(TEXT("%s: %s 안의 %s %s 가 판 %s 안"), *Where, PartName(Part), *Child->GetClass()->GetName(), *Describe(*ChildRect), *Describe(*PartRect)), bInside);
+			});
+			if (Part == EWorldDriveHUDPart::ControlsHint)
+			{
+				Test.TestTrue(*FString::Printf(TEXT("%s: 키캡 자식이 배치됨 (%d)"), *Where, Children), Children >= 5);
+			}
+		}
 		if (bLogRects)
 		{
 			FString Line = Where + TEXT(":");
@@ -443,9 +475,31 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		LogGroup(TEXT("일시정지 중 화면 크기 변경"), ExecutionInfo.GetErrorTotal() - ErrorsBefore);
 	}
 
+	// 2-5) 키캡이 보이는 상태에서 화면을 좁힌 첫 프레임 (CR-043-02): 1920x1080 에서 수렴한 뒤 좁은 크기의 첫 프레임.
+	//      옛 줄바꿈 폭으로 잰 한 줄 높이로 판이 놓이고 키캡은 새 폭으로 여러 줄이 되면, 아래 줄이 판 밖(크레딧 띠)으로 나간다.
+	const FScreen ShrinkTargets[] = { { 1240, 1080 }, { 1280, 1024 }, { 1024, 768 }, { 1080, 1080 }, { 1080, 1920 } };
+	{
+		const int32 ErrorsBefore = ExecutionInfo.GetErrorTotal();
+		for (const FScreen& S : ShrinkTargets)
+		{
+			const FHud Hud = NewHud();
+			if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
+			{
+				return false;
+			}
+			for (int32 Frame = 0; Frame < 3; ++Frame)
+			{
+				RunFrame(Hud, &Scenarios[1].Data, FScreen{ 1920, 1080 });
+			}
+			RunFrame(Hud, &Scenarios[1].Data, S);
+			Check(Hud, Scenarios[1].Data, FString::Printf(TEXT("화면을 좁힌 첫 프레임 1920x1080 → %dx%d"), S.Width, S.Height), S, S.Width == 1240, false);
+		}
+		LogGroup(TEXT("키캡이 보일 때 화면을 좁힌 첫 프레임"), ExecutionInfo.GetErrorTotal() - ErrorsBefore);
+	}
+
 	const int32 ScenarioCount = static_cast<int32>(UE_ARRAY_COUNT(Scenarios));
 	const int32 ScreenCount = static_cast<int32>(UE_ARRAY_COUNT(Screens));
-	const int32 Expected = 2 * ScenarioCount * ScreenCount + 2 * ScreenCount;
+	const int32 Expected = 2 * ScenarioCount * ScreenCount + 2 * ScreenCount + static_cast<int32>(UE_ARRAY_COUNT(ShrinkTargets));
 	TestEqual(TEXT("실제 위젯 배치 검사 건수"), Checked, Expected);
 	AddInfo(FString::Printf(TEXT("실제 위젯 배치 검사 %d 건"), Checked));
 	UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] 실제 위젯 배치 검사 %d 건 (장면 %d, 화면 크기 %d)"), Checked,

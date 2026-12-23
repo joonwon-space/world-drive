@@ -537,6 +537,7 @@ void UWorldDriveHUDWidget::BuildTree()
 		TopColumnRowSlot = TopBand->AddChildToVerticalBox(TopCenter);
 		TopColumnRowSlot->SetHorizontalAlignment(HAlign_Fill);
 		TopColumnRowSlot->SetPadding(FMargin(TopSideReserve, M, TopSideReserve, 0.0f));
+		TopBandWidget = TopBand;
 		UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopBand);
 		TopSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 0.0f));
 		TopSlot->SetAlignment(FVector2D(0.0f, 0.0f));
@@ -557,6 +558,9 @@ void UWorldDriveHUDWidget::BuildTree()
 		UVerticalBox* HintBand = WidgetTree->ConstructWidget<UVerticalBox>();
 		AddCentered(HintBand, HintPanel);
 		HintBand->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		HintBandWidget = HintBand;
+		// 마지막 안전장치: 키캡 줄이 판 밖으로 그려지지 않게 판 경계에서 자른다. 정상 경로에서는 틱에서 다시 재므로 잘리지 않는다.
+		HintPanel->SetClipping(EWidgetClipping::ClipToBounds);
 		HintSlot = Root->AddChildToCanvas(HintBand);
 		HintSlot->SetAnchors(FAnchors(0.0f, 1.0f, 1.0f, 1.0f));
 		HintSlot->SetAlignment(FVector2D(0.0f, 1.0f));
@@ -826,14 +830,15 @@ void UWorldDriveHUDWidget::ApplyLayout(const FWorldDriveHUDLayoutInput& Input)
 	GaugeSlot->SetPosition(FVector2D(-FWorldDriveHUDStyle::ScreenMargin, -AppliedLayout.GaugeBottomOffset));
 }
 
-void UWorldDriveHUDWidget::RefreshLayout()
+bool UWorldDriveHUDWidget::RefreshLayout()
 {
 	const FWorldDriveHUDLayoutInput Input = GatherLayoutInput();
 	if (bLayoutApplied && Input.Equals(AppliedLayoutInput))
 	{
-		return;
+		return false;
 	}
 	ApplyLayout(Input);
+	return true;
 }
 
 void UWorldDriveHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
@@ -845,7 +850,20 @@ void UWorldDriveHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDelta
 	{
 		LastViewSize = ViewSize;
 	}
-	RefreshLayout();
+	// 틱은 그리기 직전(크기 재기 뒤)에 불린다. 여기서 줄바꿈 폭을 바꾸면 이번 프레임의 배치는 옛 폭으로 잰 높이를 쓰게 된다 —
+	// 판은 한 줄 높이로 놓이는데 키캡은 새 폭으로 여러 줄이 되어 판 밖(크레딧 줄)으로 내려간다 (CR-043-02).
+	// 그래서 배치를 바꾼 프레임에는 폭이 바뀌는 두 띠만 그 자리에서 다시 잰다 (HUD 전체를 매 프레임 다시 재지는 않는다).
+	if (RefreshLayout())
+	{
+		const float LayoutScale = MyGeometry.GetAccumulatedLayoutTransform().GetScale();
+		for (UWidget* Band : { TopBandWidget.Get(), HintBandWidget.Get() })
+		{
+			if (const TSharedPtr<SWidget> BandSlate = Band ? Band->GetCachedWidget() : nullptr)
+			{
+				BandSlate->SlatePrepass(LayoutScale);
+			}
+		}
+	}
 }
 
 UWidget* UWorldDriveHUDWidget::GetPartWidget(EWorldDriveHUDPart Part) const

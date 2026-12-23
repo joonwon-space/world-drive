@@ -254,7 +254,7 @@ public:
 	/** 묶음 사이의 최소 간격. */
 	static constexpr float LayoutGap = 10.0f;
 	/**
-	 * Cesium·Google 크레딧 줄이 차지하는 화면 아래 높이 (추정). Cesium 이 그리는 것이라 우리가 잴 수 없다 —
+	 * Cesium·Google 크레딧 줄이 차지하는 화면 아래 높이 (추정). Cesium 이 그리는 위젯이라 지금은 재지 않는다(CreditsWidget 의 geometry 를 읽는 것은 가능 — 실제 지도에서 확인한 뒤 별도 작업) —
 	 * 1280x720 실제 지도 캡처(windows-map-20261223-new)에서 로고 위 끝이 아래에서 약 30 px(= 45 단위)였다. 여유를 두어 52.
 	 */
 	static constexpr float MapCreditsHeight = 52.0f;
@@ -326,7 +326,7 @@ private:
 	 * 크기(모르면 1920x1080)로, 묶음 크기는 잰 값(아직 없으면 보수적인 값)으로 정한다. 입력이 같으면 아무것도 하지 않는다.
 	 * 출처 줄과 위 가운데 열은 같은 세로 상자에 있어, 이 계산이 한 프레임 늦어도 열은 늘 출처 줄 아래에 놓인다.
 	 */
-	void RefreshLayout();
+	bool RefreshLayout();
 	FWorldDriveHUDLayoutInput GatherLayoutInput() const;
 	void ApplyLayout(const FWorldDriveHUDLayoutInput& Input);
 	FWorldDriveHUDLayoutInput AppliedLayoutInput;
@@ -346,6 +346,9 @@ private:
 	UPROPERTY() TObjectPtr<UVerticalBoxSlot> TopColumnRowSlot;
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> HintSlot;
 	UPROPERTY() TObjectPtr<UCanvasPanelSlot> GaugeSlot;
+	/** 줄바꿈 폭이 바뀌는 두 묶음 (위쪽 띠, 키캡 띠). 틱에서 폭을 바꾸면 그 프레임에 이 둘만 다시 잰다 (CR-043-02). */
+	UPROPERTY() TObjectPtr<UWidget> TopBandWidget;
+	UPROPERTY() TObjectPtr<UWidget> HintBandWidget;
 
 	UPROPERTY() TObjectPtr<UTextBlock> SpeedText;
 	UPROPERTY() TObjectPtr<UTextBlock> GearText;
