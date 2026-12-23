@@ -267,8 +267,10 @@ bool AWorldDriveCesiumWorld::CheckRequestStormSignalsOnce()
 	}
 	// 타일셋은 FinishSpawning 안에서, 늦어도 자기 첫 틱(이 틱보다 먼저 — 선행 조건)에서 한 번은 로드를 시작한다.
 	bLoadSignalChecked = true;
-	UE_LOG(LogWorldDrive, Display, TEXT("지도 요청 폭주 차단기 신호 확인: 로그 줄 %d, 타일셋 세대 %d"), LogSignalCount, TilesetObserver.GetGenerations());
-	if (StormBreaker.GetTotalLoadStarts() > 0)
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 요청 폭주 차단기 신호 확인: 로그 줄 %d, 타일셋 세대 %d"), LogSignalCount, GenerationSignalCount);
+	// 이 액터가 직접 본 신호로만 판정한다. 차단기의 합계에는 같은 프로세스의 앞선 실행분(PriorLoadStarts)이 섞여 있어,
+	// 그것으로 보면 두 번째로 여는 실제 지도부터는 신호가 둘 다 0 이어도 통과해 버린다 (CONSULT-035 재심 P2-1).
+	if (LogSignalCount + GenerationSignalCount > 0)
 	{
 		return false;
 	}
@@ -289,6 +291,7 @@ void AWorldDriveCesiumWorld::ArmRequestStormBreaker(const FMapRequestStormSettin
 	StormBreaker.Arm(Settings, bCountTowardProcess ? GProcessTileLoadStarts : 0);
 	bLoadSignalChecked = false;
 	LogSignalCount = 0;
+	GenerationSignalCount = 0;
 	TilesetObserver.Reset();
 	if (!LoadLogHook.IsValid() && GLog)
 	{
@@ -331,6 +334,7 @@ bool AWorldDriveCesiumWorld::PumpRequestStormSignals(double NowSeconds, int32 Ob
 		return false;
 	}
 	LogSignalCount += LogStarts;
+	GenerationSignalCount += FMath::Max(ObservedNewTilesets, 0);
 	// 같은 사건을 두 신호가 함께 보므로 더하지 않고 큰 쪽을 쓴다 (세대 신호는 틱당 최대 1).
 	const int32 Starts = FMath::Max(LogStarts, FMath::Max(ObservedNewTilesets, 0));
 	for (int32 i = 0; i < Starts; ++i)

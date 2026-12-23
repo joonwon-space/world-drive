@@ -376,8 +376,8 @@ bool FCesiumTilesetPreflightTest::RunTest(const FString&)
 		return false;
 	}
 	AddExpectedMessage(TEXT("Cesium 출처 표시 시스템을 만들 수 없음"), EAutomationExpectedMessageFlags::Contains, 1);
-	AddExpectedMessage(TEXT("HTTP 0, PreparationFailed"), EAutomationExpectedMessageFlags::Contains, 2);
-	AddExpectedMessage(TEXT("신호를 하나도 받지 못했습니다"), EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("HTTP 0, PreparationFailed"), EAutomationExpectedMessageFlags::Contains, 3);
+	AddExpectedMessage(TEXT("신호를 하나도 받지 못했습니다"), EAutomationExpectedMessageFlags::Contains, 2);
 	const int32 ProcessBefore = AWorldDriveCesiumWorld::GetProcessTileLoadStarts();
 
 	// 1) 출처 표시 시스템을 만들 수 없으면: 실패(준비 실패) 한 번, 타일셋 없음
@@ -447,6 +447,22 @@ bool FCesiumTilesetPreflightTest::RunTest(const FString&)
 		TestFalse(TEXT("신호 있음 → 진행"), Cw->CheckRequestStormSignalsOnce());
 		TestEqual(TEXT("방송 0"), Broadcasts, 0);
 		TestTrue(TEXT("차단기 계속 Armed"), Cw->GetRequestStormBreaker().IsArmed());
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 5) 같은 프로세스에서 두 번째로 여는 실제 지도: 차단기 합계에는 앞선 실행분이 들어 있지만 이 액터는 신호를 하나도 못 받았다
+	//    → 합계가 아니라 이 액터의 신호로 판정해 멈춘다 (CONSULT-035 재심 P2-1. 전에는 합계 > 0 이라 통과했다)
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 5"), Cw)) { return false; }
+		int32 Broadcasts = 0;
+		Cw->OnLoadFailed.AddLambda([&](int32, const FString&) { ++Broadcasts; });
+		Cw->ArmRequestStormBreakerWithPriorForTest(FMapRequestStormSettings(), 3);
+		TestTrue(TEXT("앞선 실행분이 합계에 있다"), Cw->GetRequestStormBreaker().GetTotalLoadStarts() >= 3);
+		Cw->SetExpectTilesetSignalForTest(true);
+		TestFalse(TEXT("신호 0 펌프 (앞선 실행분 있음)"), Cw->PumpRequestStormSignals(0.0, 0));
+		TestTrue(TEXT("앞선 합계가 있어도 이 액터의 신호가 0 이면 멈춤"), Cw->CheckRequestStormSignalsOnce());
+		TestEqual(TEXT("방송 1회 (앞선 실행분 있음)"), Broadcasts, 1);
 		Cw->OnLoadFailed.Clear();
 		Cw->Destroy();
 	}

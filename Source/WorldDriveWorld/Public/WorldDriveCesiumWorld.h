@@ -142,6 +142,12 @@ public:
 	void SetCreditSystemCheckForTest(TFunction<bool()> Check) { CreditSystemCheckForTest = MoveTemp(Check); }
 	/** 테스트 전용: 타일셋 없이 "타일셋이 있다" 고 보고 신호 점검(CheckRequestStormSignalsOnce)을 하게 한다. */
 	void SetExpectTilesetSignalForTest(bool bExpect) { bExpectTilesetSignalForTest = bExpect; }
+	/** 시험용: 같은 프로세스의 앞선 실행이 이미 로드를 시작한 상태(합계 Prior)로 차단기를 건다. 프로세스 합계 자체는 바꾸지 않는다. */
+	void ArmRequestStormBreakerWithPriorForTest(const FMapRequestStormSettings& Settings, int32 PriorLoadStarts)
+	{
+		ArmRequestStormBreaker(Settings, false);
+		StormBreaker.Arm(Settings, PriorLoadStarts);
+	}
 #endif
 
 	/**
@@ -216,6 +222,8 @@ private:
 	FTilesetGenerationObserver TilesetObserver;
 	/** 로그 신호로 센 합계 (진단용). */
 	int32 LogSignalCount = 0;
+	/** 이 액터가 받은 타일셋 세대 신호의 합 (로그와 무관한 두 번째 신호). 프로세스의 앞선 실행분은 들어가지 않는다. */
+	int32 GenerationSignalCount = 0;
 	bool bPreparationFailed = false;
 	/** 이 액터의 로드 시작을 프로세스 합계에 넣는다 (실제 타일셋만. 시험은 넣지 않는다). */
 	bool bCountsTowardProcess = false;
