@@ -46,7 +46,7 @@ struct WORLDDRIVEUI_API FWorldDrivePauseMenu
 	void Open(bool bInCanRestartDrill, bool bInCanNextDrill);
 	/** 위(-1)·아래(+1). 목록 화면에서만 움직인다. 바뀌었으면 true. */
 	bool Move(int32 Delta);
-	/** 결정 (Enter·Space). */
+	/** 결정 (Enter). */
 	EWorldDrivePauseCommand Confirm();
 	/** 뒤로 (Esc·P). */
 	EWorldDrivePauseCommand Back();

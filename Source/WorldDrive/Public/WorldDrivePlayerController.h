@@ -51,7 +51,7 @@ public:
 
 	/**
 	 * 일시정지 메뉴 (WD-037): 계속하기 / 과제 다시 시작 / 다음 과제 / 조작 방법 / 게임 끝내기.
-	 * 멈출 때마다 첫 항목으로 새로 열린다. 키: W·↑ / S·↓ 고르기, Enter·Space 결정, Esc·P 뒤로(목록에서는 계속하기).
+	 * 멈출 때마다 첫 항목으로 새로 열린다. 키: W·↑ / S·↓ 고르기, Enter 결정, Esc·P 뒤로(목록에서는 계속하기).
 	 * 멈춘 그 프레임에 함께 눌린 결정·이동은 듣지 않는다 (Esc 와 Enter 를 같이 눌러 바로 풀리지 않게).
 	 */
 	const FWorldDrivePauseMenu& GetPauseMenu() const { return PauseMenu; }

@@ -113,7 +113,7 @@ const TCHAR* FWorldDrivePauseMenu::DisabledReason(EWorldDrivePauseItem Item)
 
 const TCHAR* FWorldDrivePauseMenu::MainFooter()
 {
-	return TEXT("W S · ↑ ↓ 고르기    Enter · Space 결정    Esc · P 계속하기");
+	return TEXT("W S · ↑ ↓ 고르기    Enter 결정    Esc · P 계속하기");
 }
 
 const TCHAR* FWorldDrivePauseMenu::ControlsFooter()
