@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "TrackSceneryActor.generated.h"
 
+class UHierarchicalInstancedStaticMeshComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
@@ -36,6 +37,8 @@ struct FTrackSceneryLayout
  *  - 땅 가장자리 밖: 완만한 지형, 바다 쪽(-Y) 절벽과 바다 면, 겹겹의 먼 산 윤곽
  *  - WD-036: 안쪽 필드의 피트 건물과 관중석, 먼 건물 윤곽, 나무(엔진 템플릿 에셋이 있을 때만), 조명탑 등기구 발광,
  *    문형 구조물의 트러스·간판·출발 신호등
+ *  - WD-040: CC0 공개 에셋(Art/ThirdParty/MANIFEST.md) — 키 큰 덤불·관목·바위(둔덕과 안쪽 필드), 곡선 바깥 가드레일 앞의
+ *    타이어 더미, 건물의 콘크리트·셔터·골함석 재질. 에셋이 없으면 그 장식만 빠진다(있는 척하지 않는다)
  * 전부 충돌이 없다(NoCollision) — 주행·물리·자동화 시험의 수치에 영향을 주지 않는다.
  * ATestTrackActor 가 BeginPlay 에서 만들고(맵에 저장하지 않는다), 실제 지도에서는 만들지 않거나 없앤다.
  * 머티리얼 에셋(/Game/Track/Materials)이 없으면 그 재질을 쓰는 장식만 빼고 로그로 알린다.
@@ -63,6 +66,14 @@ public:
 	bool HasTreeMesh() const { return TreeMesh != nullptr; }
 	/** 심은 나무 수 (에셋이 없거나 r.WorldDrive.Scenery.TreeDensity 가 0 이면 0). */
 	int32 GetTreeCount() const { return TreeCount; }
+	/** 심은 덤불·관목·바위 수 (WD-040. 에셋이 없거나 r.WorldDrive.Scenery.PlantDensity 가 0 이면 0). */
+	int32 GetPlantCount() const { return PlantCount; }
+	/** 덤불·관목·바위 컴포넌트들 (시험이 주행 구역 밖에 있는지 본다). */
+	const TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& GetPlantComponents() const { return PlantComponents; }
+	/** 놓은 타이어 수 (WD-040. 에셋이 없으면 0). */
+	int32 GetTyreCount() const { return TyreCount; }
+	/** CC0 에셋 가운데 찾지 못한 것의 수 (0 이어야 정상 — 저장소에 커밋돼 있다). */
+	int32 GetMissingThirdPartyCount() const { return MissingThirdParty; }
 
 private:
 	UProceduralMeshComponent* AddMesh(const TCHAR* Name, bool bCastShadow);
@@ -78,6 +89,11 @@ private:
 	void BuildPaddock(const FTrackSceneryLayout& Layout);
 	void BuildSkyline(const FTrackSceneryLayout& Layout);
 	void BuildTrees(const FTrackSceneryLayout& Layout);
+	void BuildPlants(const FTrackSceneryLayout& Layout);
+	void BuildTyreWalls(const FTrackSceneryLayout& Layout);
+	UHierarchicalInstancedStaticMeshComponent* AddLodInstances(const TCHAR* Name, UStaticMesh* Mesh, bool bCastShadow);
+	/** 건물용 사진 재질(없으면 단색 소품 재질로 대신한다). */
+	UMaterialInterface* StructureOr(UMaterialInterface* Structure, const FLinearColor& FallbackColor, float FallbackRoughness);
 
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
@@ -89,6 +105,17 @@ private:
 	UPROPERTY() TObjectPtr<UMaterialInterface> SignMaterial;
 	UPROPERTY() TObjectPtr<UStaticMesh> TreeMesh;
 	int32 TreeCount = 0;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ConcreteMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> ShutterMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> RoofMaterial;
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> BushMeshes;
+	UPROPERTY() TArray<TObjectPtr<UStaticMesh>> ShrubMeshes;
+	UPROPERTY() TObjectPtr<UStaticMesh> BoulderMesh;
+	UPROPERTY() TObjectPtr<UStaticMesh> TyreMesh;
+	UPROPERTY(Transient) TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>> PlantComponents;
+	int32 PlantCount = 0;
+	int32 TyreCount = 0;
+	int32 MissingThirdParty = 0;
 	UPROPERTY(Transient) TArray<TObjectPtr<UPrimitiveComponent>> Pieces;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> PropInstances;
 	int32 MissingMaterials = 0;
