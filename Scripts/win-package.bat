@@ -105,8 +105,13 @@ REM Feature marker for real-map runs (WD-049, CONSULT-043): worlddrive-map-safe.
 REM this source (request storm breaker etc.), the network surface level and the build label. Scripts\win-play-map.bat
 REM refuses map/network runs with a package that has no marker or a lower level - BEFORE it reads the token.
 REM The levels and when to raise them: Scripts\Dev\play_map.py (MAP_SAFETY_LEVEL, NETWORK_SURFACE_LEVEL).
+REM Fail closed: only an exit code of exactly 0 counts ("if errorlevel 1" would miss negative crash codes), then the
+REM marker must exist and the launcher's own check must accept this package for map runs.
 "%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" mark-package --package "%OUT%"
-if errorlevel 1 goto :no_feature_marker
+if not "%ERRORLEVEL%"=="0" goto :no_feature_marker
+if not exist "%OUT%\worlddrive-map-safe.txt" goto :no_feature_marker
+"%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" check-package --package "%OUT%" --mode map
+if not "%ERRORLEVEL%"=="0" goto :no_feature_marker
 REM What a person who only gets this folder needs (WD-027): how to play, how to quit, how to send feedback.
 copy /y "%ROOT%\Packaging\README_PLAY.txt" "%OUT%\README_PLAY.txt" >nul
 if errorlevel 1 goto :no_handout

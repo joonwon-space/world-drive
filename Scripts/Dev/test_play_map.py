@@ -1,36 +1,43 @@
 #!/usr/bin/env python3
-"""play_map.py 의 단위 시험 (WD-049, CONSULT-043). Mac·Windows 어디서나 표준 라이브러리로 돈다. 네트워크·게임 없음.
+"""play_map.py 의 단위 시험 (WD-049, CONSULT-043). 표준 라이브러리만, 네트워크·게임 없음.
 
-    python3 Scripts/Dev/test_play_map.py
+    python3 -I Scripts/Dev/test_play_map.py
 
-가짜 패키지 폴더와 가짜 게임(이 파이썬으로 도는 작은 스크립트)으로 패키지 표식 판정, 토큰을 읽기 전 거부,
+가짜 게임은 UTF-8 .py 파일이고 시험이 주입한 실행기(sys.executable)로 돈다 — 제품의 game_command 문자열을
+shlex 로 나눠 넘기므로 Windows CreateProcess 의 인용 방식 자체는 여기서 확인하지 않는다(Mac 에서만 돌려 봤다).
+가짜 패키지 폴더와 가짜 게임으로 패키지 표식 판정, 토큰을 읽기 전 거부,
 토큰이 게임 환경에만 들어가는지, 종료 코드 전파, 로그 분류, 공유 폴더에 play.log 가 들어가지 않는지 본다.
 가짜 토큰만 쓴다.
 """
 import os
-import stat
+import shlex
+import subprocess
 import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 import play_map  # noqa: E402
 
 FAKE_TOKEN = "fake-token-for-tests-0123456789"
 
 
 def put(path, data):
-    with open(path, "wb" if isinstance(data, bytes) else "w") as f:
-        f.write(data)
+    if isinstance(data, bytes):
+        with open(path, "wb") as f:
+            f.write(data)
+    else:
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(data)
 
 
 def get(path):
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return f.read()
 
 # 가짜 게임: -abslog 경로에 시나리오대로 로그를 쓰고, 토큰이 환경에 있었는지(값이 아니라 여부와 일치 여부)를 옆 파일에 남긴다.
-FAKE_GAME = r'''#!{python}
-import os, sys
+FAKE_GAME = r'''import os, sys
 args = sys.argv[1:]
 log = [a.split("=", 1)[1] for a in args if a.startswith("-abslog=")][0]
 run_dir = [a.split("=", 1)[1] for a in args if a.startswith("-WDDriveLogDir=")][0]
@@ -65,9 +72,9 @@ def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, 
     pkg = os.path.join(root, "Build", name)
     game = os.path.join(pkg, play_map.GAME_REL)
     os.makedirs(os.path.dirname(game))
-    with open(game, "w") as f:
-        f.write(FAKE_GAME.replace("{python}", sys.executable))
-    os.chmod(game, os.stat(game).st_mode | stat.S_IEXEC)
+    put(game, "not a real executable\n")   # 존재만 본다. 실제로 도는 것은 옆의 fake_game.py
+    with open(game + ".fake_game.py", "w", encoding="utf-8") as f:
+        f.write(FAKE_GAME)
     if ok:
         put(os.path.join(pkg, play_map.PACKAGE_OK_NAME), "package checks passed\n")
     lab = os.path.join(pkg, play_map.BUILD_LABEL_REL)
@@ -181,6 +188,8 @@ class ClassifyTest(unittest.TestCase):
         self.assertEqual(self.c([src_map, "주행면=새 주행면 a.json (v1)", "새 주행면 생성: x"], "network"), ("network", 0))
         self.assertEqual(self.c([src_off], "offline"), ("offline", 0))
         self.assertEqual(self.c([src_map], "offline")[1], 4)
+        # 공유 요약에는 알려진 월드 소스 이름만 (임의 글자를 옮기지 않는다)
+        self.assertEqual(play_map.classify_log("월드 소스=Secret123abc (x)", "map")[2], "started as unknown (token or plugin not usable)")
         # 자동화 컨트롤러가 다시 찍은 줄은 세지 않는다
         self.assertEqual(self.c(["LogAutomationController: " + src_map], "map")[1], 4)
 
@@ -191,6 +200,38 @@ class ClassifyTest(unittest.TestCase):
         self.assertIn("HTTP 401", why(["실제 지도 로드에 실패해(HTTP 401) 오프라인"]))
         self.assertIn("in time", why(["제한 시간 안에 실제 지도를 불러오지 못해"]))
         self.assertIn("surface", why(["선택한 주행면 데이터를 준비하지 못해 오프라인"]))
+
+
+class GateTest(unittest.TestCase):
+    """win-map-check.bat 이 검사 프로그램의 결과를 받아들이는 규칙 (fail closed). 배치 파일은 같은 규칙을 cmd 로 쓴다."""
+
+    def check(self, pkg):
+        r = subprocess.run([sys.executable, "-I", os.path.join(HERE, "play_map.py"), "check-package", "--package", pkg, "--mode", "map"],
+                           capture_output=True, text=True)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_rule(self):
+        self.assertTrue(play_map.gate_passed(0, "OK: map safety level 1\n"))
+        self.assertFalse(play_map.gate_passed(0, ""), "출력 없음")
+        self.assertFalse(play_map.gate_passed(0, "Traceback (most recent call last):\nOK: x"), "첫 줄이 OK 가 아님")
+        for code in (1, 2, -1, -1073741819, 3221225477, 255):
+            self.assertFalse(play_map.gate_passed(code, "OK: map safety level 1"), "종료 코드 %d" % code)
+
+    def test_real_checker(self):
+        with tempfile.TemporaryDirectory() as root:
+            new = make_package(root, name="Win64-20261224-100000-1")
+            old = make_package(root, name="Win64-20261222-090000-7", marker=False)
+            self.assertTrue(play_map.gate_passed(*self.check(new)))
+            self.assertFalse(play_map.gate_passed(*self.check(old)))
+            self.assertFalse(play_map.gate_passed(*self.check(os.path.join(root, "nope"))))
+
+    def test_checker_crash_is_refused(self):
+        # 검사 프로세스가 비정상 종료한 경우 (DLL 로드 실패·크래시를 흉내: 음수 또는 0 이 아닌 코드, 출력 없음)
+        for snippet in ("import os; os.abort()", "import os; os._exit(-1)", "raise SystemExit(-1073741819)",
+                        "import sys; sys.stdout.write('OK: x'); sys.stdout.flush(); import os; os.abort()"):
+            r = subprocess.run([sys.executable, "-I", "-c", snippet], capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0, snippet)
+            self.assertFalse(play_map.gate_passed(r.returncode, r.stdout + r.stderr), snippet)
 
 
 class RunTest(unittest.TestCase):
@@ -208,7 +249,14 @@ class RunTest(unittest.TestCase):
         e.update(env or {})
         mode, pkg = (args + ["", ""])[:2]
         before = dict(os.environ)
-        code = play_map.run(self.root, mode, pkg, environ=e, ask=lambda _q: answer, out=self.msgs.append)
+        for key in ("SystemRoot", "SYSTEMROOT", "TEMP", "TMP"):   # Windows 에서 프로세스 시작에 필요한 것
+            if key in os.environ:
+                e.setdefault(key, os.environ[key])
+
+        def fake_launcher(command, env):
+            argv = shlex.split(command, posix=True)
+            return subprocess.call([sys.executable, argv[0] + ".fake_game.py"] + argv[1:], env=env)
+        code = play_map.run(self.root, mode, pkg, environ=e, ask=lambda _q: answer, out=self.msgs.append, launcher=fake_launcher)
         self.assertEqual(dict(os.environ), before, "이 프로세스의 환경은 바뀌지 않는다")
         return code
 

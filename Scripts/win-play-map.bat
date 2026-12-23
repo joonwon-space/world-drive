@@ -17,7 +17,7 @@ REM  - The Cesium ion token is read from THIS checkout's Config\Secrets.ini and 
 REM    process (not into this console, not setx, not into the package, never printed). The game's own child processes
 REM    can inherit it, and the Cesium plugin can write it into the game log when the token is rejected (KI-40).
 REM  - So play.log is never shared: only the "share" folder of the run (drive*.csv + summary.txt without secrets).
-REM  - The exit code says what happened: 0 drove as requested, 2 no token, 3 fell back to the test track, 4 did not
+REM  - The exit code says what happened: 0 started on the requested world without a fallback, 2 no token, 3 fell back to the test track, 4 did not
 REM    start on the requested world, 5 real map without the network surface, 1 refused/cancelled/no log, other = the
 REM    game's own exit code (it ended abnormally).
 REM The map start watchdog (-WDMapConnectTimeout) is NOT turned on (Config\DefaultGame.ini keeps it off until the root

@@ -18,7 +18,7 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
   - 공유용으로는 이번 실행의 drive*.csv 와 비밀 값이 없는 summary.txt 만 share 폴더에 모은다 (CR-043-02).
 
 종료 코드 (run):
-  0  요청한 대로 달렸다 (실제 지도 / 새 주행면 / 연습 코스)
+  0  요청한 월드로 시작했고 대체되지 않았다 (실제 지도 / 새 주행면 / 연습 코스). 타일이 실제로 보였는지는 확인하지 않는다
   1  시작 전에 멈춤 (패키지 없음·거부, 취소, 폴더를 만들지 못함) 또는 게임 로그 없음
   2  토큰 파일이 없거나 토큰 줄이 비었다 (연습 코스로 대신 띄우지 않는다)
   3  실제 지도를 열었지만 연습 코스로 대체됐다
@@ -190,6 +190,21 @@ SURFACE_FAILED = ("주행면 데이터를 준비하지 못해",)
 TIMEOUT = ("제한 시간 안에 실제 지도를",)
 
 
+KNOWN_SOURCES = ("OfflineTestTrack", "CesiumIonGoogleTiles", "GoogleTilesDirect")
+
+
+def _known_source(name):
+    """공유 요약에는 알려진 월드 소스 이름만 옮긴다 (로그에서 읽은 임의 글자를 옮기지 않는다)."""
+    return name if name in KNOWN_SOURCES else "unknown"
+
+
+def gate_passed(returncode, output):
+    """배치 파일이 검사 프로그램(check-package)의 결과를 받아들이는 규칙 — win-map-check.bat 과 같다.
+    종료 코드가 정확히 0 이고 첫 줄이 "OK: " 로 시작할 때만 통과. 음수·큰 예외 코드·출력 없음은 전부 거부 (CONSULT-043 2차)."""
+    lines = (output or "").splitlines()
+    return returncode == 0 and bool(lines) and lines[0].startswith("OK: ")
+
+
 def _any(line, needles):
     return any(n in line for n in needles)
 
@@ -220,9 +235,9 @@ def classify_log(text, mode):
         return "unknown", 4, "no world source line in the log"
     first = sources[0]
     if mode == "offline":
-        return ("offline", 0, "") if first == "OfflineTestTrack" else ("not_offline", 4, "started as %s" % first)
+        return ("offline", 0, "") if first == "OfflineTestTrack" else ("not_offline", 4, "started as %s" % _known_source(first))
     if first != "CesiumIonGoogleTiles":
-        return "not_map", 4, "started as %s (token or plugin not usable)" % first
+        return "not_map", 4, "started as %s (token or plugin not usable)" % _known_source(first)
     if fallback or "OfflineTestTrack" in sources[1:]:
         if surface:
             why = "the driving surface data could not be prepared"
@@ -275,7 +290,7 @@ def collect_share(run_dir, summary_lines):
     return share, count
 
 
-def run(root, mode, package_arg, environ=None, ask=input, out=print):
+def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=None):
     environ = dict(os.environ if environ is None else environ)
     package = os.path.abspath(package_arg) if package_arg else newest_package(root)
     if not package:
@@ -331,7 +346,7 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print):
     out("Logs: \"%s\"" % run_dir)
     out("Close the game window to end. W/S throttle-brake, A/D steer, Space handbrake, C camera, R reset, Esc/P pause, M mark.")
     try:
-        game_exit = launch(game_command(os.path.join(package, GAME_REL), mode, run_dir), env)
+        game_exit = (launcher or launch)(game_command(os.path.join(package, GAME_REL), mode, run_dir), env)
     except OSError as e:
         out("FAILED: could not start the game (%s)" % e.__class__.__name__)
         return 1
@@ -342,22 +357,32 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print):
     if not os.path.isfile(log):
         out("FAILED: the game wrote no log (it did not start). Exit code %d." % game_exit)
         return game_exit if game_exit != 0 else 1
-    outcome, code, why = classify_log(_read_text(log), mode)
+    try:
+        outcome, code, why = classify_log(_read_text(log), mode)
+    except (OSError, ValueError):
+        outcome, code, why = "unknown", 4, "the log could not be read"
     summary += ["result: %s" % outcome] + (["reason: %s" % why] if why else [])
-    share, drives = collect_share(run_dir, summary)
+    # 공유 폴더를 만들지 못해도 게임의 결과(종료 코드)는 가리지 않는다.
+    try:
+        share, drives = collect_share(run_dir, summary)
+    except OSError:
+        share, drives = "", 0
+        out("WARNING: could not create the share folder - send nothing from this run's folder.")
     if game_exit != 0:
         out("FAILED: the game ended abnormally with exit code %d (result before that: %s)." % (game_exit, outcome))
         code = game_exit
     elif outcome in ("map", "network", "offline"):
-        out("RESULT: drove on %s." % {"map": "the real map", "network": "the real map with the downtown block network",
-                                       "offline": "the test track"}[outcome])
+        out("RESULT: started on %s and did not fall back%s." % (
+            {"map": "the real map", "network": "the real map with the downtown block network", "offline": "the test track"}[outcome],
+            "" if outcome == "offline" else " (whether the map tiles really showed is not checked here)"))
     elif outcome == "fell_back":
         out("RESULT: the real map was opened but the game fell back to the test track: %s." % why)
     elif outcome == "map_without_network":
         out("RESULT: the real map was opened but NOT on the downtown block network: %s." % why)
     else:
         out("RESULT: the game did not start on the requested world: %s." % why)
-    out("To send feedback: send ONLY the files in \"%s\" (drive logs: %d, summary.txt) with your notes." % (share, drives))
+    if share:
+        out("To send feedback: send ONLY the files in \"%s\" (drive logs: %d, summary.txt) with your notes." % (share, drives))
     out("Do NOT send play.log or anything else from the log folder - it can contain the map token (KI-40).")
     return code
 
