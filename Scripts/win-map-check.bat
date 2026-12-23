@@ -42,6 +42,9 @@ if not exist "%GAME%" goto :no_game
 if not exist "%PYTHON%" goto :no_python
 REM A token file inside the package would be read in addition to the environment variable - refuse.
 if exist "%PKG%\WorldDrive\Config\Secrets.ini" goto :secrets_in_pkg
+REM A package older than the request storm breaker must not get the token (WD-049, CONSULT-043 CR-043-01).
+"%PYTHON%" -I "%ROOT%\Scripts\Dev\play_map.py" check-package --package "%PKG%" --mode map
+if errorlevel 1 goto :not_map_safe
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
 if "%STAMP%"=="" set "STAMP=run"
@@ -110,6 +113,11 @@ exit /b 1
 
 :no_python
 echo FAILED: the Python bundled with the engine was not found: "%PYTHON%"
+echo RESULT: FAIL
+exit /b 1
+
+:not_map_safe
+echo REFUSED: this package has no current worlddrive-map-safe.txt (see the line above). Package again with Scripts\win-package.bat.
 echo RESULT: FAIL
 exit /b 1
 

@@ -1405,6 +1405,10 @@ bool AWorldDriveGameMode::SetMapLookPresetActive(bool bActive)
 	{
 		return false;
 	}
+	if (bActive && bFallingBack)
+	{
+		return false; // 연습 코스로 대체하는 중에는 켜지 않는다
+	}
 	if (!bActive)
 	{
 		WorldDriveMapLook::Restore(MapLookSnapshot);
@@ -1425,7 +1429,7 @@ bool AWorldDriveGameMode::SetMapLookPresetActive(bool bActive)
 // 실제 지도에서 한 번 켠 실행 안에서 프리셋 전후를 비교한다 (지도 요청을 아끼기 위해 — 설계 art-direction.md 2.11).
 static FAutoConsoleCommandWithWorldAndArgs GWorldDriveMapLookCommand(
 	TEXT("WorldDrive.MapLook"),
-	TEXT("실제 지도 화면 프리셋 켜기/끄기 (WD-049): WorldDrive.MapLook on | off. 켤 때 [WorldDrive.MapLook] 를 다시 읽는다."),
+	TEXT("실제 지도 화면 프리셋 켜기/끄기 (WD-049): WorldDrive.MapLook on | off. 실제 지도에서만 켠다. 값은 엔진이 시작할 때 읽은 [WorldDrive.MapLook] (디스크의 ini 를 다시 읽지 않는다)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
@@ -1437,7 +1441,13 @@ static FAutoConsoleCommandWithWorldAndArgs GWorldDriveMapLookCommand(
 		const FString Arg = Args.Num() > 0 ? Args[0] : FString();
 		if (Arg.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Arg == TEXT("1"))
 		{
-			// 켠 상태에서 값을 다시 읽으려면 끄고 켠다.
+			// 연습 코스의 화면은 바꾸지 않는다 (미리 보기는 시험·캡처가 함수를 직접 부른다).
+			if (Gm->GetWorldSourceDecision().Source != EWorldSource::CesiumIonGoogleTiles || !Gm->GetCesiumWorld())
+			{
+				UE_LOG(LogWorldDrive, Warning, TEXT("WorldDrive.MapLook: 실제 지도에서만 켤 수 있습니다."));
+				return;
+			}
+			// 켠 상태에서 다시 적용하려면 끄고 켠다.
 			Gm->SetMapLookPresetActive(false);
 			Gm->SetMapLookPresetActive(true);
 		}

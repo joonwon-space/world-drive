@@ -26,9 +26,9 @@ MODE=offline; SURFACE=""; BUILD=1; WINDOW="-windowed"; RESX=1600; RESY=900
 TUNE_ARGS=(); TUNE_TEXT=""; TUNE_KEYS=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    map) MODE=map ;;
+    map) MODE=map; SURFACE="" ;;
     network) MODE=map; SURFACE=santa_monica_surface ;;
-    offline) MODE=offline ;;
+    offline) MODE=offline; SURFACE="" ;;
     --no-build) BUILD=0 ;;
     --fullscreen) WINDOW="-fullscreen" ;;
     --size)

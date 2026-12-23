@@ -61,9 +61,10 @@ public:
 	/**
 	 * 실제 지도 화면 프리셋 (WD-049, WorldDriveMapLook.h). 실제 지도 시작이 성공하면 BeginPlay 가 켜고,
 	 * 연습 코스로 대체해 다시 열 때(ReopenOffline) 끈다. 연습 코스 시작에서는 켜지 않는다.
-	 * 켜기: [WorldDrive.MapLook] 의 값을 다시 읽어 적용(Enabled=False 여도 — Enabled 는 BeginPlay 의 자동 적용만 막는다).
+	 * 켜기: [WorldDrive.MapLook] 의 값(엔진이 시작할 때 읽은 설정)을 적용(Enabled=False 여도 — Enabled 는 BeginPlay 의 자동 적용만 막는다).
+	 * 연습 코스로 대체하는 중이면 켜지 않는다. 콘솔 명령은 실제 지도에서만 켠다.
 	 * 끄기: 맵의 원래 값으로 정확히 되돌린다. 이미 그 상태면 false.
-	 * 콘솔 명령 `WorldDrive.MapLook on|off` 와 시험·캡처(연습 코스에서 미리 보기)가 직접 부른다.
+	 * 콘솔 명령 `WorldDrive.MapLook on|off` 와 시험·캡처(연습 코스에서 미리 보기)가 부른다.
 	 */
 	bool SetMapLookPresetActive(bool bActive);
 	bool IsMapLookPresetActive() const { return MapLookSnapshot.bApplied; }
