@@ -29,6 +29,20 @@ struct FTrackSceneryLayout
 	FVector2D KeepClearHalfSize = FVector2D(6500.0, 2200.0);
 };
 
+/** 장식을 만든 순간에 적용한 품질 설정 (r.WorldDrive.Scenery.*). 만든 뒤에 변수가 바뀌어도 이 값은 그대로다. */
+struct FTrackScenerySettings
+{
+	float TreeDensity = 1.0f;
+	float PlantDensity = 1.0f;
+	bool bTreeShadows = true;
+	/** 덤불·관목·바위·타이어 더미가 그림자를 드리우고 거리장 조명에 들어가는지 (나무와 따로 — RX 590 예산). */
+	bool bPropShadows = true;
+	/** 타이어 더미의 단 수 (0 = 없음, 최대 3). */
+	int32 TyreRows = 3;
+	/** 덤불·바위·타이어를 그리지 않는 거리 (m, 0 = 제한 없음). 낮은 관목은 이 값의 0.6 배. */
+	float PropCullMeters = 0.0f;
+};
+
 /**
  * 테스트 트랙 주변의 보이기만 하는 장식 (WD-033, 그래픽 개편 2차).
  *  - 방호벽 겉모습: 충돌용 큐브와 같은 자리·같은 크기의 콘크리트 블록(틈도 그대로 틈). 윗모서리만 2 cm 안쪽으로
@@ -72,8 +86,14 @@ public:
 	const TArray<TObjectPtr<UHierarchicalInstancedStaticMeshComponent>>& GetPlantComponents() const { return PlantComponents; }
 	/** 놓은 타이어 수 (WD-040. 에셋이 없으면 0). */
 	int32 GetTyreCount() const { return TyreCount; }
-	/** CC0 에셋 가운데 찾지 못한 것의 수 (0 이어야 정상 — 저장소에 커밋돼 있다). */
+	/** 불러오려 한 CC0 에셋 가운데 찾지 못한 것의 수 (0 이어야 정상 — 저장소에 커밋돼 있다). 꺼진 장식의 에셋은 세지 않는다. */
 	int32 GetMissingThirdPartyCount() const { return MissingThirdParty; }
+	/** 불러온 CC0 에셋 수 (건물 재질 3 + 켜진 장식의 메시). Build 전에는 0 — 생성자는 이 에셋들을 건드리지 않는다. */
+	int32 GetLoadedThirdPartyCount() const { return LoadedThirdParty; }
+	/** 장식을 만들었는지. */
+	bool IsBuilt() const { return bBuilt; }
+	/** 장식을 만든 순간 적용한 설정 (Build 전에는 기본값). 시험은 지금의 콘솔 변수가 아니라 이 값에 맞춰 기대를 정한다. */
+	const FTrackScenerySettings& GetAppliedSettings() const { return AppliedSettings; }
 
 private:
 	UProceduralMeshComponent* AddMesh(const TCHAR* Name, bool bCastShadow);
@@ -91,9 +111,11 @@ private:
 	void BuildTrees(const FTrackSceneryLayout& Layout);
 	void BuildPlants(const FTrackSceneryLayout& Layout);
 	void BuildTyreWalls(const FTrackSceneryLayout& Layout);
-	UHierarchicalInstancedStaticMeshComponent* AddLodInstances(const TCHAR* Name, UStaticMesh* Mesh, bool bCastShadow);
+	UHierarchicalInstancedStaticMeshComponent* AddLodInstances(const TCHAR* Name, UStaticMesh* Mesh, bool bCastShadow, float CullMeters);
 	/** 건물용 사진 재질(없으면 단색 소품 재질로 대신한다). */
 	UMaterialInterface* StructureOr(UMaterialInterface* Structure, const FLinearColor& FallbackColor, float FallbackRoughness);
+	/** CC0 에셋 하나를 지금 불러온다. 없으면 로그를 남기고 없는 수를 센다. */
+	UObject* LoadThirdParty(UClass* Class, const TCHAR* ObjectPath);
 
 	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
 	UPROPERTY() TObjectPtr<UStaticMesh> CylinderMesh;
@@ -116,6 +138,8 @@ private:
 	int32 PlantCount = 0;
 	int32 TyreCount = 0;
 	int32 MissingThirdParty = 0;
+	int32 LoadedThirdParty = 0;
+	FTrackScenerySettings AppliedSettings;
 	UPROPERTY(Transient) TArray<TObjectPtr<UPrimitiveComponent>> Pieces;
 	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInstanceDynamic>> PropInstances;
 	int32 MissingMaterials = 0;

@@ -29,6 +29,9 @@ namespace WorldDriveTrackAssets
 	 * WD-040: CC0 공개 에셋 (Poly Haven·ambientCG — 목록과 라이선스는 Art/ThirdParty/MANIFEST.md).
 	 * Scripts/mac-import-thirdparty-assets.sh 가 /Game/ThirdParty 로 임포트하고 저장소에 커밋돼 있다.
 	 * 없으면 그 장식만 빠지고 로그로 알린다.
+	 * 이 에셋들은 생성자에서 잡지 않는다 (CONSULT-038): 여기에는 경로만 있고, 연습 코스 장식을 만들 때(ATrackSceneryActor::Build)
+	 * LoadOptional 로 불러온다 — 실제 지도에서는 로드되지 않고, 꺼진 장식의 메시도 로드하지 않는다. 코드의 하드 참조가
+	 * 없으므로 쿠킹은 Config/DefaultGame.ini 의 DirectoriesToAlwaysCook(/Game/ThirdParty, /Game/Track)이 보장한다.
 	 */
 	inline const TCHAR* const ConcreteMaterial = TEXT("/Game/Track/Materials/M_WD_Concrete.M_WD_Concrete");
 	inline const TCHAR* const ShutterMaterial = TEXT("/Game/Track/Materials/M_WD_Shutter.M_WD_Shutter");
@@ -66,5 +69,19 @@ namespace WorldDriveTrackAssets
 		}
 		ConstructorHelpers::FObjectFinder<T> Finder(ObjectPath);
 		return Finder.Object;
+	}
+
+	/**
+	 * 실행 중(BeginPlay 이후) 전용. 패키지가 없으면 nullptr (엔진의 "찾지 못함" 경고를 내지 않는다).
+	 * 루트에 고정하지 않는다 — 돌려받은 쪽이 UPROPERTY 로 붙들고, 놓으면 가비지 컬렉션이 거둔다.
+	 */
+	template <typename T>
+	T* LoadOptional(const TCHAR* ObjectPath)
+	{
+		if (!FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(ObjectPath))))
+		{
+			return nullptr;
+		}
+		return LoadObject<T>(nullptr, ObjectPath);
 	}
 }

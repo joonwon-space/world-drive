@@ -728,7 +728,8 @@ return a * a * Strength;
 def main():
     # 게임 코드가 이 에셋들을 붙든 채로 그래프를 비우면 에디터가 단언(!IsRooted)으로 죽고 멈춘 채 남는다.
     # 실행 스크립트가 주는 인자가 없으면 아무것도 건드리지 않고 끝낸다.
-    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower():
+    # 낱말 단위로 본다 (C++ 의 FParse::Param 과 같게): 비슷한 이름의 다른 인자가 이 확인만 통과하면 안 된다.
+    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower().split():
         raise RuntimeError("-WDRebuildTrackAssets 인자가 없습니다. Scripts/mac-create-track-assets.sh 로 실행하세요.")
     import_textures()
     build_track()

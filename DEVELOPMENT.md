@@ -151,7 +151,7 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 
 ## 그래픽 공개 에셋 (CC0, WD-040)
 
-CEO 승인(2026-12-23)으로 Poly Haven 과 ambientCG 두 곳의 CC0 1.0 에셋만 받아 저장소에 넣었다(원본 `Art/ThirdParty/`, 임포트 결과 `Content/ThirdParty/`, 둘 다 Git LFS).
+CEO 승인(2026-12-23)으로 Poly Haven 과 ambientCG 두 곳의 CC0 1.0 에셋만 받아 저장소에 넣었다(원본 `Art/ThirdParty/`, 임포트 결과 `Content/ThirdParty/`, 둘 다 Git LFS — 원본의 `.gltf` 만 일반 Git 객체, 줄바꿈 변환 없음).
 CC0 는 출처 표시 의무가 없지만 무엇을 어디서 받았는지 적어 둔다. 파일별 크기·해상도·받은 방법은 [Art/ThirdParty/MANIFEST.md](Art/ThirdParty/MANIFEST.md).
 
 - Asphalt Track — Poly Haven, https://polyhaven.com/a/asphalt_track (CC0 1.0)
