@@ -19,6 +19,7 @@
 | WD-035 (2026-12-23, 운전 과제) — Mac 격리 에디터·Windows 에디터·Windows 패키지 게임 | **세 곳 모두 103개 Success, 실패 0, `RESULT: PASS`** (새 시험 9개). 자동 주행: 한 바퀴 976.9 m 를 76.2초, 정지선 19.1 m 앞 정지(60 fps. 30·120 fps 에서 ±0.4 m, ±0.06 s) |
 | WD-036 (2026-12-23, 그래픽 3차) — Mac 격리 에디터·Windows 에디터·Windows 패키지 게임 | **세 곳 모두 106개 Success, 실패 0, `RESULT: PASS`** (새 시험 3개). RX 590 실측(같은 방법): Low 11.1 ms / **Medium 17.0 ms(약 59 fps)** / High 37.4 ms |
 | **통합 확인 (2026-12-23, main `59ead1b` — WD-028~036 전부)** — Mac 격리 에디터·Mac 패키지 게임·Windows 에디터·Windows 패키지 게임 | **네 곳 모두 106개 Success, 실패 0, `RESULT: PASS`** (건너뜀은 캡처 4개. Mac 패키지 로그 "나무 111그루", Windows 패키지 "나무 106그루"). 독립 화면 검수(Windows 최종 캡처 13장): NG 0 — `Saved/Evidence/WD-036/screen-review.md`. 최신 Windows 패키지 `Build\Win64-20261223-113318-20419`(코드는 main 과 같고 빌드 표시는 문서 커밋 전 해시) |
+| WD-053 (2026-12-24 새벽, 실제 지도 자리 캡처 도구) — Mac 격리 에디터·Windows 에디터 | **두 곳 모두 168개 Success, 실패 0, `RESULT: PASS`** (새 시험 3개 — 시험 코드뿐. 실제 지도 1세션으로 53장) |
 | **WD-052 (2026-12-24 새벽, 새 주행면 기본 전환 — main 통합)** — Mac 격리 에디터·Mac 패키지 게임·Windows 에디터·Windows 패키지 게임 | **네 곳 모두 165개 Success, 실패 0, `RESULT: PASS`** (새 시험 3개. 패키지 스테이징 검사 포함. 실제 지도 2세션으로 기본·v1 확인) |
 | **WD-050 (2026-12-24 새벽, 주행면 "차로 이음" — main 통합)** — Mac 격리 에디터·Mac 패키지 게임·Windows 에디터·Windows 패키지 게임 | **네 곳 모두 162개 Success, 실패 0, `RESULT: PASS`** (파이썬 주행면 시험 32개) |
 | WD-051 (2026-12-24 새벽, 실제 지도 화면 2차) — Mac 격리 에디터·Windows 에디터·Windows 패키지 게임 | **세 곳 모두 162개 Success, 실패 0, `RESULT: PASS`** (새 시험 4개. 실제 지도 1세션으로 끔·v1·v2 비교 캡처) |
