@@ -388,7 +388,9 @@ def lane_is_directional(e, forward):
 
 def lane_offset(e, forward, pick="default", lane_w=None):
     """차로 중심이 OSM 선에서 진행 방향 오른쪽으로 떨어진 거리 m (우측 통행). pick: "default" = 직진 가능한 차로 중 가장 오른쪽
-    (회전 전용 차로를 건너뛴다. 직진 차로가 없으면 가장 오른쪽), "rightmost" = 가장 오른쪽 차로.
+    (회전 전용 차로를 건너뛴다. 직진 차로가 없으면 가장 오른쪽), "rightmost" = 가장 오른쪽 차로 (그 밖의 값도 가장 오른쪽).
+    기본 차로의 자리는 "어느 가정(OSM 선 = 두 방향의 경계 / 포장의 한가운데)에서도 반대 방향 차로가 아닌 가장 안쪽" 이다 (D-20 보충 2, WD-056):
+    max(min(b, c), L/2 − M + 0.5, inner + 0.5) — 방향별 차로 수가 일관된 양방향 엣지에서. 그 밖은 min(b, c) = b = c.
     차로 폭은 lane_model_width_m — 충돌면의 폭과 별개다. 다만 차로가 충돌면의 차도(중심선 ± 폭/2) 밖으로 나가지는 않게 자른다.
     (게임의 RoadLaneModel::OffsetCm 과 같은 규칙. 시험 운전자·복귀 자리·캡처 자리가 그것을 쓴다)"""
     lw = P["lane_model_width_m"] if lane_w is None else lane_w
