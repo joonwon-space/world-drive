@@ -141,15 +141,74 @@ bool FWorldDriveTrackSceneryDetailsTest::RunTest(const FString& Parameters)
 		if (Piece)
 		{
 			Names.Add(Piece->GetName());
+			// 계층형 인스턴스는 나무 말고도 있다(WD-040: 덤불·관목·바위·타이어) — 이름으로 고른다.
 			if (const UHierarchicalInstancedStaticMeshComponent* Hism = Cast<UHierarchicalInstancedStaticMeshComponent>(Piece))
 			{
-				Trees = Hism;
+				if (Hism->GetName() == TEXT("Trees"))
+				{
+					Trees = Hism;
+				}
 			}
 		}
 	}
 	for (const TCHAR* Expected : { TEXT("GantryTruss"), TEXT("GantrySign"), TEXT("TowerLamps"), TEXT("PaddockConcrete"), TEXT("StandSeatsA"), TEXT("SkylineSlate") })
 	{
 		TestTrue(*FString::Printf(TEXT("장식 컴포넌트 %s"), Expected), Names.Contains(Expected));
+	}
+
+	// WD-040: CC0 공개 에셋(저장소에 커밋돼 있다)으로 만든 장식. 덤불·관목·바위는 나무와 같은 규칙으로 주행 구역 밖에만,
+	// 타이어 더미는 방호벽 바깥의 자갈 끝(가드레일 앞)에만 있어야 한다. 전부 충돌이 없다.
+	TestEqual(TEXT("없는 CC0 에셋 수"), Scenery->GetMissingThirdPartyCount(), 0);
+	for (const TCHAR* Expected : { TEXT("PaddockRoof"), TEXT("PaddockMetal"), TEXT("TyreWalls"), TEXT("PlantBush0"), TEXT("PlantShrub0"), TEXT("PlantBoulder0") })
+	{
+		TestTrue(*FString::Printf(TEXT("장식 컴포넌트 %s"), Expected), Names.Contains(Expected));
+	}
+	{
+		const float TrackL = Track->StraightHalfLength;
+		const float TrackR = Track->CurveRadius;
+		const float TrackHalf = Track->TrackWidth * 0.5f;
+		auto CenterlineDistance = [TrackL, TrackR](const FVector& P)
+		{
+			const FVector2D Q(FMath::Max(FMath::Abs(P.X) - TrackL, 0.0), P.Y);
+			return Q.Size() - TrackR;
+		};
+		int32 Plants = 0;
+		double NearestPlant = BIG_NUMBER;
+		for (const UHierarchicalInstancedStaticMeshComponent* Hism : Scenery->GetPlantComponents())
+		{
+			TestTrue(TEXT("덤불·관목·바위: 충돌 없음"), Hism->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			for (int32 Index = 0; Index < Hism->GetInstanceCount(); ++Index)
+			{
+				FTransform Plant;
+				Hism->GetInstanceTransform(Index, Plant, /*bWorldSpace*/ false);
+				NearestPlant = FMath::Min(NearestPlant, FMath::Abs(CenterlineDistance(Plant.GetLocation())));
+				++Plants;
+			}
+		}
+		TestEqual(TEXT("덤불·관목·바위 수 = 인스턴스 수"), Scenery->GetPlantCount(), Plants);
+		TestTrue(*FString::Printf(TEXT("덤불·관목·바위 %d개 > 60"), Plants), Plants > 60);
+		TestTrue(*FString::Printf(TEXT("가장 가까운 덤불·관목·바위가 중심선에서 %.0f cm ≥ 폭/2 + 12 m"), NearestPlant), NearestPlant >= TrackHalf + 1200.0);
+		int32 Tyres = 0;
+		double NearestTyre = BIG_NUMBER;
+		for (const UPrimitiveComponent* Piece : Scenery->GetPieces())
+		{
+			const UHierarchicalInstancedStaticMeshComponent* Hism = Cast<UHierarchicalInstancedStaticMeshComponent>(Piece);
+			if (Hism && Hism->GetName() == TEXT("TyreWalls"))
+			{
+				TestTrue(TEXT("타이어 더미: 충돌 없음"), Hism->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+				for (int32 Index = 0; Index < Hism->GetInstanceCount(); ++Index)
+				{
+					FTransform Tyre;
+					Hism->GetInstanceTransform(Index, Tyre, /*bWorldSpace*/ false);
+					// 바깥쪽(+)으로 잰다: 방호벽(폭/2)보다 7 m 이상 밖이어야 한다 — 차가 닿는 곳에 부딪히지 않는 물체를 두지 않는다
+					NearestTyre = FMath::Min(NearestTyre, CenterlineDistance(Tyre.GetLocation()));
+					++Tyres;
+				}
+			}
+		}
+		TestEqual(TEXT("타이어 수 = 인스턴스 수"), Scenery->GetTyreCount(), Tyres);
+		TestTrue(*FString::Printf(TEXT("타이어 %d개 > 100"), Tyres), Tyres > 100);
+		TestTrue(*FString::Printf(TEXT("가장 안쪽 타이어가 중심선에서 바깥으로 %.0f cm ≥ 폭/2 + 7 m"), NearestTyre), NearestTyre >= TrackHalf + 700.0);
 	}
 
 	// 나무는 엔진 템플릿에서 복사하는 에셋이라 없을 수 있다. 없으면 0그루여야 하고(있는 척하지 않는다), 있으면 주행 구역 밖에만.

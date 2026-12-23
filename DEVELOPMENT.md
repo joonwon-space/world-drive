@@ -149,6 +149,23 @@ OSM 도로 기하를 **화면에 지도로 표시하지 않고** 충돌·주행�
 - 엔진에 포함된 Epic 콘텐츠이므로 UE 프로젝트 안에서 사용하는 것은 일반적인 방식이지만, **공개 저장소에 원본 에셋을 재배포해도 되는지는 확인하지 않았습니다(미확인)**. 그래서 저장소에는 넣지 않고 `Scripts/import-engine-vehicle.sh` / `.bat` 로 각 PC 의 엔진 설치본에서 복사합니다(`Content/Vehicles/` 는 `.gitignore`).
 - 장기적으로는 라이선스가 명확한 자체/구매 차량 모델(실내 포함)로 교체가 필요합니다.
 
+## 그래픽 공개 에셋 (CC0, WD-040)
+
+CEO 승인(2026-12-23)으로 Poly Haven 과 ambientCG 두 곳의 CC0 1.0 에셋만 받아 저장소에 넣었다(원본 `Art/ThirdParty/`, 임포트 결과 `Content/ThirdParty/`, 둘 다 Git LFS).
+CC0 는 출처 표시 의무가 없지만 무엇을 어디서 받았는지 적어 둔다. 파일별 크기·해상도·받은 방법은 [Art/ThirdParty/MANIFEST.md](Art/ThirdParty/MANIFEST.md).
+
+- Asphalt Track — Poly Haven, https://polyhaven.com/a/asphalt_track (CC0 1.0)
+- Gravel Floor 02 — Poly Haven, https://polyhaven.com/a/gravel_floor_02 (CC0 1.0)
+- Concrete Wall 007 — Poly Haven, https://polyhaven.com/a/concrete_wall_007 (CC0 1.0)
+- Painted Metal Shutter — Poly Haven, https://polyhaven.com/a/painted_metal_shutter (CC0 1.0)
+- Corrugated Iron 03 — Poly Haven, https://polyhaven.com/a/corrugated_iron_03 (CC0 1.0)
+- Searsia Lucida (모델) — Poly Haven, https://polyhaven.com/a/searsia_lucida (CC0 1.0)
+- Boulder 01 (모델) — Poly Haven, https://polyhaven.com/a/boulder_01 (CC0 1.0)
+- Old Tyre (모델) — Poly Haven, https://polyhaven.com/a/old_tyre (CC0 1.0)
+- Grass 005 — ambientCG, https://ambientcg.com/a/Grass005 (CC0 1.0)
+
+다른 곳(Fab·Quixel·Sketchfab 등)의 에셋은 쓰지 않는다. 에셋을 더하거나 바꾸면 MANIFEST 와 이 목록을 함께 고친다. 패키지에 넣는 별도 고지 파일(NOTICES)은 아직 없다.
+
 ## 알려진 문제와 우회
 
 > 2026-12-22: 증상별 목록과 해결 상태는 [KNOWN_ISSUES.md](KNOWN_ISSUES.md) 로 모았다. 아래 표는 원인 조사 기록으로 남긴다.

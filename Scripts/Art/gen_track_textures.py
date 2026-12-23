@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """테스트 트랙용 절차적 텍스처 생성기 (WD-033, 그래픽 개편 2차).
 
+WD-040: 표면의 잔 무늬(아스팔트·잔디·자갈·콘크리트)는 CC0 사진 텍스처(Art/ThirdParty)로 바꿨다. 여기서는
+넓은 얼룩(T_WD_Macro)과 바다 잔물결 노멀(T_WD_Water_N)만 만든다 — 시드가 텍스처마다 따로라 이 둘의 픽셀은 예전과 같다.
+
 표준 라이브러리만 쓴다 (이 Mac 과 UE 내장 Python 에 numpy·PIL 이 없다). PNG 는 zlib 로 직접 쓴다.
 모든 텍스처는 가로·세로로 이음매 없이 반복된다(격자 잡음의 주기를 텍스처 크기에 맞춘다).
 고정 시드라 다시 실행하면 같은 픽셀이 나온다 — 끝에 픽셀 SHA-256 을 출력한다.
@@ -11,7 +14,6 @@
 이 파일이 원본이다. 결과 PNG 는 Scripts/Editor/create_track_materials.py 가 /Game/Track/Textures 로 임포트한다.
 
 채널 규약
-  *_D (선형, sRGB 아님):  R = 밝기 변주(0.5 가 중립)  G = 거칠기  B = 틈·골(1 = 솟은 곳)
   *_N (노멀맵, DirectX 식 초록)
   T_WD_Macro (선형): R·G = 서로 다른 저주파 얼룩, B = 한 방향으로 늘어난 줄무늬(타이어 자국·물때)
 """
@@ -149,68 +151,6 @@ def normal_from_height(n, h, strength):
 
 # ---------------------------------------------------------------- 표면별
 
-def make_asphalt(n, rng):
-    """새 아스팔트: 어두운 역청 사이로 잔 골재가 살짝 솟아 있다. 2 m 에 한 번 반복하도록 쓴다.
-
-    WD-036: 낮은 해 아래에서 사포·모래처럼 보였다(화면 검수). 밝은 알갱이·밝기 대비·거칠기 대비·노멀 세기를 줄였다.
-    """
-    fine = value_noise(n, n // 3, n // 3, rng)
-    mid = value_noise(n, n // 6, n // 6, rng)
-    grit = value_noise(n, n // 2, n // 2, rng)
-    low = fbm(n, 6, 3, rng)
-    stones = [clamp01((0.5 * a + 0.32 * b + 0.18 * c - 0.44) * 5.0) for a, b, c in zip(fine, mid, grit)]
-    # 밝은 골재 알갱이는 드물게
-    bright = [clamp01((c - 0.78) * 6.0) * clamp01((a - 0.5) * 4.0) for a, c in zip(fine, grit)]
-    height = [0.85 * s + 0.15 * l for s, l in zip(stones, low)]
-    lum = [0.5 + (s - 0.5) * 0.16 + (l - 0.5) * 0.22 + br * 0.10 for s, l, br in zip(stones, low, bright)]
-    rough = [0.74 - 0.09 * s + (l - 0.5) * 0.10 for s, l in zip(stones, low)]
-    cavity = [0.55 + 0.45 * s for s in stones]
-    return pack_rgb(lum, rough, cavity), normal_from_height(n, height, 0.75)
-
-
-def make_grass(n, rng):
-    """짧게 깎은 잔디: 잔 결 + 방향이 다른 줄기 무늬."""
-    blades_a = fbm(n, 16, 3, rng, aniso=(8, 1))
-    blades_b = fbm(n, 16, 3, rng, aniso=(1, 8))
-    fine = value_noise(n, n // 2, n // 2, rng)
-    clump = fbm(n, 5, 3, rng)
-    height = [0.35 * a + 0.35 * b + 0.30 * f for a, b, f in zip(blades_a, blades_b, fine)]
-    lum = [0.5 + (h - 0.5) * 0.9 + (c - 0.5) * 0.10 for h, c in zip(height, clump)]
-    rough = [0.92 - 0.10 * h for h in height]
-    # B: 마른 풀(노란 기) 정도
-    dry = [clamp01((c - 0.45) * 2.2) * 0.3 + f * 0.7 for c, f in zip(clump, fine)]
-    return pack_rgb(lum, rough, dry), normal_from_height(n, height, 3.0)
-
-
-def make_gravel(n, rng):
-    """자갈 런오프: 둥근 자갈(보로노이) + 틈."""
-    dist, ident = worley(n, 40, rng)
-    dist2, ident2 = worley(n, 90, rng)
-    low = fbm(n, 4, 3, rng)
-    big = [clamp01(1.0 - d * 1.55) for d in dist]
-    small = [clamp01(1.0 - d * 1.6) for d in dist2]
-    height = [max(b ** 0.6, s ** 0.6 * 0.55) for b, s in zip(big, small)]
-    lum = [0.5 + (i - 0.5) * 0.55 * clamp01(b * 3.0) + (i2 - 0.5) * 0.25 + (h - 0.6) * 0.45 + (l - 0.5) * 0.2
-           for i, i2, b, h, l in zip(ident, ident2, big, height, low)]
-    rough = [0.97 - 0.12 * h for h in height]
-    return pack_rgb(lum, rough, height), normal_from_height(n, height, 4.0)
-
-
-def make_concrete(n, rng):
-    """타설 콘크리트: 넓은 얼룩 + 잔 기공."""
-    low = fbm(n, 3, 5, rng)
-    fine = value_noise(n, n // 2, n // 2, rng)
-    pores_src = value_noise(n, n // 4, n // 4, rng)
-    pores = [clamp01((p - 0.80) * 9.0) for p in pores_src]
-    streak = fbm(n, 4, 3, rng, aniso=(8, 1))  # 세로로 흐른 물때 (U 방향으로 촘촘, V 방향으로 길다)
-    height = [0.6 + (l - 0.5) * 0.25 + (f - 0.5) * 0.12 - p * 0.5 for l, f, p in zip(low, fine, pores)]
-    lum = [0.5 + (l - 0.5) * 0.55 + (f - 0.5) * 0.12 - p * 0.30 - clamp01((s - 0.55) * 2.5) * 0.18
-           for l, f, p, s in zip(low, fine, pores, streak)]
-    rough = [0.82 + (l - 0.5) * 0.16 + p * 0.10 for l, p in zip(low, pores)]
-    cavity = [1.0 - p for p in pores]
-    return pack_rgb(lum, rough, cavity), normal_from_height(n, height, 1.6)
-
-
 def make_macro(n, rng):
     """반복을 깨는 저주파 얼룩. 40 m·170 m 등 큰 크기로 쓴다."""
     r = fbm(n, 3, 5, rng, gain=0.55)
@@ -249,18 +189,6 @@ def main():
 
     print("텍스처 생성: " + out_dir)
     # 표면마다 시드를 따로 둔다: 하나를 고쳐도 다른 텍스처가 바뀌지 않게.
-    d, nrm = make_asphalt(1024, random.Random(33001))
-    emit("T_WD_Asphalt_D", 1024, d)
-    emit("T_WD_Asphalt_N", 1024, nrm)
-    d, nrm = make_grass(512, random.Random(33002))
-    emit("T_WD_Grass_D", 512, d)
-    emit("T_WD_Grass_N", 512, nrm)
-    d, nrm = make_gravel(512, random.Random(33003))
-    emit("T_WD_Gravel_D", 512, d)
-    emit("T_WD_Gravel_N", 512, nrm)
-    d, nrm = make_concrete(512, random.Random(33004))
-    emit("T_WD_Concrete_D", 512, d)
-    emit("T_WD_Concrete_N", 512, nrm)
     emit("T_WD_Macro", 512, make_macro(512, random.Random(33005)))
     emit("T_WD_Water_N", 512, make_water(512, random.Random(33006)))
     print("픽셀 SHA-256: " + digest.hexdigest())
