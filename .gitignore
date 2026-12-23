@@ -34,3 +34,6 @@ Plugins/CesiumForUnreal/
 cesium-request-cache.sqlite*
 # 패키징 스크립트가 쓰는 빌드 표시 (WD-025)
 Content/WorldData/BuildInfo/build.txt
+
+# Claude Code 서브에이전트 작업 트리
+.claude/worktrees/

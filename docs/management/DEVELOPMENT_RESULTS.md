@@ -570,3 +570,13 @@ CTO 세션 직접 구현(`2c36a85`), 브랜치 `review/WD-028`. 계기: CEO 직�
 - **확인**: Mac 격리 80개 Success, Windows 에디터 80개, Windows 패키지 게임 80개(`Build\Win64-20261223-091133-25426`) 모두 `RESULT: PASS`. 캡처는 CTO 가 봄(증거 `Saved/Evidence/WD-028/`) — 1차 판단(림 방향)은 틀렸고 자문이 바로잡았다.
 - **함께 고친 것**: `win-first-run.bat` 이 "Cesium 미설치" 안내를 항상 출력하던 줄을 실패 분기로 옮김.
 - **미검증**: 주행 중 바퀴의 회전·조향·서스펜션 화면(WD-029 캡처 확대에서), Mac 패키지 확인(이번에 돌리지 않음), 사람 확인.
+
+## WD-031 · 도로망 일반화 1단계 (데이터) · 2026-12-23
+
+구현 서브에이전트(R 레인), worktree 브랜치. 런타임 C++ 변경 없음. 상세와 수치: [ROAD_NETWORK_PLAN.md](../ROAD_NETWORK_PLAN.md) 2장.
+
+- **구현**: `Scripts/Data/build_road_network.py` — 캐시된 원본(`ocean_ave_osm.json`, `usgs_3dep_elevation_cache.json`)만으로 도로망 그래프 `Content/WorldData/Roads/santa_monica_network.json`(형식 `worlddrive-road-network-v1`: 노드=교차점·이음점·끝, 엣지=도로 구간, 차로·폭·이름·제한속도·고도)을 만든다. `build_roads.py` 의 범위 규칙·샘플링을 그대로 불러 같은 캐시 키를 쓴다(수정하지 않음). 프로세스 안에서 소켓 연결·이름 조회를 막는다. 고도 누락 구간은 만들지 않고 보고.
+- **검증** (macOS, `sandbox-exec -f Scripts/Dev/nonet.sb` 외부 통신 차단): `Scripts/Data/test_road_network.py` 14개 통과 — 재생성 바이트 동일, 참조 무결성, 노드 중심선 높이 차 0, 영길이·중복 없음, 좌표·높이 범위, 요약 재계산, 고립 조각 0, `build_roads.py` 가 임시 폴더에서 커밋된 `ocean_ave_roads.json` 과 같은 바이트를 만듦. 실행 전후 SHA-256 으로 기존 세 파일 불변 확인.
+- **수치**: 노드 74, 엣지 74, 총 6,253.0 m, 고립 조각 0, 강연결 요소 13, 교차로 겹침 턱 추정 최대 0.423 m(중앙값 0.112), 고도 누락 0.
+- **미검증**: 게임이 이 파일을 읽지 않는다(2단계). 겹침 턱은 계산 추정이지 충돌 실측이 아니다. 패키지에 새 JSON(약 136 KB)이 같이 들어가지만(`WorldData/Roads` 통째 스테이징) 패키지 확인은 돌리지 않았다. 범위 확장 요청 수는 추정.
+- **상태**: REVIEW_REQUIRED.
