@@ -36,6 +36,7 @@
 | WD-035 | 운전 과제 목록 — 직선(기본)·한 바퀴·정지선 정지, Enter 전환, 기록 키를 고정 ID 로(TD-30 해소) (PRODUCT-002 콘텐츠) | **DONE** (2026-12-23, `9ea3bb7`, GPT Astra 6.3 리뷰 4회 — 제품 코드 P1 전부 해소, 마지막 P1 은 시험 코드라 CTO 가 고쳐 승인. CONSULT-032. 사람이 해 본 적 없음 — 판정 수치는 제안값) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-036 | 그래픽 개편 3차 — 톤·그늘, 나무·건물·관중석, 구조물 마감·등기구, 노면 다듬기, 차량 도장·유리·후미등 (독립 화면 검수의 일곱 지적) | **DONE** (2026-12-23, `9fa71f6`, GPT Astra 6.3 APPROVE — CONSULT-034. RX 590 Medium 17.0 ms. 사람 확인 없음, 실제 지도 화면 미확인) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-037 | 고를 수 있는 일시정지 메뉴(계속·다시 시작·다음 과제·조작 방법·게임 끝내기) + HUD 판 대비 | **DONE** (2026-12-23, `cf7c2f7`, CONSULTATION_UNAVAILABLE (Codex 한도) → Fable 5.2 대체 검토 재심 APPROVE — CONSULT-036. **실제 종료(QuitGame)는 실행해 본 적 없음**, 사람 키보드 미확인) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
+| WD-038 | 실제 지도 요청 폭주 차단기 (TD-31, WD-034 사고의 재발 방지) + `Scripts/win-map-check.bat` 초안 | **DONE** (2026-12-23, `62239df`, Codex 한도 → Fable 5.2 대체 검토 재심 APPROVE — CONSULT-035. **실제 네트워크로는 한 번도 실행하지 않음**) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-039 | 캡처 장면 보강 — 14~22: 정면·오른쪽 조향, 주행 중 옆모습, 제동등 비교, 후진, 한 바퀴 도착, 정지선 결과·실패 + 뷰 타깃 검사, 검수 항목 V17~V26 | **DONE** (2026-12-23, `b517699`, 시험·도구·문서뿐 — CTO 승인. Mac 캡처 22장 확인, Windows 캡처는 다음 Windows 실행에서) | P2 | [결과](DEVELOPMENT_RESULTS.md) |
 =======
 | WD-029 | 캡처 장면 확대(근접·조향·주행 중 6장) + 화면 검수 절차 `SCREEN_REVIEW.md` (PRODUCT-002 운영 팀) | **DONE** (2026-12-23, `5977598`, 시험·도구·문서뿐 — CTO 승인. 첫 독립 검수: NG 1건(지면 질감 깨짐 — WD-033 에서 교체), Windows 캡처는 통합 때) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
