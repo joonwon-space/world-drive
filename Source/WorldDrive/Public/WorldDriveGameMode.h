@@ -10,6 +10,7 @@
 #include "RoadSurfaceIndex.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveMapStatus.h"
+#include "WorldDriveMapLook.h"
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
@@ -56,6 +57,16 @@ public:
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+
+	/**
+	 * 실제 지도 화면 프리셋 (WD-049, WorldDriveMapLook.h). 실제 지도 시작이 성공하면 BeginPlay 가 켜고,
+	 * 연습 코스로 대체해 다시 열 때(ReopenOffline) 끈다. 연습 코스 시작에서는 켜지 않는다.
+	 * 켜기: [WorldDrive.MapLook] 의 값을 다시 읽어 적용(Enabled=False 여도 — Enabled 는 BeginPlay 의 자동 적용만 막는다).
+	 * 끄기: 맵의 원래 값으로 정확히 되돌린다. 이미 그 상태면 false.
+	 * 콘솔 명령 `WorldDrive.MapLook on|off` 와 시험·캡처(연습 코스에서 미리 보기)가 직접 부른다.
+	 */
+	bool SetMapLookPresetActive(bool bActive);
+	bool IsMapLookPresetActive() const { return MapLookSnapshot.bApplied; }
 	/** 실제 지도가 아니라 연습 코스로 열린 이유 (WD-030, HUD 의 맵 표시). 실제 지도면 None. */
 	EWorldDriveMapFallback GetMapFallback() const { return MapFallback; }
 	/**
@@ -287,6 +298,8 @@ private:
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
+	/** 실제 지도 화면 프리셋을 적용하기 전 값 (WD-049). */
+	FWorldDriveMapLookSnapshot MapLookSnapshot;
 	/** 이 월드가 실제 지도 실패로 다시 열린 것이면 그 이유 (InitGame 에서 채운다). */
 	FString StartupFallbackReason;
 	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::Requested;
