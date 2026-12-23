@@ -55,9 +55,14 @@ WorldDrive.SteeringWheel.Calibration.Invalid
 WorldDrive.SteeringWheel.DirectionSelect
 WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
+WorldDrive.UI.HUD.Arrival
+WorldDrive.UI.HUD.ControlsHint
 WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
+WorldDrive.UI.HUD.Gauge
 WorldDrive.UI.HUD.InfoLine
+WorldDrive.UI.HUD.MapFallbackClassify
+WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth
