@@ -73,6 +73,12 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	}
 }
 
+bool AWorldDriveGameMode::ShouldSpawnAtStartSpot(AController* Player)
+{
+	FTransform SurfaceStart;
+	return GetNetworkStartTransform(SurfaceStart) ? false : Super::ShouldSpawnAtStartSpot(Player);
+}
+
 AActor* AWorldDriveGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {
 	FActorSpawnParameters Params;
@@ -359,8 +365,8 @@ bool AWorldDriveGameMode::StartNetworkRoadSurface(const FRoadSurfaceBundle& Bund
 	SetNetworkRoadSurface(Actor);
 	NetworkStartTransform = Start;
 	bHasNetworkStart = true;
-	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 시작 자리: 엣지 %s 진행거리 %.1f m, 원점에서 %.1f m, 앞으로 %s (충돌 지지 확인됨)"), *Actor->GetEdgeId(StartResult.EdgeIndex), StartResult.StationMm / 1000.0,
-		FVector::Dist2D(Start.GetLocation(), ActorLocation) / 100.0, StartResult.AheadToEndCm > 1.0e9 ? TEXT("이어짐") : *FString::Printf(TEXT("%.0f m 뒤 끝"), StartResult.AheadToEndCm / 100.0));
+	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 시작 자리: 엣지 %s 진행거리 %.1f m, 원점에서 %.1f m, 앞으로 보이는 길 %.0f m (충돌 지지 확인됨)"), *Actor->GetEdgeId(StartResult.EdgeIndex), StartResult.StationMm / 1000.0,
+		FVector::Dist2D(Start.GetLocation(), ActorLocation) / 100.0, StartResult.AheadToEndCm / 100.0);
 	return true;
 }
 

@@ -68,6 +68,7 @@ WorldDrive.Road.Surface.IndexAndRecovery
 WorldDrive.Road.Surface.IndexBoundaries
 WorldDrive.Road.Surface.IndexBudget
 WorldDrive.Road.Surface.LoadSamples
+WorldDrive.Road.Surface.RecoveryConnectivity
 WorldDrive.Road.Surface.RecoveryLogic
 WorldDrive.Road.Surface.RejectBroken
 WorldDrive.Road.Surface.Selection

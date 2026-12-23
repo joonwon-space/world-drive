@@ -61,6 +61,10 @@ enum class ERoadSurfaceLoadError : uint8
 	GraphInvalid,
 	/** excluded_edges 의 항목이 객체가 아니거나 edge 가 없거나, 겹치거나, 면을 만든 엣지·흡수 엣지와 같다 */
 	BadExcludedEdge,
+	/** JSON 이 너무 깊게 중첩됐거나 값이 너무 많다 (JSON 전체를 메모리에 올리기 전에 글자를 훑어 거부한다) */
+	JsonTooComplex,
+	/** junction_groups 의 노드·진입부(arms)가 서로, 또는 영역의 단면·그래프와 맞지 않는다 */
+	BadJunctionGroup,
 };
 
 enum class ERoadSurfaceRegionKind : uint8
@@ -155,10 +159,18 @@ struct WORLDDRIVEROAD_API FRoadSurfaceData
 	static constexpr int64 MaxHorizontalMm = 200000000;
 	static constexpr int64 MaxVerticalMm = 10000000;
 	/** 배열 크기 상한 (손상·악의적 파일로 메모리를 다 쓰지 않게). */
-	static constexpr int32 MaxVertices = 2000000;
-	static constexpr int32 MaxTriangles = 4000000;
+	// 지금 데이터는 삼각형 약 7천 개, 예산은 5만 개(10만을 넘으면 구조를 다시 본다 — CONSULT-039 8.5). 상한은 그 몇 배로 둔다.
+	static constexpr int32 MaxVertices = 300000;
+	static constexpr int32 MaxTriangles = 400000;
 	/** 파일 크기 상한 (바이트). 읽기 전에 본다 — JSON 전체를 메모리에 올린 뒤에야 개수 상한이 듣기 때문이다. */
-	static constexpr int64 MaxFileBytes = 256 * 1024 * 1024;
+	static constexpr int64 MaxFileBytes = 32 * 1024 * 1024;
+	/**
+	 * JSON 전체를 메모리에 올리기 전에 글자를 한 번 훑어 보는 상한: 중첩 깊이와 값의 수(쉼표·여는 괄호로 센다).
+	 * 엔진의 JSON 읽기(Runtime/Json)에는 깊이·개수 제한이 없고 값마다 객체를 하나씩 만든다 — 파일 크기만으로는 메모리가 묶이지 않는다.
+	 * 형식의 실제 깊이는 5 (루트 → regions → 영역 → 배열), 값의 수는 삼각형 40만 개일 때 약 300만.
+	 */
+	static constexpr int32 MaxJsonDepth = 16;
+	static constexpr int64 MaxJsonValues = 3500000;
 	/** 삼각형 한 변의 최대 길이 (mm, 수평). 표본의 가장 긴 변은 13 m 안팎이다. 넘으면 손상된 좌표로 본다 (위치 색인의 칸 등록 수도 이것으로 묶인다). */
 	static constexpr int64 MaxTriangleEdgeMm = 500000;
 
@@ -236,7 +248,10 @@ struct WORLDDRIVEROAD_API FRoadGraphNode
 struct WORLDDRIVEROAD_API FRoadGraphInfo
 {
 	static constexpr const TCHAR* FormatName = TEXT("worlddrive-road-network-v2");
-	static constexpr int64 MaxFileBytes = 64 * 1024 * 1024;
+	static constexpr int64 MaxFileBytes = 16 * 1024 * 1024;
+	/** JSON 을 메모리에 올리기 전의 상한 (FRoadSurfaceData 의 설명 참조). 지금 그래프는 깊이 4, 값 약 10만. */
+	static constexpr int32 MaxJsonDepth = 16;
+	static constexpr int64 MaxJsonValues = 2000000;
 	/** 그래프 파일이 있어야 하는 폴더 (프로젝트 기준). 주행면의 network.file 은 이 폴더의 JSON 만 가리킬 수 있다. */
 	static constexpr const TCHAR* ApprovedDir = TEXT("Content/WorldData/Roads/");
 	/** network.file 이 승인된 폴더의 평범한 JSON 파일 이름인지. 순수 함수. */
@@ -281,6 +296,15 @@ struct WORLDDRIVEROAD_API FRoadSurfaceBundle
 	/** 이미 읽은 주행면·그래프를 잇는다 (시험이 손상된 데이터를 넣어 볼 때도 쓴다). */
 	static bool Bind(const FRoadSurfaceData& InSurface, const FRoadGraphInfo& InGraph, FRoadSurfaceBundle& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage);
 };
+
+namespace RoadSurfaceJson
+{
+	/**
+	 * JSON 글자를 한 번 훑어 중첩 깊이와 값의 수가 상한 안인지 본다 (메모리를 잡지 않는다). 글자(문자열) 안의 괄호·쉼표는 세지 않는다.
+	 * 문법을 검사하지는 않는다 — 넘지 않으면 true 이고, 문법 오류는 그 뒤의 JSON 읽기가 잡는다.
+	 */
+	WORLDDRIVEROAD_API bool WithinLimits(const FString& Json, int32 MaxDepth, int64 MaxValues, FString& OutWhy);
+}
 
 namespace RoadSurfaceHash
 {

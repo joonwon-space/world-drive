@@ -35,6 +35,15 @@ struct WORLDDRIVEROAD_API FRoadSurfaceChain
 	 */
 	int32 StartJoint = INDEX_NONE;
 	int32 EndJoint = INDEX_NONE;
+	/** 양 끝이 닿는 그래프 노드 번호 (엣지의 from / to). 이어진 끝이 아니면 INDEX_NONE. 방향이 있는 연결 판단은 이것으로 한다. */
+	int32 StartNode = INDEX_NONE;
+	int32 EndNode = INDEX_NONE;
+	/**
+	 * 그 끝을 지나 한 번 이어지는 범위에서 더 갈 수 있는 길이 (cm): 그 끝의 노드에서 합법적으로 들어설 수 있는 다른 몸통 가운데 가장 긴 것의 길이.
+	 * 끝(End·Open)이거나 나갈 길이 없으면 0. "이어져 있다" 는 것만으로 앞이 충분하다고 보지 않으려고 둔다 (CONSULT-041 2차 CR-046-05).
+	 */
+	double StartExitCm = 0.0;
+	double EndExitCm = 0.0;
 
 	double LengthCm() const { return AlongCm.IsEmpty() ? 0.0 : AlongCm.Last(); }
 	/** AlongCm 지점의 가운데 점과 진행 방향(from → to, 수평 단위 벡터), 그 지점의 진행거리(mm). */
@@ -99,9 +108,9 @@ struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryResult
 	bool bBackward = false;
 	/** 앞의 끝을 피해 방향이나 위치를 바꿨는지 */
 	bool bRedirected = false;
-	/** 0 = From 에서 가장 가까운 몸통, 1 = 그 몸통의 상류 쪽에 이어진 몸통, 2 = 그 밖의 이어진 몸통, 3 = 이어지지 않은 몸통 */
+	/** 0 = From 에서 가장 가까운 몸통, 1 = 그 몸통의 상류 노드로 들어가는 몸통, 2 = 그 몸통의 하류 노드에서 나가는 몸통. 그 밖의 몸통은 고르지 않는다. */
 	int32 ConnectionTier = 0;
-	/** 진행 방향으로 주행면의 끝(end·open)까지 남은 몸통 길이 (cm). 앞이 교차로·다른 띠로 이어지면 아주 큰 값. */
+	/** 진행 방향으로 보일 수 있는 남은 길이 (cm): 이 몸통의 끝까지 + 그 끝에서 한 번 이어지는 몸통의 길이. */
 	double AheadToEndCm = 0.0;
 };
 
@@ -156,6 +165,8 @@ public:
 	bool IsFootprintOnSurface(const FVector& SurfacePoint, const FVector& Forward2D, const FVector2D& HalfCm, bool bAllowJunction, int32 RequiredEdge = INDEX_NONE) const;
 	/** 두 몸통이 같은 이음 자리(교차로 군집·노드)로 이어지는지. */
 	bool AreChainsConnected(int32 ChainA, int32 ChainB) const;
+	/** 그래프 노드 A 에서 B 로 갈 수 있는지: 같은 노드이거나, 같은 군집 안에서 흡수 엣지를 (일방통행을 지켜) 따라갈 수 있다. */
+	bool CanTraverse(int32 FromNode, int32 ToNode) const;
 
 	/**
 	 * 차를 놓을 지점: From 에서 가까운 엣지 몸통 위, 그 방향의 직진 가능한 가장 오른쪽 차로 (우측 통행).
@@ -165,8 +176,11 @@ public:
 	 *    일방통행은 상류로 물린다(몸통이 짧아 못 물리면 다른 엣지가 가까울 때 그쪽이 뽑히게 점수를 깎는다).
 	 *  - 들어갈 자리가 없는 짧은 몸통(예: 3 m 엣지)은 건너뛴다.
 	 *  - bAvoidEndAhead 면 "앞으로 EndTurnAroundCm 넘게 갈 수 있는 자리" 만 받는다 (벌점이 아니라 탈락).
-	 *  - 가까운 순서가 아니라 이어진 순서로 고른다: From 에서 가장 가까운 몸통 → 그 몸통의 상류 쪽 이음 자리에 닿은 몸통 →
-	 *    그 밖의 이어진 몸통 → 이어지지 않은 몸통. 같은 단계 안에서만 거리로 고른다 (CONSULT-039 7.3, CONSULT-041 CR-046-05).
+	 *    "앞" 은 이 몸통의 끝까지에, 그 끝이 이어져 있으면 거기서 합법적으로 들어설 수 있는 몸통 하나의 길이를 더한 것이다
+	 *    (한 번의 이음까지만 본다 — 그 범위에서 20 m 를 보일 수 없으면 탈락).
+	 *  - 가까운 순서가 아니라 이어진 순서로 고른다: From 에서 가장 가까운 몸통 → 그 몸통의 상류 노드로 **들어가는 방향**의 몸통 →
+	 *    그 몸통의 하류 노드에서 **나가는 방향**의 몸통. 방향은 일방통행과 군집 안의 흡수 엣지를 따른다. 이어지지 않은 몸통은 고르지 않는다.
+	 *    같은 단계 안에서만 거리로 고른다 (CONSULT-039 7.3, CONSULT-041 CR-046-05).
 	 * 검증된 자리가 하나도 없으면 false (호출자가 검증된 시작 자리로 간다).
 	 */
 	bool FindRecoveryPoint(const FVector& From, const FVector& PreferredForward, const FRoadSurfaceRecoveryOptions& Options, FRoadSurfaceRecoveryResult& Out) const;
@@ -187,6 +201,8 @@ private:
 	TArray<FVector> Vertices;
 	TArray<FBoundarySegment> Boundary;
 	TArray<FRoadSurfaceChain> Chains;
+	/** 군집 안의 노드 → 흡수 엣지를 따라 갈 수 있는 다른 노드들 */
+	TMap<int32, TArray<int32>> NodeReach;
 	bool bBuilt = false;
 	FBox Bounds = FBox(ForceInit);
 	double CellCm = DefaultCellCm;

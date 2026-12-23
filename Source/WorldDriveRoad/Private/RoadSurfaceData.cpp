@@ -98,6 +98,46 @@ namespace RoadSurfaceLoad
 	}
 }
 
+bool RoadSurfaceJson::WithinLimits(const FString& Json, int32 MaxDepth, int64 MaxValues, FString& OutWhy)
+{
+	int32 Depth = 0;
+	int64 Values = 0;
+	bool bInString = false, bEscaped = false;
+	for (const TCHAR C : Json)
+	{
+		if (bInString)
+		{
+			if (bEscaped) { bEscaped = false; }
+			else if (C == TEXT('\\')) { bEscaped = true; }
+			else if (C == TEXT('"')) { bInString = false; }
+			continue;
+		}
+		switch (C)
+		{
+		case TEXT('"'): bInString = true; break;
+		case TEXT('['):
+		case TEXT('{'):
+			++Values;
+			if (++Depth > MaxDepth)
+			{
+				OutWhy = FString::Printf(TEXT("JSON 이 %d겹보다 깊게 중첩됐습니다."), MaxDepth);
+				return false;
+			}
+			break;
+		case TEXT(']'):
+		case TEXT('}'): --Depth; break;
+		case TEXT(','): ++Values; break;
+		default: break;
+		}
+		if (Values > MaxValues)
+		{
+			OutWhy = FString::Printf(TEXT("JSON 의 값이 %lld개를 넘습니다."), MaxValues);
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FRoadSurfaceData::LoadFromFile(const FString& Path, FRoadSurfaceData& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage)
 {
 	// 크기를 먼저 본다: 엔진의 파일 읽기는 파일 크기만큼 먼저 할당하고, 개수 상한은 JSON 전체를 메모리에 올린 뒤에야 듣는다.
@@ -121,6 +161,12 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 	OutError = ERoadSurfaceLoadError::None;
 	OutMessage.Reset();
 
+	// JSON 전체를 메모리에 올리기 전에: 중첩 깊이와 값의 수 (모르는 필드에 숨긴 것도 여기서 걸린다).
+	FString TooComplex;
+	if (!RoadSurfaceJson::WithinLimits(Json, MaxJsonDepth, MaxJsonValues, TooComplex))
+	{
+		return Fail(ERoadSurfaceLoadError::JsonTooComplex, FString::Printf(TEXT("주행면 파일을 읽지 않습니다: %s"), *TooComplex), OutError, OutMessage);
+	}
 	TSharedPtr<FJsonObject> Root;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid())
 	{
@@ -545,6 +591,45 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		}
 	}
 
+	// 군집의 노드와 진입부 (복귀의 연결 판단이 쓴다): 한 노드는 한 군집에만, 진입부의 절단 단면은 그 엣지의 띠·전이 영역의
+	// 첫 단면이나 마지막 단면이어야 한다 (진행거리와 좌우 정점이 같다).
+	{
+		TSet<FString> GroupedNodes;
+		for (int32 g = 0; g < R.JunctionGroups.Num(); ++g)
+		{
+			const FRoadSurfaceJunctionGroup& Group = R.JunctionGroups[g];
+			for (const FString& Node : Group.Nodes)
+			{
+				bool bAlready = false;
+				GroupedNodes.Add(Node, &bAlready);
+				if (bAlready)
+				{
+					return Fail(ERoadSurfaceLoadError::BadJunctionGroup, FString::Printf(TEXT("노드 %s 가 군집 둘 이상에 들어 있습니다 (junction_groups[%d])."), *Node.Left(64), g), OutError, OutMessage);
+				}
+			}
+			for (const FRoadSurfaceJunctionArm& Arm : Group.Arms)
+			{
+				bool bMatches = false;
+				for (const FRoadSurfaceRegion& Region : R.Regions)
+				{
+					if (Region.Kind == ERoadSurfaceRegionKind::Junction || Region.Edge != Arm.Edge)
+					{
+						continue;
+					}
+					for (const int32 i : { 0, Region.StationsMm.Num() - 1 })
+					{
+						bMatches |= Region.StationsMm[i] == Arm.CutStationMm && Region.Right[i] == Arm.RightVertex && Region.Left[i] == Arm.LeftVertex;
+					}
+				}
+				if (!bMatches || !Group.Nodes.Contains(Arm.Node))
+				{
+					return Fail(ERoadSurfaceLoadError::BadJunctionGroup,
+						FString::Printf(TEXT("junction_groups[%d] 의 진입부(%s)가 그 엣지의 끝 단면(진행거리·좌우 정점)과 맞지 않거나 노드가 군집에 없습니다."), g, *Arm.Edge.Left(64)), OutError, OutMessage);
+				}
+			}
+		}
+	}
+
 	// 만들지 않은 엣지: 객체 배열 ({ "edge": id, "reason": … }). 없으면 빈 것으로 본다.
 	// 겹치면 안 되고, 면을 만든 엣지(영역)나 교차로에 흡수된 엣지와 같아도 안 된다 — "만들지 않았다" 와 모순이다.
 	{
@@ -553,6 +638,7 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		{
 			return Fail(ERoadSurfaceLoadError::BadExcludedEdge, TEXT("excluded_edges 가 배열이 아닙니다."), OutError, OutMessage);
 		}
+		TSet<FString> SeenExcluded;
 		TSet<FString> UsedEdges;
 		for (const FRoadSurfaceRegion& Region : R.Regions)
 		{
@@ -573,7 +659,9 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 			{
 				return Fail(ERoadSurfaceLoadError::BadExcludedEdge, FString::Printf(TEXT("excluded_edges[%d] 가 { \"edge\": id } 꼴의 객체가 아닙니다."), i), OutError, OutMessage);
 			}
-			if (R.IsEdgeExcluded(Entry.Edge))
+			bool bDuplicate = false;
+			SeenExcluded.Add(Entry.Edge, &bDuplicate);
+			if (bDuplicate)
 			{
 				return Fail(ERoadSurfaceLoadError::BadExcludedEdge, FString::Printf(TEXT("excluded_edges 에 %s 가 두 번 있습니다."), *Entry.Edge.Left(64)), OutError, OutMessage);
 			}
@@ -692,6 +780,11 @@ bool FRoadGraphInfo::LoadFromString(const FString& Json, const FString& KnownSha
 	using namespace RoadSurfaceLoad;
 	FRoadGraphInfo R;
 	R.Sha256 = KnownSha256;
+	FString TooComplex;
+	if (!RoadSurfaceJson::WithinLimits(Json, MaxJsonDepth, MaxJsonValues, TooComplex))
+	{
+		return Fail(ERoadSurfaceLoadError::JsonTooComplex, FString::Printf(TEXT("그래프 파일을 읽지 않습니다: %s"), *TooComplex), OutError, OutMessage);
+	}
 	TSharedPtr<FJsonObject> Root;
 	FString Format;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid()
@@ -822,6 +915,24 @@ bool FRoadSurfaceBundle::Bind(const FRoadSurfaceData& InSurface, const FRoadGrap
 	}
 	for (const FRoadSurfaceJunctionGroup& Group : InSurface.JunctionGroups)
 	{
+		// 군집의 노드는 그래프에 있어야 하고, 진입부의 엣지는 그래프에 있으며 그 노드가 엣지의 한쪽 끝이어야 한다.
+		for (const FString& Node : Group.Nodes)
+		{
+			if (!InGraph.FindNode(Node))
+			{
+				return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::BadJunctionGroup,
+					FString::Printf(TEXT("군집 %s 의 노드 \"%s\" 가 그래프에 없습니다."), *Group.Id.Left(64), *Node.Left(64)), OutError, OutMessage);
+			}
+		}
+		for (const FRoadSurfaceJunctionArm& Arm : Group.Arms)
+		{
+			const int32 ArmEdge = InGraph.FindEdge(Arm.Edge);
+			if (ArmEdge == INDEX_NONE || (InGraph.Edges[ArmEdge].From != Arm.Node && InGraph.Edges[ArmEdge].To != Arm.Node))
+			{
+				return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::BadJunctionGroup,
+					FString::Printf(TEXT("군집 %s 의 진입부 엣지 \"%s\" 가 그래프에 없거나 노드 \"%s\" 가 그 엣지의 끝이 아닙니다."), *Group.Id.Left(64), *Arm.Edge.Left(64), *Arm.Node.Left(64)), OutError, OutMessage);
+			}
+		}
 		for (const FString& Internal : Group.InternalEdges)
 		{
 			if (InGraph.FindEdge(Internal) == INDEX_NONE)

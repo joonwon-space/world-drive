@@ -96,6 +96,7 @@ bool FRoadSurfaceIndex::Build(const FRoadSurfaceBundle& InBundle, FString& OutEr
 {
 	using namespace RoadSurfaceIndexDetail;
 	*this = FRoadSurfaceIndex();
+	InMaxCellItems = FMath::Min(InMaxCellItems, MaxCellItems); // 시험용 인자가 제품 상한을 올리지 못하게
 	const FRoadSurfaceData& Source = InBundle.Surface;
 	if (Source.NumVertices() < 3 || Source.NumTriangles() < 1 || InBundle.RegionEdgeIndex.Num() != Source.Regions.Num())
 	{
@@ -318,7 +319,98 @@ void FRoadSurfaceIndex::BuildChains()
 		const bool bLastOfEdge = c + 1 == Chains.Num() || Chains[c + 1].EdgeIndex != Chain.EdgeIndex;
 		Chain.StartJoint = Chain.StartKind == ERoadSurfaceChainEnd::Connected && bFirstOfEdge ? JointOf(Edge.From) : INDEX_NONE;
 		Chain.EndJoint = Chain.EndKind == ERoadSurfaceChainEnd::Connected && bLastOfEdge ? JointOf(Edge.To) : INDEX_NONE;
+		auto NodeIndex = [this](const FString& Id)
+		{
+			const FRoadGraphNode* Found = Bundle->Graph.FindNode(Id);
+			return Found ? static_cast<int32>(Found - Bundle->Graph.Nodes.GetData()) : INDEX_NONE;
+		};
+		Chain.StartNode = Chain.StartJoint != INDEX_NONE ? NodeIndex(Edge.From) : INDEX_NONE;
+		Chain.EndNode = Chain.EndJoint != INDEX_NONE ? NodeIndex(Edge.To) : INDEX_NONE;
 	}
+
+	// 군집 안의 방향 있는 연결: 흡수 엣지를 from → to 로(양방향이면 반대로도) 따라 갈 수 있는 노드들.
+	// 같은 군집이라는 것만으로는 이어졌다고 보지 않는다 — 군집은 기하 충돌 영역이라 노드를 공유하지 않는 길끼리도 묶인다.
+	NodeReach.Reset();
+	for (const FRoadSurfaceJunctionGroup& Group : Data.JunctionGroups)
+	{
+		TMap<int32, TArray<int32>> Hops;
+		for (const FString& Internal : Group.InternalEdges)
+		{
+			const int32 InternalIndex = Bundle->Graph.FindEdge(Internal);
+			if (InternalIndex == INDEX_NONE)
+			{
+				continue;
+			}
+			const FRoadGraphEdge& InternalEdge = Bundle->Graph.Edges[InternalIndex];
+			const FRoadGraphNode* FromNode = Bundle->Graph.FindNode(InternalEdge.From);
+			const FRoadGraphNode* ToNode = Bundle->Graph.FindNode(InternalEdge.To);
+			if (FromNode && ToNode)
+			{
+				const int32 Na = static_cast<int32>(FromNode - Bundle->Graph.Nodes.GetData()), Nb = static_cast<int32>(ToNode - Bundle->Graph.Nodes.GetData());
+				Hops.FindOrAdd(Na).AddUnique(Nb);
+				if (!InternalEdge.bOneway)
+				{
+					Hops.FindOrAdd(Nb).AddUnique(Na);
+				}
+			}
+		}
+		for (const TPair<int32, TArray<int32>>& Origin : Hops)
+		{
+			TArray<int32> Seen = { Origin.Key };
+			for (int32 i = 0; i < Seen.Num(); ++i)
+			{
+				if (const TArray<int32>* Outs = Hops.Find(Seen[i]))
+				{
+					for (const int32 N : *Outs)
+					{
+						Seen.AddUnique(N);
+					}
+				}
+			}
+			Seen.RemoveAt(0);
+			NodeReach.Add(Origin.Key, MoveTemp(Seen));
+		}
+	}
+
+	// 끝마다: 그 노드에서 합법적으로 들어설 수 있는 다른 몸통 가운데 가장 긴 것 (한 번의 이음).
+	auto BestExit = [this](int32 Node, int32 Self)
+	{
+		double Best = 0.0;
+		for (int32 k = 0; Node != INDEX_NONE && k < Chains.Num(); ++k)
+		{
+			const FRoadSurfaceChain& Other = Chains[k];
+			if (k == Self)
+			{
+				continue;
+			}
+			const bool bForward = Other.StartNode != INDEX_NONE && CanTraverse(Node, Other.StartNode);
+			const bool bBackward = !Bundle->Graph.Edges[Other.EdgeIndex].bOneway && Other.EndNode != INDEX_NONE && CanTraverse(Node, Other.EndNode);
+			if (bForward || bBackward)
+			{
+				Best = FMath::Max(Best, Other.LengthCm());
+			}
+		}
+		return Best;
+	};
+	for (int32 c = 0; c < Chains.Num(); ++c)
+	{
+		Chains[c].StartExitCm = BestExit(Chains[c].StartNode, c);
+		Chains[c].EndExitCm = BestExit(Chains[c].EndNode, c);
+	}
+}
+
+bool FRoadSurfaceIndex::CanTraverse(int32 FromNode, int32 ToNode) const
+{
+	if (FromNode == INDEX_NONE || ToNode == INDEX_NONE)
+	{
+		return false;
+	}
+	if (FromNode == ToNode)
+	{
+		return true;
+	}
+	const TArray<int32>* Reach = NodeReach.Find(FromNode);
+	return Reach && Reach->Contains(ToNode);
 }
 
 bool FRoadSurfaceIndex::AreChainsConnected(int32 ChainA, int32 ChainB) const
@@ -556,10 +648,10 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 	{
 		return false;
 	}
-	// 기준 몸통의 상류 쪽 이음 자리: 진행 방향의 뒤쪽 끝.
-	const int32 UpstreamJoint = bHomeBackward ? Chains[Home].EndJoint : Chains[Home].StartJoint;
+	// 기준 몸통의 상류 노드(진행 방향의 뒤쪽 끝)와 하류 노드(앞쪽 끝).
+	const int32 UpstreamNode = bHomeBackward ? Chains[Home].EndNode : Chains[Home].StartNode;
+	const int32 DownstreamNode = bHomeBackward ? Chains[Home].StartNode : Chains[Home].EndNode;
 
-	const double FarAhead = 1.0e12;
 	double BestScore = TNumericLimits<double>::Max();
 	int32 BestTier = MAX_int32;
 	bool bFound = false;
@@ -571,18 +663,30 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 		{
 			continue;
 		}
-		int32 Tier = 3;
-		if (c == Home)
+		// 단계와, 기준 몸통이 아니면 정해지는 방향: 상류 후보는 기준 몸통의 상류 노드로 들어가는 방향, 하류 후보는 하류 노드에서 나가는 방향.
+		// (그 방향으로 갈 수 없는 몸통 — 예: 같은 노드에서 나가기만 하는 다른 일방통행 — 은 후보가 아니다.)
+		int32 Tier = 0;
+		bool bForced = false, bForcedBackward = false;
+		if (c != Home)
 		{
-			Tier = 0;
-		}
-		else if (UpstreamJoint != INDEX_NONE && (Chain.StartJoint == UpstreamJoint || Chain.EndJoint == UpstreamJoint))
-		{
-			Tier = 1;
-		}
-		else if (AreChainsConnected(Home, c))
-		{
-			Tier = 2;
+			const bool bPreferBackward = !Preferred.IsNearlyZero() && Chain.Center.Num() >= 2 && FVector::DotProduct((Chain.Center.Last() - Chain.Center[0]).GetSafeNormal2D(), Preferred) < 0.0;
+			const bool bUpForward = CanTraverse(Chain.EndNode, UpstreamNode), bUpBackward = !Edge.bOneway && CanTraverse(Chain.StartNode, UpstreamNode);
+			const bool bDownForward = CanTraverse(DownstreamNode, Chain.StartNode), bDownBackward = !Edge.bOneway && CanTraverse(DownstreamNode, Chain.EndNode);
+			if (bUpForward || bUpBackward)
+			{
+				Tier = 1;
+				bForcedBackward = bUpForward && bUpBackward ? bPreferBackward : bUpBackward;
+			}
+			else if (bDownForward || bDownBackward)
+			{
+				Tier = 2;
+				bForcedBackward = bDownForward && bDownBackward ? bPreferBackward : bDownBackward;
+			}
+			else
+			{
+				continue; // 기준 몸통과 방향 있게 이어지지 않는다
+			}
+			bForced = true;
 		}
 		if (Tier > BestTier)
 		{
@@ -605,26 +709,26 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 		Along = FMath::Clamp(Along, Lower, Upper);
 
 		// 진행 방향: 일방통행은 엣지 방향만, 양방향은 요청 방향에 가까운 쪽.
-		bool bBackward = !Edge.bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(NearDir, Preferred) < 0.0;
+		bool bBackward = bForced ? bForcedBackward : (!Edge.bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(NearDir, Preferred) < 0.0);
 		bool bRedirected = false;
 		const double Penalty = Edge.bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(NearDir, Preferred) < 0.0 ? Options.WrongWayPenaltyCm : 0.0;
-		// 진행 방향으로 주행면의 끝까지 남은 길이. 앞이 이어져 있으면 아주 크다.
-		auto Ahead = [&Chain, Total, FarAhead](bool bBack, double At)
+		// 진행 방향으로 보일 수 있는 남은 길이: 이 몸통의 끝까지 + (그 끝이 이어져 있으면) 거기서 들어설 수 있는 몸통 하나의 길이.
+		// "이어져 있다" 는 것만으로 충분하다고 보지 않는다 — 나갈 길이 없는 이음, 짧은 몸통으로만 이어지는 이음이 있다.
+		auto Ahead = [&Chain, Total](bool bBack, double At)
 		{
-			const ERoadSurfaceChainEnd Kind = bBack ? Chain.StartKind : Chain.EndKind;
-			return Kind == ERoadSurfaceChainEnd::Connected ? FarAhead : (bBack ? At : Total - At);
+			return bBack ? At + Chain.StartExitCm : Total - At + Chain.EndExitCm;
 		};
 		if (Options.bAvoidEndAhead && Ahead(bBackward, Along) < Options.EndTurnAroundCm)
 		{
 			bRedirected = true;
-			if (!Edge.bOneway && Ahead(!bBackward, Along) >= Options.EndTurnAroundCm)
+			if (!bForced && !Edge.bOneway && Ahead(!bBackward, Along) >= Options.EndTurnAroundCm)
 			{
 				bBackward = !bBackward; // 양방향: 반대쪽으로 충분히 갈 수 있으면 돌린다
 			}
 			else
 			{
-				// 방향을 바꿀 수 없으면(일방통행, 또는 양쪽 다 끝) 앞이 EndTurnAroundCm 넘게 남는 곳까지 물린다.
-				Along = bBackward ? FMath::Max(Along, Options.EndTurnAroundCm) : FMath::Min(Along, Total - Options.EndTurnAroundCm);
+				// 방향을 바꿀 수 없으면(일방통행, 방향이 정해진 이웃 몸통, 양쪽 다 모자람) 앞이 EndTurnAroundCm 넘게 보이는 곳까지 물린다.
+				Along = bBackward ? FMath::Max(Along, Options.EndTurnAroundCm - Chain.StartExitCm) : FMath::Min(Along, Total - (Options.EndTurnAroundCm - Chain.EndExitCm));
 			}
 			// 그래도 앞이 모자라면(몸통이 짧다) 이 몸통에는 놓지 않는다 — 이어진 다른 몸통에서 찾는다.
 			if (Along < Lower || Along > Upper || Ahead(bBackward, Along) < Options.EndTurnAroundCm)

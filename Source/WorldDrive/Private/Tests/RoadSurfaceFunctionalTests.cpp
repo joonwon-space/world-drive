@@ -686,6 +686,8 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("실패 6가지"), Failures, 6);
 
+	AController* const Player = Ctx->Controller.Get();
+	AActor* const SavedSpot = Player->StartSpot.Get();
 	// 3) 정상 시작: 새 주행면이 켜지고, v1 의 루트·과제·기록과 섞이지 않는다.
 	FString Error;
 	if (!TestTrue(FString::Printf(TEXT("표본 주행면 시작 (%s)"), *Error), Gm->StartNetworkRoadSurface(Sample, Lift, Error)))
@@ -755,8 +757,45 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 			&& FMath::IsNearlyEqual(Reset.GetLocation().Z - Where.SurfacePoint.Z, AWorldDriveGameMode::ResetHeightCm, 0.01));
 	}
 
+	// 재스폰 (CONSULT-041 2차 CR-046-03): UE 는 로그인 때 고른 시작점을 컨트롤러에 저장해 두고 재스폰에서 그것을 먼저 쓴다
+	// (FindPlayerStart → ShouldSpawnAtStartSpot). 새 주행면이 켜진 동안에는 그 저장된 시작점(연습 코스·원점)이 아니라 검증된 자세여야 한다.
+	if (TestTrue(TEXT("컨트롤러에 저장된 시작점이 있고, 검증된 시작 자세가 아니다"), SavedSpot && Gm->GetNetworkStartTransform(StartPose) && FVector::Dist(SavedSpot->GetActorLocation(), StartPose.GetLocation()) > 10000.0))
+	{
+		AActor* Found = Gm->FindPlayerStart(Player);
+		TestTrue(TEXT("재스폰 경로(FindPlayerStart)가 저장된 시작점이 아니라 검증된 시작 자세를 준다"), Found && Found != SavedSpot && FVector::Dist2D(Found->GetActorLocation(), StartPose.GetLocation()) < 1.0);
+		if (Found && Found != SavedSpot) { Found->Destroy(); }
+		// 실제 재스폰: 차를 없애고 RestartPlayer.
+		if (APawn* Old = Player->GetPawn())
+		{
+			Player->UnPossess();
+			Old->Destroy();
+		}
+		Gm->RestartPlayer(Player);
+		AWorldDriveVehiclePawn* Respawned = Cast<AWorldDriveVehiclePawn>(Player->GetPawn());
+		Log(*this, FString::Printf(TEXT("새 주행면에서 재스폰: 차 %d, 검증된 시작 자세에서 수평 %.1f cm·높이 %.1f cm"), Respawned ? 1 : 0,
+			Respawned ? FVector::Dist2D(Respawned->GetActorLocation(), StartPose.GetLocation()) : -1.0, Respawned ? Respawned->GetActorLocation().Z - StartPose.GetLocation().Z : 0.0));
+		TestTrue(TEXT("재스폰된 차가 검증된 시작 자세에 있다 (원점·연습 코스가 아니다)"), Respawned && FVector::Dist2D(Respawned->GetActorLocation(), StartPose.GetLocation()) < 50.0
+			&& FMath::Abs(Respawned->GetActorLocation().Z - StartPose.GetLocation().Z - AWorldDriveGameMode::ResetHeightCm) < 100.0);
+		Ctx->Vehicle = Respawned;
+	}
+
 	// 4) 끄면 연습 코스로 돌아온다.
 	Gm->StopNetworkRoadSurface();
+	if (SavedSpot)
+	{
+		// 끈 뒤의 재스폰은 다시 저장된 시작점(연습 코스)으로 간다 — 새 주행면의 시작 자세가 남지 않는다.
+		AActor* Found = Gm->FindPlayerStart(Player);
+		TestTrue(TEXT("끈 뒤: 재스폰 경로가 원래 저장된 시작점을 준다"), Found == SavedSpot);
+		if (APawn* Old = Player->GetPawn())
+		{
+			Player->UnPossess();
+			Old->Destroy();
+		}
+		Gm->RestartPlayer(Player);
+		AWorldDriveVehiclePawn* Back = Cast<AWorldDriveVehiclePawn>(Player->GetPawn());
+		TestTrue(TEXT("끈 뒤: 재스폰된 차가 연습 코스의 시작점에 있다"), Back && FVector::Dist2D(Back->GetActorLocation(), SavedSpot->GetActorLocation()) < 200.0);
+		Ctx->Vehicle = Back;
+	}
 	FTransform Gone;
 	TestTrue(TEXT("끈 뒤: 주행면 없음, 액터 없음, 시작 자리 없음"), Gm->GetNetworkRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0 && !Gm->GetNetworkStartTransform(Gone));
 	TestEqual(TEXT("끈 뒤: 연습 코스 과제로 돌아옴"), Gm->GetCurrentDrill().Id, DrillBefore);

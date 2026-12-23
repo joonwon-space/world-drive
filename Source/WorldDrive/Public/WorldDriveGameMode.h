@@ -256,6 +256,12 @@ public:
 protected:
 	virtual void InitGame(const FString& MapName, const FString& Options, FString& ErrorMessage) override;
 	virtual AActor* ChoosePlayerStart_Implementation(AController* Player) override;
+	/**
+	 * UE 는 로그인 때 고른 시작점을 컨트롤러(StartSpot)에 저장해 두고 재스폰에서 그것을 먼저 쓴다 (FindPlayerStart).
+	 * 새 주행면이 켜진 동안에는 그 저장된 시작점(주행면이 준비되기 전에 고른 원점·연습 코스)을 쓰지 않고 ChoosePlayerStart 로 가게 해
+	 * 검증된 시작 자세에 놓는다. 주행면을 끄면 원래대로 저장된 시작점을 쓴다 (CONSULT-041 2차 CR-046-03).
+	 */
+	virtual bool ShouldSpawnAtStartSpot(AController* Player) override;
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
