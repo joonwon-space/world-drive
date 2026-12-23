@@ -10,7 +10,6 @@
 #include "Engine/SkeletalMesh.h"
 #include "ReferenceSkeleton.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Components/StaticMeshComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -74,8 +73,9 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 		UStaticMeshComponent* Wheel = MakeVisual(WheelCompNames[i], WheelFinder.Get(), WheelBoneNames[i]);
 		// 휠 메시는 차량 축(X 앞, Y 옆 = 차축, Z 위)으로 만들어져 있는데, 붙이는 휠 본의 축은 차량 축과 다르다
 		// (이 골격은 본의 Y 가 위를 본다). 본 기준 회전 없이 붙이면 바퀴가 원반처럼 눕는다 — CEO 직접 주행에서 발견(WD-028).
-		// 본의 기준 자세 회전을 되돌려 메시가 차량 축에 맞게 서도록 하고, 오른쪽 바퀴는 뒤집어 림이 바깥을 향하게 한다.
-		const FQuat WantedInVehicle = FRotator(0.0f, i % 2 == 1 ? 180.0f : 0.0f, 0.0f).Quaternion();
+		// 본의 기준 자세 회전을 되돌려 메시가 차량 축에 맞게 서도록 한다. 이 휠 메시는 +Y 면이 림(바깥)이라
+		// 왼쪽 바퀴를 뒤집어야 네 바퀴 모두 림이 바깥을 본다 — 엔진 원본 템플릿 BP 의 장착 방향과 같다(CONSULT-029 가 대조).
+		const FQuat WantedInVehicle = FRotator(0.0f, i % 2 == 0 ? 180.0f : 0.0f, 0.0f).Quaternion();
 		FQuat BoneInVehicle = FQuat::Identity;
 		if (MeshFinder.Succeeded())
 		{

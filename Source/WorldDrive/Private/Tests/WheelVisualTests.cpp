@@ -26,7 +26,7 @@ namespace
 /**
  * 보이는 바퀴가 서 있는지 본다 (CEO 직접 주행 피드백 2026-12-23: "바퀴가 세로가 아닌 가로로 배치").
  * 바퀴 메시의 차축 방향(가장 얇은 방향)이 차량의 좌우 방향과 나란해야 하고, 왼쪽과 오른쪽 바퀴는 서로 거울처럼 반대를 봐야 한다.
- * 림이 바깥을 보는지는 수치로 알 수 없어 캡처(07_wheels.png)를 눈으로 본다.
+ * 림이 바깥을 보는지는 원본 템플릿의 장착 방향(메시 +Y 가 바깥)으로 단언하고, 캡처(07_vehicle_side.png)로도 본다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveWheelVisualTest, "WorldDrive.Functional.TestTrack.WheelVisualOrientation",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -71,6 +71,12 @@ bool FWorldDriveWheelVisualTest::RunTest(const FString& Parameters)
 				Names[i], *E.ToCompactString(), *AxisLocal.ToCompactString(), Lateral, Vertical, *W->GetRelativeRotation().ToCompactString()));
 			TestTrue(*FString::Printf(TEXT("%s 바퀴의 차축이 차량 좌우 방향과 나란하다 (좌우 성분 %.3f)"), Names[i], Lateral), Lateral > 0.98);
 			TestTrue(*FString::Printf(TEXT("%s 바퀴가 누워 있지 않다 (위아래 성분 %.3f)"), Names[i], Vertical), Vertical < 0.2);
+			// SportsCar 휠 메시는 +Y 면이 바깥(림) 쪽이다 — 엔진 원본 템플릿 BP 의 장착 방향과 대조해 확인(CONSULT-029).
+			// 절댓값만 보면 네 바퀴를 모두 안쪽으로 뒤집어도 통과하므로 부호까지 본다.
+			const FVector Outward = (i % 2 == 0) ? -Right : Right;
+			const double Facing = FVector::DotProduct(AxleWorld[i], Outward);
+			TestTrue(*FString::Printf(TEXT("%s 바퀴의 림 면이 바깥을 본다 (바깥 성분 %.3f)"), Names[i], Facing), Facing > 0.98);
+			TestTrue(*FString::Printf(TEXT("%s 바퀴가 휠 본에 붙어 있다"), Names[i]), W->GetAttachParent() == V->GetMesh() && W->GetAttachSocketName() != NAME_None);
 		}
 		// 왼쪽과 오른쪽은 같은 메시를 뒤집어 쓴다: 메시의 같은 면이 서로 반대쪽을 봐야 한다
 		TestTrue(TEXT("앞 바퀴 좌우가 거울처럼 반대"), FVector::DotProduct(AxleWorld[0], AxleWorld[1]) < -0.98);
