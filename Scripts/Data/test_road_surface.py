@@ -10,7 +10,8 @@
 구멍 없음 · XY 겹침 없음 · 정점 공유(T 접합 0, 같은 위치 다른 번호 0) · 퇴화·뒤집힘 0 · 최소 내각 · 법선 변화 ·
 종·횡 경사 · 전이 오버슈트 · 바퀴 궤적의 단차와 경사 변화. 기준 수치는 road_surface.LIMITS (자문 8절) — 전체 면에 제외 목록은 없다.
 전체 면에는 더: 통과 도로 중심선의 DEM 편차(D-17, 20 mm), 제외한 엣지의 기록, 끝 경계 분류, 삼각형 인접 그래프의 연결(한 덩어리),
-한 바퀴 후보 고리가 면 위에서 이어지는지, 생성 규칙이 legacy_role 을 보지 않는지, 도로망의 모든 군집을 따로 만들었을 때도 통과하는지.
+한 바퀴 후보 고리가 면 위에서 이어지는지, 생성 규칙이 legacy_role 을 보지 않는지, 도로망의 모든 군집을 따로 만들었을 때도 통과하는지,
+넓은 길의 바깥 차로를 그대로 가도 면 밖으로 나가지 않는지(WD-050 — 차로 이음을 끄고 만든 면에서는 이 검사가 실패하는지도).
 검사기 자체도 시험한다(삼각형을 빼거나 겹치거나 정점을 들면 실패로 잡는지).
 v1(Ocean Ave 띠)과의 높이·폭 차이도 재서 기록된 값과 대조한다 (compare_surface_v1.py).
 """
@@ -39,19 +40,36 @@ NETWORK_SHA256 = "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e1
 # 전이·교차로 내부: D-17 의 높이 모델은 통과 도로의 중심선을 그래프(DEM)에 맞추고(20 mm 안) 횡단 기울기를 준다 —
 # v1 은 횡단이 수평이라 가장자리에서 (횡단 기울기 최대 1% — D-18) × (반폭) 만큼 다르고, 분리 차로의 반대쪽 차도에서 더 다르다.
 # 그래서 WD-044(86 / 68 mm)보다 크다. 상한 3% 때는 285 / 288 (형태) · 304 / 308 (전체) 였다.
-V1_RECORDED_MAX_MM = {"cases": {"strip": 15.2, "transition": 142.5, "junction": 120.5},
+# WD-050 (차로 이음): 넓힌 띠 때문에 교차로의 절단 단면이 바깥으로 밀렸다(가장 큰 곳 3.16 m) — 형태의 교차로 내부 값이 120.3 → 122.9 mm 가 됐다
+# (기록을 120.5 → 123.0 으로 올렸다. 나머지 셋은 그대로다: 지금 값 형태 15.2 / 140.4, 전체 15.2 / 140.4 / 161.4). docs/ROAD_NETWORK_PLAN.md 13.6.
+V1_RECORDED_MAX_MM = {"cases": {"strip": 15.2, "transition": 142.5, "junction": 123.0},
                       "network": {"strip": 15.2, "transition": 142.5, "junction": 166.0}}
 V1_STRIP_P95_MM = 5.0        # 일반 띠 높이 차의 95% 는 5 mm 안 (자문 7.2 기준을 분포로 본 것)
 V1_CENTER_P50_MM = 5.0       # 전이·교차로 내부에서 Ocean Ave 중심선 높이 차의 중앙값 (전체 면)
-# 가장자리 위치: 폭 전환(좁은 엣지를 넓혀 맞춤)과 v1 의 끝 1 m 겹침 때문에 차로 반 개(1.75 m)까지 다르다. 그 밖은 1 mm 안.
-V1_EDGE_POSITION_MAX_MM = 1760.0
+# 가장자리 위치: 차로 이음(좁은 엣지를 넓은 쪽 폭으로 유지 — WD-050)과 v1 의 끝 1 m 겹침 때문에 다르다. 그 밖은 1 mm 안.
+# WD-045 의 폭 전환에서는 최대가 차로 반 개(1.75 m)였다. 차로 이음은 넓은 폭을 30 m 유지하고 여러 엣지에 걸쳐 좁히므로 2.0 m 까지 나온다.
+V1_EDGE_POSITION_MAX_MM = 2000.0
 V1_EDGE_POSITION_P50_MM = 1.0
 # 전이 구간의 DEM 편차 — 기록 (mm). 합격 기준이 아니다(D-17 의 기준은 코어 20 mm). WD-047 이 실제 주행으로 볼 구간이다.
 # 횡단 기울기 상한 1% (D-18) 기준. 3% 때는 통과 29.2 · 교차 258 · 짧은 연결 145.4 / 93.4 였다.
-DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 377.0,
-                       "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 94.0}}
+# WD-050 (차로 이음): 교차 도로 쪽 전이 376.4 → 390.0 (Pico Blvd 서쪽 갈래 — 14 m 에서 7 m 로 줄어드는 곳이라 넓혔다: 가파른 내리막에서
+# 넓어진 좌우 가장자리가 교차로 면의 높이에서 전이를 시작하고, 절단 단면도 0.4 m 밀렸다), 짧은 연결 e397524148 93.4 → 95.1, e397524145 44.4 → 36.0.
+# 통과 도로의 전이는 11.3 그대로. 기록을 377.0 → 390.5, 94.0 → 95.5 로 올렸다 (합격 기준이 아니라 기록이다 — 13.6 에 적었다).
+DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 390.5,
+                       "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 95.5}}
 # 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
-NETWORK_COUNTS = {"vertices": 6212, "triangles": 7228, "junction_groups": 77}
+NETWORK_COUNTS = {"vertices": 6202, "triangles": 7175, "junction_groups": 77}   # WD-050 전: 6212 / 7228
+# 차로 유지 검사(WD-050)가 차로 이음을 끄고 만든 면에서 잡아야 하는 곳: UE 통합 검증(WD-047)에서 바깥 차로를 그대로 가다가
+# 면 밖으로 나간 폭 계단과 갈림. (노드, 넓은 엣지, 좁은 엣지). 5767398106 은 없다 — 그 좁은 엣지는 통째로 교차로 면 안이라
+# 차로를 지키면 면 위에 남는다(UE 의 낙하는 노드에서 40 m 를 곧게 간 선이 굽은 길 밖으로 나간 것이다).
+UE_LANE_KEEP_FALLS = [("122906008", "e13463299_0_0", "e30603708_0_0"), ("4003135357", "e397524146_0_0", "e397524145_0_0"),
+                      ("4003135362", "e997222832_0_0", "e397524142_0_0"), ("4003221625", "e397532381_0_0", "e1005900909_0_0"),
+                      ("4011057261", "e398340941_0_0", "e398340939_0_0"), ("4063040874", "e404024417_0_0", "e397489021_0_0"),
+                      ("6338433125", "e397470298_0_0", "e1227466205_0_0"),
+                      ("122666334", "e384964939_0_0", "e397524148_0_0"),     # 갈림: Ocean Ave → 분리 차도
+                      ("122563590", "e384964939_0_0", "e13384988_0_0")]      # 갈림: Ocean Ave → 31° 로 갈라지는 좁은 길
+LANE_KEEP_ROUTES = 187       # 합법적인 직진(들어오는 엣지 → 거의 직선으로 이어지는 나가는 엣지)의 수
+LANE_KEEP_OFF_WITHOUT_RULE = 45   # 차로 이음 없이 만든 면에서 면 밖으로 나가는 직진의 수 (기록)
 
 
 class Shared:
@@ -407,21 +425,84 @@ class NetworkSurfaceTest(unittest.TestCase):
         self.assertGreaterEqual(len(holed[0]["nodes"]), 2)
 
     def test_width_tapers_recorded(self):
+        # 차로 이음(WD-050): 넓힌 조각의 기록이 실제 띠와 맞고, 규칙의 상한을 지킨다
         wt = self.doc["width_tapers"]
-        self.assertEqual(len(wt["applied"]), sum(len(e.taper) for e in self.s.nw.edges.values()))
-        self.assertGreater(len(wt["applied"]), 10)
-        for t in wt["applied"]:
-            e = self.s.nw.edges[t["edge"]]
-            self.assertLessEqual(t["hold_m"] + t["length_m"], e.L + 1e-6)
-            self.assertGreaterEqual(t["length_m"] + 1e-9, t["extra_half_m"] * rs.P["width_taper_ratio"])
-        for t in wt["skipped"]:
-            self.assertTrue(t["reason"])
-        # 폭 전환은 흡수·군집 결과를 바꾸지 않는다: 폭 전환 없이 분석한 것과 같다
+        nw = self.s.nw
+        self.assertEqual(wt["applied"], nw.taper_doc())
+        self.assertGreater(len(wt["applied"]), 40)
+        self.assertEqual(wt["skipped"], [], "넓히지 못한 곳이 생겼다 (계단이 남는다)")
+        pieces = [(c, p) for c in nw.taper_applied for p in c["pieces"]]
+        self.assertEqual(len(wt["applied"]), len(pieces))
+        hold, ratio = rs.P["width_hold_m"], rs.P["width_taper_ratio"]
+        for c, p in pieces:
+            e, wide = nw.edges[p["edge"]], nw.edges[c["edge_in"]]
+            halves = e.halves if p["at_a"] else e.halves[::-1]
+            for want, got in zip(p["halves"], halves):
+                self.assertGreaterEqual(got + 1e-9, want, "%s: 띠가 조각의 요구보다 좁다" % e.id)
+            # 상한: 넓은 엣지의 반폭을 넘지 않는다
+            self.assertLessEqual(max(p["halves"]), wide.half + 1e-6, e.id)
+            self.assertGreater(max(p["halves"]), e.half)
+        for e in nw.edges.values():
+            self.assertGreaterEqual(min(e.halves), e.half - 1e-9, "%s: 주행면을 줄였다" % e.id)
+            # 좌우가 같다 (런타임이 좌우 정점의 중점을 중심선으로 쓴다): 띠의 가장자리가 중심선에서 같은 거리
+            for c, l, r in zip(e.pts, e.left, e.right):
+                self.assertAlmostEqual((l[0] + r[0]) * 0.5, c[0], places=9)
+                self.assertAlmostEqual((l[1] + r[1]) * 0.5, c[1], places=9)
+        # 길이의 상한: 한 조각이 넓히는 길이(그 엣지의 노드에서) ≤ 유지 거리 + 반폭 차 × 비 + 표본점 간격 두 번
+        # (좁히기 시작과 끝을 표본점에 맞춘다). 사슬 전체의 길이도 같은 상한 안이다 — 조각의 길이는 그보다 짧다.
+        spacing = nw.doc["sample_spacing_m"]
+        for c in nw.taper_applied:
+            reach = max((p["dist"][i] for p in c["pieces"] for i in range(len(p["halves"]))
+                         if p["halves"][i] > nw.edges[p["edge"]].half + 1e-6), default=0.0)
+            narrowest = min(nw.edges[p["edge"]].half for p in c["pieces"])
+            self.assertLessEqual(reach, hold + (nw.edges[c["edge_in"]].half - narrowest) * ratio + 2 * spacing + 1e-6, c["node"])
+        for f in wt["fills"]:
+            self.assertEqual(len(f["polygon_mm"]), 3)
+            self.assertIn(f["node"], nw.inc)
+        # 차로 이음은 흡수·군집 결과를 바꾸지 않는다: 차로 이음 없이 분석한 것과 같다
         nw0 = rs.Network()
         nw0.taper_candidates = []
         an0 = rs.Analysis(nw0)
         self.assertEqual(an0.absorbed, self.s.an.absorbed)
         self.assertEqual({frozenset(m) for m in an0.members.values()}, {frozenset(m) for m in self.s.an.members.values()})
+        # 절단 단면도 크게 밀리지 않는다 (넓힌 띠가 나란한 차도와 길게 겹치지 않는다)
+        grown = {k: round(d - an0.cut[k], 2) for k, d in self.s.an.cut.items() if d > an0.cut[k] + rs.P["width_cut_growth_max_m"]}
+        self.assertEqual(grown, {})
+
+    def test_outer_lane_stays_on_surface(self):
+        # WD-050: 넓은 길의 가장 바깥 차로를 그대로 가는 차(차 폭 1.9 m, 바깥 바퀴 밖 여유 0.3 m)가 노드를 지난 뒤 30 m 동안 면 위에 있다.
+        # 모든 노드의 모든 합법적인 직진에서 (폭이 줄어드는 곳·차도가 갈라지는 곳이 여기에 다 들어 있다).
+        lk = self.s.results["network"]["lane_keep"]
+        self.assertEqual(lk["routes"], LANE_KEEP_ROUTES)
+        self.assertGreater(lk["samples"], 200000)
+        self.assertEqual(lk["off"], [], "바깥 차로를 그대로 가면 면 밖으로 나가는 곳")
+        # 경로가 실제로 노드 뒤 30 m (또는 직진이 끝나는 곳)까지 간다
+        routes = rs.lane_keep_routes(self.s.nw)
+        self.assertEqual(len(routes), LANE_KEEP_ROUTES)
+        long_enough = 0
+        for rt in routes:
+            after = rs._plen(rt["pts"][rt["after_from"] - 1:])
+            self.assertGreater(after, 0.5, rt["node"])
+            long_enough += 1 if after >= rs.LIMITS["lane_keep_after_m"] - 1.0 else 0
+        self.assertGreater(long_enough, 150)
+
+    def test_lane_keep_check_catches_the_width_steps(self):
+        # 검사가 결함을 실제로 잡는가: 차로 이음을 끄고 만든 면(폭이 계단으로 바뀐다)에서는 UE 실측(WD-047)의 낙하 지점이 모두 나온다
+        nw0 = rs.Network()
+        nw0.taper_candidates = []
+        doc0 = rs.build_network(rs.Analysis(nw0))
+        self.assertEqual(doc0["width_tapers"]["applied"], [])
+        lk = rs.check_lane_keep(rs.Surface(doc0), nw0)
+        off = {(o["node"], o["edge_in"], o["edge_out"]) for o in lk["off"]}
+        for want in UE_LANE_KEEP_FALLS:
+            self.assertIn(want, off)
+        self.assertEqual(lk["routes_off"], LANE_KEEP_OFF_WITHOUT_RULE)
+        fails, _ = rs.verdict({**self.s.results["network"], "lane_keep": lk})
+        self.assertTrue(any("바깥 차로" in f for f in fails), fails)
+        # 반대로, 폭이 같은 길의 직진은 잡히지 않는다 (여유 1.8 m)
+        same = [rt for rt in rs.lane_keep_routes(nw0)
+                if abs(nw0.edges[rt["edge_in"]].width - nw0.edges[rt["edge_out"]].width) < 1e-9 and rt["angle_deg"] >= 175.0]
+        self.assertGreater(len(same), 50)
 
     def test_generation_ignores_legacy_role(self):
         # 통과 도로·가중은 도로 등급·폭·각도로 정한다. legacy_role 을 모두 지운 그래프에서도 같은 삼각망이 나와야 한다
@@ -576,6 +657,11 @@ def report():
     print("     DEM 편차: %s" % json.dumps(res["dem"], ensure_ascii=False))
     print("     최악 위치: %s · %s" % (json.dumps(res["worst_at"], ensure_ascii=False), json.dumps(res["slopes"]["worst_at"], ensure_ascii=False)))
     print("     바퀴 경로에서 뺀 쌍: %s" % json.dumps(res["wheels"]["skipped_pairs"], ensure_ascii=False))
+    lk = res["lane_keep"]
+    wt = doc["width_tapers"]
+    print("     차로 유지(WD-050): 직진 %d개, 표본 %d, 면 밖으로 나가는 직진 %d개 · 차로 이음으로 넓힌 조각 %d개(엣지 %d개, 반폭 최대 +%.2f m), 쐐기 %d개, 넓히지 못한 곳 %d"
+          % (lk["routes"], lk["samples"], lk["routes_off"], len(wt["applied"]), len({t["edge"] for t in wt["applied"]}),
+             max([t["max_extra_half_m"] for t in wt["applied"]] or [0.0]), len(wt["fills"]), len(wt["skipped"])))
     conn = rc.check_connectivity(doc, s.nw)
     print("     연결: 성분 %d개, 고립된 조각 %s" % (conn["components"], conn["isolated"] or "없음"))
     for lp in conn["loops"]:

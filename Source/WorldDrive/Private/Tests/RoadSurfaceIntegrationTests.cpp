@@ -152,7 +152,7 @@ namespace WorldDriveSurfaceIT
 	 *          늘면 실패(면이나 런타임이 나빠졌다), 줄면 통과하되 로그로 알린다(고정값을 낮춘다).
 	 *  - 상한: 22.5 cm/s (직선·회전 같음). 넘으면 실패. WD-046 의 주행 시험이 D-18 판단 때 쓰던 한계(그때의 기준선 7.5 + 15)다 —
 	 *          목표를 넘은 과제 하나하나가 그 한계는 넘지 않게 하는 뒷받침이다. 같은 조건(이 시험의 경로·40 km/h)에서 잰 횡단 기울기 2% · 3% 표본은
-	 *          26.7 ~ 28.2 · 35.1 ~ 43.6 cm/s 이므로 그만큼 거친 면은 여기서 걸린다. 지금의 실측 최대는 직선 19.9 · 회전 21.1 cm/s.
+	 *          26.7 ~ 28.2 · 35.1 ~ 43.6 cm/s 이므로 그만큼 거친 면은 여기서 걸린다. 지금의 실측 최대는 직선 20.6 · 회전 21.1 cm/s (WD-047 때는 19.9 · 21.1).
 	 * 그 밖은 절대 기준이다 (CONSULT-039 8.3): 네 바퀴 다 뜸 0, 바퀴 하나의 연속 미접지 50 ms 이하, 노면 법선 가속(100 ms 평균) 0.5 g 이하.
 	 * 운전자가 기준 경로에서 1 m 넘게 벗어나면 그 과제는 면이 아니라 운전자를 잰 것이므로 실패로 본다 (실측 최대 24 cm).
 	 */
@@ -173,17 +173,21 @@ namespace WorldDriveSurfaceIT
 	};
 
 	/**
-	 * 노면 법선 속도의 목표를 넘는 과제 수의 고정값 (시험·프레임 속도별, Mac 실측 2026-12-23). 모르는 조합이면 음수(판정하지 않는다).
+	 * 노면 법선 속도의 목표를 넘는 과제 수의 고정값 (시험·프레임 속도별, Mac 실측). 모르는 조합이면 음수(판정하지 않는다).
 	 * 주행면·복귀·차량 값을 바꿔 이 수가 달라지면 11.4 의 표와 함께 고친다.
+	 * WD-050 (차로 이음으로 주행면을 넓힘, 2026-12-24 실측. 전의 값 = WD-047, 30 · 60 · 120 fps):
+	 *   loops 1·0·0 그대로 / junctions 3·4·4 → 5·5·5 / width-steps 0·1·1 → 0·0·0 / junctions-all 8·8·8 → 11·11·10.
+	 *   늘어난 것은 4th St 의 엣지 e256206049 의 전이(넓힌 갈래 — 18.4 ~ 20.6 cm/s, 두 방향)와 Moomat Ahiko 직진(30 · 60 fps 에서도 17.6 ~ 17.8).
+	 *   줄어든 것은 ⑥ 을 지나는 폭 계단 경로. 계획 문서 13.9.
 	 */
 	static int32 PinnedTargetMisses(const FString& CsvName, const FString& Fps)
 	{
 		struct FPin { const TCHAR* Csv; int32 At30, At60, At120; };
 		static const FPin Pins[] = {
 			{ TEXT("loops"), 1, 0, 0 },
-			{ TEXT("junctions"), 3, 4, 4 },
-			{ TEXT("width-steps"), 0, 1, 1 },
-			{ TEXT("junctions-all"), 8, 8, 8 },
+			{ TEXT("junctions"), 5, 5, 5 },
+			{ TEXT("width-steps"), 0, 0, 0 },
+			{ TEXT("junctions-all"), 11, 11, 10 },
 		};
 		for (const FPin& Pin : Pins)
 		{
@@ -740,15 +744,19 @@ bool FWDExtendedSurfaceAllJunctionsTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// 4) 폭 전환을 하지 못한 이음 10곳: 바깥 차로를 지키며 지난다
+// 4) 폭이 바뀌는 이음 26곳: 바깥 차로를 지키며 지난다
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /**
- * 폭이 3.5 m 또는 7 m 계단으로 바뀌는 이음(width_tapers.skipped) 10곳을 가장 바깥 차로로 지난다. 두 가지로:
+ * 폭이 바뀌는 이음(차수 2 · 거의 직선 · 두 엣지의 폭이 다름 — 경로 목록의 width_steps, 그래프에서 뽑은 26곳)을 가장 바깥 차로로 지난다. 세 가지로:
  *  (가) 미리 합류: 좁아지기 전에 1:8 로 안쪽으로 옮겨 간다 (사람이 차로가 없어지는 것을 보고 하는 운전). 넓은 쪽 → 좁은 쪽, 좁은 쪽 → 넓은 쪽 모두.
  *       판정은 다른 주행과 같다 (완주·복귀 0회·계측 한계).
- *  (나) 바깥 차로 그대로: 넓은 쪽의 바깥 차로를 이음을 지나서도 그대로 곧게 달린다. 그 차로가 좁은 쪽에서는 면 밖이면 차는 떨어진다 —
- *       그때 자동 복귀가 한 번에 띠 위·갈 수 있는 방향에 놓는지 본다 (계획 문서 9.9 인계 2: "바깥 차로를 유지했을 때의 이탈·복귀").
+ *  (다) **차로 유지** (WD-050 — 이 시험의 주 판정): 넓은 쪽의 바깥 차로에서, 이음을 지난 뒤에도 중심선에서 같은 거리를 지키며 **길을 따라** 30 m 를 간다
+ *       (안쪽으로 옮기지 않는다. 길이 굽으면 따라 굽는다). 기준 경로의 바퀴 자리가 모두 면 위여야 하고, 실제 차량이 복귀 없이 완주해야 한다.
+ *       주행면 생성기의 "차로 이음"(계획 문서 13장)이 지키는 것이 이것이다 — 생성기의 검사(check_lane_keep)와 같은 운전자를 실제 차로 달린다.
+ *  (나) 곧게 밀고 가기 (참고 — WD-047 때의 방식): 이음에서 **마지막 방향으로 40 m 를 곧게** 달린다. 길이 굽거나 꺾이는 곳에서는 폭과 무관하게
+ *       면 밖으로 나간다 — 그때 자동 복귀가 한 번에 띠 위·갈 수 있는 방향에 놓는지 본다. 나가는 곳의 수는 기록으로 고정한다.
+ * (나)가 묻는 것은 "직선으로 밀고 가면 떨어지는가", (다)가 묻는 것은 "차로를 지키면 면 위에 남는가" 다. WD-047 은 (나)만 있었고 8곳이 떨어졌다.
  * 일방통행이라 없는 방향은 만들지 않는다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITWidthStepsTest, "WorldDrive.Functional.Surface.Integration.WidthSteps",
@@ -767,7 +775,9 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 	TSharedRef<TArray<FString>> Table = MakeShared<TArray<FString>>();
 	TSharedRef<int32> Count = MakeShared<int32>(0);
 	TSharedRef<int32> Falls = MakeShared<int32>(0);
-	S->BuildJobs = [this, Table, Count, Falls](FDriveSession& In)
+	TSharedRef<int32> Held = MakeShared<int32>(0);
+	TSharedRef<int32> HeldOff = MakeShared<int32>(0);
+	S->BuildJobs = [this, Table, Count, Falls, Held, HeldOff](FDriveSession& In)
 	{
 		const ARoadNetworkSurfaceActor* Net = In.Gm->GetNetworkRoadSurface();
 		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
@@ -806,10 +816,48 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 					TestTrue(FString::Printf(TEXT("%s: 기준 경로의 바퀴 자리가 모두 면 위 (면 밖 %d, 여유 최소 %.0f cm)"), *Job.Name, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm), bDrive);
 					if (bDrive) { In.Jobs.Add(MoveTemp(Job)); }
 				}
-				// (나) 넓은 쪽의 바깥 차로를 그대로 곧게 (넓은 쪽 → 좁은 쪽만)
+				// (다) 차로 유지: 넓은 쪽의 바깥 차로를 지키며 길을 따라 이음 뒤 30 m (넓은 쪽 → 좁은 쪽만)
 				if (bWideToNarrow)
 				{
-					TArray<FLeg> Approach(Legs.GetData(), Legs.IndexOfByPredicate([&](const FLeg& L) { return L.Edge == First.Id; }) + 1);
+					// 접근은 넓은 엣지 하나만(끝 50 m): 그 앞의 엣지까지 넣으면 더 넓은 길의 차로 거리를 물려받는다 — 재려는 것은 이 이음이다
+					const int32 FirstIndex = Legs.IndexOfByPredicate([&](const FLeg& L) { return L.Edge == First.Id; });
+					FLeg ApproachLeg = Legs[FirstIndex];
+					ApproachLeg.FromCm = ApproachLeg.ToCm - (ApproachLeg.IsForward() ? 1.0 : -1.0) * FMath::Min(First.LengthCm, 5000.0);
+					TArray<FLeg> HoldLegs = { ApproachLeg };
+					double After = 0.0;
+					for (int32 k = FirstIndex + 1; k < Legs.Num() && After < 3000.0 - 1.0; ++k)
+					{
+						FLeg Leg = Legs[k];
+						const double Len = FMath::Abs(Leg.ToCm - Leg.FromCm), Take = FMath::Min(Len, 3000.0 - After);
+						Leg.ToCm = Leg.FromCm + (Leg.IsForward() ? 1.0 : -1.0) * Take;
+						HoldLegs.Add(Leg);
+						After += Take;
+					}
+					FRouteBuildOptions Hold = Options;
+					Hold.bMergeEarly = false;
+					Hold.bHoldLaneOffset = true;
+					Hold.bStopAtEnd = true;
+					FDriveJob Job;
+					Job.Path = BuildRefPath(In.Routes, HoldLegs, Graph, In.Dims, Net, Hold);
+					Job.Kind = TEXT("widthstep");
+					Job.Group = Step.Node;
+					Job.Name = FString::Printf(TEXT("폭 계단 %s %s 바깥 차로 유지 (길을 따라 %.0f m)"), *Step.Node, *Direction, After / 100.0);
+					const bool bDrive = IsDrivable(Job.Path);
+					++*Held;
+					*HeldOff += bDrive ? 0 : 1;
+					Table->Add(FString::Printf(TEXT("%s,%s,%.1f,%s,%.1f,wide_to_narrow,hold_lane,%.1f,%d,%.1f,%s"), *Step.Node, *Step.WideEdge, Step.WideM, *Step.NarrowEdge, Step.NarrowM,
+						Job.Path.Length() / 100.0, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm > 1.0e8 ? -1.0 : Job.Path.MinWheelInsetCm, bDrive ? TEXT("drive") : TEXT("off_surface")));
+					TestTrue(FString::Printf(TEXT("%s: 기준 경로의 바퀴 자리가 모두 면 위 (면 밖 %d, 여유 최소 %.0f cm)"), *Job.Name, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm), bDrive);
+					if (bDrive) { In.Jobs.Add(MoveTemp(Job)); }
+				}
+				// (나) 넓은 쪽의 바깥 차로에서 이음의 방향으로 40 m 를 곧게 (넓은 쪽 → 좁은 쪽만) — 참고
+				if (bWideToNarrow)
+				{
+					// 접근은 넓은 엣지 하나만(끝 50 m). WD-047 때는 50 m 가 안 되는 엣지 앞에 앞의 엣지를 이어 붙였는데, 그 엣지의 차로 거리가 다르면
+					// 차로 중심선이 출발 자리에서 옆으로 꺾여 차가 옆을 보고 출발했다(4003221625 — 그때의 "낙하" 는 이음이 아니라 출발 자리에서 났다).
+					FLeg ApproachLeg = Legs[Legs.IndexOfByPredicate([&](const FLeg& L) { return L.Edge == First.Id; })];
+					ApproachLeg.FromCm = ApproachLeg.ToCm - (ApproachLeg.IsForward() ? 1.0 : -1.0) * FMath::Min(First.LengthCm, 5000.0);
+					TArray<FLeg> Approach = { ApproachLeg };
 					FRouteBuildOptions Keep = Options;
 					Keep.bMergeEarly = false;
 					FDriveJob Job;
@@ -818,8 +866,8 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 					Job.Group = Step.Node;
 					Job.bExpectRecovery = Job.Path.WheelsOffSurface > 0;
 					*Falls += Job.bExpectRecovery ? 1 : 0;
-					Job.Name = FString::Printf(TEXT("폭 계단 %s %s 바깥 차로 그대로 직진%s"), *Step.Node, *Direction, Job.bExpectRecovery ? TEXT(" (면 밖으로 나간다)") : TEXT(" (면 위에 남는다)"));
-					Table->Add(FString::Printf(TEXT("%s,%s,%.1f,%s,%.1f,wide_to_narrow,keep_lane,%.1f,%d,%.1f,%s"), *Step.Node, *Step.WideEdge, Step.WideM, *Step.NarrowEdge, Step.NarrowM,
+					Job.Name = FString::Printf(TEXT("폭 계단 %s %s 이음에서 40 m 곧게%s"), *Step.Node, *Direction, Job.bExpectRecovery ? TEXT(" (면 밖으로 나간다)") : TEXT(" (면 위에 남는다)"));
+					Table->Add(FString::Printf(TEXT("%s,%s,%.1f,%s,%.1f,wide_to_narrow,straight_40m,%.1f,%d,%.1f,%s"), *Step.Node, *Step.WideEdge, Step.WideM, *Step.NarrowEdge, Step.NarrowM,
 						Job.Path.Length() / 100.0, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm > 1.0e8 ? -1.0 : Job.Path.MinWheelInsetCm, Job.bExpectRecovery ? TEXT("falls") : TEXT("stays")));
 					if (!Job.bExpectRecovery)
 					{
@@ -831,14 +879,17 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 			}
 		}
 	};
-	S->Judge = [this, Table, Count, Falls](FDriveSession& In)
+	S->Judge = [this, Table, Count, Falls, Held, HeldOff](FDriveSession& In)
 	{
 		JudgeDriveJobs(*this, In, TEXT("폭 계단"), TEXT("width-steps"));
-		const int32 Judged = JudgeRecoveryJobs(*this, In, TEXT("폭 계단: 바깥 차로 그대로 직진"), TEXT("width-steps-keep-lane"), TArray<FString>());
-		TestEqual(TEXT("폭 전환을 하지 못한 이음 10곳 (계획 문서 9.2)"), *Count, 10);
-		TestEqual(TEXT("바깥 차로를 그대로 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
-		// 개수를 고정한다 (Mac 실측): 폭 전환을 고치면(WD-050) 이 수가 줄어야 한다 — 그때 값을 고친다
-		TestEqual(TEXT("바깥 차로를 그대로 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 8);
+		const int32 Judged = JudgeRecoveryJobs(*this, In, TEXT("폭 계단: 이음에서 40 m 를 곧게"), TEXT("width-steps-keep-lane"), TArray<FString>());
+		TestEqual(TEXT("폭이 바뀌는 이음 26곳 (계획 문서 13.5 — 경로 목록의 width_steps)"), *Count, 26);
+		// 주 판정 (WD-050): 차로를 지키며 길을 따라가면 어느 이음에서도 면 밖으로 나가지 않는다. 일방통행이라 방향이 없는 3곳을 뺀 23곳
+		TestEqual(TEXT("차로 유지 과제 수 (넓은 쪽 → 좁은 쪽이 합법인 이음)"), *Held, 23);
+		TestEqual(TEXT("차로를 지키며 길을 따라가면 면 밖으로 나가는 이음 수"), *HeldOff, 0);
+		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
+		// 참고 기록 (Mac 실측): 이음에서 40 m 안에 길이 굽거나 꺾이는 곳 — 폭 때문이 아니라 직선이 길 밖으로 나가는 것이다 (WD-047 때는 8)
+		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 5);
 		SaveLines(TEXT("width-steps-table.csv"), *Table);
 	};
 	AddLatentSession(*this, S);

@@ -12,7 +12,10 @@
                   (다시 만든 경로의 길이를 fillet_length_mm 와 대조한다).
   - generator_check : 그 검사가 낸 수치 (표본 수·누락·5 cm 높이 차·1 m 경사 변화). 런타임 결과가 이것과 모순되지 않는지 본다.
   - loops       : 한 바퀴 고리 후보 (test_road_network.loop_candidates, 일방통행 방향 준수). 엣지와 방향의 순서.
-  - width_steps : 폭 전환을 하지 못한 이음 (width_tapers.skipped) — 넓은 쪽 → 좁은 쪽으로 지나는 경로.
+  - width_steps : 폭이 바뀌는 이음 전부 — 차수 2 이고 거의 직선(through_min_angle_deg 이상)인데 두 엣지의 폭이 다른 노드.
+                  그래프에서 뽑는다(주행면이 그 자리를 넓혔는지와 무관하게 같은 목록). reason 에 주행면이 한 일을 적는다:
+                  차로 이음으로 넓혔으면(WD-050) 그 사실, 넓히지 못했으면 width_tapers.skipped 의 까닭.
+                  (WD-050 전에는 넓히지 못한 10곳만 실었다 — 지금은 넓히지 못한 곳이 없다.)
   - excluded_entrances : 주행면을 만들지 않은 엣지(Seaside Terrace)의 입구 — 노드, 그 엣지로 들어가는 방향, 그 노드로 오는 엣지.
   - groups      : 군집마다 노드와 통과 도로의 엣지 (시험이 통과 방향·교차 방향을 가리는 데 쓴다).
   - edges       : 위 경로들이 쓰는 엣지의 중심선 (1 mm 안에서 일직선인 점은 뺐다).
@@ -155,16 +158,23 @@ def build(nw=None, an=None, doc=None):
             ("steps", [[e["id"], 0 if rev else 1] for e, rev in path])]))
 
     steps = []
-    for s in doc["width_tapers"]["skipped"]:
-        nid, narrow = s["node"], s["edge"]
-        others = [e for e, _ in nw.inc[nid] if e.id != narrow]
-        if len(others) != 1:
+    widened = {(t["from_node"], t["from_edge"]) for t in doc["width_tapers"]["applied"]}
+    skipped = {(t["node"], t["edge"]): t["reason"] for t in doc["width_tapers"]["skipped"]}
+    for nid in sorted(nw.inc):
+        arms = nw.inc[nid]
+        if len(arms) != 2 or nw.joint_angle(nid) < rs.P["through_min_angle_deg"] or abs(arms[0][0].width - arms[1][0].width) < 1e-9:
             continue
-        wide = others[0]
-        used.update((narrow, wide.id))
+        wide, narrow = sorted((arms[0][0], arms[1][0]), key=lambda e: -e.width)
+        if (nid, wide.id) in widened:
+            reason = "차로 이음으로 좁은 쪽을 넓혔다 (WD-050)"
+        elif (nid, narrow.id) in skipped:
+            reason = skipped[(nid, narrow.id)]
+        else:
+            reason = "넓은 쪽 → 좁은 쪽으로 달릴 수 없다 (일방통행) — 넓히지 않았다"
+        used.update((narrow.id, wide.id))
         steps.append(collections.OrderedDict([
-            ("node", nid), ("wide_edge", wide.id), ("wide_width_m", wide.width), ("narrow_edge", narrow), ("narrow_width_m", nw.edges[narrow].width),
-            ("step_m", s["step_m"]), ("reason", s["reason"])]))
+            ("node", nid), ("wide_edge", wide.id), ("wide_width_m", wide.width), ("narrow_edge", narrow.id), ("narrow_width_m", narrow.width),
+            ("step_m", round(wide.width - narrow.width, 3)), ("reason", reason)]))
 
     # 주행면을 만들지 않은 엣지의 입구 (화면에는 길이 있지만 면이 없는 곳): 노드에서 그 엣지로 들어가는 방향과, 그 노드로 오는 엣지들
     entrances = []
