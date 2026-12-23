@@ -10,6 +10,7 @@
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveVehicleTuning.h"
 #include "EngineUtils.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Crc.h"
@@ -331,39 +332,162 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 	}
 }
 
-bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform)
+bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform, const FDriveDrill& Drill)
 {
 	ClearDriveRoute();
 	if (!DriveRoute.Build(Path, DestinationName))
 	{
 		return false;
 	}
+	CurrentDrill = Drill;
 	RouteStartTransform = StartTransform;
 	if (!IsValid(RouteMarkers))
 	{
 		RouteMarkers = GetWorld()->SpawnActor<ADriveRouteMarkerActor>();
 	}
-	UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트: 목적지 %s, 결승까지 %.0f m, 체크포인트 %d개"), *DestinationName, DriveRoute.GetFinishS() / 100.0, DriveRoute.GetCheckpointCount());
+	UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트: 과제 %s(%s), 목적지 %s, 결승까지 %.0f m, 체크포인트 %d개%s"), *Drill.Id, *Drill.DisplayName, *DestinationName,
+		DriveRoute.GetFinishS() / 100.0, DriveRoute.GetCheckpointCount(), DriveRoute.IsClosedLoop() ? TEXT(", 한 바퀴(출발선 = 결승선)") : TEXT(""));
 	UpdateDriveRoute(nullptr); // 첫 체크포인트 표식
 	return true;
 }
 
 bool AWorldDriveGameMode::StartDriveRouteOnTestTrack()
 {
+	return StartTestTrackDrill(DriveDrillCatalog::TrackSprintId);
+}
+
+bool AWorldDriveGameMode::StartTestTrackDrill(const FString& DrillId)
+{
 	TActorIterator<ATestTrackActor> It(GetWorld());
 	if (!It || It->IsHidden())
 	{
 		return false; // 실제 지도 모드에서는 트랙이 숨겨진 안전 바닥이다
 	}
-	// 시작 위치에서 아래쪽 직선의 끝(+X)까지. 높이는 트랙 바닥.
+	const FDriveDrill* Drill = DriveDrillCatalog::TestTrack().FindByPredicate([&DrillId](const FDriveDrill& D) { return D.Id == DrillId; });
+	if (!Drill)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("연습 코스에 없는 과제입니다: %s"), *DrillId);
+		return false;
+	}
+	// 세 과제 모두 같은 출발 자세(아래쪽 직선 위, +X)에서 시작한다. 높이는 트랙 바닥.
 	const FTransform Start = It->GetStartTransform();
 	const FTransform TrackTransform = It->GetActorTransform();
 	FVector StartLocal = TrackTransform.InverseTransformPosition(Start.GetLocation());
 	StartLocal.Z = 0.0;
+	const float HalfWidth = It->TrackWidth * 0.5f;
 	FDriveRoutePath Path;
-	Path.Points = { TrackTransform.TransformPosition(StartLocal), TrackTransform.TransformPosition(FVector(It->StraightHalfLength, -It->CurveRadius, 0.0)) };
-	Path.HalfWidthCm = { It->TrackWidth * 0.5f, It->TrackWidth * 0.5f };
-	return BeginDriveRoute(Path, TEXT("테스트 트랙 직선 끝"), Start);
+	FString Destination;
+	if (Drill->Id == DriveDrillCatalog::TrackLapId)
+	{
+		Path = DriveDrillPath::OvalLap(It->StraightHalfLength, It->CurveRadius, HalfWidth, StartLocal.X);
+		for (FVector& P : Path.Points)
+		{
+			P = TrackTransform.TransformPosition(P);
+		}
+		Destination = TEXT("연습 코스 한 바퀴");
+	}
+	else
+	{
+		// 시작 위치에서 아래쪽 직선의 끝(+X)까지.
+		Path.Points = { TrackTransform.TransformPosition(StartLocal), TrackTransform.TransformPosition(FVector(It->StraightHalfLength, -It->CurveRadius, 0.0)) };
+		Path.HalfWidthCm = { HalfWidth, HalfWidth };
+		Destination = TEXT("테스트 트랙 직선 끝");
+		if (Drill->Kind == EDriveDrillKind::StopLine)
+		{
+			// 정지선 과제의 루트는 진행거리를 재는 데만 쓴다 (결승·체크포인트는 화면에 쓰지 않는다).
+			Path.CheckpointCount = 1;
+			Destination = TEXT("정지선");
+		}
+	}
+	if (!BeginDriveRoute(Path, Destination, Start, *Drill))
+	{
+		return false;
+	}
+	if (Drill->Kind == EDriveDrillKind::StopLine)
+	{
+		StopLineJudge.Setup(StopLineDistanceCm);
+		UE_LOG(LogWorldDrive, Display, TEXT("정지선: 출발 위치에서 %.0f m"), StopLineDistanceCm / 100.0);
+		MarkedCheckpoint = INDEX_NONE;
+		UpdateDriveRoute(nullptr); // 정지선 표식
+	}
+	return true;
+}
+
+const TArray<FDriveDrill>* AWorldDriveGameMode::GetCurrentDrillList() const
+{
+	if (!CurrentDrill.IsValid())
+	{
+		return nullptr;
+	}
+	for (const TArray<FDriveDrill>* List : { &DriveDrillCatalog::TestTrack(), &DriveDrillCatalog::OceanAve() })
+	{
+		if (List->ContainsByPredicate([this](const FDriveDrill& D) { return D.Id == CurrentDrill.Id; }))
+		{
+			return List;
+		}
+	}
+	return nullptr;
+}
+
+int32 AWorldDriveGameMode::GetDrillIndex() const
+{
+	const TArray<FDriveDrill>* List = GetCurrentDrillList();
+	return List ? List->IndexOfByPredicate([this](const FDriveDrill& D) { return D.Id == CurrentDrill.Id; }) : INDEX_NONE;
+}
+
+int32 AWorldDriveGameMode::GetDrillCount() const
+{
+	const TArray<FDriveDrill>* List = GetCurrentDrillList();
+	return List ? List->Num() : 0;
+}
+
+bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
+{
+	const TArray<FDriveDrill>* List = GetCurrentDrillList();
+	if (!List || !Vehicle)
+	{
+		return false;
+	}
+	if (List->Num() < 2)
+	{
+		ShowScreenNotice(TEXT("이 지도의 과제는 하나뿐입니다 — 다시 시작: Backspace"), 4.0);
+		return false;
+	}
+	const int32 Next = DriveDrillCatalog::NextIndex(GetDrillIndex(), List->Num());
+	const FDriveDrill Drill = (*List)[Next];
+	// 지금은 여러 과제가 있는 곳이 연습 코스뿐이다.
+	if (List != &DriveDrillCatalog::TestTrack() || !StartTestTrackDrill(Drill.Id))
+	{
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("다음 과제: %s (%d/%d)"), *Drill.Id, Next + 1, List->Num());
+	RestartDriveRoute(Vehicle); // 그 과제의 출발 자세로 정지시키고 대기 상태로
+	ShowScreenNotice(DriveDrillText::SwitchNotice(Drill, Next, List->Num()));
+	return true;
+}
+
+FDriveRouteHudText AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
+{
+	if (!CurrentDrill.IsValid())
+	{
+		return DriveRouteText::Describe(DriveRoute, WorldSeconds, RouteRecordLine);
+	}
+	return DriveDrillText::Describe(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
+}
+
+double AWorldDriveGameMode::MeasureVehicleFrontCm(const AWorldDriveVehiclePawn* Vehicle)
+{
+	// 차량 메시는 루트 컴포넌트라 컴포넌트 공간 = 차량(액터) 공간이고, +X 가 앞이다. 스켈레탈 메시 에셋 자체의 경계는 뼈대만 있는
+	// 작은 상자(약 2.5 cm)라 쓸 수 없다 — 물리 에셋(차체 충돌)을 포함하는 컴포넌트 경계를 차량 공간에서 계산한다.
+	// (2026-12-23 확인: 앞 247.6 cm, 뒤 -223.5 cm, 길이 약 4.7 m)
+	const USkeletalMeshComponent* Mesh = Vehicle ? Vehicle->GetMesh() : nullptr;
+	if (!Mesh || !Mesh->GetSkeletalMeshAsset())
+	{
+		return 0.0;
+	}
+	const double Front = Mesh->CalcBounds(FTransform::Identity).GetBox().Max.X;
+	// 승용차의 반 길이로 말이 되는 값만 쓴다 (잘못 읽은 값으로 판정하지 않게).
+	return Front > 50.0 && Front < 500.0 ? Front : 0.0;
 }
 
 bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTransform)
@@ -407,7 +531,7 @@ bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTr
 		UE_LOG(LogWorldDrive, Warning, TEXT("드라이브 루트 후보가 북쪽으로 충분히 이어지지 않습니다 (길이 %.0f m). 루트를 만들지 않습니다."), Length / 100.0);
 		return false;
 	}
-	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform);
+	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform, DriveDrillCatalog::OceanAve()[0]);
 }
 
 void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
@@ -427,13 +551,27 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path)
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 본 파일이 없어 직전 판(.bak)에서 읽었습니다: %s"), *Path);
 	}
+	// WD-026 형식(키 = 루트 표시 이름)이면 알려진 루트의 기록을 과제 ID 키로 옮긴다. 옛 줄은 지우지 않는다.
+	if (!RouteRecordsPath.IsEmpty() && RouteRecords.WasLoadedLegacyFormat())
+	{
+		const int32 Moved = RouteRecords.MigrateLegacyKeys(DriveDrillCatalog::LegacyRecordAliases());
+		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 형식(v1) 파일 — 과제 ID 키로 %d개 옮김 (옛 줄은 그대로 둠)"), Moved);
+		if (Moved > 0)
+		{
+			bRouteRecordsUnsaved = true;
+			if (RouteRecords.Save(RouteRecordsPath, RouteRecordFileOps))
+			{
+				bRouteRecordsUnsaved = false;
+			}
+		}
+	}
 }
 
-const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& RouteName, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
+const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
 {
-	// 같은 루트·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
+	// 같은 과제·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
 	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
-	const FString Key = FDriveRouteRecordBook::MakeKey(RouteName, FinishDistanceCm, MakeVehicleRecordId());
+	const FString Key = FDriveRouteRecordBook::MakeKey(DrillId, FinishDistanceCm, MakeVehicleRecordId());
 	if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
 	{
 		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
@@ -446,7 +584,25 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& RouteName,
 		bRouteRecordsUnsaved |= Result.bNewBest;
 		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록: %s (시계 시작 %.1f m) [%s]"), *RouteRecordLine, ClockStartS / 100.0, *Key);
 	}
-	// 저장은 도착할 때마다 다시 시도한다 (지난번에 실패했으면 이번에).
+	PersistRouteRecords();
+	return RouteRecordLine;
+}
+
+const FString& AWorldDriveGameMode::SubmitStopLineResult(const FString& DrillId, double LineDistanceCm, double RemainingCm)
+{
+	const FString Key = FDriveRouteRecordBook::MakeKey(DrillId, LineDistanceCm, MakeVehicleRecordId());
+	const double Meters = RemainingCm / 100.0;
+	const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, Meters, WorldDriveBuildInfo::GetLabel(), EDriveRecordUnit::Meters);
+	RouteRecordLine = FDriveRouteRecordBook::FormatResultLine(Result, Meters, EDriveRecordUnit::Meters);
+	bRouteRecordsUnsaved |= Result.bNewBest;
+	UE_LOG(LogWorldDrive, Display, TEXT("정지선 기록: %s [%s]"), *RouteRecordLine, *Key);
+	PersistRouteRecords();
+	return RouteRecordLine;
+}
+
+void AWorldDriveGameMode::PersistRouteRecords()
+{
+	// 저장은 기록할 때마다 다시 시도한다 (지난번에 실패했으면 이번에).
 	if (bRouteRecordsUnsaved && !RouteRecordsPath.IsEmpty())
 	{
 		if (RouteRecords.Save(RouteRecordsPath, RouteRecordFileOps))
@@ -463,7 +619,6 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& RouteName,
 	{
 		RouteRecordLine += TEXT(" (저장 안 됨)");
 	}
-	return RouteRecordLine;
 }
 
 bool AWorldDriveGameMode::ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation)
@@ -479,6 +634,8 @@ FString AWorldDriveGameMode::MakeVehicleRecordId()
 void AWorldDriveGameMode::ClearDriveRoute()
 {
 	DriveRoute.Clear();
+	StopLineJudge.Clear();
+	CurrentDrill = FDriveDrill();
 	RouteRecordLine.Reset();
 	MarkedCheckpoint = INDEX_NONE;
 	if (IsValid(RouteMarkers))
@@ -496,6 +653,8 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 	UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 다시 시작"));
 	Vehicle->ResetVehicleTo(RouteStartTransform);
 	DriveRoute.Restart();
+	StopLineJudge.Restart();
+	MarkedCheckpoint = INDEX_NONE; // 정지선 표식을 다시 세운다
 	RouteRecordLine.Reset();
 	OffRoadRecovery.Reset(); // 예전 위치의 "마지막 도로 위 자세" 로 복귀하지 않게 (복귀 횟수는 유지된다)
 	UpdateDriveRoute(Vehicle);
@@ -508,6 +667,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 	{
 		return;
 	}
+	const bool bStopLine = CurrentDrill.Kind == EDriveDrillKind::StopLine && StopLineJudge.IsValid();
 	if (Vehicle)
 	{
 		FDriveRouteSample Sample;
@@ -516,18 +676,52 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		// 속도는 차체의 실제 속도에서 구한다. 차량 컴포넌트의 속도 값은 물리 결과를 한두 프레임 늦게 받아,
 		// 달리던 차를 시작 자세로 세운 직후(다시 시작)에도 예전 속도가 남아 시계가 바로 시작돼 버린다.
 		Sample.ForwardSpeedKmh = static_cast<float>(FVector::DotProduct(Vehicle->GetVelocity(), Sample.Forward) * 0.036);
+		const double Now = GetWorld()->GetTimeSeconds();
 		const EDriveRouteState Before = DriveRoute.GetState();
-		DriveRoute.Update(Sample, GetWorld()->GetTimeSeconds());
-		if (Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
+		DriveRoute.Update(Sample, Now);
+		if (!bStopLine && Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
 		{
-			const double Elapsed = DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds());
+			const double Elapsed = DriveRoute.GetElapsedSeconds(Now);
 			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
 				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
-			SubmitRouteArrival(DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
+			SubmitRouteArrival(CurrentDrill.IsValid() ? CurrentDrill.Id : DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
+		}
+		if (bStopLine)
+		{
+			if (VehicleFrontCm < 0.0)
+			{
+				VehicleFrontCm = MeasureVehicleFrontCm(Vehicle);
+				UE_LOG(LogWorldDrive, Display, TEXT("정지선 판정: 차량 앞끝 = 원점에서 %.1f cm"), VehicleFrontCm);
+				if (VehicleFrontCm <= 0.0)
+				{
+					UE_LOG(LogWorldDrive, Warning, TEXT("차량 앞끝을 읽지 못해 차량 원점으로 정지선을 판정합니다"));
+				}
+			}
+			const EStopLineState JudgeBefore = StopLineJudge.GetState();
+			const bool bSettledBefore = StopLineJudge.IsSettled();
+			StopLineJudge.Update(DriveRoute.GetProgressS() + FMath::Max(0.0, VehicleFrontCm), Sample.ForwardSpeedKmh, Now);
+			const EStopLineState JudgeNow = StopLineJudge.GetState();
+			if (JudgeBefore != EStopLineState::Stopped && JudgeNow == EStopLineState::Stopped)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("정지선 정지: 선 앞 %.2f m"), StopLineJudge.GetResultCm() / 100.0);
+				SubmitStopLineResult(CurrentDrill.Id, StopLineJudge.GetLineS(), StopLineJudge.GetResultCm());
+			}
+			else if (JudgeBefore != EStopLineState::Overran && JudgeNow == EStopLineState::Overran)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("정지선 초과: 앞끝이 선을 넘음 (속도 %.0f km/h) — 기록하지 않음"), Sample.ForwardSpeedKmh);
+			}
+			else if (!bSettledBefore && JudgeNow == EStopLineState::Overran && StopLineJudge.IsSettled())
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("정지선 초과 확정: %.2f m 넘어서 멈춤"), StopLineJudge.GetResultCm() / 100.0);
+			}
 		}
 	}
-	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다.
-	const int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
+	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다. 정지선 과제는 정지선 한 곳에만, 결과가 나면 없다.
+	int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
+	if (bStopLine)
+	{
+		Next = StopLineJudge.GetState() == EStopLineState::Waiting || StopLineJudge.GetState() == EStopLineState::Approaching ? 0 : INDEX_NONE;
+	}
 	if (Next == MarkedCheckpoint || !IsValid(RouteMarkers))
 	{
 		return;
@@ -535,9 +729,10 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 	MarkedCheckpoint = Next;
 	FVector Point, Direction;
 	float HalfWidth = 0.0f;
-	if (Next != INDEX_NONE && DriveRoute.PointAtS(DriveRoute.GetCheckpointS(Next), Point, Direction, HalfWidth))
+	const double MarkS = bStopLine ? StopLineJudge.GetLineS() : (Next != INDEX_NONE ? DriveRoute.GetCheckpointS(Next) : 0.0);
+	if (Next != INDEX_NONE && DriveRoute.PointAtS(MarkS, Point, Direction, HalfWidth))
 	{
-		RouteMarkers->ShowAt(Point, Direction, HalfWidth, Next == DriveRoute.GetCheckpointCount() - 1);
+		RouteMarkers->ShowAt(Point, Direction, HalfWidth, bStopLine || Next == DriveRoute.GetCheckpointCount() - 1);
 	}
 	else
 	{

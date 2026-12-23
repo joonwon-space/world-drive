@@ -12,6 +12,8 @@ WorldDrive.Core.Input.NormalizeSteering
 WorldDrive.Core.Input.Normalized
 WorldDrive.Core.Input.SelectActiveSource
 WorldDrive.DriveLog.Format
+WorldDrive.Functional.Drill.LapTrack
+WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Pause.FreezeAndResume
 WorldDrive.Functional.Pause.WheelDirectionKey
@@ -37,6 +39,11 @@ WorldDrive.Functional.TestTrack.WheelVisualOrientation
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
+WorldDrive.Road.Drill.Catalog
+WorldDrive.Road.Drill.LapLoop
+WorldDrive.Road.Drill.Records
+WorldDrive.Road.Drill.StopLine
+WorldDrive.Road.Drill.Text
 WorldDrive.Road.DriveRouteRecords
 WorldDrive.Road.InvalidData
 WorldDrive.Road.LoadData

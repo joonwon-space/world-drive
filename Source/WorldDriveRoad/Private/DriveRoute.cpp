@@ -135,7 +135,9 @@ bool DriveRoutePath::Chain(const TArray<FSourceLine>& Lines, const FVector& Star
 bool FDriveRoute::Build(const FDriveRoutePath& Path, const FString& InDestinationName)
 {
 	Clear();
-	if (Path.Points.Num() < 2 || Path.HalfWidthCm.Num() != Path.Points.Num() || Config.CheckpointCount < 1)
+	const int32 Count = Path.CheckpointCount > 0 ? Path.CheckpointCount : Config.CheckpointCount;
+	const double Inset = Path.FinishInsetCm >= 0.0 ? Path.FinishInsetCm : Config.FinishInsetCm;
+	if (Path.Points.Num() < 2 || Path.HalfWidthCm.Num() != Path.Points.Num() || Count < 1)
 	{
 		return false;
 	}
@@ -145,19 +147,20 @@ bool FDriveRoute::Build(const FDriveRoutePath& Path, const FString& InDestinatio
 	{
 		Cum.Add(Cum.Last() + FVector::Dist(Path.Points[i], Path.Points[i + 1]));
 	}
-	const double FinishS = Cum.Last() - Config.FinishInsetCm;
-	if (FinishS < Config.CheckpointCount * 500.0)
+	const double FinishS = Cum.Last() - Inset;
+	if (FinishS < Count * 500.0)
 	{
 		return false;
 	}
 	Points = Path.Points;
 	HalfWidths = Path.HalfWidthCm;
 	Cumulative = MoveTemp(Cum);
-	for (int32 k = 1; k <= Config.CheckpointCount; ++k)
+	for (int32 k = 1; k <= Count; ++k)
 	{
-		CheckpointS.Add(FinishS * k / Config.CheckpointCount);
+		CheckpointS.Add(FinishS * k / Count);
 	}
 	DestinationName = InDestinationName;
+	bClosedLoop = FVector::Dist2D(Points[0], Points.Last()) <= Config.LoopJoinToleranceCm;
 	return true;
 }
 
@@ -250,8 +253,15 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 	// 처음, 복귀 직후, 한 틱에 너무 멀리 움직인 경우(순간이동)는 루트 전체.
 	const bool bJumped = bHasProgress && FVector::Dist(Sample.Location, LastLocation) > Config.TeleportJumpCm;
 	const bool bAll = bReprojectAll || !bHasProgress || bJumped;
-	const double MinS = bAll ? 0.0 : ProgressS - Config.ProjectionWindowCm;
-	const double MaxS = bAll ? Cumulative.Last() : ProgressS + Config.ProjectionWindowCm;
+	double MinS = bAll ? 0.0 : ProgressS - Config.ProjectionWindowCm;
+	double MaxS = bAll ? Cumulative.Last() : ProgressS + Config.ProjectionWindowCm;
+	if (bAll && bClosedLoop)
+	{
+		// 닫힌 순환 루트의 전체 재투영은 지금 달리는 체크포인트 구간 안에서만 (클래스 설명). 이음매의 반대편으로 붙지 않는다.
+		const int32 Next = FMath::Min(PassedCount, CheckpointS.Num() - 1);
+		MinS = (Next > 0 ? CheckpointS[Next - 1] : 0.0) - Config.ProjectionWindowCm;
+		MaxS = CheckpointS[Next] + Config.ProjectionWindowCm;
+	}
 	Project(Sample.Location, MinS, MaxS, ProgressS, LateralCm);
 	bHasProgress = true;
 	bReprojectAll = false;

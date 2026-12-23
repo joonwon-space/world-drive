@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "DriveDrill.h"
 #include "DriveRoute.h"
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
@@ -84,8 +85,37 @@ public:
 	/** 다음 체크포인트 표식. 루트가 한 번도 없었으면 nullptr. */
 	ADriveRouteMarkerActor* GetDriveRouteMarkers() const { return RouteMarkers; }
 	const FTransform& GetDriveRouteStartTransform() const { return RouteStartTransform; }
-	/** 보이는 테스트 트랙이 있으면 그 아래쪽 직선으로 루트를 만든다. */
+	/** 보이는 테스트 트랙이 있으면 기본 과제(직선 달리기: 아래쪽 직선)의 루트를 만든다. 차는 옮기지 않는다. */
 	bool StartDriveRouteOnTestTrack();
+
+	/**
+	 * 운전 과제 (WD-035). 연습 코스에는 직선 달리기·한 바퀴 달리기·정지선 정지, 실제 지도에는 Ocean Ave 북쪽 끝 하나.
+	 * 루트가 없으면 GetCurrentDrill().IsValid() 가 false.
+	 */
+	const FDriveDrill& GetCurrentDrill() const { return CurrentDrill; }
+	/** 지금 장소의 과제 목록에서 지금 과제의 번호와 과제 수. 과제가 없으면 INDEX_NONE·0. */
+	int32 GetDrillIndex() const;
+	int32 GetDrillCount() const;
+	/** 연습 코스의 과제를 ID 로 시작한다 (경로·판정을 새로 만든다. 차는 옮기지 않는다). 트랙이 없거나 연습 코스 과제가 아니면 false. */
+	bool StartTestTrackDrill(const FString& DrillId);
+	/**
+	 * 다음 과제 (Enter): 경로를 바꾸고, 차를 그 과제의 출발 자세로 정지시키고, 과제 이름과 규칙을 화면 안내로 띄운다.
+	 * 과제가 하나뿐이면 그렇다고 안내하고 false. 루트가 없어도 false.
+	 */
+	bool NextDrill(AWorldDriveVehiclePawn* Vehicle);
+	/** 정지선 판정 (정지선 과제일 때만 IsValid). */
+	const FStopLineJudge& GetStopLineJudge() const { return StopLineJudge; }
+	/** HUD 의 루트 문구 (과제 종류에 맞게). */
+	FDriveRouteHudText DescribeDrill(double WorldSeconds) const;
+	/** 정지선 과제: 출발 위치에서 정지선까지 (cm). 직선 끝(곡선 시작)까지 90 m 를 남긴다. */
+	static constexpr double StopLineDistanceCm = 15000.0;
+	/**
+	 * 차량 원점에서 앞끝까지 (cm): 차량 메시 컴포넌트(물리 차체 포함)의 차량 공간 경계에서 읽는다. 읽지 못하면 0 (원점 기준으로 판정하고 경고).
+	 * 정지선 판정은 "앞끝이 선을 넘었는가" 를 본다.
+	 */
+	static double MeasureVehicleFrontCm(const AWorldDriveVehiclePawn* Vehicle);
+	/** 마지막으로 잰 앞끝 거리 (정지선 과제에서 재며, 재기 전에는 음수). */
+	double GetVehicleFrontCm() const { return VehicleFrontCm; }
 	/** 지금 주행면의 main 도로로 루트를 만든다. StartTransform 은 다시 시작할 때 차를 놓을 자세. */
 	bool StartDriveRouteOnRoadSurface(const FTransform& StartTransform);
 	void ClearDriveRoute();
@@ -101,10 +131,12 @@ public:
 	static bool ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation);
 	/**
 	 * 도착 한 번을 기록에 넣고 도착 화면의 한 줄을 만든다 (UpdateDriveRoute 가 부른다. 시험이 주행 없이 부를 수 있게 공개).
-	 * ClockStartS: 시계가 시작된 진행거리. 출발 구역 밖이면 기록에 넣지 않는다. 저장에 실패하면 줄 끝에 "(저장 안 됨)" 을 붙이고
-	 * 다음 도착 때 다시 시도한다.
+	 * DrillId: 과제의 고정 ID (기록 키). ClockStartS: 시계가 시작된 진행거리. 출발 구역 밖이면 기록에 넣지 않는다.
+	 * 저장에 실패하면 줄 끝에 "(저장 안 됨)" 을 붙이고 다음 기록 때 다시 시도한다.
 	 */
-	const FString& SubmitRouteArrival(const FString& RouteName, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds);
+	const FString& SubmitRouteArrival(const FString& DrillId, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds);
+	/** 정지선 정지 한 번을 기록에 넣는다 (값 = 선 앞 남은 거리 m, 작을수록 좋음). 저장 처리는 SubmitRouteArrival 과 같다. */
+	const FString& SubmitStopLineResult(const FString& DrillId, double LineDistanceCm, double RemainingCm);
 	/** 시험용: 기록 파일 동작을 갈아 끼운다 (실패 주입). */
 	void SetRouteRecordFileOpsForTest(const FDriveRouteRecordFileOps& Ops) { RouteRecordFileOps = Ops; }
 	bool HasUnsavedRouteRecords() const { return bRouteRecordsUnsaved; }
@@ -136,7 +168,11 @@ private:
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false);
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
 	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle);
-	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform);
+	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform, const FDriveDrill& Drill);
+	/** 지금 과제가 속한 목록 (없으면 nullptr). */
+	const TArray<FDriveDrill>* GetCurrentDrillList() const;
+	/** 새 기록이 있으면 저장을 시도하고, 파일에 남지 않으면 RouteRecordLine 에 알림을 붙인다. */
+	void PersistRouteRecords();
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
@@ -163,6 +199,9 @@ private:
 	FTransform RouteStartTransform = FTransform::Identity;
 	/** 표식이 서 있는 체크포인트 번호 (없으면 INDEX_NONE). */
 	int32 MarkedCheckpoint = INDEX_NONE;
+	FDriveDrill CurrentDrill;
+	FStopLineJudge StopLineJudge;
+	double VehicleFrontCm = -1.0;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;

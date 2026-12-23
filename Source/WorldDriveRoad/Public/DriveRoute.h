@@ -22,6 +22,8 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	double WrongWaySeconds = 3.0;
 	/** 한 번의 갱신에서 이보다 멀리 움직였으면 순간이동으로 보고 루트 전체에 다시 투영한다 (cm). */
 	double TeleportJumpCm = 3000.0;
+	/** 끝점이 시작점에서 이 수평 거리 안이면 닫힌 순환 루트(한 바퀴)로 본다 (cm, WD-035). */
+	double LoopJoinToleranceCm = 100.0;
 };
 
 /** 루트 선: 폴리라인과 점별 도로 반폭 (구간 i 는 HalfWidthCm[i] 를 쓴다). 좌표는 호출자의 월드 좌표 (cm). */
@@ -29,6 +31,10 @@ struct WORLDDRIVEROAD_API FDriveRoutePath
 {
 	TArray<FVector> Points;
 	TArray<float> HalfWidthCm;
+	/** 과제마다 다른 배치 (WD-035). 0 이하면 FDriveRouteConfig::CheckpointCount. */
+	int32 CheckpointCount = 0;
+	/** 결승을 끝에서 이만큼 안쪽에 둔다 (cm). 음수면 FDriveRouteConfig::FinishInsetCm. 한 바퀴 루트는 0 (출발선 = 결승선). */
+	double FinishInsetCm = -1.0;
 };
 
 namespace DriveRoutePath
@@ -72,6 +78,11 @@ struct WORLDDRIVEROAD_API FDriveRouteSample
  * 목적지 한 곳까지의 드라이브 루트 (순수 로직): 체크포인트 배치, 진행거리 투영, 통과 판정, 상태와 시계.
  * 매 틱 Update 를 부른다. 차량을 옮긴 쪽(자동 복귀·R)은 NotifyRecovered 를 부른다.
  * 통과는 취소되지 않고, 복귀·순간이동은 시계와 통과 기록을 건드리지 않는다. 처음으로 되돌리는 것은 Restart 뿐이다.
+ *
+ * 닫힌 순환 루트 (끝점 = 시작점, WD-035 한 바퀴): 출발선 근처는 진행거리 0 과 한 바퀴 끝(결승) 두 곳에 똑같이 가깝다.
+ * 그래서 전체 재투영(처음, 다시 시작, 복귀, 순간이동)을 루트 전체가 아니라 "직전에 통과한 체크포인트 ~ 다음 체크포인트"
+ * 구간(앞뒤로 투영 창만큼 여유)에서만 한다. 출발 직후 결승으로 붙거나, 복귀·순간이동으로 바퀴를 건너뛰지 않는다.
+ * 평소의 창 투영(직전 진행거리 ± 창)은 한 바퀴가 창의 두 배보다 길면 이음매를 넘지 않는다.
  */
 class WORLDDRIVEROAD_API FDriveRoute
 {
@@ -82,6 +93,8 @@ public:
 	bool Build(const FDriveRoutePath& Path, const FString& InDestinationName);
 	void Clear();
 	bool IsValid() const { return Points.Num() >= 2 && CheckpointS.Num() > 0; }
+	/** 끝점이 시작점으로 돌아오는 루트인가 (Build 때 정해진다). */
+	bool IsClosedLoop() const { return bClosedLoop; }
 
 	void Update(const FDriveRouteSample& Sample, double WorldSeconds);
 	/** 차량이 도로 위로 되돌려졌다: 다음 갱신에서 루트 전체에 다시 투영하고, 주행 중이면 복귀 횟수를 센다. */
@@ -124,6 +137,7 @@ private:
 	TArray<double> Cumulative;
 	TArray<double> CheckpointS;
 	FString DestinationName;
+	bool bClosedLoop = false;
 
 	EDriveRouteState State = EDriveRouteState::Waiting;
 	int32 PassedCount = 0;

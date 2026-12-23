@@ -307,6 +307,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
 	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
 	Eic->BindAction(InputActions->MarkMoment, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMarkMoment);
+	Eic->BindAction(InputActions->NextDrill, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnNextDrill);
 	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
 	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
 	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
@@ -355,7 +356,7 @@ void AWorldDrivePlayerController::UpdateHUD()
 	{
 		Data.DataAttribution = Gm->GetDataAttribution();
 		Data.SystemNotice = Gm->GetScreenNotice();
-		FDriveRouteHudText Route = DriveRouteText::Describe(Gm->GetDriveRoute(), GetWorld()->GetTimeSeconds(), Gm->GetRouteRecordLine());
+		FDriveRouteHudText Route = Gm->DescribeDrill(GetWorld()->GetTimeSeconds());
 		Data.RouteLine = MoveTemp(Route.Line);
 		Data.RouteNotice = MoveTemp(Route.Notice);
 		Data.RouteArrivalLines = MoveTemp(Route.ArrivalLines);
@@ -468,6 +469,21 @@ void AWorldDrivePlayerController::OnRestartRoute()
 		return;
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("다시 시작 무시: 드라이브 루트가 없습니다"));
+}
+
+void AWorldDrivePlayerController::OnNextDrill()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_NextDrill"));
+	// 다시 시작과 같은 규칙: 멈춘 동안에는 듣지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
+	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (Gm && Gm->NextDrill(Cast<AWorldDriveVehiclePawn>(GetPawn())))
+	{
+		LogDriveEvent(TEXT("DRILL"), Gm->GetCurrentDrill().Id);
+	}
 }
 
 void AWorldDrivePlayerController::OnToggleCamera()

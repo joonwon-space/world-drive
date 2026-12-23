@@ -275,7 +275,7 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
 			TestTrue(TEXT("화면: 도착 화면이 보임"), Hud->IsArrivalPanelVisible());
-			TestTrue(TEXT("화면: 도착 화면에 목적지·다시 시작 안내"), Hud->GetArrivalText().StartsWith(TEXT("도착\n테스트 트랙 직선 끝\n걸린 시간 ")) && Hud->GetArrivalText().EndsWith(TEXT("도로 복귀 0회\n다시 시작: Backspace")));
+			TestTrue(TEXT("화면: 도착 화면에 목적지·다시 시작 안내"), Hud->GetArrivalText().StartsWith(TEXT("도착\n테스트 트랙 직선 끝\n걸린 시간 ")) && Hud->GetArrivalText().EndsWith(TEXT("도로 복귀 0회\n다시 시작: Backspace · 다음 과제: Enter")));
 			TestTrue(TEXT("화면: 위 줄은 비움"), Hud->GetRouteText().IsEmpty());
 			TestTrue(TEXT("화면: 도착 화면에 첫 기록 줄"), Hud->GetArrivalText().Contains(TEXT("\n첫 기록 ")));
 		}
@@ -284,7 +284,9 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("기록: 첫 기록 줄"), C->Gm->GetRouteRecordLine().StartsWith(TEXT("첫 기록 ")) && !C->Gm->GetRouteRecordLine().Contains(TEXT("저장 안 됨")));
 		TestEqual(TEXT("기록: 책에 1개"), C->Gm->GetRouteRecords().Num(), 1);
 		FDriveRouteRecordBook FromDisk;
-		const FString Key = FDriveRouteRecordBook::MakeKey(R.GetDestinationName(), R.GetFinishS(), AWorldDriveGameMode::MakeVehicleRecordId());
+		// 기록 키는 과제의 고정 ID (WD-035): 기본 과제 = 직선 달리기
+		TestEqual(TEXT("기록: 기본 과제는 직선 달리기"), C->Gm->GetCurrentDrill().Id, FString(TEXT("track.sprint")));
+		const FString Key = FDriveRouteRecordBook::MakeKey(TEXT("track.sprint"), R.GetFinishS(), AWorldDriveGameMode::MakeVehicleRecordId());
 		double Saved = 0.0;
 		TestTrue(TEXT("기록: 파일에서 다시 읽힘"), FromDisk.Load(C->Gm->GetRouteRecordsPath()) && FromDisk.Find(Key, Saved));
 		TestEqual(TEXT("기록: 파일의 값 = 걸린 시간"), Saved, C->ElapsedAtArrival, 0.002);
@@ -537,6 +539,8 @@ bool FWorldDriveRouteRealRoadTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("체크포인트 6개"), R.GetCheckpointCount(), 6);
 			TestEqual(TEXT("결승은 북쪽 끝에서 60 m 안쪽"), R.GetTotalLengthCm() - R.GetFinishS(), 6000.0, 0.01);
 			TestTrue(TEXT("목적지 이름에 도로 이름"), R.GetDestinationName().Contains(TEXT("Ocean Avenue")));
+			TestEqual(TEXT("실제 지도 루트는 과제 oceanave.north (WD-035)"), Gm->GetCurrentDrill().Id, FString(TEXT("oceanave.north")));
+			TestEqual(TEXT("실제 지도의 과제는 하나"), Gm->GetDrillCount(), 1);
 			TestTrue(TEXT("새 루트는 대기 상태"), R.GetState() == EDriveRouteState::Waiting && R.GetPassedCount() == 0);
 
 			// 루트 선 전체가 실제 주행면(충돌) 위에 있고 끊기지 않는다: 10 m 마다 아래로 쏴 본다.
@@ -594,6 +598,7 @@ bool FWorldDriveRouteRealRoadTest::RunTest(const FString& Parameters)
 	// 되돌리기: 주행면을 빼면 테스트 트랙 루트로 돌아간다.
 	Gm->SetRoadSurface(nullptr);
 	TestTrue(TEXT("주행면을 빼면 테스트 트랙 루트로 돌아감"), Gm->GetDriveRoute().IsValid() && Gm->GetDriveRoute().GetDestinationName().Contains(TEXT("테스트 트랙")));
+	TestEqual(TEXT("되돌아온 과제는 기본 과제(직선 달리기)"), Gm->GetCurrentDrill().Id, FString(TEXT("track.sprint")));
 	if (Road) { Road->Destroy(); }
 	if (Geo) { Geo->Destroy(); }
 	return true;

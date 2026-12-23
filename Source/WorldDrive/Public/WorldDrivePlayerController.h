@@ -83,6 +83,7 @@ private:
 	void OnResetVehicle();
 	void OnToggleReverse();
 	void OnRestartRoute();
+	void OnNextDrill();
 	void OnTogglePause();
 	void OnMarkMoment();
 	void RecordDriveLog(float DeltaTime);
