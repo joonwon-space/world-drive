@@ -747,3 +747,14 @@ CEO 지시로 CTO 가 Cesium ion 사용량 화면을 직접 확인(브라우저�
 - **WD-047 인계**(문서 9.9): 전이를 길게(20 → 40 m) 해 뒤틀림을 줄이고 상한을 다시 올려 보기, 폭 전환 못 한 10곳의 바깥 차로, 빠졌던 진입 방향의 실제 주행, Seaside Terrace 입구에서의 복귀, 분리 차도 짧은 연결.
 - **미검증**: UE 안의 전체 면(쿠킹·주행·성능 — WD-046·047), Google 화면 노면과의 정합, 추정 폭, Windows 에서 파이썬 도구 실행.
 - 상태: **DONE**.
+
+## WD-046 · 도로망 2단계 ③ 새 주행면 런타임(로더·옵션·충돌·위치 검색·복귀) · 2026-12-23
+
+- **구현**(서브에이전트, 최종 `430adbd`): `Source/WorldDriveRoad/` 의 `RoadSurfaceData`(로더 — 형식·좌표·개수 상한·퇴화·경계 정합·그래프 SHA-256·흡수 엣지 무결성, 파싱 전 깊이·값 수 훑기, 실패 시 v1 로 떨어지지 않고 `RoadSurfaceFailed` 로 연습 코스), `RoadSurfaceIndex`(5 m 격자 위치 검색, 방향 있는 도달성으로 복귀 지점 선택, 자원 예산), `RoadNetworkSurfaceActor`(ProceduralMesh 복합 충돌, `CreateMeshSection` 한 번, 보이지 않음), `OffRoadRecovery` 의 새 면 갈래(v1 갈래 불변), GameMode 옵션 `?RoadSurface=`·`[WorldDrive.World] RoadSurface=`(기본 꺼짐 = v1), 검증된 시작 자세, 재스폰. 새 면에서는 루트·과제·기록 없음(자유 주행만). 표본 스테이징, 도로 JSON `eol=lf`. 문서 `docs/ROAD_NETWORK_PLAN.md` 10장, `ARCHITECTURE.md`.
+- **시험 16개 추가**(합계 136): `WorldDrive.Road.Surface.{LoadSamples, RejectBroken, Selection, IndexAndRecovery, RecoveryLogic, IndexBudget, IndexBoundaries, RecoveryConnectivity, FullNetwork}`, `WorldDrive.Functional.Surface.{Collision, GameModeIsolation, DriveCross, DriveSixway, FullNetwork, DriveOceanAveNetwork}`, `WorldDrive.World.Cesium.SurfaceTransform`.
+- **검증(최종본)**: Mac 격리 136개 PASS, 공유 체크아웃 `mac-build.sh` 성공, **Mac 패키지 확인 PASS**(패키지 게임 136개), **Windows 에디터·패키지 게임 136개 PASS**(`Win64-20261223-202642-26535`). Windows 패키지를 월드 소스 지정 없이 실행: 시작 로그 "월드 소스=OfflineTestTrack(토큰 없음)", "주행면=v1 (기본)" — 기본 동작 불변.
+- **실측**: 좌표식 vs Cesium `GeoToUnreal` 최대 0.040 mm(±5 km). 전체 면(삼각형 7,228) 읽기·검증 21 ms, 색인 2 ms, 충돌 등록 4 ms, 시작 자세까지 28 ms(Mac). 실제 차량 약 38 km/h 직진 관통 — ① 법선 속도 6.2 cm/s, ③ 10.2 cm/s(한계 21.2), 전체 면 Ocean Ave 463 m·이음 6곳 8.1 cm/s·높이 범위 0.7 cm·미접지 0틱(v1 직선 기준선 7.5 cm/s·1.3 cm). 전체 면 복귀 질의 2,838건 전부 자리 찾음.
+- **독립 리뷰 CONSULT-041**: 4회 — 반려(P1 5) → 반려(P1 3) → 반려(P1 2, 손상·조작 파일 방어) → APPROVE(P0·P1 0).
+- **미검증**: 실제 지도에서 `?RoadSurface=santa_monica_surface` 로 시작하는 갈래의 실제 실행(지도 요청이 나감 — 함수 단위 시험만), 회전·다른 속도·바깥 차로, 한 바퀴 고리 주행(WD-047), 표본 ②④⑤⑥의 차량 관통, 화면(Google 타일)과의 정합, 사람 주행, Shipping.
+- **남긴 것**(TD-40): 복귀가 계속 실패할 때의 탈출, 되풀이 복귀의 시작 자세 제외 반경, `excluded_edges[].ends` 미사용, 공유 변 위 영역 판정이 입력 순서를 따름, 주행 기준선의 흔들림(2.4~9.6 cm/s), 패키지 스크립트가 표본·고지 파일 존재를 확인하지 않음.
+- 상태: **DONE**.
