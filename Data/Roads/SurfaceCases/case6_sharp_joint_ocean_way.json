@@ -50,7 +50,7 @@
   "site_fade_m": 5.0,
   "snap_tol_mm": 5,
   "stub_m": 10.0,
-  "through_cross_slope_max": 0.03,
+  "through_cross_slope_max": 0.01,
   "through_min_angle_deg": 135.0,
   "transition_m": 20.0,
   "transition_overshoot_m": 0.02,

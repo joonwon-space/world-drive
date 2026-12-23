@@ -37,17 +37,19 @@ NETWORK_SHA256 = "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e1
 # v1 과의 높이 차 — 회귀 감시용 상한 (mm). 통과 기준이 아니라 "지금 이만큼 다르다" 의 기록이다 (docs/ROAD_NETWORK_PLAN.md 9.3).
 # 일반 띠: 그래프와 v1 의 중심선 높이가 이미 최대 13 mm 다르고(자문 1.1) 표본점 사이에서 15.1 mm 까지 벌어진다 (WD-044 와 같다).
 # 전이·교차로 내부: D-17 의 높이 모델은 통과 도로의 중심선을 그래프(DEM)에 맞추고(20 mm 안) 횡단 기울기를 준다 —
-# v1 은 횡단이 수평이라 가장자리에서 (횡단 기울기 최대 3%) × (반폭) 만큼 다르다. 그래서 WD-044(86 / 68 mm)보다 크다.
-V1_RECORDED_MAX_MM = {"cases": {"strip": 15.2, "transition": 285.0, "junction": 288.0},
-                      "network": {"strip": 15.2, "transition": 304.0, "junction": 308.0}}
+# v1 은 횡단이 수평이라 가장자리에서 (횡단 기울기 최대 1% — D-18) × (반폭) 만큼 다르고, 분리 차로의 반대쪽 차도에서 더 다르다.
+# 그래서 WD-044(86 / 68 mm)보다 크다. 상한 3% 때는 285 / 288 (형태) · 304 / 308 (전체) 였다.
+V1_RECORDED_MAX_MM = {"cases": {"strip": 15.2, "transition": 142.5, "junction": 120.5},
+                      "network": {"strip": 15.2, "transition": 142.5, "junction": 166.0}}
 V1_STRIP_P95_MM = 5.0        # 일반 띠 높이 차의 95% 는 5 mm 안 (자문 7.2 기준을 분포로 본 것)
 V1_CENTER_P50_MM = 5.0       # 전이·교차로 내부에서 Ocean Ave 중심선 높이 차의 중앙값 (전체 면)
 # 가장자리 위치: 폭 전환(좁은 엣지를 넓혀 맞춤)과 v1 의 끝 1 m 겹침 때문에 차로 반 개(1.75 m)까지 다르다. 그 밖은 1 mm 안.
 V1_EDGE_POSITION_MAX_MM = 1760.0
 V1_EDGE_POSITION_P50_MM = 1.0
 # 전이 구간의 DEM 편차 — 기록 (mm). 합격 기준이 아니다(D-17 의 기준은 코어 20 mm). WD-047 이 실제 주행으로 볼 구간이다.
-DEM_RECORDED_MAX_MM = {"through_transition": 29.5, "cross_transition": 258.5,
-                       "links": {"e397524145_0_0": 146.0, "e397524148_0_0": 94.0}}
+# 횡단 기울기 상한 1% (D-18) 기준. 3% 때는 통과 29.2 · 교차 258 · 짧은 연결 145.4 / 93.4 였다.
+DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 377.0,
+                       "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 94.0}}
 # 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
 NETWORK_COUNTS = {"vertices": 6212, "triangles": 7228, "junction_groups": 77}
 

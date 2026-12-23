@@ -61,7 +61,7 @@ P = {
     "plane_grade_span_m": 20.0,          # 평면 경사 맞춤에 쓰는 진입부 길이
     "plane_class_weight": {"primary": 4.0, "secondary": 3.0, "tertiary": 2.0, "other": 1.0},  # 평면 맞춤의 도로 등급별 가중 (legacy_role 을 쓰지 않는다)
     "through_min_angle_deg": 135.0,      # 두 갈래 사이 각이 이 이상이면 "거의 직선으로 이어진다" (통과 도로 후보, D-17)
-    "through_cross_slope_max": 0.03,     # 통과 도로 코어의 횡단 기울기 상한 (횡단 경사 목표 3%)
+    "through_cross_slope_max": 0.01,     # 통과 도로 코어의 횡단 기울기 상한. D-18: UE 실측(전이 구간의 잔물결)으로 3% → 1%
     "width_taper_ratio": 10.0,           # 폭이 다른 두 엣지의 이음(차수 2, 거의 직선): 좁은 쪽을 반폭 차 × 이 값의 길이로 넓혀 맞춘다
     "width_taper_min_m": 10.0,           # 폭 전환 길이 하한
     "exclude_max_grade": 0.20,           # 엣지 최대 종단 경사(그래프 max_grade)가 이보다 크면 만들지 않는다 (DEM 의심 — 경사 상한 20% 를 지형으로 만들 수 없다)
