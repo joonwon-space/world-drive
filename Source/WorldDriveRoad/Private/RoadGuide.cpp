@@ -1,4 +1,6 @@
 #include "RoadGuide.h"
+#include "DriveDrill.h"
+#include "Misc/Crc.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -215,6 +217,24 @@ FString RoadGuideText::OffRouteNotice(const FString& RoadName)
 		: FString::Printf(TEXT("경로를 벗어났습니다 · %s 로 돌아가세요"), *ShortRoadName(RoadName));
 }
 
+FString RoadGuideText::ComposeNotice(bool bWrongWay, bool bOffRoute, const FString& OffRouteRoadName, const FString& EndWarningLine, const FString& TurnLine,
+	const FString& Fallback)
+{
+	if (!EndWarningLine.IsEmpty())
+	{
+		return bOffRoute ? EndWarningLine + TEXT(" · 경로 밖") : EndWarningLine;
+	}
+	if (bWrongWay)
+	{
+		return TEXT("경로의 반대 방향입니다");
+	}
+	if (bOffRoute)
+	{
+		return OffRouteNotice(OffRouteRoadName);
+	}
+	return TurnLine.IsEmpty() ? Fallback : TurnLine;
+}
+
 void FRoadGuide::Reset()
 {
 	const FRoadGuideConfig Saved = Config;
@@ -307,6 +327,32 @@ FString FRoadGuide::GetEndWarningLine() const
 	return bEndWarning ? RoadGuideText::EndWarning(EndDistanceCm) : FString();
 }
 
+bool FRoadDrillFile::IsReservedDrillId(const FString& Id)
+{
+	if (DriveDrillCatalog::Find(Id) != nullptr)
+	{
+		return true;
+	}
+	for (const TCHAR* Prefix : { TEXT("track."), TEXT("oceanave."), TEXT("network.") })
+	{
+		if (Id.StartsWith(Prefix, ESearchCase::IgnoreCase))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+FString FRoadLoopPlan::RecordId() const
+{
+	FString Layout;
+	for (const double S : Path.CheckpointSCm)
+	{
+		Layout += FString::Printf(TEXT("%d,"), FMath::RoundToInt32(S / 100.0));
+	}
+	return FString::Printf(TEXT("%s#c%d-%08x"), *Def.Id, Path.CheckpointSCm.Num(), FCrc::StrCrc32(*Layout));
+}
+
 FString FRoadDrillFile::DefaultPath()
 {
 	return FPaths::ProjectContentDir() / TEXT("WorldData/Roads/santa_monica_drills.json");
@@ -376,6 +422,10 @@ bool FRoadDrillFile::LoadFromString(const FString& Json, FRoadDrillFile& Out, FS
 		{
 			return FailDrill(OutError, TEXT("과제의 id 가 없거나 허용하지 않는 글자가 있습니다 (영문 소문자·숫자·점·밑줄·하이픈, 64자)."));
 		}
+		if (IsReservedDrillId(Def.Id))
+		{
+			return FailDrill(OutError, FString::Printf(TEXT("과제 id \"%s\" 는 쓸 수 없습니다 (연습 코스·v1·자유 주행의 이름 범위)."), *Def.Id));
+		}
 		if (R.Loops.ContainsByPredicate([&Def](const FRoadLoopDrillDef& Other) { return Other.Id == Def.Id; }))
 		{
 			return FailDrill(OutError, FString::Printf(TEXT("과제 id 가 겹칩니다: %s"), *Def.Id));
@@ -394,10 +444,9 @@ bool FRoadDrillFile::LoadFromString(const FString& Json, FRoadDrillFile& Out, FS
 		{
 			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: start_station_m 이 없거나 범위를 벗어났습니다."), *Def.Id));
 		}
-		if ((*Obj)->HasField(TEXT("expected_length_m"))
-			&& (!(*Obj)->TryGetNumberField(TEXT("expected_length_m"), Def.ExpectedLengthM) || !FMath::IsFinite(Def.ExpectedLengthM) || Def.ExpectedLengthM <= 0.0))
+		if (!(*Obj)->TryGetNumberField(TEXT("expected_length_m"), Def.ExpectedLengthM) || !FMath::IsFinite(Def.ExpectedLengthM) || Def.ExpectedLengthM <= 0.0)
 		{
-			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: expected_length_m 이 양수가 아닙니다."), *Def.Id));
+			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: expected_length_m 이 없거나 양수가 아닙니다."), *Def.Id));
 		}
 		const TArray<TSharedPtr<FJsonValue>>* Edges = nullptr;
 		if (!(*Obj)->TryGetArrayField(TEXT("edges"), Edges) || !Edges || Edges->Num() < 3 || Edges->Num() > MaxEdgesPerDrill)
@@ -416,17 +465,19 @@ bool FRoadDrillFile::LoadFromString(const FString& Json, FRoadDrillFile& Out, FS
 		}
 		R.Loops.Add(MoveTemp(Def));
 	}
+	// 시작할 때 걸 과제를 id 로 적는다 (파일 안의 순서·모르는 종류의 건너뜀에 기대지 않는다).
+	if (!Root->TryGetStringField(TEXT("default_drill"), R.DefaultDrillId) || !R.Loops.ContainsByPredicate([&R](const FRoadLoopDrillDef& Each) { return Each.Id == R.DefaultDrillId; }))
+	{
+		return FailDrill(OutError, TEXT("과제 정의 파일에 default_drill 이 없거나 그 id 의 한 바퀴 과제가 없습니다."));
+	}
 	Out = MoveTemp(R);
 	return true;
 }
 
 const FRoadLoopDrillDef* FRoadDrillFile::FindLoop(const FString& Id) const
 {
-	if (Id.IsEmpty())
-	{
-		return Loops.IsEmpty() ? nullptr : &Loops[0];
-	}
-	return Loops.FindByPredicate([&Id](const FRoadLoopDrillDef& Def) { return Def.Id == Id; });
+	const FString& Wanted = Id.IsEmpty() ? DefaultDrillId : Id;
+	return Wanted.IsEmpty() ? nullptr : Loops.FindByPredicate([&Wanted](const FRoadLoopDrillDef& Each) { return Each.Id == Wanted; });
 }
 
 bool FRoadDrillFile::MatchesNetwork(const FRoadSurfaceBundle& Bundle, FString& OutError) const
@@ -493,6 +544,39 @@ void FRoadLoopPlan::Translate(const FVector& Offset)
 		Point += Offset;
 	}
 	StartPoint += Offset;
+}
+
+bool RoadLoopDrill::ValidateCheckpoints(const FRoadLoopPlan& Plan, FString& OutError)
+{
+	using namespace RoadGuideDetail;
+	const TArray<double>& Checkpoints = Plan.Path.CheckpointSCm;
+	const FRoadLoopDrillDef& Def = Plan.Def;
+	if (Checkpoints.Num() < 3 || !FMath::IsNearlyEqual(Checkpoints.Last(), Plan.LengthCm, 1.0))
+	{
+		return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 결승 말고 통과 지점이 %d개뿐입니다 (둘 이상이어야 합니다 — 출발선 왕복으로 도착할 수 없게)."), *Def.Id, FMath::Max(0, Checkpoints.Num() - 1)));
+	}
+	for (int32 t = 0; t < Plan.Turns.Num(); ++t)
+	{
+		if (Plan.Turns[t].Kind == ERoadTurnKind::Straight)
+		{
+			continue;
+		}
+		const double From = Plan.Turns[t].S;
+		double To = Plan.LengthCm;
+		for (int32 n = t + 1; n < Plan.Turns.Num(); ++n)
+		{
+			if (Plan.Turns[n].Kind != ERoadTurnKind::Straight)
+			{
+				To = Plan.Turns[n].S;
+				break;
+			}
+		}
+		if (!Checkpoints.ContainsByPredicate([From, To](double S) { return S > From && S <= To; }))
+		{
+			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: %.0f m 지점의 회전 뒤에 통과 지점이 없습니다."), *Def.Id, From / 100.0));
+		}
+	}
+	return true;
 }
 
 bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadGuideConfig& Config,
@@ -754,12 +838,16 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 				Turn.Kind = ERoadTurnKind::Straight;
 				Plan.Turns.Add(Turn);
 			}
-			// 체크포인트: 교차로(진입부 3개 이상)를 지난 자리. 방향성 통과는 FDriveRoute 가 본다.
-			if (GroupArms(Turn.Node) >= 3)
+			// 체크포인트: 교차로(진입부 3개 이상)를 지난 자리, 그리고 회전을 지난 자리. 방향성 통과는 FDriveRoute 가 본다.
+			// 회전 뒤의 체크포인트는 꼭 둔다 (간격 설정으로 빠지지 않는다 — 빠지면 그 모퉁이를 돌지 않고도 통과가 된다).
+			// 결승 앞 20 m 안에는 두지 않는다: 그 회전은 결승선이 지킨다.
+			const bool bAfterTurn = Dot < CosTurn;
+			if (bAfterTurn || GroupArms(Turn.Node) >= 3)
 			{
 				const double S = Leg.StartS + FMath::Min(Config.CheckpointAfterJunctionCm, (Leg.EndS - Leg.StartS) * 0.5);
 				const double PrevS = Checkpoints.IsEmpty() ? 0.0 : Checkpoints.Last();
-				if (S - PrevS >= Config.CheckpointMinGapCm && Plan.LengthCm - S >= Config.CheckpointMinGapCm)
+				const bool bSpaced = S - PrevS >= Config.CheckpointMinGapCm && Plan.LengthCm - S >= Config.CheckpointMinGapCm;
+				if (bSpaced || (bAfterTurn && S - PrevS >= 100.0 && Plan.LengthCm - S >= 2000.0))
 				{
 					Checkpoints.Add(S);
 				}
@@ -771,6 +859,11 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 	Path.CheckpointSCm = MoveTemp(Checkpoints);
 	Path.CheckpointCount = Path.CheckpointSCm.Num();
 	Path.FinishInsetCm = 0.0;
+	// 통과 지점이 모자란 경로는 과제로 만들지 않는다.
+	if (!ValidateCheckpoints(Plan, OutError))
+	{
+		return false;
+	}
 
 	Plan.StartEdgeIndex = Steps[0].EdgeIndex;
 	Plan.bStartBackward = Steps[0].bBackward;

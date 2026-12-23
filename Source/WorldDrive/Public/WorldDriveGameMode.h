@@ -135,9 +135,10 @@ public:
 	 *    정방향으로 가로질러야 하고, 경로를 벗어나도 무효가 아니라 돌아오면 이어지며, 도로 복귀·리셋으로 차가 옮겨지면 그 바퀴는 무효다.
 	 *  - 과제 목록은 [한 바퀴, 자유 주행] 둘이다. Enter(다음 과제)는 둘을 오간다: 자유 주행으로 바꿀 때는 차를 옮기지 않고,
 	 *    한 바퀴로 돌아올 때는 출발선에 세운다. 자유 주행의 다시 시작(Backspace)은 시작 자리로 돌아간다.
-	 *  - 기록은 이 과제(정의의 id)에 한해 기존 기록 파일에 새 키로 남긴다. 그 밖의 과제 id 는 새 주행면에서 여전히 받지 않는다.
+	 *  - 기록은 이 과제가 **실제로 도착한** 주행에 한해 기존 기록 파일에 새 키(`<id>#c<체크포인트 수>-<배치 CRC>`)로 남긴다. 값은 루트의 시계·거리에서
+	 *    가져온다. 그 밖의 과제 id·대기 중·주행 중에 넣는 값은 새 주행면에서 받지 않는다 (CONSULT-044 P1-02·03).
 	 * StartNetworkRoadSurface 는 과제를 걸지 않는다 (WD-046 그대로) — 실제 지도 시작(StartCesiumWorld)과 시험이 이 함수를 따로 부른다.
-	 * DrillFilePath·DrillId 가 비어 있으면 기본 파일의 첫 과제.
+	 * DrillFilePath 가 비어 있으면 기본 파일, DrillId 가 비어 있으면 그 파일의 `default_drill`.
 	 */
 	bool StartNetworkDrill(FString& OutError, const FString& DrillFilePath = FString(), const FString& DrillId = FString());
 	/** 걸려 있는(또는 자유 주행으로 잠시 내려놓은) 한 바퀴 과제의 경로. 없으면 nullptr. 좌표는 월드. */

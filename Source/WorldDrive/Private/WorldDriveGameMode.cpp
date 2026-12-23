@@ -821,34 +821,17 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 {
 	FDrillHudView View = DriveDrillText::MakeView(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
-	if (!IsValid(NetworkSurface) || View.bResult)
+	if (!IsValid(NetworkSurface))
 	{
 		return View;
 	}
-	// 새 주행면의 안내 한 줄 (WD-048). 루트 줄 아래 한 줄만 쓴다 — 급한 것부터:
-	// 반대 방향 → 경로 이탈 → 주행면 끝 경고 → 다음 회전 → (그 밖에는 체크포인트 통과 알림 그대로).
-	const bool bLoop = IsNetworkLoopActive();
-	if (bLoop && DriveRoute.IsWrongWay())
-	{
-		View.Notice = TEXT("경로의 반대 방향입니다");
-	}
-	else if (bLoop && bOffRoute)
-	{
-		const FRoadLoopLeg* Leg = NetworkLoop.LegAt(DriveRoute.GetProgressS());
-		View.Notice = RoadGuideText::OffRouteNotice(Leg ? Leg->Name : FString());
-	}
-	else if (RoadGuide.IsEndWarningActive())
-	{
-		View.Notice = RoadGuide.GetEndWarningLine();
-	}
-	else if (bLoop)
-	{
-		const FString Turn = NetworkLoop.TurnLine(DriveRoute.GetProgressS(), RoadGuide.Config.TurnAnnounceCm);
-		if (!Turn.IsEmpty())
-		{
-			View.Notice = Turn;
-		}
-	}
+	// 새 주행면의 안내 한 줄 (WD-048). 루트 줄 아래 한 줄만 쓴다 — 급한 것부터 (RoadGuideText::ComposeNotice):
+	// 주행면 끝 경고(경로 밖이면 같은 줄에 표시) → 반대 방향 → 경로 이탈 → 다음 회전 → (그 밖에는 체크포인트 통과 알림 그대로).
+	// 끝 경고는 결과 화면이 떠 있는 동안에도 보인다 — 도착한 뒤에도 차는 계속 달릴 수 있다 (CONSULT-044 P1-04).
+	const bool bLoop = IsNetworkLoopActive() && !View.bResult;
+	const FRoadLoopLeg* Leg = bLoop ? NetworkLoop.LegAt(DriveRoute.GetProgressS()) : nullptr;
+	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), RoadGuide.GetEndWarningLine(),
+		bLoop ? NetworkLoop.TurnLine(DriveRoute.GetProgressS(), RoadGuide.Config.TurnAnnounceCm) : FString(), View.Notice);
 	return View;
 }
 
@@ -1025,17 +1008,26 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString
 
 const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
 {
-	if (IsValid(NetworkSurface) && !(IsNetworkLoopActive() && DrillId == NetworkLoop.Def.Id))
+	FString KeyId = DrillId;
+	if (IsValid(NetworkSurface))
 	{
 		// 새 주행면의 주행은 v1 루트·과제 기록과 섞지 않는다 (CONSULT-039 7.4). 기록부도 파일도 건드리지 않는다.
-		// 지금 걸려 있는 새 주행면의 한 바퀴 과제만 받는다 (WD-048) — 그 과제의 id 가 기록 키라 v1·연습 코스 기록과 갈린다.
-		RouteRecordLine.Reset();
-		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시)."), *DrillId);
-		return RouteRecordLine;
+		// 받는 것은 하나뿐이다 (WD-048, CONSULT-044 P1-03): 지금 걸려 있는 새 주행면의 한 바퀴 과제가 **실제로 도착한** 주행.
+		if (!(IsNetworkLoopActive() && DrillId == NetworkLoop.Def.Id && DriveRoute.GetState() == EDriveRouteState::Arrived))
+		{
+			RouteRecordLine.Reset();
+			UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시 — 걸려 있는 한 바퀴 과제가 도착한 주행만 받습니다)."), *DrillId);
+			return RouteRecordLine;
+		}
+		// 값은 호출자가 준 것이 아니라 루트(시계·거리)에서 가져온다. 키에는 체크포인트 배치가 들어간다 (판정 조건이 다른 주행과 견주지 않는다).
+		KeyId = NetworkLoop.RecordId();
+		FinishDistanceCm = DriveRoute.GetFinishS();
+		ClockStartS = DriveRoute.GetClockStartS();
+		ElapsedSeconds = DriveRoute.GetElapsedSeconds(GetWorld()->GetTimeSeconds());
 	}
 	// 같은 과제·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
 	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
-	const FString Key = FDriveRouteRecordBook::MakeKey(DrillId, FinishDistanceCm, MakeVehicleRecordId());
+	const FString Key = FDriveRouteRecordBook::MakeKey(KeyId, FinishDistanceCm, MakeVehicleRecordId());
 	if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
 	{
 		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
@@ -1529,7 +1521,7 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	const FRoadLoopDrillDef* Def = File.FindLoop(DrillId);
 	if (!Def)
 	{
-		return Fail(FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제(%s)가 없습니다: %s"), DrillId.IsEmpty() ? TEXT("첫 과제") : *DrillId, *Path));
+		return Fail(FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제(%s)가 없습니다: %s"), DrillId.IsEmpty() ? TEXT("default_drill") : *DrillId, *Path));
 	}
 	// 1) 정의의 출발선으로 경로를 만들어 본다 (방향·닫힘·면 위 연결 검증).
 	FRoadLoopPlan Plan;

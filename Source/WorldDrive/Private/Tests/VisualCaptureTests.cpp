@@ -2161,9 +2161,10 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 			CapHoldStopped(*C);
 			return Deadline->Expired(2.5);
 		}));
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, bFailed, Fail, Shoot]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, bFailed, Alive, Fail, Shoot]()
 		{
 			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("28: 차량·게임모드가 사라졌습니다.")); }
 			const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
 			if (!Hud || !Hud->IsArrivalPanelVisible() || !Hud->GetArrivalText().StartsWith(TEXT("도착\n다운타운 한 바퀴 A\n걸린 시간 ")) || !Hud->GetArrivalText().Contains(TEXT("첫 기록")))
 			{

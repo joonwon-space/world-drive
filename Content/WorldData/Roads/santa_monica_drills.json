@@ -8,6 +8,7 @@
     "file": "Content/WorldData/Roads/santa_monica_network.json",
     "sha256": "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e122"
   },
+  "default_drill": "downtown.loop.a",
   "drills": [
     {
       "id": "downtown.loop.a",

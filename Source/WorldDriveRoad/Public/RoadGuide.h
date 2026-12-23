@@ -57,6 +57,13 @@ namespace RoadGuideText
 	WORLDDRIVEROAD_API FString RecoveryNotice(const FString& RoadName);
 	/** "경로를 벗어났습니다 · 2nd St 로 돌아가세요" */
 	WORLDDRIVEROAD_API FString OffRouteNotice(const FString& RoadName);
+	/**
+	 * 위 가운데 판의 안내 한 줄을 고른다 (CONSULT-044 P1-04). **주행면의 끝이 가까우면 그것이 가장 먼저다** — 길을 잘못 들어 막다른 쪽으로
+	 * 가는 때가 끝 경고가 가장 필요한 때다. 그때 경로 밖이면 같은 줄 끝에 " · 경로 밖" 을 붙인다.
+	 * 순서: 끝 경고(EndWarningLine 이 비어 있지 않으면) → 반대 방향 → 경로 이탈 → 다음 회전(TurnLine) → Fallback(체크포인트 통과 알림 등).
+	 */
+	WORLDDRIVEROAD_API FString ComposeNotice(bool bWrongWay, bool bOffRoute, const FString& OffRouteRoadName, const FString& EndWarningLine, const FString& TurnLine,
+		const FString& Fallback);
 }
 
 /**
@@ -124,7 +131,7 @@ struct WORLDDRIVEROAD_API FRoadLoopDrillDef
 	double StartStationM = 0.0;
 	/** 지나는 엣지 (순서대로). 방향은 StartNode 에서 따라가며 정해진다. */
 	TArray<FString> Edges;
-	/** 0 보다 크면 경로 길이를 이 값과 대조한다 (m). */
+	/** 경로 길이를 이 값과 대조한다 (m). 정의 파일에서는 필수다 (0 은 시험이 만든 정의에서만 — 대조하지 않는다). */
 	double ExpectedLengthM = 0.0;
 };
 
@@ -142,12 +149,20 @@ struct WORLDDRIVEROAD_API FRoadDrillFile
 	FString NetworkFile;
 	FString NetworkSha256;
 	TArray<FRoadLoopDrillDef> Loops;
+	/** 시작할 때 거는 과제의 id (`default_drill`, 필수). 파일 안의 순서에 기대지 않는다. */
+	FString DefaultDrillId;
+
+	/**
+	 * 정의 파일이 쓸 수 없는 과제 id 인가: 연습 코스·v1 의 과제 id(DriveDrillCatalog), 그리고 `track.`·`oceanave.`·`network.` 로 시작하는 이름
+	 * (`network.free` 는 자유 주행 자리다). 기록 키가 과제 id 로 시작하므로 이 범위를 지켜야 기록이 섞이지 않는다.
+	 */
+	static bool IsReservedDrillId(const FString& Id);
 
 	static FString DefaultPath();
 	/** 읽고 형식을 검증한다 (그래프·주행면 대조는 RoadLoopDrill::BuildPlan 이 한다). 실패하면 false 와 이유, Out 은 건드리지 않는다. */
 	static bool LoadFromString(const FString& Json, FRoadDrillFile& Out, FString& OutError);
 	static bool LoadFromFile(const FString& Path, FRoadDrillFile& Out, FString& OutError);
-	/** Id 가 비어 있으면 첫 과제. 없으면 nullptr. */
+	/** Id 가 비어 있으면 `default_drill` 의 과제. 없으면 nullptr. */
 	const FRoadLoopDrillDef* FindLoop(const FString& Id) const;
 	/** 정의의 그래프 해시가 주행면이 쓰는 그래프와 같은지. */
 	bool MatchesNetwork(const FRoadSurfaceBundle& Bundle, FString& OutError) const;
@@ -214,6 +229,11 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	FString TurnLine(double S, double AnnounceCm) const;
 	/** 좌표를 통째로 옮긴다 (주행면 액터 기준 → 월드). */
 	void Translate(const FVector& Offset);
+	/**
+	 * 기록 키에 쓰는 id: `<과제 id>#c<체크포인트 수>-<배치의 CRC 8자>`. 체크포인트의 수와 자리(1 m 단위)가 바뀌면 — 설정을 바꾸거나
+	 * 정의·주행면이 달라지면 — 다른 키가 되어 판정 조건이 다른 주행의 기록과 견주지 않는다 (CONSULT-044 P1-02).
+	 */
+	FString RecordId() const;
 };
 
 namespace RoadLoopDrill
@@ -227,8 +247,13 @@ namespace RoadLoopDrill
 	 *  - 주행면에 몸통이 없거나(군집에 흡수된 엣지는 빼고) 둘 이상으로 끊긴 엣지, 양 끝이 이어져 있지 않은 몸통,
 	 *    이음 자리에서 다음 몸통으로 넘어갈 수 없는 곳 (FRoadSurfaceIndex::CanTraverse)
 	 *  - 출발선이 첫 엣지 몸통의 안쪽(양 끝에서 5 m)에 있지 않음, 길이가 expected_length_m 과 다름
+	 *  - **통과 지점이 모자란 경로**: 회전(좌·우)마다 그 뒤 다음 회전 전에(마지막 회전은 결승까지) 체크포인트가 있어야 하고,
+	 *    결승 말고 둘 이상이어야 한다. 결승 하나뿐인 닫힌 루트는 출발선을 뒤로 넘었다 다시 넘는 것만으로 도착이 된다.
+	 *    회전 뒤의 체크포인트는 간격 설정(CheckpointMinGapCm)으로 빠지지 않는다 — 간격 설정은 그 밖의 교차로 체크포인트만 솎는다.
 	 * StartStationMmOverride 가 0 이상이면 출발선을 그 진행거리로 옮긴다 (검증된 시작 자세에 맞출 때).
 	 */
+	/** 경로의 통과 지점이 충분한가 (BuildPlan 의 마지막 검사 — 설명은 아래 "통과 지점이 모자란 경로"). */
+	WORLDDRIVEROAD_API bool ValidateCheckpoints(const FRoadLoopPlan& Plan, FString& OutError);
 	WORLDDRIVEROAD_API bool BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadGuideConfig& Config,
 		double StartStationMmOverride, FRoadLoopPlan& Out, FString& OutError);
 }

@@ -70,10 +70,10 @@ namespace RoadGuideTest
 	}
 
 	/** 과제 정의 JSON 한 벌 (검증 시험용 최소 형태). */
-	static FString DrillJson(const FString& Format, const FString& Id, const FString& EdgesJson, const FString& Extra = FString())
+	static FString DrillJson(const FString& Format, const FString& Id, const FString& EdgesJson, const FString& Extra = TEXT(",\"expected_length_m\":100"))
 	{
-		return FString::Printf(TEXT("{\"format\":\"%s\",\"network\":{\"file\":\"x.json\",\"sha256\":\"%s\"},\"drills\":[{\"id\":\"%s\",\"kind\":\"loop\",\"name\":\"시험\",\"start_node\":\"n1\",\"start_station_m\":10,\"edges\":%s%s}]}"),
-			*Format, *FString::ChrN(64, TEXT('a')), *Id, *EdgesJson, *Extra);
+		return FString::Printf(TEXT("{\"format\":\"%s\",\"network\":{\"file\":\"x.json\",\"sha256\":\"%s\"},\"default_drill\":\"%s\",\"drills\":[{\"id\":\"%s\",\"kind\":\"loop\",\"name\":\"시험\",\"start_node\":\"n1\",\"start_station_m\":10,\"edges\":%s%s}]}"),
+			*Format, *FString::ChrN(64, TEXT('a')), *Id, *Id, *EdgesJson, *Extra);
 	}
 }
 
@@ -581,13 +581,23 @@ bool FWorldDriveRoadDrillDefinitionTest::RunTest(const FString& Parameters)
 	}
 	{
 		// 같은 id 두 번.
-		const FString One = TEXT("{\"id\":\"loop.x\",\"kind\":\"loop\",\"name\":\"시험\",\"start_node\":\"n1\",\"start_station_m\":10,\"edges\":[\"a\",\"b\",\"c\"]}");
-		RejectsJson(TEXT("id 가 겹침"), FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"network\":{\"file\":\"x\",\"sha256\":\"%s\"},\"drills\":[%s,%s]}"),
-			*FString::ChrN(64, TEXT('a')), *One, *One));
+		const FString One = TEXT("{\"id\":\"loop.x\",\"kind\":\"loop\",\"name\":\"시험\",\"start_node\":\"n1\",\"start_station_m\":10,\"expected_length_m\":100,\"edges\":[\"a\",\"b\",\"c\"]}");
+		const FString Two = One.Replace(TEXT("loop.x"), TEXT("loop.y"));
+		const FString Head = FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"network\":{\"file\":\"x\",\"sha256\":\"%s\"},"), *FString::ChrN(64, TEXT('a')));
+		RejectsJson(TEXT("id 가 겹침"), Head + FString::Printf(TEXT("\"default_drill\":\"loop.x\",\"drills\":[%s,%s]}"), *One, *One));
 		// 모르는 종류는 건너뛴다.
-		const FRoadDrillFile File = ParseOrFail(*this, FString::Printf(TEXT("{\"format\":\"worlddrive-road-drills-v1\",\"network\":{\"file\":\"x\",\"sha256\":\"%s\"},\"drills\":[{\"id\":\"future\",\"kind\":\"destination\"},%s]}"),
-			*FString::ChrN(64, TEXT('a')), *One));
+		const FRoadDrillFile File = ParseOrFail(*this, Head + FString::Printf(TEXT("\"default_drill\":\"loop.x\",\"drills\":[{\"id\":\"future\",\"kind\":\"destination\"},%s]}"), *One));
 		TestEqual(TEXT("모르는 종류는 건너뛰고 아는 것만 읽는다"), File.Loops.Num(), 1);
+		// 시작할 때 거는 과제는 default_drill 의 id 다 — 파일 안의 순서와 무관 (CONSULT-044 P2-04).
+		for (const FString& Order : { One + TEXT(",") + Two, Two + TEXT(",") + One })
+		{
+			const FRoadDrillFile Both = ParseOrFail(*this, Head + FString::Printf(TEXT("\"default_drill\":\"loop.y\",\"drills\":[%s]}"), *Order));
+			const FRoadLoopDrillDef* Picked = Both.FindLoop(FString());
+			TestTrue(TEXT("default_drill 의 과제를 고른다 (순서와 무관)"), Both.Loops.Num() == 2 && Picked && Picked->Id == TEXT("loop.y"));
+		}
+		RejectsJson(TEXT("default_drill 없음"), Head + FString::Printf(TEXT("\"drills\":[%s]}"), *One));
+		RejectsJson(TEXT("default_drill 이 없는 과제를 가리킴"), Head + FString::Printf(TEXT("\"default_drill\":\"loop.z\",\"drills\":[%s]}"), *One));
+		RejectsJson(TEXT("expected_length_m 없음"), DrillJson(FRoadDrillFile::FormatName, TEXT("loop.x"), TEXT("[\"a\",\"b\",\"c\"]"), FString()));
 	}
 	{
 		FRoadDrillFile File;
@@ -753,6 +763,165 @@ bool FWorldDriveRouteExplicitCheckpointsTest::RunTest(const FString& Parameters)
 		FDriveRoute Route;
 		TestFalse(FString::Printf(TEXT("거부: 체크포인트 %d개 (첫 값 %.0f)"), Bad.Num(), Bad[0]), Route.Build(BadPath, TEXT("시험")));
 		TestFalse(TEXT("거부한 루트는 유효하지 않다"), Route.IsValid());
+	}
+	return true;
+}
+
+/**
+ * 판정을 비울 수 있는 설정·정의를 거부하는지 (CONSULT-044 P1-02·P1-03).
+ * 체크포인트가 결승 하나뿐인 닫힌 루트는 출발선을 뒤로 넘었다가 다시 넘는 것만으로 "도착" 이 된다 — 그런 경로는 과제로 걸면 안 된다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadDrillIntegrityTest, "WorldDrive.Road.Drill.Integrity", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadDrillIntegrityTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	const FRoadLoopDrillDef* Def = W->Drills.FindLoop(FString());
+	if (!TestNotNull(TEXT("한 바퀴 과제 정의"), Def))
+	{
+		return false;
+	}
+	// 출발선 왕복: 출발선 뒤 6 m → 앞 6 m 를 0.5 m 씩 (10 km/h). 도착하면 안 된다.
+	auto RoundTripArrives = [](const FDriveRoutePath& Path, int32& OutCheckpoints)
+	{
+		FDriveRoute Route;
+		if (!Route.Build(Path, TEXT("시험")))
+		{
+			OutCheckpoints = -1;
+			return false;
+		}
+		OutCheckpoints = Route.GetCheckpointCount();
+		FVector Start, Dir;
+		float Half = 0.0f;
+		Route.PointAtS(0.0, Start, Dir, Half);
+		double Time = 0.0;
+		for (double X = 0.0; X >= -600.0; X -= 50.0, Time += 0.1)
+		{
+			FDriveRouteSample Sample;
+			Sample.Location = Start + Dir * X;
+			Sample.Forward = Dir;
+			Sample.ForwardSpeedKmh = X < 0.0 ? -10.0f : 0.0f;
+			Route.Update(Sample, Time);
+		}
+		for (double X = -600.0; X <= 600.0; X += 50.0, Time += 0.1)
+		{
+			FDriveRouteSample Sample;
+			Sample.Location = Start + Dir * X;
+			Sample.Forward = Dir;
+			Sample.ForwardSpeedKmh = 10.0f;
+			Route.Update(Sample, Time);
+		}
+		return Route.GetState() == EDriveRouteState::Arrived;
+	};
+	FString Error;
+	int32 Checkpoints = 0;
+	{
+		FRoadLoopPlan Plan;
+		if (TestTrue(FString::Printf(TEXT("기본 설정의 경로 (%s)"), *Error), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, Plan, Error)))
+		{
+			TestFalse(TEXT("기본 설정: 출발선 왕복으로는 도착하지 않는다"), RoundTripArrives(Plan.Path, Checkpoints));
+			TestTrue(FString::Printf(TEXT("기본 설정: 체크포인트 %d개"), Checkpoints), Checkpoints >= 5);
+		}
+	}
+	{
+		// 판정기 자체의 성질 (왜 거부해야 하는가): 체크포인트가 결승 하나뿐이면 왕복만으로 도착한다.
+		FRoadLoopPlan Plan;
+		if (RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, Plan, Error))
+		{
+			Plan.Path.CheckpointSCm = { Plan.LengthCm };
+			TestTrue(TEXT("결승 하나뿐인 닫힌 루트는 출발선 왕복으로 도착한다 (그래서 과제로 걸면 안 된다)"), RoundTripArrives(Plan.Path, Checkpoints) && Checkpoints == 1);
+		}
+	}
+	// 체크포인트 간격 설정을 키워 중간 통과 지점이 사라지는 경우: 과제를 만들지 않는다.
+	for (const double GapM : { 1000.0, 600.0, 200.0 })
+	{
+		FRoadGuideConfig Config;
+		Config.CheckpointMinGapCm = GapM * 100.0;
+		Config.Sanitize();
+		FRoadLoopPlan Plan;
+		Plan.LengthCm = -7.0;
+		FString Why;
+		const bool bBuilt = RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, Config, -1.0, Plan, Why);
+		const int32 Count = bBuilt ? Plan.Path.CheckpointSCm.Num() : 0;
+		Note(*this, FString::Printf(TEXT("체크포인트 간격 %.0f m (정리 뒤 %.0f m): 만들어짐 %d, 체크포인트 %d개, 이유 \"%s\""), GapM, Config.CheckpointMinGapCm / 100.0, bBuilt ? 1 : 0, Count, *Why));
+		// 만들어졌다면 회전마다 그 뒤의 통과 지점이 있어야 하고(= 정상 배치), 아니면 거부돼야 한다.
+		bool bEveryTurnGuarded = bBuilt;
+		for (int32 t = 0; bBuilt && t < Plan.Turns.Num(); ++t)
+		{
+			const double From = Plan.Turns[t].S, To = t + 1 < Plan.Turns.Num() ? Plan.Turns[t + 1].S : Plan.LengthCm + 1.0;
+			bEveryTurnGuarded &= Plan.Path.CheckpointSCm.ContainsByPredicate([From, To](double S) { return S > From && S <= To; });
+		}
+		TestTrue(FString::Printf(TEXT("간격 %.0f m: 회전 뒤 통과 지점이 빠진 경로를 만들지 않는다"), GapM), !bBuilt || bEveryTurnGuarded);
+		if (bBuilt)
+		{
+			TestFalse(FString::Printf(TEXT("간격 %.0f m: 출발선 왕복으로 도착하지 않는다"), GapM), RoundTripArrives(Plan.Path, Checkpoints));
+		}
+		else
+		{
+			TestTrue(FString::Printf(TEXT("간격 %.0f m: 거부한 이유가 있고 결과를 건드리지 않는다"), GapM), !Why.IsEmpty() && Plan.LengthCm == -7.0);
+		}
+	}
+	// 통과 지점이 모자란 배치는 거부한다 (BuildPlan 의 마지막 검사): 결승뿐, 중간 하나, 회전 하나의 뒤가 빈 배치.
+	{
+		FRoadLoopPlan Plan;
+		if (TestTrue(TEXT("기본 경로"), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, Plan, Error)) && TestTrue(TEXT("회전 넷"), Plan.Turns.Num() == 4))
+		{
+			FString Why;
+			TestTrue(TEXT("기본 배치는 통과"), RoadLoopDrill::ValidateCheckpoints(Plan, Why));
+			const TArray<double> Full = Plan.Path.CheckpointSCm;
+			Plan.Path.CheckpointSCm = { Plan.LengthCm };
+			TestFalse(TEXT("거부: 결승뿐인 배치"), RoadLoopDrill::ValidateCheckpoints(Plan, Why));
+			TestTrue(FString::Printf(TEXT("결승뿐: 이유 (%s)"), *Why), Why.Contains(TEXT("통과 지점이 0개")));
+			Plan.Path.CheckpointSCm = { Full[0], Plan.LengthCm };
+			TestFalse(TEXT("거부: 중간 통과 지점이 하나"), RoadLoopDrill::ValidateCheckpoints(Plan, Why));
+			// 둘째 회전과 셋째 회전 사이의 통과 지점만 뺀다.
+			Plan.Path.CheckpointSCm = Full.FilterByPredicate([&Plan](double S) { return !(S > Plan.Turns[1].S && S <= Plan.Turns[2].S); });
+			TestFalse(TEXT("거부: 회전 하나의 뒤가 빈 배치"), Plan.Path.CheckpointSCm.Num() < Full.Num() && RoadLoopDrill::ValidateCheckpoints(Plan, Why));
+			TestTrue(FString::Printf(TEXT("회전 뒤가 빔: 이유 (%s)"), *Why), Why.Contains(TEXT("회전 뒤에 통과 지점이 없습니다")));
+		}
+	}
+	// 기록 키의 id: 체크포인트 배치가 들어간다 — 배치가 다르면(설정·정의가 다르면) 다른 키.
+	{
+		FRoadLoopPlan A, B;
+		FRoadGuideConfig Wide;
+		Wide.CheckpointMinGapCm = 20000.0;
+		if (TestTrue(TEXT("기본 배치와 간격 200 m 배치"), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, A, Error)
+			&& RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, Wide, -1.0, B, Error)))
+		{
+			Note(*this, FString::Printf(TEXT("기록 키의 id: 기본 \"%s\" (체크포인트 %d), 간격 200 m \"%s\" (체크포인트 %d)"), *A.RecordId(), A.Path.CheckpointSCm.Num(), *B.RecordId(), B.Path.CheckpointSCm.Num()));
+			TestTrue(TEXT("기록 id 는 과제 id 로 시작하고 배치 표시가 붙는다"), A.RecordId().StartsWith(Def->Id + FString::Printf(TEXT("#c%d-"), A.Path.CheckpointSCm.Num())));
+			TestTrue(TEXT("배치가 다르면 기록 id 가 다르다"), A.Path.CheckpointSCm.Num() != B.Path.CheckpointSCm.Num() && A.RecordId() != B.RecordId());
+			FRoadLoopPlan Again;
+			TestTrue(TEXT("같은 배치는 같은 기록 id"), RoadLoopDrill::BuildPlan(*Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, Again, Error) && Again.RecordId() == A.RecordId());
+		}
+	}
+	TestFalse(TEXT("커밋된 과제 id 는 예약 범위가 아니다"), FRoadDrillFile::IsReservedDrillId(Def->Id));
+	TestEqual(TEXT("커밋된 정의의 default_drill"), W->Drills.DefaultDrillId, Def->Id);
+	TestTrue(TEXT("커밋된 정의에 길이가 적혀 있다"), Def->ExpectedLengthM > 0.0);
+	// 안내 한 줄의 우선순위 (CONSULT-044 P1-04): 끝 경고가 가장 먼저, 경로 밖이면 같은 줄에.
+	{
+		using namespace RoadGuideText;
+		const FString End = EndWarning(8000.0), Turn = TEXT("다음: Wilshire Blvd 에서 우회전 · 240 m"), Passed = TEXT("체크포인트 2/8 통과");
+		TestEqual(TEXT("끝 경고 + 경로 이탈"), ComposeNotice(false, true, TEXT("2nd Street"), End, Turn, Passed), End + TEXT(" · 경로 밖"));
+		TestEqual(TEXT("끝 경고 + 반대 방향"), ComposeNotice(true, false, FString(), End, Turn, Passed), End);
+		TestEqual(TEXT("끝 경고 + 회전 안내"), ComposeNotice(false, false, FString(), End, Turn, Passed), End);
+		TestEqual(TEXT("반대 방향 (끝 경고 없음)"), ComposeNotice(true, true, TEXT("2nd Street"), FString(), Turn, Passed), FString(TEXT("경로의 반대 방향입니다")));
+		TestEqual(TEXT("경로 이탈 (끝 경고 없음)"), ComposeNotice(false, true, TEXT("2nd Street"), FString(), Turn, Passed), FString(TEXT("경로를 벗어났습니다 · 2nd St 로 돌아가세요")));
+		TestEqual(TEXT("회전 안내"), ComposeNotice(false, false, FString(), FString(), Turn, Passed), Turn);
+		TestEqual(TEXT("그 밖에는 통과 알림"), ComposeNotice(false, false, FString(), FString(), FString(), Passed), Passed);
+	}
+	// 과제 id 의 소유 범위: 연습 코스·v1 의 과제 id, 자유 주행 자리의 id 는 정의 파일이 쓸 수 없다.
+	for (const TCHAR* Reserved : { TEXT("track.sprint"), TEXT("track.lap"), TEXT("track.stopline"), TEXT("oceanave.north"), TEXT("network.free"), TEXT("track.new"), TEXT("oceanave.loop"), TEXT("network.loop") })
+	{
+		FRoadDrillFile File;
+		FString Why;
+		TestFalse(FString::Printf(TEXT("예약된 과제 id \"%s\" 는 거부"), Reserved),
+			FRoadDrillFile::LoadFromString(DrillJson(FRoadDrillFile::FormatName, Reserved, TEXT("[\"a\",\"b\",\"c\"]"), TEXT(",\"expected_length_m\":100")), File, Why));
 	}
 	return true;
 }

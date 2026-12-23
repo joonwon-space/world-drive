@@ -164,6 +164,11 @@ bool FDriveRoute::Build(const FDriveRoutePath& Path, const FString& InDestinatio
 		{
 			return false;
 		}
+		// 마지막은 아래에서 결승 값으로 바꾼다 — 바꾼 뒤에도 앞 체크포인트보다 뒤여야 한다.
+		if (Path.CheckpointSCm.Num() > 1 && Path.CheckpointSCm[Path.CheckpointSCm.Num() - 2] >= FinishS)
+		{
+			return false;
+		}
 	}
 	else if (FinishS < Count * 500.0)
 	{

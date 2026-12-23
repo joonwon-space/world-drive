@@ -9,6 +9,7 @@ WorldDrive.Capture.TestTrackDriving
 WorldDrive.Capture.TestTrackRouteScreens
 WorldDrive.Capture.TestTrackSteering
 WorldDrive.Capture.TestTrackVehicleCloseups
+WorldDrive.Config.GameIniSections
 WorldDrive.Core.BuildInfo
 WorldDrive.Core.Input.DeadZone
 WorldDrive.Core.Input.NormalizePedal
@@ -23,6 +24,7 @@ WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.Drill.StopLineMarkers
 WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Guide.LoopFirstLeg
+WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.NetworkDrill
 WorldDrive.Functional.Pause.FreezeAndResume
 WorldDrive.Functional.Pause.Menu
@@ -60,6 +62,7 @@ WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
 WorldDrive.Road.Drill.Catalog
 WorldDrive.Road.Drill.Definition
+WorldDrive.Road.Drill.Integrity
 WorldDrive.Road.Drill.LapLoop
 WorldDrive.Road.Drill.LoopJudge
 WorldDrive.Road.Drill.Records
