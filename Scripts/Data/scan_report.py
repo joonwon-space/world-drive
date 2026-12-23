@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""도로망의 모든 군집에 국소 주행면 생성을 돌려 보는 참고 통계 (WD-044). build_road_surface.py --scan-all 이 부른다.
-여섯 형태에서 통한 알고리즘이 나머지에도 예외 없이 통하는지 보는 것이며, 전체 주행면 생성(WD-045)이 아니다."""
+"""도로망의 모든 군집을 하나씩 국소 주행면으로 만들어 검사하는 군집별 통계 (WD-044). build_road_surface.py --scan-all 이 부른다.
+어느 군집이 기준에 못 미치는지 군집 단위로 본다. 전체 주행면의 검사는 build_road_surface.py --report 와 test_road_surface.py."""
 import collections
 import sys
 
 import road_surface as rs
 
 
-def run(nw, an, verbose=True):
+def collect(nw, an):
+    """군집마다 (군집, 종류, 노드 수, 삼각형 수, 실패 목록, 목표 미달 목록, 검사 결과)."""
     rows = []
     for c in sorted(an.members):
         if an.kind[c] == "end":
@@ -19,6 +20,11 @@ def run(nw, an, verbose=True):
             rows.append((c, an.kind[c], len(an.members[c]), doc["triangle_count"], fails, below, res))
         except rs.SurfaceError as ex:
             rows.append((c, an.kind[c], len(an.members[c]), 0, ["생성 실패: %s" % ex], [], None))
+    return rows
+
+
+def run(nw, an, verbose=True):
+    rows = collect(nw, an)
     by = collections.Counter()
     for c, kind, n, tris, fails, below, res in rows:
         by[(kind, "통과" if not fails else "실패")] += 1

@@ -11,12 +11,13 @@
 | `usgs_3dep_elevation_cache_downtown.json` | 위 원본으로 넓힌 도로망의 새 고도 점만 (기존 캐시에 있는 점은 다시 묻지 않음. 형식은 기존 캐시와 같음). 기존 캐시 파일은 바이트 단위로 그대로 둔다 | U.S. Geological Survey 3DEP (EPQS), 미국 퍼블릭 도메인 |
 | `Content/WorldData/Roads/ocean_ave_roads.json` | 가공 결과 (중심선, 차로 수, 폭, 타원체고) | OSM 파생 데이터베이스 → **ODbL 1.0** |
 | `Content/WorldData/Roads/santa_monica_network.json` | 도로망 그래프 (노드=교차점, 엣지=도로 구간, 차로 수·폭·이름·제한속도·신호·고도). 위 네 원본 캐시만으로 생성(Ocean Ave 범위 + 다운타운 블록), 게임은 아직 읽지 않음 (WD-031·WD-042, `docs/ROAD_NETWORK_PLAN.md`) | OSM 파생 데이터베이스 → **ODbL 1.0** |
-| `Data/Roads/SurfaceCases/*.json` | 도로망 주행면(충돌 삼각망)의 국소 시험 형태 7개 — 난제 교차로의 기하 검증용 고정 표본 (WD-044, 형식 `worlddrive-road-surface-v1`, `docs/ROAD_NETWORK_PLAN.md` 8장). `santa_monica_network.json` 에서만 생성, 게임은 아직 읽지 않음 | OSM 파생 데이터베이스 → **ODbL 1.0** |
+| `Data/Roads/SurfaceCases/*.json` | 도로망 주행면(충돌 삼각망)의 국소 시험 형태 7개 — 난제 교차로의 기하 검증용 고정 표본 (WD-044, 형식 `worlddrive-road-surface-v1`, `docs/ROAD_NETWORK_PLAN.md` 8장. WD-045 에서 높이 모델이 바뀌어 다시 생성). `santa_monica_network.json` 에서만 생성, 게임은 아직 읽지 않음 | OSM 파생 데이터베이스 → **ODbL 1.0** |
+| `Content/WorldData/Roads/santa_monica_surface.json` | 도로망 **전체** 주행면 — 한 장의 공유 정점 삼각망 (WD-045, 형식 `worlddrive-road-surface-v1`, `docs/ROAD_NETWORK_PLAN.md` 9장). 정점은 지오레퍼런스 원점의 ENU 정수 mm, 삼각형마다 엣지·교차로 대응, 가장자리·끝 경계, 만들지 않은 엣지와 사유(`excluded_edges`). `santa_monica_network.json` 에서만 생성(파일 안 `network.sha256` 으로 묶임), 게임은 아직 읽지 않음. 파일 안 `attribution` 에 아래 고지가 들어 있다 | OSM 파생 데이터베이스 → **ODbL 1.0** (고도는 USGS 3DEP) |
 
 ## 라이선스 고지
 
 - 도로 기하·차로 수: © OpenStreetMap contributors. Open Database License(ODbL) 1.0 — https://www.openstreetmap.org/copyright , https://opendatacommons.org/licenses/odbl/1-0/
-- `ocean_ave_osm.json`, `santa_monica_downtown_osm.json`, `ocean_ave_roads.json`, `santa_monica_network.json`, `SurfaceCases/*.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
+- `ocean_ave_osm.json`, `santa_monica_downtown_osm.json`, `ocean_ave_roads.json`, `santa_monica_network.json`, `santa_monica_surface.json`, `SurfaceCases/*.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
 - 고도: U.S. Geological Survey, 3D Elevation Program. USGS 데이터는 미국 퍼블릭 도메인 (https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits).
 - 게임 화면에는 실제 지도 모드에서 "도로: © OpenStreetMap contributors (ODbL) · 고도: USGS 3DEP" 를 오른쪽 위에 표시한다 (Google 로고·크레딧과 겹치지 않게).
 
@@ -30,8 +31,10 @@ python3 -I Scripts/Data/build_road_network.py  # 도로망 그래프 (캐시된 
 #   python3 -I Scripts/Data/build_road_network.py --fetch-osm [--dry-run]                       # Overpass 1회
 #   python3 -I Scripts/Data/build_road_network.py --fetch-elevation --max-requests N [--dry-run] # 빠진 고도 점만 EPQS
 python3 -I Scripts/Data/test_road_network.py   # 도로망 검증 (연결성·높이 차·중복·범위·기존 출력 불변)
-python3 -I Scripts/Data/build_road_surface.py --cases   # 주행면 국소 형태 (캐시된 그래프만, 네트워크 요청 없음)
-python3 -I Scripts/Data/test_road_surface.py   # 주행면 형태 검증 (구멍·겹침·정점 공유·경사·바퀴 궤적, v1 대비)
+python3 -I Scripts/Data/build_road_surface.py           # 도로망 전체 주행면 santa_monica_surface.json (캐시된 그래프만, 네트워크 요청 없음)
+python3 -I Scripts/Data/build_road_surface.py --cases   # 주행면 국소 형태 (같은 생성 규칙의 부분집합)
+python3 -I Scripts/Data/build_road_surface.py --check   # 쓰지 않고, 다시 만든 결과가 커밋된 파일과 같은 바이트인지
+python3 -I Scripts/Data/test_road_surface.py   # 주행면 검증 (구멍·겹침·정점 공유·경사·바퀴 궤적·연결·고리, v1 대비). 약 1분 반
 ```
 
 ## 가공 규칙과 추정값
@@ -41,4 +44,5 @@ python3 -I Scripts/Data/test_road_surface.py   # 주행면 형태 검증 (구멍
 - 방향별 차로: `lanes_forward`/`lanes_backward` (OSM `lanes:forward/backward`, 없으면 null), `turn_lanes_forward/backward` (OSM `turn:lanes*`, 그 방향 진행 기준 왼쪽→오른쪽). `oneway=-1` 은 점 순서를 뒤집어 진행 방향에 맞춘다.
 - 교량·입체교차는 따로 처리하지 않는다(이 구간에는 `bridge` 태그 없음). 교차 도로 중 교량·터널·다른 층은 제외한다.
 - 교차 도로(`role: cross`): 교차점에서 150 m 까지. Ocean Ave 주행면과 겹치는 부분은 잘라 내고(`edge_start`/`edge_end`), 잘린 끝 높이를 Ocean Ave 높이에 맞춘 뒤 20 m 에 걸쳐 USGS 높이로 완화한다. 45° 미만으로 비스듬히 갈라지는 길, 경사 15% 초과(DEM), 5 m 미만 조각은 제외한다(`build_roads.py` 가 이유를 출력).
+- 주행면(`santa_monica_surface.json`): 그래프의 중심선·폭·고도만으로 만든다. 최대 종단 경사(그래프 `max_grade`)가 20% 를 넘는 엣지는 만들지 않고 `excluded_edges` 에 사유를 적는다(지금 1개: Seaside Terrace 27%). 폭이 다른 엣지가 거의 직선으로 이어지는 곳은 좁은 쪽을 넓혀 맞춘다(추정 폭 기준, `width_tapers`). 교차로 높이는 통과 도로의 중심선 고도를 따른다(D-17).
 - **Google 3D Tiles 에서 어떤 값도 추출하지 않는다** (높이·중심선·충돌 모두).
