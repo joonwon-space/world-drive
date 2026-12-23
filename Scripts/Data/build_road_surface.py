@@ -9,6 +9,10 @@
   python3 -I Scripts/Data/build_road_surface.py --report [--svg 폴더]  # 전체·형태별 기하 검증 수치, 연결 검증 (+ 평면도 SVG)
   python3 -I Scripts/Data/build_road_surface.py --scan-all          # 도로망의 모든 군집을 따로 만들어 본다 (군집별 통계)
   python3 -I Scripts/Data/build_road_surface.py --compare-v1        # v1(Ocean Ave 띠)과 높이·폭 비교
+  python3 -I Scripts/Data/build_road_surface.py --lane-keep [--file 주행면.json] [--svg 폴더 [--tag 이름] [--nodes a,b,…]]
+                                                                    # 차로 유지 검사(WD-050): 바깥 차로를 그대로 가면 면 밖으로 나가는 직진.
+                                                                    # --file 을 주면 그 파일을(예: 고치기 전의 주행면), 아니면 지금 만든 면을 본다.
+                                                                    # --svg: 노드 둘레의 평면도에 경로를 겹쳐 그린다 (기본은 면 밖으로 나가는 노드 전부)
 
 캐시된 그래프(santa_monica_network.json)만 읽는다. 네트워크 요청 없음. 표준 라이브러리만.
 """
@@ -73,6 +77,43 @@ def surface_summary(doc, text):
             "excluded_edges": [x["edge"] for x in doc["excluded_edges"]]}
 
 
+def lane_keep(nw, an, args):
+    """차로 유지 검사의 결과를 적고, --svg 가 있으면 노드 둘레의 평면도에 경로를 겹쳐 그린다 (자홍 = 면 밖으로 나감, 초록 = 면 위)."""
+    import math
+    if "--file" in args:
+        with open(args[args.index("--file") + 1], encoding="utf-8") as f:
+            doc = json.load(f)
+    else:
+        doc = rs.build_network(an)
+    res = rs.check_lane_keep(rs.Surface(doc), nw)
+    print(json.dumps({k: v for k, v in res.items() if k != "off"}, ensure_ascii=False))
+    for o in res["off"]:
+        print("  면 밖: %s" % json.dumps(o, ensure_ascii=False))
+    if "--svg" in args:
+        out = args[args.index("--svg") + 1]
+        tag = args[args.index("--tag") + 1] if "--tag" in args else "lane_keep"
+        nodes = args[args.index("--nodes") + 1].split(",") if "--nodes" in args else sorted({o["node"] for o in res["off"]})
+        os.makedirs(out, exist_ok=True)
+        bad = {(o["node"], o["edge_in"], o["edge_out"]) for o in res["off"]}
+        routes = rs.lane_keep_routes(nw)
+        for nid in nodes:
+            x, y = nw.pos[nid][:2]
+            overlay = []
+            for rt in routes:
+                # 그 노드를 지나거나 그 둘레 45 m 안에서 노드를 넘는 경로
+                px, py = rt["pts"][rt["after_from"] - 1]
+                if rt["node"] != nid and math.hypot(px - x, py - y) > 45.0:
+                    continue
+                off = (rt["node"], rt["edge_in"], rt["edge_out"]) in bad
+                overlay.append((rt["pts"], "#ff00ff" if off else "#00c060", 2.4 if off else 1.0))
+            n_off = sum(1 for o in res["off"] if o["node"] == nid)
+            title = "노드 %s [%s] — 바깥 차로를 그대로 가는 경로: 자홍 = 면 밖으로 나감 (%d개), 초록 = 면 위" % (nid, tag, n_off)
+            with open(os.path.join(out, "%s_%s.svg" % (nid, tag)), "w", encoding="utf-8") as f:
+                f.write(rs.to_svg(doc, nw, title, size=1000.0, window=(x, y, 60.0), overlay=overlay))
+        print("그림 %d장 → %s" % (len(nodes), out))
+    return 1 if res["routes_off"] else 0
+
+
 def main():
     args = sys.argv[1:]
     nw = rs.Network()
@@ -85,7 +126,8 @@ def main():
         print("씀 %s" % os.path.relpath(rs.SURFACE_OUT, rs.ROOT))
         print(json.dumps(surface_summary(doc, text), ensure_ascii=False))
         print("제외한 엣지: %s" % json.dumps(doc["excluded_edges"], ensure_ascii=False))
-        print("폭 전환 %d곳, 하지 않은 곳: %s" % (sum(len(e.taper) for e in nw.edges.values()), json.dumps(nw.taper_skipped, ensure_ascii=False)))
+        print("차로 이음으로 넓힌 조각 %d개 (직진 %d개), 쐐기 %d개, 넓히지 못한 곳: %s" % (
+            len(nw.taper_doc()), len(nw.taper_applied), sum(len(v) for v in nw.fills.values()), json.dumps(nw.taper_skipped, ensure_ascii=False)))
         print("전체 분석에서 찾은 문제: %s" % (an.problems or "없음"))
         return 0
     if "--junction" in args:
@@ -105,6 +147,8 @@ def main():
     if "--compare-v1" in args:
         import compare_surface_v1
         return compare_surface_v1.run(nw, an, build_all(an), rs.build_network(an))
+    if "--lane-keep" in args:
+        return lane_keep(nw, an, args)
     built = build_all(an)
     if "--cases" in args or "--check" in args:
         bad = 0
@@ -141,7 +185,8 @@ def main():
         print("== 전체 주행면 — %s" % doc["coverage"]["title"])
         print("   요약: %s" % json.dumps(surface_summary(doc, text), ensure_ascii=False))
         print("   제외한 엣지: %s" % json.dumps(doc["excluded_edges"], ensure_ascii=False))
-        print("   폭 전환 %d곳, 하지 않은 곳: %s" % (sum(len(e.taper) for e in nw.edges.values()), json.dumps(nw.taper_skipped, ensure_ascii=False)))
+        print("   차로 이음으로 넓힌 조각 %d개 (직진 %d개), 쐐기 %d개, 넓히지 못한 곳: %s" % (
+            len(nw.taper_doc()), len(nw.taper_applied), sum(len(v) for v in nw.fills.values()), json.dumps(nw.taper_skipped, ensure_ascii=False)))
         print("   노드를 공유하지 않는 엣지끼리의 겹침(가까운 끝의 군집에 넣음): %s" % sorted({(a, c) for a, _, c, _ in an.foreign if a < c}))
         failed += 1 if print_result(rs.check_all(doc, nw), doc) else 0
         conn = rc.check_connectivity(doc, nw)
