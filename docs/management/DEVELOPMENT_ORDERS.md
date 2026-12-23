@@ -33,6 +33,7 @@
 | WD-028 | 누워 있던 바퀴 세우기 (CEO 직접 주행 피드백 2026-12-23) | **DONE** (2026-12-23, `2c36a85`, GPT Astra 6.3 재심 APPROVE — CONSULT-029. 주행 중 화면·사람 확인 없음) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 <<<<<<< HEAD
 | WD-034 | 패키지 게임에서 실제 지도가 열리지 않던 결함 — Cesium 플러그인 콘텐츠를 항상 쿡 (Windows 실제 지도 첫 실행 중 발견) | **REVIEW_REQUIRED** (2026-12-23, `8420761`. 확인된 것: 수정 뒤 패키지에서 `SpawnActor failed` 와 타일셋 로드 반복이 사라짐. **미확인: 패키지에서 지도가 끝까지 열리는 것 — Google 이 HTTP 429 를 돌려줘 확인 못 함**) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
+| WD-035 | 운전 과제 목록 — 직선(기본)·한 바퀴·정지선 정지, Enter 전환, 기록 키를 고정 ID 로(TD-30 해소) (PRODUCT-002 콘텐츠) | **DONE** (2026-12-23, `9ea3bb7`, GPT Astra 6.3 리뷰 4회 — 제품 코드 P1 전부 해소, 마지막 P1 은 시험 코드라 CTO 가 고쳐 승인. CONSULT-032. 사람이 해 본 적 없음 — 판정 수치는 제안값) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
 =======
 | WD-029 | 캡처 장면 확대(근접·조향·주행 중 6장) + 화면 검수 절차 `SCREEN_REVIEW.md` (PRODUCT-002 운영 팀) | **DONE** (2026-12-23, `5977598`, 시험·도구·문서뿐 — CTO 승인. 첫 독립 검수: NG 1건(지면 질감 깨짐 — WD-033 에서 교체), Windows 캡처는 통합 때) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-030 | 계기판 HUD 재구성 + 맵 표시·대체 사유 (PRODUCT-002 UX) | **DONE** (2026-12-23, `dd0de7f`, GPT Astra 6.3 재심 APPROVE — CONSULT-030. 2560x1440 실제 모니터·실제 지도 모드·휠 연결 화면 미확인) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
