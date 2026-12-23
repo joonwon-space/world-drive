@@ -102,11 +102,18 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) FString RouteNotice;
 	/** 도착 화면 (WD-030): 도착했을 때만 채운다. 시간은 이미 문자열(00:13.7)로 만든 것. */
 	UPROPERTY(BlueprintReadOnly) bool bRouteArrived = false;
+	/** 결과 제목 (WD-035): 도착 · 정지 · 실패 · 무효. 비어 있으면 "도착". */
+	UPROPERTY(BlueprintReadOnly) FString ArrivalTitle;
 	UPROPERTY(BlueprintReadOnly) FString ArrivalDestination;
+	/** 큰 값의 라벨 (WD-035): "걸린 시간", "정지선 앞", "선 초과". 비어 있으면 "걸린 시간". */
+	UPROPERTY(BlueprintReadOnly) FString ArrivalValueLabel;
+	/** 큰 값: 시간(00:13.7) 또는 정지선 거리(0.8 m). */
 	UPROPERTY(BlueprintReadOnly) FString ArrivalTime;
 	/** 최고 기록과 비교한 한 줄 (게임 모드의 기록 문구 그대로). 비어 있으면 표시 안 함. */
 	UPROPERTY(BlueprintReadOnly) FString ArrivalRecordLine;
 	UPROPERTY(BlueprintReadOnly) FString ArrivalStats;
+	/** 결과 화면에 "Enter 다음 과제" 를 보일지 (과제가 둘 이상인 곳 — 연습 코스). */
+	UPROPERTY(BlueprintReadOnly) bool bArrivalHasNextDrill = false;
 	/** 시스템 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 열린 이유 등. 위 가운데 묶음의 맨 아래. 비어 있으면 표시 안 함. */
 	UPROPERTY(BlueprintReadOnly) FString SystemNotice;
 };
@@ -153,6 +160,8 @@ public:
 	static FString FormatArrivalStats(float AverageSpeedKmh, int32 RecoveryCount);
 	/** 도착 화면 맨 아래의 다시 달리기 키와 설명. */
 	static FWorldDriveKeyHint ArrivalRetryHint();
+	/** 결과 화면의 다음 과제 키와 설명 (WD-035). */
+	static FWorldDriveKeyHint ArrivalNextDrillHint();
 
 	/** 시작 직후 화면 아래의 조작 키캡. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
 	static TArray<FWorldDriveKeyHint> GetControlsHintItems(EVehicleDriveDirection Direction);
@@ -240,6 +249,9 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalTimeText;
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalRecordText;
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalStatsText;
+	UPROPERTY() TObjectPtr<UWidget> ArrivalNextDrillWidget;
+	/** 큰 값 위의 작은 라벨 (정지선: "정지선 앞" · "선 초과"). 시간 기록에는 보이지 않는다(WD-030 배치 그대로). */
+	UPROPERTY() TObjectPtr<UTextBlock> ArrivalValueLabelText;
 	UPROPERTY() TObjectPtr<UWrapBox> ControlsHintRow;
 	/** 지금 키캡을 휠용으로 만들었는가 (-1 = 아직 안 만듦). */
 	int32 ControlsHintBuiltForWheel = -1;
@@ -253,6 +265,8 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> PauseInfoText;
 	UPROPERTY() TObjectPtr<UTextBlock> BuildLabelText;
 	FString ShownBuildLabel;
+	/** 결과 화면 큰 값의 라벨 (GetArrivalText 용). */
+	FString ShownArrivalValueLabel;
 	UPROPERTY() TObjectPtr<UProgressBar> ThrottleBar;
 	UPROPERTY() TObjectPtr<UProgressBar> BrakeBar;
 	UPROPERTY() TObjectPtr<UProgressBar> SteerLeftBar;

@@ -237,6 +237,8 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		{ TEXT("Esc · P"), TEXT("계속하기") },
 		// Backspace 는 멈춘 동안에는 듣지 않는다(WD-011) — 그래서 "계속한 뒤" 라고 적는다.
 		{ TEXT("Backspace"), TEXT("계속한 뒤 누르면 드라이브 루트 다시 시작") },
+		// Enter (WD-035): 연습 코스의 과제를 차례로 바꾼다. Backspace 와 같이 멈춘 동안에는 듣지 않는다.
+		{ TEXT("Enter"), TEXT("계속한 뒤 누르면 다음 과제 (연습 코스: 직선 → 한 바퀴 → 정지선)") },
 		{ QuitKeyLabel(), TEXT("게임 끝내기") },
 		{ TEXT(""), TEXT("") },
 		{ TEXT("W · ↑"), TEXT("액셀") },
@@ -346,6 +348,11 @@ FString UWorldDriveHUDWidget::FormatArrivalStats(float AverageSpeedKmh, int32 Re
 FWorldDriveKeyHint UWorldDriveHUDWidget::ArrivalRetryHint()
 {
 	return { TEXT("Backspace"), TEXT("다시 달리기") };
+}
+
+FWorldDriveKeyHint UWorldDriveHUDWidget::ArrivalNextDrillHint()
+{
+	return { TEXT("Enter"), TEXT("다음 과제") };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -549,6 +556,9 @@ void UWorldDriveHUDWidget::BuildTree()
 		ArrivalDestText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
 		AddCentered(Arrival, ArrivalDestText, FMargin(0, 2.0f, 0, 0));
 		// 이번 시간이 가장 크다.
+		ArrivalValueLabelText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+		ArrivalValueLabelText->SetVisibility(ESlateVisibility::Collapsed);
+		AddCentered(Arrival, ArrivalValueLabelText, FMargin(0, 6.0f, 0, 0));
 		ArrivalTimeText = MakeText(WidgetTree, ESize::Hero, ETone::Text, true);
 		ArrivalTimeText->SetShadowColorAndOpacity(FLinearColor::Transparent);
 		AddCentered(Arrival, ArrivalTimeText, FMargin(0, 6.0f, 0, 0));
@@ -557,7 +567,18 @@ void UWorldDriveHUDWidget::BuildTree()
 		AddCentered(Arrival, ArrivalRecordText, FMargin(0, 2.0f, 0, 0));
 		ArrivalStatsText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
 		AddCentered(Arrival, ArrivalStatsText, FMargin(0, 6.0f, 0, 0));
-		AddCentered(Arrival, MakeKeyHint(WidgetTree, ArrivalRetryHint(), ESize::Body, ETone::Text), FMargin(0, 20.0f, 0, 0));
+		{
+			// 다시 달리기 + (과제가 둘 이상이면) 다음 과제
+			UHorizontalBox* Keys = WidgetTree->ConstructWidget<UHorizontalBox>();
+			Keys->AddChildToHorizontalBox(MakeKeyHint(WidgetTree, ArrivalRetryHint(), ESize::Body, ETone::Text))->SetVerticalAlignment(VAlign_Center);
+			UHorizontalBox* Next = MakeKeyHint(WidgetTree, ArrivalNextDrillHint(), ESize::Body, ETone::Text);
+			UHorizontalBoxSlot* NextSlot = Keys->AddChildToHorizontalBox(Next);
+			NextSlot->SetVerticalAlignment(VAlign_Center);
+			NextSlot->SetPadding(FMargin(24.0f, 0, 0, 0));
+			Next->SetVisibility(ESlateVisibility::Collapsed);
+			ArrivalNextDrillWidget = Next;
+			AddCentered(Arrival, Keys, FMargin(0, 20.0f, 0, 0));
+		}
 		// 짧은 목적지 이름에서도 판이 작아 보이지 않게 최소 폭을 둔다.
 		USizeBox* ArrivalWidth = WidgetTree->ConstructWidget<USizeBox>();
 		ArrivalWidth->SetMinDesiredWidth(460.0f);
@@ -660,7 +681,7 @@ FString UWorldDriveHUDWidget::GetArrivalText() const
 	TArray<FString> Lines;
 	Lines.Add(ArrivalTitleText->GetText().ToString());
 	Lines.Add(ArrivalDestText->GetText().ToString());
-	Lines.Add(FString::Printf(TEXT("걸린 시간 %s"), *ArrivalTimeText->GetText().ToString()));
+	Lines.Add(ShownArrivalValueLabel.IsEmpty() ? ArrivalTimeText->GetText().ToString() : ShownArrivalValueLabel + TEXT(" ") + ArrivalTimeText->GetText().ToString());
 	if (!ArrivalRecordText->GetText().IsEmpty())
 	{
 		Lines.Add(ArrivalRecordText->GetText().ToString());
@@ -668,6 +689,11 @@ FString UWorldDriveHUDWidget::GetArrivalText() const
 	Lines.Add(ArrivalStatsText->GetText().ToString());
 	const FWorldDriveKeyHint Retry = ArrivalRetryHint();
 	Lines.Add(Retry.Key + TEXT(" ") + Retry.Description);
+	if (ArrivalNextDrillWidget && ArrivalNextDrillWidget->GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		const FWorldDriveKeyHint Next = ArrivalNextDrillHint();
+		Lines.Add(Next.Key + TEXT(" ") + Next.Description);
+	}
 	return FString::Join(Lines, TEXT("\n"));
 }
 bool UWorldDriveHUDWidget::IsArrivalPanelVisible() const { return ArrivalPanel && ArrivalPanel->GetVisibility() != ESlateVisibility::Collapsed; }
@@ -764,12 +790,17 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	SetShown(RouteNoticeText, !Data.RouteNotice.IsEmpty());
 	SetShown(RoutePanel, !Data.RouteLine.IsEmpty() || !Data.RouteNotice.IsEmpty());
 
-	// 도착 화면
+	// 도착 화면 (과제 결과: 도착·정지·실패·무효)
+	ArrivalTitleText->SetText(Data.ArrivalTitle.IsEmpty() ? LOCTEXT("ArrivedTitle", "도착") : FText::FromString(Data.ArrivalTitle));
+	ShownArrivalValueLabel = Data.ArrivalValueLabel.IsEmpty() && Data.ArrivalTitle.IsEmpty() ? FString(TEXT("걸린 시간")) : Data.ArrivalValueLabel;
+	ArrivalValueLabelText->SetText(FText::FromString(ShownArrivalValueLabel));
+	SetShown(ArrivalValueLabelText, !ShownArrivalValueLabel.IsEmpty() && ShownArrivalValueLabel != TEXT("걸린 시간"));
 	ArrivalDestText->SetText(FText::FromString(Data.ArrivalDestination));
 	ArrivalTimeText->SetText(FText::FromString(Data.ArrivalTime));
 	ArrivalRecordText->SetText(FText::FromString(Data.ArrivalRecordLine));
 	SetShown(ArrivalRecordText, !Data.ArrivalRecordLine.IsEmpty());
 	ArrivalStatsText->SetText(FText::FromString(Data.ArrivalStats));
+	SetShown(ArrivalNextDrillWidget, Data.bArrivalHasNextDrill);
 	SetShown(ArrivalPanel, Data.bRouteArrived && !IsPauseMenuVisible());
 
 	// 시스템 안내: 글자가 없으면 판째 접는다.

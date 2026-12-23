@@ -34,6 +34,8 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> ResetVehicle;
 	UPROPERTY() TObjectPtr<UInputAction> ToggleReverse;
 	UPROPERTY() TObjectPtr<UInputAction> RestartRoute;
+	/** 다음 과제 (Enter, WD-035). */
+	UPROPERTY() TObjectPtr<UInputAction> NextDrill;
 	UPROPERTY() TObjectPtr<UInputAction> TogglePause;
 	/** "여기 이상함" 표시 (M): 주행 기록에 표식 줄을 남긴다 (WD-019). */
 	UPROPERTY() TObjectPtr<UInputAction> MarkMoment;

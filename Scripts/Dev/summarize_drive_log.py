@@ -71,7 +71,7 @@ def clock(seconds):
 
 
 # 차를 옮기거나 세우는 사건: 그 뒤의 단 변화(대개 1단으로 강제 복귀)는 주행 중의 변속이 아니다.
-BREAK_EVENTS = ("RESET", "RECOVERY", "ROUTE_RESTART", "PAUSE", "START")
+BREAK_EVENTS = ("RESET", "RECOVERY", "ROUTE_RESTART", "DRILL", "PAUSE", "START")
 # 사건 뒤 이 시간 동안의 단 변화는 세지 않는다: 강제로 넣은 1단이 기록의 기어 값에 나타나기까지 몇 프레임 걸린다
 # (목표 단을 바꾸는 것과 현재 단 출력이 갱신되는 것이 따로다).
 BREAK_GRACE_SECONDS = 1.0

@@ -99,12 +99,17 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 		DriveLogPassedCount = Gm->GetDriveRoute().GetPassedCount();
 		DriveLogRecoveryCount = Gm->GetDriveRoute().GetRecoveryCount();
 		bDriveLogArrived = Gm->GetDriveRoute().GetState() == EDriveRouteState::Arrived;
+		DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
+		bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
+		DriveLogDrillId = Gm->GetCurrentDrill().Id;
 	}
 	// 실제 지도와 테스트 트랙이 같은 맵 이름을 쓰므로 월드 소스도 적는다 (자격 값은 넣지 않는다).
 	const AWorldDriveGameMode* GmForSource = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	const TCHAR* Source = !GmForSource ? TEXT("unknown")
 		: GmForSource->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack ? TEXT("offline_test_track") : TEXT("real_map");
-	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel())))
+	// 처음 과제 ID 도 적는다 (WD-035, 이후 바뀌면 DRILL 사건). 과제가 없으면 none.
+	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s drill=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel(),
+		DriveLogDrillId.IsEmpty() ? TEXT("none") : *DriveLogDrillId)))
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("주행 기록을 시작하지 못했습니다: 파일에 쓸 수 없습니다"));
 		return false;
@@ -199,8 +204,20 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
 	{
 		const FDriveRoute& Route = Gm->GetDriveRoute();
+		// 정지선 과제(WD-035, CR-032-04): 안의 루트는 진행거리를 재는 데만 쓰므로 그 체크포인트·도착은 사건으로 남기지 않는다
+		// (선을 넘어 180 m 를 지나도 ARRIVED 가 남지 않게). 대신 판정 결과를 STOPPED / OVERRAN / OVERRAN_FINAL / VOID 로 남긴다.
+		const bool bStopDrill = Gm->GetCurrentDrill().Kind == EDriveDrillKind::StopLine;
+		if (Gm->GetCurrentDrill().Id != DriveLogDrillId)
+		{
+			// 과제가 바뀌면(Enter, 주행면 교체) 지난 과제의 상태와 비교하지 않는다.
+			DriveLogDrillId = Gm->GetCurrentDrill().Id;
+			DriveLogPassedCount = Route.GetPassedCount();
+			bDriveLogArrived = Route.GetState() == EDriveRouteState::Arrived;
+			DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
+			bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
+		}
 		const int32 Passed = Route.GetPassedCount();
-		if (Passed > DriveLogPassedCount)
+		if (Passed > DriveLogPassedCount && !bStopDrill)
 		{
 			LogDriveEvent(TEXT("CHECKPOINT"), FString::Printf(TEXT("%d/%d"), Passed, Route.GetCheckpointCount()));
 		}
@@ -212,12 +229,30 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 		}
 		DriveLogRecoveryCount = Recoveries;
 		const bool bArrived = Route.GetState() == EDriveRouteState::Arrived;
-		if (bArrived && !bDriveLogArrived)
+		if (bArrived && !bDriveLogArrived && !bStopDrill)
 		{
 			LogDriveEvent(TEXT("ARRIVED"), FString::Printf(TEXT("seconds=%.1f avg_kmh=%.0f"),
 				Route.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), Route.GetAverageSpeedKmh()));
 		}
 		bDriveLogArrived = bArrived;
+		const FStopLineJudge& Judge = Gm->GetStopLineJudge();
+		const uint8 StopState = static_cast<uint8>(Judge.GetState());
+		if (bStopDrill && StopState != DriveLogStopState)
+		{
+			switch (Judge.GetState())
+			{
+			case EStopLineState::Stopped: LogDriveEvent(TEXT("STOPPED"), FString::Printf(TEXT("gap_m=%.2f"), Judge.GetResultCm() / 100.0)); break;
+			case EStopLineState::Overran: LogDriveEvent(TEXT("OVERRAN"), FString::Printf(TEXT("over_m=%.2f"), Judge.GetResultCm() / 100.0)); break;
+			case EStopLineState::Voided: LogDriveEvent(TEXT("VOID")); break;
+			default: break;
+			}
+		}
+		if (bStopDrill && Judge.GetState() == EStopLineState::Overran && Judge.IsSettled() && !bDriveLogStopSettled)
+		{
+			LogDriveEvent(TEXT("OVERRAN_FINAL"), FString::Printf(TEXT("over_m=%.2f"), Judge.GetResultCm() / 100.0));
+		}
+		DriveLogStopState = StopState;
+		bDriveLogStopSettled = Judge.IsSettled();
 	}
 
 	FDriveLogSample Sample;
@@ -308,6 +343,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->ToggleReverse, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleReverse);
 	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
 	Eic->BindAction(InputActions->MarkMoment, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMarkMoment);
+	Eic->BindAction(InputActions->NextDrill, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnNextDrill);
 	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
 	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
 	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
@@ -359,19 +395,20 @@ void AWorldDrivePlayerController::UpdateHUD()
 		// 맵 표시 (WD-030): 실제 지도인지, 아니면 왜 연습 코스인지. 비밀 값은 넘기지 않는다.
 		Data.MapFallback = Gm->GetMapFallback();
 		Data.MapPlaceName = TEXT("산타모니카 Ocean Ave");
-		const FDriveRoute& DriveRoute = Gm->GetDriveRoute();
-		const double WorldSeconds = GetWorld()->GetTimeSeconds();
-		FDriveRouteHudText Route = DriveRouteText::Describe(DriveRoute, WorldSeconds, Gm->GetRouteRecordLine());
-		Data.RouteLine = MoveTemp(Route.Line);
-		Data.RouteNotice = MoveTemp(Route.Notice);
-		// 도착 화면은 HUD 가 위계(시간 크게 → 기록 비교 → 보조 줄)대로 배치하도록 항목별로 넘긴다.
-		Data.bRouteArrived = DriveRoute.IsValid() && DriveRoute.GetState() == EDriveRouteState::Arrived;
-		if (Data.bRouteArrived)
+		// 과제 문구와 결과 화면 (WD-035, CR-032-04): 결과 화면은 HUD 가 위계(제목 → 큰 값 → 기록 비교 → 보조 줄)대로 배치하도록 항목별로 넘긴다.
+		const FDrillHudView View = Gm->DescribeDrill(GetWorld()->GetTimeSeconds());
+		Data.RouteLine = View.Line;
+		Data.RouteNotice = View.Notice;
+		Data.bRouteArrived = View.bResult;
+		if (View.bResult)
 		{
-			Data.ArrivalDestination = DriveRoute.GetDestinationName();
-			Data.ArrivalTime = DriveRouteText::FormatClockTenths(DriveRoute.GetElapsedSeconds(WorldSeconds));
-			Data.ArrivalRecordLine = Gm->GetRouteRecordLine();
-			Data.ArrivalStats = UWorldDriveHUDWidget::FormatArrivalStats(DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
+			Data.ArrivalTitle = View.ResultTitle;
+			Data.ArrivalDestination = View.ResultSubtitle;
+			Data.ArrivalValueLabel = View.ResultValueLabel;
+			Data.ArrivalTime = View.ResultValue;
+			Data.ArrivalRecordLine = View.RecordLine;
+			Data.ArrivalStats = View.ResultStats;
+			Data.bArrivalHasNextDrill = View.bHasNextDrill;
 		}
 	}
 	Data.WorldSeconds = static_cast<float>(GetWorld()->GetTimeSeconds());
@@ -490,6 +527,21 @@ void AWorldDrivePlayerController::OnRestartRoute()
 	UE_LOG(LogWorldDrive, Display, TEXT("다시 시작 무시: 드라이브 루트가 없습니다"));
 }
 
+void AWorldDrivePlayerController::OnNextDrill()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_NextDrill"));
+	// 다시 시작과 같은 규칙: 멈춘 동안에는 듣지 않는다.
+	if (IsGamePaused())
+	{
+		return;
+	}
+	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (Gm && Gm->NextDrill(Cast<AWorldDriveVehiclePawn>(GetPawn())))
+	{
+		LogDriveEvent(TEXT("DRILL"), Gm->GetCurrentDrill().Id);
+	}
+}
+
 void AWorldDrivePlayerController::OnToggleCamera()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleCamera"));
@@ -533,6 +585,10 @@ void AWorldDrivePlayerController::OnResetVehicle()
 		else
 		{
 			Vehicle->ResetVehicle();
+			if (Gm)
+			{
+				Gm->NotifyVehicleReset(Vehicle); // 정지선 시도는 무효, 한 바퀴 도중이면 출발선에서 다시 (CR-032-02)
+			}
 		}
 	}
 }
