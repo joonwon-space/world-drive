@@ -232,7 +232,7 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 
 ### 새 주행면 런타임 (WD-046 — 선택 옵션, 기본은 v1)
 
-도로망 전체를 달리기 위한 두 번째 주행면 경로다. 설계는 `docs/ROAD_NETWORK_PLAN.md` 8장(형식)·9장(런타임), 결정 D-16·D-17.
+도로망 전체를 달리기 위한 두 번째 주행면 경로다. 설계는 `docs/ROAD_NETWORK_PLAN.md` 8장(형식)·10장(런타임), 결정 D-16·D-17.
 **기본 동작은 바뀌지 않았다** — 옵션이나 설정으로 명시하지 않으면 지금까지의 v1(`FRoadNetwork` → `ARoadSurfaceActor`)이다.
 
 ```
@@ -245,8 +245,10 @@ FRoadSurfaceBundle::Load   주행면 JSON 검증(형식·개수·번호·퇴화�
 ARoadNetworkSurfaceActor::Build   정점(X=동/10, Y=−북/10, Z=상/10 cm) + 삼각형을 CreateMeshSection 한 번으로 등록,
         │                         FRoadSurfaceIndex(균일 격자) 생성, 실제 트레이스로 준비 확인
         ▼
-AWorldDriveGameMode   SampleVehicle → FOffRoadSample(bSurfaceQuery) → FOffRoadRecovery (판정 로직은 v1 과 공유)
-                      RecoverVehicleOnNetworkSurface → FRoadSurfaceIndex::FindRecoveryPoint (띠·전이 위, 교차로 밖)
+AWorldDriveGameMode   StartNetworkRoadSurface: 검증된 시작 자세(충돌 지지·앞으로 20 m)가 없으면 실패 — 지도 요청보다 먼저 끝낸다
+                      SampleVehicle → FOffRoadSample(bSurfaceQuery) → FOffRoadRecovery (판정 로직은 v1 과 공유)
+                      RecoverVehicleOnNetworkSurface → FRoadSurfaceIndex::FindRecoveryPoint (띠·전이 위, 교차로 밖, 이어진 몸통 순서)
+                                                     → 없으면 검증된 시작 자세 → 그것도 안 되면 실패 (제자리 세우기로 대신하지 않는다)
                       루트·과제·최고 기록 없음 (자유 주행) — v1 의 기록 키와 섞이지 않는다
 ```
 
