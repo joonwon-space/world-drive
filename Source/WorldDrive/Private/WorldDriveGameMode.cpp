@@ -1,6 +1,7 @@
 #include "WorldDriveGameMode.h"
 #include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
+#include "StopLineMarkerActor.h"
 #include "GeoOrigin.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
@@ -40,14 +41,13 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 		[]() { return FMapServiceCredentials::Load(); });
 	FWorldSourceDecision& Decision = Startup.Decision;
 
-	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
-	const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
-	if (bForceOffline && !FallbackHttp.IsEmpty())
+	const FWorldDriveFallbackOptions Fallback = ParseFallbackOptions(Options);
+	if (bForceOffline && !Fallback.Http.IsEmpty())
 	{
-		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed);
 		StartupFallbackReason = Decision.Reason;
 	}
-	MapFallback = ClassifyMapFallback(bForceOffline, !FallbackHttp.IsEmpty(), bTimeout, Decision.Source, bCesiumAvailable);
+	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -128,9 +128,11 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	}
 	CesiumWorld->OnLoadFailed.AddWeakLambda(this, [this](int32 HttpStatus, const FString& Message)
 	{
-		// 시작 감시의 시간 초과는 서버가 알려 온 실패(HTTP 코드)와 다른 안내를 쓴다 (WD-005).
-		const bool bTimeout = CesiumWorld && CesiumWorld->GetLastFailureKind() == EWorldDriveLoadFailureKind::StartupTimeout;
-		FallBackToOffline(bTimeout ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus), HttpStatus, bTimeout);
+		// 시작 감시의 시간 초과(WD-005)·요청 폭주 차단(WD-038)은 서버가 알려 온 실패(HTTP 코드)와 다른 안내를 쓴다.
+		const EWorldDriveLoadFailureKind Kind = CesiumWorld ? CesiumWorld->GetLastFailureKind() : AWorldDriveCesiumWorld::ClassifyLoadFailure(HttpStatus);
+		FString Reason, Options;
+		PlanCesiumFailureFallback(Kind, HttpStatus, Message, Reason, Options);
+		ReopenOffline(Reason, Options);
 	});
 	if (!CesiumWorld->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), OutError)
 		|| !CesiumWorld->SpawnGoogleTiles(Startup.Credentials.CesiumIonToken, OutError))
@@ -722,6 +724,10 @@ void AWorldDriveGameMode::ClearDriveRoute()
 	{
 		RouteMarkers->HideMarkers();
 	}
+	if (IsValid(StopLineMarkers))
+	{
+		StopLineMarkers->HideMarkers();
+	}
 }
 
 bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
@@ -830,12 +836,24 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			}
 		}
 	}
-	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다. 정지선 과제는 정지선 한 곳에만, 결과가 나면 없다.
-	int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
 	if (bStopLine)
 	{
-		Next = StopLineJudge.HasResult() ? INDEX_NONE : 0;
+		// WD-041: 정지선 과제는 체크포인트 기둥 대신 정지선 표식(흰 선·정지 표지·접근 표지)을 쓴다.
+		// 결과가 나도 남겨 둔다 — 어디에 섰는지 눈으로 보이게. 다른 과제로 바꾸면 ClearDriveRoute 가 숨긴다.
+		if (IsValid(RouteMarkers) && RouteMarkers->AreMarkersVisible())
+		{
+			RouteMarkers->HideMarkers();
+		}
+		MarkedCheckpoint = INDEX_NONE;
+		ShowStopLineMarkers();
+		return;
 	}
+	if (IsValid(StopLineMarkers) && StopLineMarkers->IsShown())
+	{
+		StopLineMarkers->HideMarkers();
+	}
+	// 표식은 다음 체크포인트 한 곳에만. 도착 뒤에는 없다.
+	const int32 Next = DriveRoute.GetState() == EDriveRouteState::Arrived ? INDEX_NONE : DriveRoute.GetPassedCount();
 	if (Next == MarkedCheckpoint || !IsValid(RouteMarkers))
 	{
 		return;
@@ -843,15 +861,52 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 	MarkedCheckpoint = Next;
 	FVector Point, Direction;
 	float HalfWidth = 0.0f;
-	const double MarkS = bStopLine ? StopLineJudge.GetLineS() : (Next != INDEX_NONE ? DriveRoute.GetCheckpointS(Next) : 0.0);
-	if (Next != INDEX_NONE && DriveRoute.PointAtS(MarkS, Point, Direction, HalfWidth))
+	if (Next != INDEX_NONE && DriveRoute.PointAtS(DriveRoute.GetCheckpointS(Next), Point, Direction, HalfWidth))
 	{
-		RouteMarkers->ShowAt(Point, Direction, HalfWidth, bStopLine || Next == DriveRoute.GetCheckpointCount() - 1);
+		RouteMarkers->ShowAt(Point, Direction, HalfWidth, Next == DriveRoute.GetCheckpointCount() - 1);
 	}
 	else
 	{
 		RouteMarkers->HideMarkers();
 	}
+}
+
+void AWorldDriveGameMode::ShowStopLineMarkers()
+{
+	if (IsValid(StopLineMarkers) && StopLineMarkers->IsShown())
+	{
+		return;
+	}
+	// 위치는 판정이 쓰는 바로 그 값: 판정선의 진행거리(StopLineJudge.GetLineS)를 같은 루트(DriveRoute)의 PointAtS 로 옮긴 점.
+	FVector Point, Direction;
+	float HalfWidth = 0.0f;
+	if (!StopLineJudge.IsValid() || !DriveRoute.PointAtS(StopLineJudge.GetLineS(), Point, Direction, HalfWidth))
+	{
+		return;
+	}
+	if (!IsValid(StopLineMarkers))
+	{
+		StopLineMarkers = GetWorld()->SpawnActor<AStopLineMarkerActor>();
+		if (!StopLineMarkers)
+		{
+			return;
+		}
+	}
+	// 접근 표지: 선 앞 50 m(판정 구간이 시작되는 곳)·30 m·10 m, 붉은 띠 3·2·1 줄.
+	TArray<AStopLineMarkerActor::FApproachMark> Approach;
+	for (const TPair<double, int32>& Mark : { TPair<double, int32>(5000.0, 3), TPair<double, int32>(3000.0, 2), TPair<double, int32>(1000.0, 1) })
+	{
+		FVector MarkPoint, MarkDirection;
+		float MarkHalfWidth = 0.0f;
+		if (StopLineJudge.GetLineS() > Mark.Key && DriveRoute.PointAtS(StopLineJudge.GetLineS() - Mark.Key, MarkPoint, MarkDirection, MarkHalfWidth))
+		{
+			AStopLineMarkerActor::FApproachMark& Added = Approach.AddDefaulted_GetRef();
+			Added.Point = MarkPoint;
+			Added.Stripes = Mark.Value;
+		}
+	}
+	StopLineMarkers->ShowAt(Point, Direction, HalfWidth, Approach);
+	UE_LOG(LogWorldDrive, Display, TEXT("정지선 표식: 진행거리 %.0f m, 중심 %s, 접근 표지 %d곳"), StopLineJudge.GetLineS() / 100.0, *Point.ToCompactString(), Approach.Num());
 }
 
 FString AWorldDriveGameMode::GetDataAttribution() const
@@ -860,7 +915,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
-	EWorldSource Chosen, bool bCesiumAvailable)
+	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed)
 {
 	if (bForcedOffline)
 	{
@@ -868,6 +923,14 @@ EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffl
 		if (!bHasFallbackHttp)
 		{
 			return EWorldDriveMapFallback::Requested;
+		}
+		if (bPrepareFailed)
+		{
+			return EWorldDriveMapFallback::MapPrepareFailed;
+		}
+		if (bRequestStorm)
+		{
+			return EWorldDriveMapFallback::RequestStorm;
 		}
 		return bTimeout ? EWorldDriveMapFallback::LoadTimeout : EWorldDriveMapFallback::LoadFailed;
 	}
@@ -919,7 +982,40 @@ FString AWorldDriveGameMode::GetScreenNotice() const
 	return Elapsed < ScreenNoticeDuration ? ScreenNotice : FString();
 }
 
-void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout)
+FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FString& Options)
+{
+	FWorldDriveFallbackOptions Out;
+	Out.bForcedOffline = UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	Out.Http = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
+	Out.bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
+	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
+	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
+	return Out;
+}
+
+FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed)
+{
+	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s"), OfflineOption, HttpStatus,
+		bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""),
+		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""),
+		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""));
+}
+
+void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind Kind, int32 HttpStatus, const FString& Message, FString& OutReason, FString& OutOptions)
+{
+	const bool bTimeout = Kind == EWorldDriveLoadFailureKind::StartupTimeout;
+	const bool bStorm = Kind == EWorldDriveLoadFailureKind::RequestStorm;
+	const bool bPrepare = Kind == EWorldDriveLoadFailureKind::PreparationFailed;
+	OutReason = (bTimeout || bStorm || bPrepare) ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus);
+	OutOptions = ComposeFallbackOptions(HttpStatus, bTimeout, bStorm, bPrepare);
+}
+
+void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm)
+{
+	ReopenOffline(Reason, ComposeFallbackOptions(HttpStatus, bStartupTimeout, bRequestStorm));
+}
+
+void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Options)
 {
 	if (bFallingBack)
 	{
@@ -929,7 +1025,6 @@ void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpSta
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
-	const FString Options = FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s"), OfflineOption, HttpStatus, bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""));
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, LevelName, Options]()
 	{
 		UGameplayStatics::OpenLevel(this, FName(*LevelName), true, Options);

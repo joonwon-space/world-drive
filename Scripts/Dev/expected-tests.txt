@@ -19,6 +19,7 @@ WorldDrive.Functional.Drill.DriveLogGuard
 WorldDrive.Functional.Drill.LapTrack
 WorldDrive.Functional.Drill.RecordMigration
 WorldDrive.Functional.Drill.StopLine
+WorldDrive.Functional.Drill.StopLineMarkers
 WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Pause.FreezeAndResume
 WorldDrive.Functional.Pause.Menu
@@ -104,7 +105,9 @@ WorldDrive.World.Cesium.GeoreferenceOrigin
 WorldDrive.World.Cesium.InvalidTokenVerdict
 WorldDrive.World.Cesium.LoadFailureHandling
 WorldDrive.World.Cesium.PluginRegistration
+WorldDrive.World.Cesium.RequestStormTrip
 WorldDrive.World.Cesium.TileRequestGate
+WorldDrive.World.Cesium.TilesetPreflight
 WorldDrive.World.Cesium.VerdictWithExpectedLogs
 WorldDrive.World.ChooseSource
 WorldDrive.World.Credentials
@@ -113,4 +116,6 @@ WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog
 WorldDrive.World.MapServiceAccess
 WorldDrive.World.RedactSecrets
+WorldDrive.World.RequestStormBreaker
+WorldDrive.World.RequestStormFallback
 WorldDrive.World.StartupDecision
