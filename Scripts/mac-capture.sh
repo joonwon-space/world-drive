@@ -15,10 +15,10 @@
 #     WD-053 과 같은 25곳, 번호·이름 그대로). 대표 6곳(13·15·19·20·21·25)은 차로 모델의 차로 폭만 3.5 / 3.2 / 3.0 m 로 바꾼 자리를 위에서 한 장씩 더
 #     (cesium_lanew_<번호>_<차로 폭>_top.png, 18장 — 면은 그대로). 접지 그림자 진단 세 장(WD-053)은 뺐다. 합쳐 68장.
 #     시험 WorldDrive.Capture.MapSpots 만 돌린다 (-WDCaptureSpots — 이 인자가 없으면 그 시험은 아무것도 찍지 않으므로 cesium 모드는 길어지지 않는다).
-#     4분 안(어림 — 자리마다 타일을 기다린다. WD-054 의 구성으로는 실제 지도에서 재지 않았다). Google 루트 요청을 1회 쓰고, 차를 옮기는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
+#     실측 207초(Windows, 2026-12-24 — 자리마다 타일을 기다린다). Google 루트 요청을 1회 쓰고, 차를 옮기는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 판정: Scripts/Dev/check_spot_capture.py (Windows 도 같은 것).
 #     화면 위에 도로 데이터를 그리지 않는다 — 가장자리까지의 거리는 capture.log 의 "[캡처] 자리 NN" 줄에 숫자로 남는다.
-#     (실제 지도로 돌려 보지 않았다 — 지도 요청이 필요하다. 화면 없는 연습 실행 WorldDrive.Functional.MapSpots.DryRun 과 가짜 로그로만 확인했다.)
+#     (실제 지도로는 Windows 에서 에디터 명령으로 돌렸다 — docs/management/SCREEN_REVIEW.md 7.1. 이 스크립트의 cesium-spots 모드 자체는 Mac 에서 실제 지도로 돌려 보지 않았다.)
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
