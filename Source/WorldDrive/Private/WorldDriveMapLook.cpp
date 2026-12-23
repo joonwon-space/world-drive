@@ -98,7 +98,13 @@ FWorldDriveMapLookSettings FWorldDriveMapLookSettings::LoadFromConfig(TArray<FSt
 			continue;
 		}
 		Text.TrimStartAndEndInline();
-		if (!Text.IsNumeric())
+		bool bHasDigit = false;
+		for (const TCHAR Ch : Text)
+		{
+			bHasDigit |= FChar::IsDigit(Ch);
+		}
+		// IsNumeric 은 "+", "-", "." 같은 숫자 없는 글자도 받는다 — 숫자가 하나는 있어야 한다.
+		if (!Text.IsNumeric() || !bHasDigit)
 		{
 			OutWarnings.Add(FString::Printf(TEXT("%s=%s 는 숫자가 아닙니다. 코드 기본값 %g 을(를) 씁니다."), Entry.Name, *Text, Settings.*Entry.Field));
 			continue;

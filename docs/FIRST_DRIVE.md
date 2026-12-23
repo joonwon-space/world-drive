@@ -1,6 +1,6 @@
 # 첫 주행 안내서 (15분)
 
-사람이 직접 운전해 본 적이 아직 없습니다. 지금까지의 확인은 전부 자동화 테스트와 정지 스크린샷입니다.
+사람이 운전한 것은 2026-12-22 PO 의 Windows 패키지 테스트 트랙 주행(약 2분) 한 번뿐입니다. 실제 지도는 사람이 달려 본 적이 없습니다. 나머지 확인은 자동화 테스트와 정지 스크린샷입니다.
 이 문서는 첫 주행에서 **무엇을 보면 되는지**와 **느낀 점을 어떻게 남기면 되는지**만 적었습니다. 수치는 [PROJECT_STATUS.md](../PROJECT_STATUS.md).
 
 ## 오늘 달라진 것 (2026-12-23)
@@ -33,15 +33,21 @@
 ./Scripts/mac-play.sh map        # Mac: 실제 지도 + Ocean Ave (Config/Secrets.ini 또는 환경변수의 토큰)
 ./Scripts/mac-play.sh network    # Mac: 실제 지도 + 다운타운 블록 도로망
 ```
-```bat
-Scripts\win-play-map.bat            :: Windows 패키지: 실제 지도 + Ocean Ave
-Scripts\win-play-map.bat network    :: 실제 지도 + 다운타운 블록 도로망
-Scripts\win-play-map.bat offline    :: 연습 코스
-```
-- 패키지에는 토큰이 없다(규칙). `win-play-map.bat` 은 저장소의 `Config\Secrets.ini` 에서 Cesium ion 토큰을 읽어 **그 실행의 게임에만** 환경변수로 넘긴다 — 화면·파일에 남기지 않고 시스템 환경변수를 바꾸지 않는다. 토큰이 없거나 비었으면 이유를 말하고 멈춘다(연습 코스로 조용히 바뀌지 않는다). 가장 최근 `Build\Win64-*` 패키지를 창 모드로 띄우고, 로그와 주행 기록은 `Saved\PlayLogs\<시각>-<번호>-<모드>\` 에 남는다. **Windows 에서 아직 실행해 보지 않은 초안이다 (WD-049).**
-- 실제 지도는 **켤 때마다 Google/Cesium 무료 한도를 쓴다**. 그래서 시작 전에 한 번 묻는다(`WD_PLAY_MAP_YES=1` 이면 묻지 않음).
+Windows 패키지 (저장소 체크아웃에서):
+
+| 명령 | 여는 것 |
+|---|---|
+| `Scripts\win-play-map.bat` | 실제 지도 + Ocean Ave |
+| `Scripts\win-play-map.bat network` | 실제 지도 + 다운타운 블록 도로망 |
+| `Scripts\win-play-map.bat offline` | 연습 코스 |
+
+- 패키지에는 토큰이 없다(규칙). `win-play-map.bat` 은 엔진에 딸린 파이썬으로 `Scripts/Dev/play_map.py` 를 부른다. 저장소의 `Config\Secrets.ini` 에서 Cesium ion 토큰을 읽어 **그 실행의 게임 프로세스 환경에만** 넣는다 — 화면에 찍지 않고 사용자·시스템 환경변수를 바꾸지 않는다. 다만 게임이 띄우는 자식 프로세스는 물려받을 수 있고, 토큰이 거부되면 Cesium 플러그인이 게임 로그에 원문을 남길 수 있다(KI-40). **그래서 실행 폴더의 `play.log` 는 공유하지 않는다.**
+- 패키지의 기능 표식 `worlddrive-map-safe.txt`(`win-package.bat` 이 만든다)가 없거나 수준이 낮으면 **토큰을 읽기 전에** 실제 지도 실행을 거부한다 — 요청 폭주 차단기(WD-038) 이전의 패키지에 토큰을 주지 않기 위해서다. `offline` 은 어느 패키지든 된다. 토큰이 없거나 비었으면 이유를 말하고 멈춘다(연습 코스로 조용히 바뀌지 않는다).
+- 가장 최근(폴더 이름의 시각 기준) `Build\Win64-*` 패키지를 창 모드로 띄운다. 로그와 주행 기록은 `Saved\PlayLogs\<시각>-<번호>-<모드>\` 에, 공유해도 되는 것(주행 기록 `drive*.csv` 와 비밀 값 없는 `summary.txt`)은 그 안의 `share\` 에 모은다. 끝나면 결과를 말하고 종료 코드로 구분한다: 0 요청대로 달림, 3 연습 코스로 대체됨, 4 요청한 월드로 시작하지 못함, 5 실제 지도지만 새 주행면이 아님, 2 토큰 없음, 1 거부·취소·로그 없음, 그 밖은 게임의 비정상 종료 코드. **Windows 에서 아직 실행해 보지 않은 초안이다 (WD-049).** (판정 로직의 단위 시험: `python3 Scripts/Dev/test_play_map.py`)
+- 실제 지도는 **켤 때마다 Google/Cesium 무료 한도를 쓴다**. Windows 스크립트는 시작 전에 한 번 묻는다(`WD_PLAY_MAP_YES=1` 이면 묻지 않음). Mac 의 `mac-play.sh map`·`network` 는 묻지 않고 안내만 하고 바로 띄운다.
+- 시작 감시는 꺼져 있다. 토큰 거부·요청 폭주 차단 같은 실패는 연습 코스로 다시 열리지만, 지도 서버가 아예 응답하지 않으면 빈 화면으로 남을 수 있다.
 - 길 높이에서 건물·나무가 녹은 덩어리처럼 뭉개져 보이는 것은 지도 데이터(항공 사진 측량 3D)의 한계다. 이 게임에서 고칠 수 있는 것은 빛·안개·색 정도다.
-- 한 실행 안에서 빛을 비교하려면 콘솔(`~`)에 `WorldDrive.MapLook off` / `WorldDrive.MapLook on`.
+- 한 실행 안에서 빛을 비교하려면 콘솔(`~`)에 `WorldDrive.MapLook off` / `WorldDrive.MapLook on` (실제 지도에서만 받는다. 값은 시작할 때 읽은 설정 그대로 — ini 를 고쳤으면 다시 실행).
 
 ## 2. 순서대로 볼 것
 
@@ -124,4 +130,4 @@ Scripts\win-play-map.bat offline    :: 연습 코스
 
 ## 최고 기록 (WD-026)
 
-드라이브 루트에 도착하면 지난 최고 기록과의 차이가 도착 화면에 나온다. 출발 지점에서 바로 출발한 주행만 기록된다(천천히 굴러가다 가속하면 "기록 제외"). `--tune` 으로 차량 값을 바꾸면 별도의 기록이 된다. 기록은 `Saved/Records/route-best.tsv` 에 있고(패키지는 패키지 폴더의 `WorldDrive/Saved/Records/`), 지우려면 그 파일과 `route-best.tsv.bak` 을 함께 지운다.
+드라이브 루트에 도착하면 지난 최고 기록과의 차이가 도착 화면에 나온다. 출발 지점에서 바로 출발한 주행만 기록된다(천천히 굴러가다 가속하면 "기록 제외"). `--tune` 으로 차량 값을 바꾸면 별도의 기록이 된다. 기록은 `Saved/Records/drill-best-v2.tsv` 에 있다(패키지는 패키지 폴더의 `WorldDrive/Saved/Records/`). 예전 파일 `route-best.tsv` 는 처음 한 번 옮겨 올 때만 읽고 건드리지 않는다. 지우려면 `drill-best-v2.tsv` 와 그 `.bak` 을 함께 지운다.

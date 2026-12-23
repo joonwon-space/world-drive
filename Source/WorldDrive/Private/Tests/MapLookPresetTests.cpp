@@ -22,6 +22,7 @@
 #include "TestTrackActor.h"
 #include "WorldDriveGameMode.h"
 #include "WorldDriveMapLook.h"
+#include "Misc/ConfigCacheIni.h"
 
 namespace
 {
@@ -118,6 +119,10 @@ bool FWorldDriveMapLookSettingsTest::RunTest(const FString&)
 	TestTrue(TEXT("남쪽 해 → 빛은 북쪽(Yaw -90)"), South.Equals(FRotator(-45.0, -90.0, 0.0), 1e-6));
 
 	// 저장소의 DefaultGame.ini [WorldDrive.MapLook] 는 코드 기본값과 같다 (값을 바꾸면 둘 다 고친다).
+	// 구역이 없어도 코드 기본값으로 아래 비교는 통과한다 — 구역이 있는지 따로 본다.
+	TArray<FString> SectionKeys;
+	TestTrue(TEXT("DefaultGame.ini 에 [WorldDrive.MapLook] 구역이 있다"),
+		GConfig && GConfig->GetSection(FWorldDriveMapLookSettings::ConfigSection, SectionKeys, GGameIni) && SectionKeys.Num() >= 11);
 	TArray<FString> Warnings;
 	const FWorldDriveMapLookSettings Loaded = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
 	TestEqual(TEXT("설정 경고 없음"), Warnings.Num(), 0);
