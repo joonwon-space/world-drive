@@ -103,7 +103,9 @@ def stat(d):
 def ride_rows(saved_dir, name):
     """UE 실험의 CSV 한 변형 → 과제 행들."""
     rows = []
-    for path in sorted(glob.glob(os.path.join(saved_dir, "experiment-%s-*.csv" % name))):
+    # 시험은 실행마다 새 하위 폴더에 쓴다 (Saved/WD047/<시각>-<PID>/) — 가장 나중 실행의 것을 쓴다
+    found = sorted(glob.glob(os.path.join(saved_dir, "**", "experiment-%s-*.csv" % name), recursive=True), key=os.path.getmtime)
+    for path in found[-1:]:
         with open(path, encoding="utf-8") as f:
             rows += [r for r in csv.DictReader(line for line in f if not line.startswith("#"))]
     return rows

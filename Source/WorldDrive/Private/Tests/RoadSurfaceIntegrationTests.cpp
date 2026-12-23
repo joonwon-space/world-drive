@@ -144,18 +144,22 @@ namespace WorldDriveSurfaceIT
 
 	/**
 	 * 판정 기준 (근거는 계획 문서 11.3).
-	 * 노면 법선 속도는 두 단으로 본다 — WD-045 의 기하 기준이 "목표 / 검토" 두 단인 것과 같다:
-	 *  - 목표: WD-046 의 방식 그대로. 같은 실행에서 잰 기준선(직선 구간은 v1 Ocean Ave 직선, 회전 구간은 평지 90° 회전)의 2배 또는 +15 cm/s 가운데 큰 값.
-	 *          넘으면 "목표 미달" 로 적고 세지만 시험을 실패시키지 않는다.
-	 *  - 상한: 넘으면 실패. D-18 에서 "너무 거칠다" 고 기각한 횡단 기울기 3% 표본의 실측값(③ 25.5 · ⑤-b 21.9 cm/s, 약 38 km/h 직진)에서 가져온다 —
-	 *          이미 기각한 면만큼 거친 곳이 생기면 잡힌다. 직선 구간은 그 측정과 같은 운동(약 40 km/h 직진)이라 작은 쪽 21.9,
-	 *          회전 구간(15 ~ 20 km/h, 차체의 롤이 섞인다)은 같은 운동의 선례가 없어 큰 쪽 25.5 를 쓴다.
+	 * 노면 법선 속도는 두 단으로 본다:
+	 *  - 목표: WD-046 의 식 그대로. 같은 실행에서 잰 기준선(직선 구간은 v1 Ocean Ave 직선, 회전 구간은 평지 90° 회전)의 2배 또는 +15 cm/s 가운데 큰 값.
+	 *          지금의 주행면에는 이것을 넘는 과제가 몇 개 있다(교차로 내부의 거칠기 — 11.4). 그 **개수를 고정**해 둔다(PinnedTargetMisses):
+	 *          늘면 실패(면이나 런타임이 나빠졌다), 줄면 통과하되 로그로 알린다(고정값을 낮춘다).
+	 *  - 상한: 22.5 cm/s (직선·회전 같음). 넘으면 실패. WD-046 의 주행 시험이 D-18 판단 때 쓰던 한계(그때의 기준선 7.5 + 15)다 —
+	 *          목표를 넘은 과제 하나하나가 그 한계는 넘지 않게 하는 뒷받침이다. 같은 조건(이 시험의 경로·40 km/h)에서 잰 횡단 기울기 2% · 3% 표본은
+	 *          26.7 ~ 28.2 · 35.1 ~ 43.6 cm/s 이므로 그만큼 거친 면은 여기서 걸린다. 지금의 실측 최대는 직선 19.9 · 회전 21.1 cm/s.
 	 * 그 밖은 절대 기준이다 (CONSULT-039 8.3): 네 바퀴 다 뜸 0, 바퀴 하나의 연속 미접지 50 ms 이하, 노면 법선 가속(100 ms 평균) 0.5 g 이하.
+	 * 운전자가 기준 경로에서 1 m 넘게 벗어나면 그 과제는 면이 아니라 운전자를 잰 것이므로 실패로 본다 (실측 최대 24 cm).
 	 */
 	struct FRideLimits
 	{
-		double NormalSpeedCap = 21.9;
-		double TurnNormalSpeedCap = 25.5;
+		double NormalSpeedCap = 22.5;
+		double TurnNormalSpeedCap = 22.5;
+		/** 기준 경로에서 벗어난 거리의 상한 (cm) */
+		double CrossTrackAbsCm = 100.0;
 		/** 직선 구간 높이 범위: 기준선의 2배 또는 +3 cm (WD-046 과 같다) */
 		double HeightRangeExtraCm = 3.0;
 		/** 노면 법선 가속 100 ms 평균의 상한 (cm/s²) — 0.5 g */
@@ -165,6 +169,29 @@ namespace WorldDriveSurfaceIT
 		/** 회전 구간: 노면에 대한 롤 — 평지 회전 기준선 + 1.5° (횡단 경사 검토 기준 5% = 2.9° 의 절반) */
 		double TurnRollExtraDeg = 1.5;
 	};
+
+	/**
+	 * 노면 법선 속도의 목표를 넘는 과제 수의 고정값 (시험·프레임 속도별, Mac 실측 2026-12-23). 모르는 조합이면 음수(판정하지 않는다).
+	 * 주행면·복귀·차량 값을 바꿔 이 수가 달라지면 11.4 의 표와 함께 고친다.
+	 */
+	static int32 PinnedTargetMisses(const FString& CsvName, const FString& Fps)
+	{
+		struct FPin { const TCHAR* Csv; int32 At30, At60, At120; };
+		static const FPin Pins[] = {
+			{ TEXT("loops"), 1, 0, 0 },
+			{ TEXT("junctions"), 3, 4, 4 },
+			{ TEXT("width-steps"), 0, 1, 1 },
+			{ TEXT("junctions-all"), 8, 8, 8 },
+		};
+		for (const FPin& Pin : Pins)
+		{
+			if (CsvName == Pin.Csv)
+			{
+				return Fps == TEXT("30fps") ? Pin.At30 : (Fps == TEXT("60fps") ? Pin.At60 : (Fps == TEXT("120fps") ? Pin.At120 : -1));
+			}
+		}
+		return -1;
+	}
 
 	/** 과제 표를 로그와 CSV 로 남기고, 새 주행면 과제를 판정한다. bCheckRide = false 면 완주·복귀만 본다. */
 	static void JudgeDriveJobs(FAutomationTestBase& Test, FDriveSession& S, const FString& Title, const FString& CsvName, bool bCheckRide = true)
@@ -242,10 +269,24 @@ namespace WorldDriveSurfaceIT
 				}
 				Test.TestTrue(FString::Printf(TEXT("%s: 회전 구간의 노면에 대한 롤 %.2f° ≤ %.2f° (평지 회전 기준선 %.2f° + %.1f°)"), *Job.Name, Job.Turn.MaxRoll, TurnRollLimit, Base.TurnRoll, Limits.TurnRollExtraDeg), Job.Turn.MaxRoll <= TurnRollLimit);
 			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 기준 경로에서 벗어난 거리 %.0f cm ≤ %.0f"), *Job.Name, Job.MaxCrossTrackCm, Limits.CrossTrackAbsCm), Job.MaxCrossTrackCm <= Limits.CrossTrackAbsCm);
 			Test.TestTrue(FString::Printf(TEXT("%s: 노면 법선 가속 100 ms 평균 %.0f cm/s² ≤ %.0f (0.5 g)"), *Job.Name, Job.All.MaxNormalAccel100, Limits.Accel100Abs), Job.All.MaxNormalAccel100 <= Limits.Accel100Abs);
 			Test.TestTrue(FString::Printf(TEXT("%s: 바퀴 하나의 연속 미접지 %.3f s ≤ %.3f"), *Job.Name, Job.All.LongestSingleWheelOff, Limits.SingleWheelOffAbs), Job.All.LongestSingleWheelOff <= Limits.SingleWheelOffAbs);
 		}
-		Log(Test, FString::Printf(TEXT("[%s %s] 노면 법선 속도의 목표(직선 %.1f·회전 %.1f cm/s)에 못 미친 과제 %d개 (상한 %.1f·%.1f 안 — 실패 아님)%s"), *Title, *Fps, NormalTarget, TurnNormalTarget, TargetMisses, Limits.NormalSpeedCap, Limits.TurnNormalSpeedCap, *TargetMissList));
+		Log(Test, FString::Printf(TEXT("[%s %s] 노면 법선 속도의 목표(직선 %.1f·회전 %.1f cm/s)를 넘는 과제 %d개 (상한 %.1f·%.1f 안)%s"), *Title, *Fps, NormalTarget, TurnNormalTarget, TargetMisses, Limits.NormalSpeedCap, Limits.TurnNormalSpeedCap, *TargetMissList));
+		const int32 Pinned = PinnedTargetMisses(CsvName, Fps);
+		if (Pinned >= 0)
+		{
+			Test.TestTrue(FString::Printf(TEXT("[%s %s] 노면 법선 속도의 목표를 넘는 과제 %d개 ≤ 고정값 %d (늘었다 = 면·복귀·차량이 거칠어졌다)%s"), *Title, *Fps, TargetMisses, Pinned, *TargetMissList), TargetMisses <= Pinned);
+			if (TargetMisses < Pinned)
+			{
+				Log(Test, FString::Printf(TEXT("[%s %s] 알림: 목표를 넘는 과제가 고정값 %d 보다 적다 (%d) — PinnedTargetMisses 의 값을 낮출 것"), *Title, *Fps, Pinned, TargetMisses));
+			}
+		}
+		else
+		{
+			Log(Test, FString::Printf(TEXT("[%s %s] 목표를 넘는 과제 수의 고정값이 없는 조합이다 — 개수는 판정하지 않는다"), *Title, *Fps));
+		}
 		Lines.Add(FString::Printf(TEXT("# normal_speed_target_misses=%d,straight_target=%.1f,turn_target=%.1f,straight_cap=%.1f,turn_cap=%.1f"), TargetMisses, NormalTarget, TurnNormalTarget, Limits.NormalSpeedCap, Limits.TurnNormalSpeedCap));
 		Log(Test, FString::Printf(TEXT("[%s %s] 새 주행면 과제 %d개 가운데 완주 %d. 최댓값 — 직선 법선 속도 %.1f cm/s, 회전 구간 법선 속도 %.1f cm/s, 높이 범위 %.2f cm, 법선 가속 100ms %.0f cm/s², 롤 %.2f°, 한 바퀴 미접지 %.3f s, 경로 이탈 %.0f cm"),
 			*Title, *Fps, Driven, Completed, WorstNormal, WorstTurnNormal, WorstHeight, WorstAccel, WorstRoll, WorstSingle, WorstCross));
@@ -662,6 +703,9 @@ namespace WorldDriveSurfaceIT
 		S->Judge = [&Test, Csv, Sel, bAll](FDriveSession& In)
 		{
 			JudgeDriveJobs(Test, In, bAll ? TEXT("교차로 관통(전부)") : TEXT("교차로 관통(대표)"), Csv);
+			// 개수를 고정한다 (Mac 실측): 달린 과제 수와 "차로를 지키며 돌 수 없음" — 달라지면 주행면이나 경로 만들기가 바뀐 것이다
+			Test.TestEqual(TEXT("달린 교차로 관통 과제 수"), Sel->Added, bAll ? 324 : 79);
+			Test.TestEqual(TEXT("차로를 지키며 돌 수 없는 방향 수 (115° 이상 꺾는 좁은 이음)"), Sel->NotDrivable, bAll ? 4 : 2);
 			Test.TestTrue(FString::Printf(TEXT("교차로 관통 과제가 충분하다 (%d개, 직진 %d·좌 %d·우 %d)"), Sel->Added, Sel->Straight, Sel->Left, Sel->Right), Sel->Added >= 20 && Sel->Straight > 0 && Sel->Left > 0 && Sel->Right > 0);
 			TArray<FString> Lines = Sel->NotDrivableList;
 			Lines.Insert(FString::Printf(TEXT("# 방향 있는 경로 %d, 달림 %d, 120도 넘게 꺾음 %d, 일방통행 역방향 %d, 차로를 지키며 돌 수 없음 %d, 대표 집합 밖 %d"), Sel->Directed, Sel->Added, Sel->TooSharp, Sel->Illegal, Sel->NotDrivable, Sel->NotSelected), 0);
@@ -791,6 +835,8 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 		const int32 Judged = JudgeRecoveryJobs(*this, In, TEXT("폭 계단: 바깥 차로 그대로 직진"), TEXT("width-steps-keep-lane"), TArray<FString>());
 		TestEqual(TEXT("폭 전환을 하지 못한 이음 10곳 (계획 문서 9.2)"), *Count, 10);
 		TestEqual(TEXT("바깥 차로를 그대로 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
+		// 개수를 고정한다 (Mac 실측): 폭 전환을 고치면(WD-050) 이 수가 줄어야 한다 — 그때 값을 고친다
+		TestEqual(TEXT("바깥 차로를 그대로 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 8);
 		SaveLines(TEXT("width-steps-table.csv"), *Table);
 	};
 	AddLatentSession(*this, S);

@@ -1141,8 +1141,13 @@ namespace WorldDriveSurfaceIT
 		}
 	};
 
-	/** 시험이 남기는 증거 파일 (CSV·표)의 폴더: Saved/WD047. 격리 사본에서는 그 사본의 Saved 다 — 검증 스크립트가 끝난 뒤 증거 폴더로 옮긴다. */
-	inline FString EvidenceDir() { return FPaths::ProjectSavedDir() / TEXT("WD047"); }
+	/** 시험이 남기는 증거 파일 (CSV·표)의 폴더: Saved/WD047/<시각>-<PID>. 격리 사본에서는 그 사본의 Saved 다 — 검증 스크립트가 끝난 뒤 증거 폴더로 옮긴다. */
+	inline FString EvidenceDir()
+	{
+		// 실행(프로세스)마다 새 폴더: 앞 실행의 결과를 덮어쓰지 않는다
+		static const FString Dir = FPaths::ProjectSavedDir() / TEXT("WD047") / FString::Printf(TEXT("%s-%u"), *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")), FPlatformProcess::GetCurrentProcessId());
+		return Dir;
+	}
 
 	/** 이 실행의 프레임 속도 표시 (고정 스텝이면 그 값). 파일 이름에 쓴다. */
 	inline FString FpsLabel(const UWorld* World)

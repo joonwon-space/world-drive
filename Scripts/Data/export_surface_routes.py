@@ -235,14 +235,18 @@ def dumps(doc):
 
 
 def main():
-    args = sys.argv[1:]
+    import argparse
+    ap = argparse.ArgumentParser(description="새 주행면 통합 시험의 경로 목록을 생성기에서 뽑는다 (인자 없이 = 커밋되는 파일을 쓴다).")
+    ap.add_argument("--check", action="store_true", help="쓰지 않고, 다시 만든 결과가 커밋된 파일과 같은지 본다")
+    ap.add_argument("--out", metavar="파일", help="다른 곳에 쓴다 (실험용)")
+    opts = ap.parse_args()  # 모르는 인자는 거부한다. --help 는 여기서 끝난다 (아무것도 쓰지 않는다)
     text = dumps(build())
     json.loads(text)
-    if "--check" in args:
+    if opts.check:
         same = os.path.exists(OUT) and open(OUT, "rb").read() == text.encode("utf-8")
         print("%s %s" % ("같음 " if same else "다름 ", os.path.relpath(OUT, rs.ROOT)))
         return 0 if same else 1
-    out = args[args.index("--out") + 1] if "--out" in args else OUT
+    out = os.path.abspath(opts.out) if opts.out else OUT
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
