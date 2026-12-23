@@ -33,7 +33,9 @@ WorldDrive.Functional.Route.RecordSaving
 WorldDrive.Functional.ScreenNotice
 WorldDrive.Functional.Surface.Collision
 WorldDrive.Functional.Surface.DriveCross
+WorldDrive.Functional.Surface.DriveOceanAveNetwork
 WorldDrive.Functional.Surface.DriveSixway
+WorldDrive.Functional.Surface.FullNetwork
 WorldDrive.Functional.Surface.GameModeIsolation
 WorldDrive.Functional.TestTrack.AccelerateAndBrake
 WorldDrive.Functional.TestTrack.BarrierScrape
@@ -64,6 +66,7 @@ WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
+WorldDrive.Road.Surface.FullNetwork
 WorldDrive.Road.Surface.IndexAndRecovery
 WorldDrive.Road.Surface.IndexBoundaries
 WorldDrive.Road.Surface.IndexBudget

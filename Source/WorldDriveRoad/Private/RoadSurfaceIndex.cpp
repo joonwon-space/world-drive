@@ -721,17 +721,28 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 		if (Options.bAvoidEndAhead && Ahead(bBackward, Along) < Options.EndTurnAroundCm)
 		{
 			bRedirected = true;
-			if (!bForced && !Edge.bOneway && Ahead(!bBackward, Along) >= Options.EndTurnAroundCm)
+			// 차례로 해 본다: ① 양방향이면 그 자리에서 돌린다 ② 같은 방향으로, 앞이 EndTurnAroundCm 넘게 보이는 곳까지 물린다
+			// ③ 양방향이면 돌린 방향으로 물린다. 어느 것도 안 되면(몸통이 짧다) 이 몸통에는 놓지 않는다 — 이어진 다른 몸통에서 찾는다.
+			const bool bCanFlip = !bForced && !Edge.bOneway;
+			auto Shifted = [&Chain, &Options, Total](bool bBack, double At)
 			{
-				bBackward = !bBackward; // 양방향: 반대쪽으로 충분히 갈 수 있으면 돌린다
+				return bBack ? FMath::Max(At, Options.EndTurnAroundCm - Chain.StartExitCm) : FMath::Min(At, Total - (Options.EndTurnAroundCm - Chain.EndExitCm));
+			};
+			auto Fits = [&](bool bBack, double At) { return At >= Lower && At <= Upper && Ahead(bBack, At) >= Options.EndTurnAroundCm; };
+			if (bCanFlip && Fits(!bBackward, Along))
+			{
+				bBackward = !bBackward;
+			}
+			else if (Fits(bBackward, Shifted(bBackward, Along)))
+			{
+				Along = Shifted(bBackward, Along);
+			}
+			else if (bCanFlip && Fits(!bBackward, Shifted(!bBackward, Along)))
+			{
+				bBackward = !bBackward;
+				Along = Shifted(bBackward, Along);
 			}
 			else
-			{
-				// 방향을 바꿀 수 없으면(일방통행, 방향이 정해진 이웃 몸통, 양쪽 다 모자람) 앞이 EndTurnAroundCm 넘게 보이는 곳까지 물린다.
-				Along = bBackward ? FMath::Max(Along, Options.EndTurnAroundCm - Chain.StartExitCm) : FMath::Min(Along, Total - (Options.EndTurnAroundCm - Chain.EndExitCm));
-			}
-			// 그래도 앞이 모자라면(몸통이 짧다) 이 몸통에는 놓지 않는다 — 이어진 다른 몸통에서 찾는다.
-			if (Along < Lower || Along > Upper || Ahead(bBackward, Along) < Options.EndTurnAroundCm)
 			{
 				continue;
 			}

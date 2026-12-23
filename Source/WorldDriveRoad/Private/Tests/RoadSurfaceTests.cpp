@@ -658,6 +658,23 @@ namespace RoadSurfaceTest
 				FRoadSurfaceRecoveryResult R;
 				if (!Index.FindRecoveryPoint(From, Preferred, Options, R))
 				{
+					// 자리가 없다고 답한 질의: 어느 몸통 근처였는지 남긴다 (호출자는 이때 검증된 시작 자리로 간다).
+					int32 Near = INDEX_NONE;
+					double NearD = TNumericLimits<double>::Max();
+					for (int32 k = 0; k < Chains.Num(); ++k)
+					{
+						for (int32 i = 0; i + 1 < Chains[k].Center.Num(); ++i)
+						{
+							const double D = FVector::Dist2D(FMath::ClosestPointOnSegment(From, Chains[k].Center[i], Chains[k].Center[i + 1]), From);
+							if (D < NearD) { NearD = D; Near = k; }
+						}
+					}
+					if (Near != INDEX_NONE)
+					{
+						const FRoadGraphEdge& NearEdge = Bundle.Graph.Edges[Chains[Near].EdgeIndex];
+						Note(Test, FString::Printf(TEXT("%s: 자리 없음 — 가까운 몸통 %s (%s, 길이 %.1f m, 일방 %d, 끝 %d/%d, 그 너머 %.0f/%.0f m), 요청 방향 (%.2f, %.2f), 높이 %.0f"), *Name, *NearEdge.Id, *NearEdge.Name, Chains[Near].LengthCm() / 100.0,
+							NearEdge.bOneway ? 1 : 0, static_cast<int32>(Chains[Near].StartKind), static_cast<int32>(Chains[Near].EndKind), Chains[Near].StartExitCm / 100.0, Chains[Near].EndExitCm / 100.0, Preferred.X, Preferred.Y, From.Z));
+					}
 					return;
 				}
 				++Found;
@@ -1126,13 +1143,11 @@ bool FRoadSurfaceIndexBoundaryTest::RunTest(const FString& Parameters)
 
 /**
  * 전체 도로망 주행면 파일(Content/WorldData/Roads/santa_monica_surface.json, WD-045)의 읽기·색인·경계·복귀 검사.
- * 그 파일이 main 에 들어오기 전에 준비해 둔 시험이라 이름을 기본 실행(필터 "WorldDrive")에 걸리지 않게 했다.
- * 파일이 들어오면 이름을 WorldDrive.Road.Surface.FullNetwork 로 바꾸고 Scripts/Dev/expected-tests.txt 에 넣는다.
  * 파일이 없으면 실패한다 (건너뛰지 않는다).
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceFullNetworkPendingTest, "WDPending.RoadSurface.FullNetworkData", RoadSurfaceTest::Flags)
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceFullNetworkTest, "WorldDrive.Road.Surface.FullNetwork", RoadSurfaceTest::Flags)
 
-bool FRoadSurfaceFullNetworkPendingTest::RunTest(const FString& Parameters)
+bool FRoadSurfaceFullNetworkTest::RunTest(const FString& Parameters)
 {
 	const FString Path = RoadSurfaceSelection::NetworkSurfacePath();
 	FRoadSurfaceBundle Bundle;

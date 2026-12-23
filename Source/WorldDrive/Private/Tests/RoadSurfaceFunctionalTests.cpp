@@ -253,6 +253,116 @@ namespace WorldDriveSurfaceTest
 		return true;
 	}
 
+	/**
+	 * 전체 도로망에서 Ocean Ave 를 곧게 따라가는 경로: From 에서 가장 가까운 Ocean Ave 몸통에서 Forward 쪽으로 출발해, 몸통 끝의 노드에서
+	 * 같은 이름의 가장 곧게 이어지는 몸통으로 넘어가며 MaxLengthCm 까지 잇는다. 교차로를 건너는 직선이 면 위인지도 본다.
+	 */
+	static bool FindOceanAvePath(const ARoadNetworkSurfaceActor* Actor, const FVector& From, const FVector& Forward, double MaxLengthCm, FThroughPath& Out, int32& OutJunctions)
+	{
+		const FRoadSurfaceIndex& Index = Actor->GetIndex();
+		const TArray<FRoadSurfaceChain>& Chains = Index.GetChains();
+		const TArray<FRoadGraphEdge>& Edges = Actor->GetBundle().Graph.Edges;
+		const FVector Offset = Actor->GetActorLocation();
+		auto IsOcean = [&](int32 c) { return Edges[Chains[c].EdgeIndex].Name.Contains(TEXT("Ocean Av")); };
+		// 출발 몸통
+		int32 Cur = INDEX_NONE;
+		double CurAlong = 0.0, BestD = TNumericLimits<double>::Max();
+		for (int32 c = 0; c < Chains.Num(); ++c)
+		{
+			for (int32 i = 0; IsOcean(c) && i + 1 < Chains[c].Center.Num(); ++i)
+			{
+				const FVector P = FMath::ClosestPointOnSegment(From - Offset, Chains[c].Center[i], Chains[c].Center[i + 1]);
+				const double D = FVector::Dist2D(P, From - Offset);
+				if (D < BestD) { BestD = D; Cur = c; CurAlong = Chains[c].AlongCm[i] + FVector::Dist(Chains[c].Center[i], P); }
+			}
+		}
+		if (Cur == INDEX_NONE)
+		{
+			return false;
+		}
+		FVector P, D;
+		Chains[Cur].PointAlong(CurAlong, P, D);
+		bool bBack = FVector::DotProduct(D, Forward) < 0.0;
+		Out = FThroughPath();
+		Out.Start = P + Offset;
+		Out.StartDir = bBack ? -D : D;
+		Out.EntryEdge = Edges[Chains[Cur].EdgeIndex].Id;
+		OutJunctions = 0;
+		double Length = 0.0;
+		TSet<int32> Visited;
+		while (Length < MaxLengthCm && !Visited.Contains(Cur))
+		{
+			Visited.Add(Cur);
+			const FRoadSurfaceChain& Chain = Chains[Cur];
+			const double End = bBack ? 0.0 : Chain.LengthCm();
+			for (double S = CurAlong + (bBack ? -400.0 : 400.0); bBack ? S > End : S < End; S += bBack ? -400.0 : 400.0)
+			{
+				Chain.PointAlong(S, P, D);
+				Out.Waypoints.Add(P + Offset);
+			}
+			Chain.PointAlong(End, P, D);
+			Out.Waypoints.Add(P + Offset);
+			Length += FMath::Abs(End - CurAlong);
+			Out.ExitEdge = Edges[Chain.EdgeIndex].Id;
+			const FVector Dir = bBack ? -D : D;
+			const int32 Node = bBack ? Chain.StartNode : Chain.EndNode;
+			// 다음 몸통: 이 노드에서 들어설 수 있고, 이름이 같고, 가장 곧은 것
+			int32 Next = INDEX_NONE;
+			bool bNextBack = false;
+			double BestDot = 0.85;
+			for (int32 k = 0; Node != INDEX_NONE && k < Chains.Num(); ++k)
+			{
+				if (k == Cur || !IsOcean(k))
+				{
+					continue;
+				}
+				for (const bool bEnterAtEnd : { false, true })
+				{
+					const int32 EnterNode = bEnterAtEnd ? Chains[k].EndNode : Chains[k].StartNode;
+					if (!Index.CanTraverse(Node, EnterNode) || (bEnterAtEnd && Edges[Chains[k].EdgeIndex].bOneway))
+					{
+						continue;
+					}
+					FVector Pk, Dk;
+					Chains[k].PointAlong(bEnterAtEnd ? Chains[k].LengthCm() : 0.0, Pk, Dk);
+					const double Dot = FVector::DotProduct(bEnterAtEnd ? -Dk : Dk, Dir);
+					const double Gap = FVector::Dist2D(P, Pk);
+					bool bInside = Gap < 8000.0 && (Gap < 1.0 || FVector::DotProduct((Pk - P).GetSafeNormal2D(), Dir) > 0.85);
+					for (double G = 0.0; bInside && G <= Gap; G += 50.0)
+					{
+						const FVector Q = FMath::Lerp(P, Pk, Gap > 0.0 ? G / Gap : 0.0);
+						int32 Triangle = INDEX_NONE;
+						double Z = 0.0;
+						bInside = Index.FindTriangle(FVector2D(Q.X, Q.Y), Triangle, Z);
+					}
+					if (bInside && Dot > BestDot)
+					{
+						BestDot = Dot;
+						Next = k;
+						bNextBack = bEnterAtEnd;
+					}
+				}
+			}
+			if (Next == INDEX_NONE)
+			{
+				break;
+			}
+			if (OutJunctions == 0)
+			{
+				Out.JunctionEntryIndex = Out.Waypoints.Num() - 1;
+			}
+			++OutJunctions;
+			Cur = Next;
+			bBack = bNextBack;
+			CurAlong = bBack ? Chains[Cur].LengthCm() : 0.0;
+		}
+		// 마지막 5 m 는 달리지 않는다 (끝·교차로 앞에서 멈춘 것으로 본다).
+		Out.PassedIndex = FMath::Max(0, Out.Waypoints.Num() - 2);
+		Out.Beyond = Out.Waypoints.Num() ? Out.Waypoints.Last() : Out.Start;
+		Out.LengthCm = Length;
+		return Out.Waypoints.Num() >= 4;
+	}
+
 	static void ReturnVehicleToTrack(AWorldDriveVehiclePawn* Vehicle)
 	{
 		if (Vehicle)
@@ -976,6 +1086,9 @@ namespace WorldDriveSurfaceTest
 		FVector RecoveredAt = FVector::ZeroVector;
 		/** 교차로에 들어갈 때의 속도 (km/h). 음수 = 아직 안 들어감 */
 		double JunctionEntryKmh = -1.0;
+		/** 전체 도로망의 Ocean Ave 직진 (표본 관통 대신). 끝 밖 낙하·복귀 단계는 하지 않는다 */
+		bool bFullNetwork = false;
+		int32 Junctions = 0;
 		FRoadSurfaceRecoveryOptions SavedOptions;
 		bool bOptionsSaved = false;
 
@@ -994,9 +1107,10 @@ namespace WorldDriveSurfaceTest
 	 * 한 표본에서: ① v1 Ocean Ave 직선을 같은 거리·같은 목표 속도로 달려 기준선을 잰다 ② 표본의 교차로를 곧게 관통하며 같은 계측을 한다
 	 * ③ 관통한 뒤 그대로 나아가 면의 끝(자른 곳) 밖으로 떨어지고, 자동 복귀가 차를 띠 위(교차로 밖)에 다시 놓는지 본다.
 	 */
-	static bool RunThroughJunction(FAutomationTestBase& Test, const TCHAR* SamplePrefix)
+	static bool RunThroughJunction(FAutomationTestBase& Test, const TCHAR* SamplePrefix, bool bFullNetwork = false)
 	{
 		TSharedRef<FDriveCtx> C = MakeShared<FDriveCtx>();
+		C->bFullNetwork = bFullNetwork;
 		C->Drive = Setup(Test);
 		if (!C->Drive)
 		{
@@ -1004,7 +1118,7 @@ namespace WorldDriveSurfaceTest
 		}
 		UWorld* World = C->Drive->Vehicle->GetWorld();
 		C->Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
-		C->SamplePath = SamplePathStartingWith(SamplePrefix);
+		C->SamplePath = bFullNetwork ? RoadSurfaceSelection::NetworkSurfacePath() : SamplePathStartingWith(SamplePrefix);
 		C->Name = FPaths::GetBaseFilename(C->SamplePath);
 		if (!Test.TestTrue(TEXT("게임 모드·표본"), C->Gm.IsValid() && !C->SamplePath.IsEmpty()))
 		{
@@ -1097,10 +1211,18 @@ namespace WorldDriveSurfaceTest
 			case EDrivePhase::SurfaceStart:
 			{
 				FString StartError;
-				if (!Test.TestTrue(FString::Printf(TEXT("%s: 표본 주행면 시작 (%s)"), *C->Name, *StartError), Gm->StartNetworkRoadSurface(C->SamplePath, Lift, StartError))
-					|| !Test.TestTrue(FString::Printf(TEXT("%s: 교차로를 곧게 관통하는 경로"), *C->Name), FindThroughPath(Gm->GetNetworkRoadSurface(), C->Path)))
+				const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+				if (!Test.TestTrue(FString::Printf(TEXT("%s: 주행면 시작 (%s)"), *C->Name, *StartError), Gm->StartNetworkRoadSurface(C->SamplePath, Lift, StartError, SpawnForward))
+					|| !Test.TestTrue(FString::Printf(TEXT("%s: 교차로를 곧게 관통하는 경로"), *C->Name), C->bFullNetwork
+						? FindOceanAvePath(Gm->GetNetworkRoadSurface(), Lift, SpawnForward, 45000.0, C->Path, C->Junctions)
+						: FindThroughPath(Gm->GetNetworkRoadSurface(), C->Path)))
 				{
 					return Finish();
+				}
+				if (C->bFullNetwork)
+				{
+					Log(Test, FString::Printf(TEXT("%s Ocean Ave 직진: 건너는 이음 자리 %d곳"), *C->Name, C->Junctions));
+					Test.TestTrue(FString::Printf(TEXT("%s: 교차로·이음 자리를 3곳 이상 건넌다 (%d곳)"), *C->Name, C->Junctions), C->Junctions >= 3);
 				}
 				Log(Test, FString::Printf(TEXT("%s 관통 경로: %s → %s, 길이 %.0f m, 웨이포인트 %d개, 진입·진출 방향 일치 %.3f, 나가는 끝 = %s"), *C->Name, *C->Path.EntryEdge, *C->Path.ExitEdge,
 					C->Path.LengthCm / 100.0, C->Path.Waypoints.Num(), C->Path.StraightDot, C->Path.ExitKind == ERoadSurfaceChainEnd::Open ? TEXT("자른 곳(open)") : TEXT("실제 끝(end)")));
@@ -1134,7 +1256,7 @@ namespace WorldDriveSurfaceTest
 					C->JunctionEntryKmh = V->GetForwardSpeedKmh();
 				}
 				const bool bPassed = C->Drive->WaypointIndex > C->Path.PassedIndex;
-				if (bPassed || C->Deadline.Expired(40.0))
+				if (bPassed || C->Deadline.Expired(C->bFullNetwork ? 120.0 : 40.0))
 				{
 					const FRideMeter& B = C->Baseline;
 					const FRideMeter& R = C->Ride;
@@ -1161,7 +1283,7 @@ namespace WorldDriveSurfaceTest
 					Test.TestTrue(FString::Printf(TEXT("%s: 바퀴 접지 끊김 최장 %.3f s ≤ 한계 %.3f (기준선 %.3f + 0.05)"), *C->Name, R.LongestNotAllContact, ContactGapLimit, B.LongestNotAllContact),
 						R.LongestNotAllContact <= ContactGapLimit);
 					Test.TestEqual(FString::Printf(TEXT("%s: 네 바퀴가 다 뜬 틱 0"), *C->Name), R.AirborneTicks, 0);
-					if (!bPassed)
+					if (!bPassed || C->bFullNetwork)
 					{
 						return Finish();
 					}
@@ -1280,14 +1402,12 @@ bool FWorldDriveSurfaceDriveSixwayTest::RunTest(const FString& Parameters)
 
 /**
  * 전체 도로망 주행면 파일(Content/WorldData/Roads/santa_monica_surface.json, WD-045)의 충돌과 게임 모드 시작.
- * 그 파일이 main 에 들어오기 전에 준비해 둔 시험이라 이름을 기본 실행(필터 "WorldDrive")에 걸리지 않게 했다.
- * 파일이 들어오면 이름을 WorldDrive.Functional.Surface.FullNetwork 로 바꾸고 Scripts/Dev/expected-tests.txt 에 넣는다.
  * 파일이 없으면 실패한다 (건너뛰지 않는다).
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceFullNetworkPendingTest, "WDPending.RoadSurface.FullNetworkCollision",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceFullNetworkTest, "WorldDrive.Functional.Surface.FullNetwork",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FWorldDriveSurfaceFullNetworkPendingTest::RunTest(const FString& Parameters)
+bool FWorldDriveSurfaceFullNetworkTest::RunTest(const FString& Parameters)
 {
 	using namespace WorldDriveSurfaceTest;
 	const FString Path = RoadSurfaceSelection::NetworkSurfacePath();
@@ -1332,6 +1452,15 @@ bool FWorldDriveSurfaceFullNetworkPendingTest::RunTest(const FString& Parameters
 	Gm->StopNetworkRoadSurface();
 	Gm->RestoreRouteRecordsStateForTest(Records);
 	return true;
+}
+
+/** 전체 도로망 주행면에서 Ocean Ave 를 원점 근처부터 약 450 m 직진한다 (교차로·이음 자리 여러 곳 관통). 같은 계측을 v1 직선 기준선과 견준다. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceDriveOceanAveTest, "WorldDrive.Functional.Surface.DriveOceanAveNetwork",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceDriveOceanAveTest::RunTest(const FString& Parameters)
+{
+	return WorldDriveSurfaceTest::RunThroughJunction(*this, TEXT("santa_monica_surface"), true);
 }
 
 #endif
