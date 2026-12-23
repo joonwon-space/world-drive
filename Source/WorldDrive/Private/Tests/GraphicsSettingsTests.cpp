@@ -91,6 +91,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGraphicsConfigLevelsTest, "WorldDrive.Graphics
 bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 {
 	TArray<FString> MediumNames;
+	TMap<EWorldDriveGraphicsQuality, float> CloudSamples;
 	for (const EWorldDriveGraphicsQuality Quality : { EWorldDriveGraphicsQuality::Medium, EWorldDriveGraphicsQuality::Low, EWorldDriveGraphicsQuality::High })
 	{
 		const FString Label = WorldDriveGraphics::QualityName(Quality);
@@ -106,6 +107,18 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 		{
 			Names.Add(Entry.Name);
 			TestNotNull(*(Label + TEXT(": 엔진에 있는 변수 ") + Entry.Name), IConsoleManager::Get().FindConsoleVariable(*Entry.Name));
+			// 구름 주 시선 샘플 상한: 엔진은 Min(96 × 맵의 배율(1.0), 이 변수) 를 쓴다. 96 을 넘으면 단계 차이가 사라진다(CONSULT-031 P1-02).
+			if (Entry.Name == TEXT("r.VolumetricCloud.ViewRaySampleMaxCount"))
+			{
+				const float Samples = FCString::Atof(*Entry.Value);
+				TestTrue(Label + TEXT(": 구름 샘플 상한이 2~96"), Samples >= 2.0f && Samples <= 96.0f);
+				CloudSamples.Add(Quality, Samples);
+			}
+			// Windows D3D12 의 Lumen 은 SM6 쿠킹이 필요하다(이 프로젝트는 SM5). 어느 단계도 Lumen 을 켜지 않는다(CONSULT-031 P1-01).
+			if (Entry.Name == TEXT("r.DynamicGlobalIlluminationMethod"))
+			{
+				TestEqual(Label + TEXT(": Lumen 을 켜지 않는다"), Entry.Value, FString(TEXT("0")));
+			}
 			if (Entry.Name == TEXT("r.ScreenPercentage"))
 			{
 				const float Percent = FCString::Atof(*Entry.Value);
@@ -131,6 +144,13 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 			// 단계를 바꿨을 때 앞 단계의 값이 남지 않게 세 단계가 같은 변수를 모두 적는다.
 			TestTrue(Label + TEXT(": Medium 과 같은 변수 목록"), Names == MediumNames);
 		}
+	}
+	// 단계가 실제로 다르다: 낮음 < 중간 < 높음
+	if (TestEqual(TEXT("세 단계 모두 구름 샘플 상한을 정한다"), CloudSamples.Num(), 3))
+	{
+		TestTrue(TEXT("구름 샘플 상한: 낮음 < 중간 < 높음"),
+			CloudSamples[EWorldDriveGraphicsQuality::Low] < CloudSamples[EWorldDriveGraphicsQuality::Medium]
+			&& CloudSamples[EWorldDriveGraphicsQuality::Medium] < CloudSamples[EWorldDriveGraphicsQuality::High]);
 	}
 	return true;
 }

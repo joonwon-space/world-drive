@@ -89,7 +89,7 @@ def spawn_sky():
          layer_bottom_altitude=4.0,   # km
          layer_height=6.0,            # km
          tracing_max_distance=30.0,   # km
-         view_sample_count_scale=0.6,
+         view_sample_count_scale=1.0,   # 단계별 상한은 r.VolumetricCloud.ViewRaySampleMaxCount (DefaultGame.ini) 가 준다
          shadow_view_sample_count_scale=0.5)
 
     sky = spawn(unreal.SkyLight, (0, 0, 500), label="SkyLight")
