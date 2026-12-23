@@ -34,6 +34,13 @@ namespace WorldDriveHUDLayoutTest
 	const TCHAR* const WaitingLine = TEXT("목적지: Ocean Avenue 북쪽 끝 · 2.1 km — 출발하면 시간이 시작됩니다");
 	/** 가장 긴 시스템 안내 (과제 바꿈 안내 두 줄). */
 	const TCHAR* const LongNotice = TEXT("과제 3/3 · 정지선 정지\n직선 위 정지선 앞에 최대한 가깝게 멈추세요. 앞끝이 선을 넘으면 실패, 멈추면 S 를 떼고 Space 로 정지를 유지하세요.");
+	/** 새 주행면 (WD-048): 맵 표시줄의 장소 이름, 길 이름·방위 줄, 한 바퀴 과제의 주행 중 줄과 그 아래 안내 한 줄(회전 안내·끝 경고), 복귀 안내. */
+	const TCHAR* const NetworkPlace = TEXT("산타모니카 다운타운 블록");
+	const TCHAR* const NetworkRoadLine = TEXT("Santa Monica Blvd · 북동");
+	const TCHAR* const NetworkRouteLine = TEXT("목적지 다운타운 한 바퀴 A · 남은 거리 1.5 km · 체크포인트 10/12 · 12:34");
+	const TCHAR* const NetworkTurnLine = TEXT("다음: Santa Monica Blvd 에서 우회전 · 240 m");
+	const TCHAR* const NetworkEndWarning = TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 100 m");
+	const TCHAR* const NetworkRecoveryNotice = TEXT("Santa Monica Blvd 로 복귀했습니다 · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)");
 	/** 크레딧 줄 (1280x720 실제 지도 캡처: 폭 약 520 px, 높이 약 30 px = 780 × 45 단위). */
 	const FVector2D CreditsSize(780.0, 45.0);
 
@@ -365,6 +372,16 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	Wheel.WheelStatus = TEXT("연결됨(LogitechG29 · 보정 필요 없음)");
 	Wheel.Input.Direction = EVehicleDriveDirection::Forward;
 	Wheel.bDirectionChangePending = true;
+	// 새 주행면 (WD-048): 맵 표시 판에 길 이름 줄이 더해지고, 위 가운데는 루트 줄 + 안내 한 줄 (+ 복귀 안내).
+	FWorldDriveHUDData NetworkLoop = MakeData(EWorldDriveMapFallback::None, Attribution, NetworkRouteLine, NetworkTurnLine, TEXT(""));
+	NetworkLoop.MapPlaceName = NetworkPlace;
+	NetworkLoop.RoadLine = NetworkRoadLine;
+	FWorldDriveHUDData NetworkRecovered = NetworkLoop;
+	NetworkRecovered.RouteNotice = NetworkEndWarning;
+	NetworkRecovered.SystemNotice = NetworkRecoveryNotice;
+	FWorldDriveHUDData NetworkFree = MakeData(EWorldDriveMapFallback::None, Attribution, TEXT(""), NetworkEndWarning, TEXT(""));
+	NetworkFree.MapPlaceName = NetworkPlace;
+	NetworkFree.RoadLine = NetworkRoadLine;
 	const FScenario Scenarios[] = {
 		{ TEXT("실제 지도·긴 루트+통과 알림"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT("")) },
 		{ TEXT("실제 지도·출발 전"), MakeData(EWorldDriveMapFallback::None, Attribution, WaitingLine, TEXT(""), TEXT("")) },
@@ -372,6 +389,10 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("실제 지도·차량 없음 경고"), NoVehicle },
 		{ TEXT("실제 지도·휠 연결"), Wheel },
 		{ TEXT("연습 코스(대체 사유 두 줄)·시스템 안내"), MakeData(EWorldDriveMapFallback::LoadFailed, TEXT(""), LongRouteLine, LongRouteNotice, LongNotice) },
+		// 아래 시험들이 앞의 장면을 번호로 쓴다 — 새 장면은 뒤에 더한다.
+		{ TEXT("새 주행면·길 이름+한 바퀴 줄+회전 안내"), NetworkLoop },
+		{ TEXT("새 주행면·끝 경고+복귀 안내"), NetworkRecovered },
+		{ TEXT("새 주행면·자유 주행(끝 경고만)"), NetworkFree },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 

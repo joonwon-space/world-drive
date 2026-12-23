@@ -100,6 +100,8 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::Requested;
 	/** 실제 지도일 때 보일 장소 이름 (예: 산타모니카 Ocean Ave). */
 	UPROPERTY(BlueprintReadOnly) FString MapPlaceName;
+	/** 지금 달리는 길 이름과 방위 (WD-048, 새 주행면에서만): "Wilshire Blvd · 동". 맵 표시 판의 둘째 줄. 비어 있으면 표시 안 함. */
+	UPROPERTY(BlueprintReadOnly) FString RoadLine;
 	/** 드라이브 루트 (WD-008): 위 가운데 한 줄과 그 아래 잠깐 뜨는 안내. 비어 있으면 표시 안 함. */
 	UPROPERTY(BlueprintReadOnly) FString RouteLine;
 	UPROPERTY(BlueprintReadOnly) FString RouteNotice;
@@ -284,6 +286,8 @@ public:
 	bool IsArrivalPanelVisible() const;
 	/** 맵 표시 두 줄을 줄바꿈으로 이은 것 (둘째 줄이 없으면 첫 줄만). */
 	FString GetMapLabelText() const;
+	/** 맵 표시 판의 길 이름·방위 줄 (WD-048). 없으면 빈 문자열. */
+	FString GetRoadLineText() const;
 	/** 조작 키캡이 지금 보이는지. */
 	bool IsControlsHintVisible() const;
 
@@ -365,6 +369,7 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> AttributionText;
 	UPROPERTY() TObjectPtr<UTextBlock> MapLineText;
 	UPROPERTY() TObjectPtr<UTextBlock> MapDetailText;
+	UPROPERTY() TObjectPtr<UTextBlock> RoadLineText;
 	UPROPERTY() TObjectPtr<UTextBlock> RouteText;
 	UPROPERTY() TObjectPtr<UTextBlock> RouteNoticeText;
 	UPROPERTY() TObjectPtr<UWidget> RoutePanel;

@@ -13,6 +13,8 @@ enum class EDriveDrillKind : uint8
 	TimeTrial,
 	/** 정지선 앞에 세운다. 차량 앞끝에서 선까지 남은 거리 (작을수록 좋음). 선을 넘으면 실패. */
 	StopLine,
+	/** 과제 없이 달린다 (WD-048, 도로망의 "자유 주행"). 루트·판정·기록이 없다 — 과제 목록에서 한 바퀴 과제와 번갈아 고르는 자리다. */
+	FreeDrive,
 };
 
 struct WORLDDRIVEROAD_API FDriveDrill

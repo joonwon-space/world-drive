@@ -32,6 +32,9 @@
 #include "DriveDrill.h"
 #include "DriveRoute.h"
 #include "RoadNetwork.h"
+#include "RoadGuide.h"
+#include "RoadNetworkSurfaceActor.h"
+#include "GeoOrigin.h"
 #include "Misc/Guid.h"
 #include "Components/StaticMeshComponent.h"
 
@@ -1949,6 +1952,306 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 		return true;
 	}));
+	return true;
+}
+
+/**
+ * 도로망 위 안내의 HUD (WD-048). 테스트 트랙(오프라인) 실행에서만.
+ * 오프라인에는 실제 지도가 없으므로, 시험이 전체 주행면(santa_monica_surface)을 연습 코스 위 500 m 에 띄우고 한 바퀴 과제를 건다
+ * (WD-046 의 주행 시험과 같은 방법). **지형·건물이 없고 주행면은 보이지 않는 충돌이라(디버그 표시도 하지 않는다) 화면에는 허공의 차만 보인다 —
+ * HUD 만 확인하는 장면이다.** 맵 표시줄의 "실제 지도" 만 시험용 덮어쓰기(bMapFallbackOnly)이고, 장소 이름·길 이름·방위·루트 줄·안내·출처·도착 패널은
+ * 게임이 만든 글자 그대로다. 실제 지도 위의 모습(크레딧 줄과의 겹침, 건물과 글자의 대비)은 실제 지도 캡처에서만 확인된다.
+ * - 26_network_hud: 출발선에서 키 입력으로 실제로 달려 첫 회전 250 m 앞 — 길 이름·방위(왼쪽 위), 한 바퀴 루트 줄과 회전 안내(위 가운데).
+ * - 28_network_loop_arrived: 도착 패널. **실제 완주가 아니다** — 시험이 차를 경로의 가운데 선을 따라 프레임마다 4 m 씩 옮겨(40 km/h 의 속도 값을 주어)
+ *   판정기·기록·도착 패널을 지나게 한 것이다. 패널의 시간·평균 속도는 뜻이 없다. 실제 차량의 완주는 WD-047 의 운전자가 병합된 뒤의 주행 시험이 본다.
+ * - 27_network_end_warning: 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 놓아 끝을 향해 천천히 갈 때 — 주행면 끝 경고.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkGuideCaptureTest, "WorldDrive.Capture.NetworkGuide",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	TWeakObjectPtr<AWorldDriveGameMode> Gm;
+	switch (BeginOfflineCapture(*this, Gm))
+	{
+	case EOfflineCaptureStart::Skip: return true;
+	case EOfflineCaptureStart::Fail: return false;
+	default: break;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
+		return false;
+	}
+	if (C->Controller->GetDriveLog().IsRecording())
+	{
+		AddError(TEXT("주행 기록기가 켜져 있어 도로망 안내 캡처를 하지 않습니다 (아무것도 바꾸지 않음)."));
+		return false;
+	}
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("26_network_hud.png"), Dir / TEXT("27_network_end_warning.png"), Dir / TEXT("28_network_loop_arrived.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+	TSharedRef<FCapDrillRecords> Records = MakeShared<FCapDrillRecords>();
+	CapIsolateRecords(Gm.Get(), *Records);
+	// 끝낼 때 (성공·실패 모두): 키를 떼고, 덮어쓰기를 끄고, 주행면을 내리고, 기록 저장소·연습 코스 장면을 되돌린다.
+	auto Cleanup = [C, Gm, Records]()
+	{
+		C->Keys.ReleaseAll();
+		if (UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr)
+		{
+			WorldDriveHUDTestHooks::SetPreview(Hud, TOptional<FWorldDriveHUDPreview>());
+		}
+		if (Gm.IsValid())
+		{
+			Gm->StopNetworkRoadSurface();
+			Gm->ShowScreenNotice(FString());
+		}
+		CapRestoreRecords(Gm.Get(), *Records);
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+	};
+	const FVector SurfaceLift(0.0, 0.0, 50000.0);
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	FString Error;
+	if (!Gm->StartNetworkRoadSurface(RoadSurfaceSelection::NetworkSurfacePath(), SurfaceLift, Error, SpawnForward) || !Gm->StartNetworkDrill(Error) || !Gm->GetNetworkLoopPlan()
+		|| Gm->GetNetworkLoopPlan()->Turns.IsEmpty())
+	{
+		AddError(FString::Printf(TEXT("도로망 안내 캡처: 새 주행면·과제를 준비하지 못했습니다 (%s)."), *Error));
+		Cleanup();
+		return false;
+	}
+	UWorldDriveHUDWidget* HudWidget = C->Controller->GetHUDWidget();
+	if (!HudWidget || !HudWidget->IsBuilt())
+	{
+		AddError(TEXT("도로망 안내 캡처: HUD 가 없습니다."));
+		Cleanup();
+		return false;
+	}
+	FWorldDriveHUDPreview Preview;
+	Preview.MapFallback = EWorldDriveMapFallback::None;
+	Preview.bMapFallbackOnly = true;
+	WorldDriveHUDTestHooks::SetPreview(HudWidget, Preview);
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 26~28 도로망 안내: 오프라인에서 새 주행면(santa_monica_surface)을 연습 코스 위 500 m 에 띄운 장면이다. 실제 지도(Google 3D Tiles)가 없어 지형·건물이 없고, ")
+		TEXT("주행면은 보이지 않는 충돌이라 그리지 않는다(디버그 표시 없음) — 허공의 차만 보인다. HUD 만 확인하는 장면. 맵 표시줄의 \"실제 지도\" 는 시험용 덮어쓰기, ")
+		TEXT("그 밖의 글자(장소 이름·길 이름·방위·루트 줄·안내·출처·도착 패널)는 게임이 만든 그대로. 과제 %s, 길이 %.0f m."),
+		*Gm->GetNetworkLoopPlan()->Def.Id, Gm->GetNetworkLoopPlan()->LengthCm / 100.0);
+	if (!Gm->RestartDriveRoute(C->Vehicle.Get()))
+	{
+		AddError(TEXT("도로망 안내 캡처: 출발선에 놓지 못했습니다."));
+		Cleanup();
+		return false;
+	}
+	if (C->Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase)
+	{
+		C->Vehicle->ToggleCamera();
+	}
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	auto Alive = [C, Gm]() { return C->Vehicle.IsValid() && C->Controller.IsValid() && Gm.IsValid() && Gm->GetNetworkRoadSurface() != nullptr; };
+	auto Fail = [this, C, bFailed](const FString& Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+	// 화면의 글자를 로그에 남기고 찍는다 (사진과 대조할 수 있게).
+	auto Shoot = [C, Gm, Dir](const TCHAR* Scene)
+	{
+		const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+		LogCaptureScene(Scene, C->Vehicle.Get(), Gm.Get());
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s HUD: 맵 \"%s\" / 길 \"%s\" / 루트 \"%s\" / 안내 \"%s\" / 시스템 \"%s\" / 출처 \"%s\""), Scene,
+			*Hud->GetMapLabelText().Replace(TEXT("\n"), TEXT(" / ")), *Hud->GetRoadLineText(), *Hud->GetRouteText(), *Hud->GetRouteNoticeText(),
+			*Hud->GetSystemNoticeText().Replace(TEXT("\n"), TEXT(" / ")), *Gm->GetDataAttribution());
+		FScreenshotRequest::RequestScreenshot(Dir / FString(Scene) + TEXT(".png"), true, false);
+	};
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+	// ── 26: 출발선에서 실제로 달려 첫 회전 250 m 앞까지 ──
+	{
+		TSharedRef<double> TargetS = MakeShared<double>(2000.0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot, TargetS]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("26: 차량·게임모드·과제가 사라졌습니다.")); }
+			const FDriveRoute& Route = Gm->GetDriveRoute();
+			const double S = Route.GetProgressS();
+			const double ToTurn = Gm->GetNetworkLoopPlan()->Turns[0].S - S;
+			if (ToTurn <= 25000.0)
+			{
+				const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+				if (!Hud->GetMapLabelText().StartsWith(TEXT("맵: 실제 지도 · 산타모니카 다운타운 블록")) || Hud->GetRoadLineText() != TEXT("Ocean Ave · 북서")
+					|| !Hud->GetRouteNoticeText().StartsWith(TEXT("다음: Wilshire Blvd 에서 우회전 · ")) || !Hud->GetRouteText().Contains(TEXT("다운타운 한 바퀴 A")))
+				{
+					return Fail(FString::Printf(TEXT("26: 화면의 글자가 기대와 다릅니다 (맵 \"%s\", 길 \"%s\", 루트 \"%s\", 안내 \"%s\")."), *Hud->GetMapLabelText(), *Hud->GetRoadLineText(),
+						*Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
+				}
+				if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("26_network_hud"), true))
+				{
+					return Fail(TEXT("26: 시점이 추적 카메라가 아닙니다."));
+				}
+				Shoot(TEXT("26_network_hud"));
+				return true;
+			}
+			if (Deadline->Expired(120.0))
+			{
+				return Fail(FString::Printf(TEXT("26: 120초 안에 첫 회전 250 m 앞에 닿지 못했습니다 (남은 %.0f m)."), ToTurn / 100.0));
+			}
+			// 경로의 가운데 선을 20 m 앞을 보며 따라간다.
+			*TargetS = FMath::Max(*TargetS, S + 2000.0);
+			FVector Target, RouteDir;
+			float Half = 0.0f;
+			Route.PointAtS(*TargetS, Target, RouteDir, Half);
+			DriveTowards(*C, Target, 45.0f);
+			return false;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	}
+	// ── 28: 도착 패널. 다시 시작한 뒤, 시험이 차를 경로의 가운데 선을 따라 프레임마다 옮긴다 (실제 완주 아님 — 위 설명) ──
+	{
+		TSharedRef<double> PuppetS = MakeShared<double>(0.0);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Fail, PuppetS]()
+		{
+			if (*bFailed) { return true; }
+			if (!Gm.IsValid() || !Gm->RestartDriveRoute(C->Vehicle.Get()) || Gm->GetDriveRoute().GetState() != EDriveRouteState::Waiting)
+			{
+				return Fail(TEXT("28: 다시 시작 뒤 대기 상태가 아닙니다."));
+			}
+			*PuppetS = 0.0;
+			*Deadline = FDeadline();
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 28_network_loop_arrived: 실제 완주가 아니다 — 시험이 차를 경로의 가운데 선을 따라 프레임마다 4 m 씩 옮긴다(속도 값 40 km/h). 도착 패널의 시간·평균 속도는 뜻이 없다."));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail, PuppetS]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("28: 차량·게임모드·과제가 사라졌습니다.")); }
+			const FDriveRoute& Route = Gm->GetDriveRoute();
+			if (Route.GetState() == EDriveRouteState::Arrived)
+			{
+				return true;
+			}
+			if (Route.GetAttemptResetCount() > 0 || Deadline->Expired(60.0))
+			{
+				return Fail(FString::Printf(TEXT("28: 도착하지 못했습니다 (통과 %d/%d, 무효 %d회)."), Route.GetPassedCount(), Route.GetCheckpointCount(), Route.GetAttemptResetCount()));
+			}
+			// 한 프레임에 4 m (순간이동 판정 30 m 보다 훨씬 작다). 처음 4 m 는 1 m 씩 — 시계가 출발 구역(3 m) 안에서 시작하게. 결승선을 가로지르도록 끝을 8 m 넘긴다.
+			*PuppetS += *PuppetS < 400.0 ? 100.0 : 400.0;
+			const double Total = Route.GetTotalLengthCm();
+			FVector Point, RouteDir;
+			float Half = 0.0f;
+			Route.PointAtS(FMath::Min(*PuppetS, Total), Point, RouteDir, Half);
+			Point += RouteDir * FMath::Clamp(*PuppetS - Total, 0.0, 800.0) + FVector(0.0, 0.0, 60.0);
+			PlaceVehicle(C->Vehicle.Get(), Point, RouteDir.Rotation().Yaw);
+			C->Vehicle->GetMesh()->SetPhysicsLinearVelocity(RouteDir * (40.0 / 0.036));
+			return false;
+		}));
+		// 세운다 (도착 패널이 뜬 채로).
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Deadline]() { *Deadline = FDeadline(); return true; }));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Deadline]()
+		{
+			if (*bFailed) { return true; }
+			CapHoldStopped(*C);
+			return Deadline->Expired(2.5);
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, bFailed, Alive, Fail, Shoot]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("28: 차량·게임모드가 사라졌습니다.")); }
+			const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+			if (!Hud || !Hud->IsArrivalPanelVisible() || !Hud->GetArrivalText().StartsWith(TEXT("도착\n다운타운 한 바퀴 A\n걸린 시간 ")) || !Hud->GetArrivalText().Contains(TEXT("첫 기록")))
+			{
+				return Fail(FString::Printf(TEXT("28: 도착 패널이 없거나 문구가 다릅니다 (\"%s\")."), Hud ? *Hud->GetArrivalText().Replace(TEXT("\n"), TEXT(" / ")) : TEXT("?")));
+			}
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 28_network_loop_arrived: 결과 화면 문구 \"%s\", 기록 줄 \"%s\""), *Hud->GetArrivalText().Replace(TEXT("\n"), TEXT(" / ")), *Gm->GetRouteRecordLine());
+			Shoot(TEXT("28_network_loop_arrived"));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	}
+	// ── 27: 자유 주행으로 바꾸고, 막다른 가지의 끝 70 m 앞에서 끝을 향해 천천히 간다 ──
+	{
+		TSharedRef<FVector> EndPoint = MakeShared<FVector>(FVector::ZeroVector);
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail, EndPoint, SurfaceLift]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("27: 차량·게임모드가 사라졌습니다.")); }
+			C->Keys.ReleaseAll();
+			if (!Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Kind != EDriveDrillKind::FreeDrive)
+			{
+				return Fail(TEXT("27: 자유 주행으로 바꾸지 못했습니다."));
+			}
+			Gm->ShowScreenNotice(FString()); // 과제 바꿈 안내는 이 장면의 주제가 아니다
+			// 한쪽만 주행면의 끝인 100 m 넘는 양방향 몸통 가운데 원점에서 가장 가까운 것.
+			const ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
+			const TArray<FRoadSurfaceChain>& Chains = Surface->GetIndex().GetChains();
+			int32 Best = INDEX_NONE;
+			double BestDistance = TNumericLimits<double>::Max();
+			for (int32 c = 0; c < Chains.Num(); ++c)
+			{
+				const FRoadSurfaceChain& Chain = Chains[c];
+				const bool bAtEnd = Chain.EndKind != ERoadSurfaceChainEnd::Connected, bAtStart = Chain.StartKind != ERoadSurfaceChainEnd::Connected;
+				const double Distance = Chain.Center.IsEmpty() ? 0.0 : Chain.Center[0].Size2D();
+				if (bAtEnd != bAtStart && Chain.LengthCm() > 10000.0 && !Surface->GetBundle().Graph.Edges[Chain.EdgeIndex].bOneway && Distance < BestDistance)
+				{
+					Best = c;
+					BestDistance = Distance;
+				}
+			}
+			if (Best == INDEX_NONE)
+			{
+				return Fail(TEXT("27: 막다른 가지를 찾지 못했습니다."));
+			}
+			const FRoadSurfaceChain& Chain = Chains[Best];
+			const bool bEndAtEnd = Chain.EndKind != ERoadSurfaceChainEnd::Connected;
+			FVector Point, ChainDir, End, Unused;
+			Chain.PointAlong(bEndAtEnd ? Chain.LengthCm() - 7000.0 : 7000.0, Point, ChainDir);
+			Chain.PointAlong(bEndAtEnd ? Chain.LengthCm() : 0.0, End, Unused);
+			const FVector Toward = bEndAtEnd ? ChainDir : -ChainDir;
+			*EndPoint = End + SurfaceLift;
+			PlaceVehicle(C->Vehicle.Get(), Point + SurfaceLift + FVector(0.0, 0.0, AWorldDriveGameMode::ResetHeightCm), Toward.Rotation().Yaw);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 27_network_end_warning: 엣지 %s (%s) 의 끝 70 m 앞에 놓고 끝을 향해 20 km/h 로 간다 (시험이 놓은 자리)."),
+				*Surface->GetEdgeId(Chain.EdgeIndex), *Surface->GetBundle().Graph.Edges[Chain.EdgeIndex].Name);
+			*Deadline = FDeadline();
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail, EndPoint, Shoot]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("27: 차량·게임모드가 사라졌습니다.")); }
+			const double ToEnd = FVector::Dist2D(C->Vehicle->GetActorLocation(), *EndPoint);
+			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+			if (ToEnd <= 5500.0)
+			{
+				if (!Gm->GetRoadGuide().IsEndWarningActive() || !Hud->GetRouteNoticeText().StartsWith(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · ")) || !Hud->GetRouteText().IsEmpty()
+					|| Hud->GetRoadLineText().IsEmpty())
+				{
+					return Fail(FString::Printf(TEXT("27: 끝 경고가 화면에 없습니다 (길 \"%s\", 루트 \"%s\", 안내 \"%s\")."), *Hud->GetRoadLineText(), *Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
+				}
+				Shoot(TEXT("27_network_end_warning"));
+				return true;
+			}
+			if (Deadline->Expired(30.0))
+			{
+				return Fail(FString::Printf(TEXT("27: 30초 안에 끝 55 m 앞에 닿지 못했습니다 (남은 %.0f m)."), ToEnd / 100.0));
+			}
+			DriveTowards(*C, *EndPoint, 20.0f);
+			return false;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { CapHoldStopped(*C); return true; }));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cleanup]() { Cleanup(); return true; }));
 	return true;
 }
 

@@ -148,16 +148,46 @@ bool FDriveRoute::Build(const FDriveRoutePath& Path, const FString& InDestinatio
 		Cum.Add(Cum.Last() + FVector::Dist(Path.Points[i], Path.Points[i + 1]));
 	}
 	const double FinishS = Cum.Last() - Inset;
-	if (FinishS < Count * 500.0)
+	if (!Path.CheckpointSCm.IsEmpty())
+	{
+		// 직접 정한 체크포인트 (WD-048): 순증가, 마지막 = 결승.
+		double Prev = 0.0;
+		for (const double S : Path.CheckpointSCm)
+		{
+			if (!FMath::IsFinite(S) || S <= Prev)
+			{
+				return false;
+			}
+			Prev = S;
+		}
+		if (FinishS <= 0.0 || FMath::Abs(Path.CheckpointSCm.Last() - FinishS) > 1.0)
+		{
+			return false;
+		}
+		// 마지막은 아래에서 결승 값으로 바꾼다 — 바꾼 뒤에도 앞 체크포인트보다 뒤여야 한다.
+		if (Path.CheckpointSCm.Num() > 1 && Path.CheckpointSCm[Path.CheckpointSCm.Num() - 2] >= FinishS)
+		{
+			return false;
+		}
+	}
+	else if (FinishS < Count * 500.0)
 	{
 		return false;
 	}
 	Points = Path.Points;
 	HalfWidths = Path.HalfWidthCm;
 	Cumulative = MoveTemp(Cum);
-	for (int32 k = 1; k <= Count; ++k)
+	if (!Path.CheckpointSCm.IsEmpty())
 	{
-		CheckpointS.Add(FinishS * k / Count);
+		CheckpointS = Path.CheckpointSCm;
+		CheckpointS.Last() = FinishS;
+	}
+	else
+	{
+		for (int32 k = 1; k <= Count; ++k)
+		{
+			CheckpointS.Add(FinishS * k / Count);
+		}
 	}
 	DestinationName = InDestinationName;
 	bClosedLoop = FVector::Dist2D(Points[0], Points.Last()) <= Config.LoopJoinToleranceCm;
