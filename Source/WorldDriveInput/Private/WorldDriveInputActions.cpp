@@ -74,8 +74,8 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->MenuUp, EKeys::Up);
 	Ctx->MapKey(A->MenuDown, EKeys::S);
 	Ctx->MapKey(A->MenuDown, EKeys::Down);
+	// 결정은 Enter 하나 (CONSULT-036 P1-01): Space 를 함께 묶으면 Space 로 푼 직후 누르고 있던 Space 가 핸드브레이크로 이어진다.
 	Ctx->MapKey(A->MenuConfirm, EKeys::Enter);
-	Ctx->MapKey(A->MenuConfirm, EKeys::SpaceBar);
 	A->KeyboardContext = Ctx;
 	return A;
 }

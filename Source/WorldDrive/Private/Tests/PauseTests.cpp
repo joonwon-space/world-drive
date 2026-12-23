@@ -331,11 +331,13 @@ namespace
  * 일시정지 메뉴 (WD-037). 모두 실제 키 이벤트로 한다 (액션 주입이 아니라 키 → 매핑 → 액션 경로).
  *  - Esc 로 멈추면 메뉴가 계속하기에서 열리고, S·↓ / W·↑ 로 고른다 (끝에서 넘어감). 멈춘 동안의 W·S 는 차를 움직이지 않는다.
  *  - 조작 방법: Enter 로 열고 Esc 로 목록에 돌아온다 (Esc 가 일시정지를 풀지 않는다).
- *  - 게임 끝내기: Enter → 확인 화면, Esc 취소, Space 도 결정, 확인 화면의 Enter 에서만 종료 요청이 한 번 간다 (시험에서는 깃발만).
- *  - 일시정지 중 Enter 는 과제를 넘기지 않는다: 계속하기를 Enter 로 고르고 그 키를 계속 누르고 있어도 과제가 그대로다.
+ *  - 게임 끝내기: Enter → 확인 화면, Esc 취소, 확인 화면의 Enter 에서만 종료 요청이 한 번 간다 (시험에서는 깃발만).
+ *  - Space 는 결정 키가 아니다 (CONSULT-036 P1-01): 목록에서도 확인 화면에서도 Space 로는 아무것도 결정되지 않는다.
+ *  - 일시정지 중 Enter 는 과제를 넘기지 않는다: 계속하기를 Enter 로 고르고 그 키를 계속 누르고 있어도 과제가 그대로고 핸드브레이크도 꺼져 있다.
  *  - 달리는 중 Enter 는 지금처럼 다음 과제다. 메뉴의 다음 과제는 풀면서 정확히 한 번 넘긴다.
  *  - Esc 와 Enter 를 같은 프레임에 누르면 멈추기만 한다 (메뉴가 바로 결정되지 않는다).
  *  - 메뉴의 과제 다시 시작은 풀면서 차를 출발 자세로 돌린다.
+ *  - 멈춘 동안 Space 를 누르고 있다가 Esc 로 풀면 핸드브레이크가 들어가고, 떼면 꺼진다 — 기존 규칙 그대로다(아래 10단계 주석).
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDrivePauseMenuFlowTest, "WorldDrive.Functional.Pause.Menu",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -444,8 +446,20 @@ bool FWorldDrivePauseMenuFlowTest::RunTest(const FString& Parameters)
 	Click(EKeys::SpaceBar);
 	Check([this, C]()
 	{
-		TestTrue(TEXT("Space 도 결정: 확인 화면"), C->Page() == EWorldDrivePausePage::ConfirmQuit);
+		TestTrue(TEXT("목록에서 Space 는 결정하지 않음 (게임 끝내기에 그대로, 목록)"), C->Page() == EWorldDrivePausePage::Main && C->Selected() == EWorldDrivePauseItem::Quit);
+		TestTrue(TEXT("Space 로 풀리지 않음"), C->Pc()->IsGamePaused());
+	});
+	Click(EKeys::Enter);
+	Check([this, C]()
+	{
+		TestTrue(TEXT("Enter: 다시 확인 화면"), C->Page() == EWorldDrivePausePage::ConfirmQuit);
 		TestEqual(TEXT("확인 화면을 연 것만으로는 종료 요청 없음"), C->QuitRequests, 0);
+	});
+	Click(EKeys::SpaceBar);
+	Check([this, C]()
+	{
+		TestEqual(TEXT("확인 화면에서 Space 는 끝내기가 아님 (CONSULT-036 P2-01)"), C->QuitRequests, 0);
+		TestTrue(TEXT("확인 화면에 그대로"), C->Page() == EWorldDrivePausePage::ConfirmQuit);
 	});
 	Click(EKeys::Down);
 	Check([this, C]() { TestTrue(TEXT("확인 화면에서 ↓ 는 무시"), C->Page() == EWorldDrivePausePage::ConfirmQuit); });
@@ -489,6 +503,7 @@ bool FWorldDrivePauseMenuFlowTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("계속하기 → 풀림"), C->Pc()->IsGamePaused());
 		TestFalse(TEXT("풀리면 일시정지 화면이 사라짐"), C->Pc()->GetHUDWidget()->IsPauseMenuVisible());
 		TestEqual(TEXT("일시정지 중 Enter 는 과제를 넘기지 않음 (누른 채 풀려도)"), C->DrillId(), C->DrillBefore);
+		TestFalse(TEXT("결정 키(Enter)를 누른 채 풀려도 핸드브레이크가 꺼져 있음 (CONSULT-036 P1-01)"), C->Car()->GetLastAppliedInput().bHandbrake);
 	});
 	Release(EKeys::Enter);
 
@@ -557,6 +572,30 @@ bool FWorldDrivePauseMenuFlowTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("과제 다시 시작은 과제를 바꾸지 않음"), C->DrillId(), C->DrillBefore);
 		TestEqual(TEXT("끝까지 종료 요청은 확인한 한 번뿐"), C->QuitRequests, 1);
 	});
+
+	// ── 10. 멈춘 동안 Space 를 누르고 있다가 Esc 로 푼다.
+	// 핸드브레이크는 트리거 없는 누름 유지 액션이다: 멈춘 동안 엔진이 그 상태를 None 으로 덮고(bTriggerWhenPaused 아님),
+	// 풀린 첫 프레임에 키가 아직 눌려 있으면 Started 로 다시 들어온다 (SetGamePaused 주석의 "풀 때 아직 누르고 있으면 다시 눌린 것으로 들어온다").
+	// 사람이 Space 를 누르고 있는 동안 핸드브레이크가 걸리는 것은 그 키의 뜻 그대로라 결함이 아니다. 떼면 꺼진다.
+	// (P1-01 은 Space 가 "결정" 키여서 결정을 위해 누른 Space 가 의도와 달리 핸드브레이크가 되는 것이었다 — 결정에서 Space 를 빼서 닫았다.)
+	Click(EKeys::Escape);
+	Press(EKeys::SpaceBar);
+	Check([this, C]()
+	{
+		TestTrue(TEXT("Space 를 누르고 있어도 멈춘 채"), C->Pc()->IsGamePaused());
+		TestTrue(TEXT("Space 로 메뉴가 결정되지 않음"), C->Page() == EWorldDrivePausePage::Main && C->Selected() == EWorldDrivePauseItem::Resume);
+	});
+	Click(EKeys::Escape);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	Check([this, C]()
+	{
+		TestFalse(TEXT("Esc 로 풀림"), C->Pc()->IsGamePaused());
+		Log(*this, FString::Printf(TEXT("멈춘 동안 누른 Space 를 누른 채 풀었을 때 핸드브레이크: %s"), C->Car()->GetLastAppliedInput().bHandbrake ? TEXT("켜짐") : TEXT("꺼짐")));
+		TestTrue(TEXT("누르고 있는 Space 는 풀린 뒤 핸드브레이크 (누름 유지 키의 기존 규칙)"), C->Car()->GetLastAppliedInput().bHandbrake);
+	});
+	Release(EKeys::SpaceBar);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	Check([this, C]() { TestFalse(TEXT("Space 를 떼면 핸드브레이크가 꺼짐"), C->Car()->GetLastAppliedInput().bHandbrake); });
 
 	// 정리: 다음 시험이 일시정지·눌린 키·다른 과제·시험용 종료 함수에서 시작하지 않게.
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, WeakWorld, WeakInput]()

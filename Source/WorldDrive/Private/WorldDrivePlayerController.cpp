@@ -543,7 +543,7 @@ void AWorldDrivePlayerController::OnMenuDown()
 void AWorldDrivePlayerController::OnMenuConfirm()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_MenuConfirm"));
-	// 달리는 중의 Enter·Space 는 다음 과제·핸드브레이크다 — 메뉴는 멈춘 동안에만 듣는다.
+	// 달리는 중의 Enter 는 다음 과제다 — 메뉴는 멈춘 동안에만 듣는다.
 	if (!AcceptsPauseMenuInput())
 	{
 		return;
@@ -589,6 +589,12 @@ void AWorldDrivePlayerController::RequestQuitGame()
 	if (QuitHandler)
 	{
 		QuitHandler(*this);
+		return;
+	}
+	// 자동화 보호 (CONSULT-036 P2-02): 시험이 종료 함수를 바꾸지 않은 채 여기 오면 실행 전체가 조용히 끝난다 — 끝내지 않고 오류로 남긴다.
+	if (GIsAutomationTesting)
+	{
+		UE_LOG(LogWorldDrive, Error, TEXT("게임 끝내기 무시: 자동화 시험 중입니다 (시험은 SetQuitHandlerForTest 로 종료 함수를 바꿔야 합니다)"));
 		return;
 	}
 	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, /*bIgnorePlatformRestrictions*/ false);

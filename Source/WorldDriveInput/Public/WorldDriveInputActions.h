@@ -15,7 +15,8 @@ class UInputMappingContext;
  *  W/↑ 액셀 · S/↓ 브레이크(정지 시 후진) · A/← D/→ 조향 · Space 핸드브레이크 · C 카메라 · R 차량 리셋
  *  Backspace 드라이브 루트 다시 시작 (시작 위치로)
  *  Esc/P 일시정지 메뉴 열기·닫기 (일시정지 중에도 동작: 하위 화면에서는 뒤로. 에디터 PIE 에서는 Esc 가 PIE 를 끝내므로 P)
- *  일시정지 메뉴 (WD-037): W/↑ S/↓ 고르기, Enter/Space 결정. 주행 키와 같은 키지만 별도 액션이며, 컨트롤러가 멈춘 동안에만 듣는다
+ *  일시정지 메뉴 (WD-037): W/↑ S/↓ 고르기, Enter 결정. 주행 키와 같은 키지만 별도 액션이며, 컨트롤러가 멈춘 동안에만 듣는다.
+ *  Space 는 결정 키가 아니다: 핸드브레이크(트리거 없는 누름 유지 액션)라 Space 로 풀면 누르고 있던 Space 가 풀린 직후 핸드브레이크로 들어간다 (CONSULT-036 P1-01)
  *  F 휠 주행 방향 D↔R 전환 (휠을 쓸 때만. 휠 버튼 매핑은 Windows 미검증이라 아직 없음)
  */
 UCLASS()
@@ -39,8 +40,8 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> NextDrill;
 	UPROPERTY() TObjectPtr<UInputAction> TogglePause;
 	/**
-	 * 일시정지 메뉴 (WD-037): 위·아래·결정. 일시정지 중에도 발생한다(bTriggerWhenPaused). 주행 중에도 같은 키(W·S·Enter·Space)로 발생하지만
-	 * 컨트롤러가 멈춘 동안에만 처리한다 — 주행 키(액셀·브레이크·핸드브레이크·다음 과제)는 멈춘 동안 발생하지 않으므로 두 의미가 섞이지 않는다.
+	 * 일시정지 메뉴 (WD-037): 위·아래·결정. 일시정지 중에도 발생한다(bTriggerWhenPaused). 주행 중에도 같은 키(W·S·Enter)로 발생하지만
+	 * 컨트롤러가 멈춘 동안에만 처리한다 — 주행 키(액셀·브레이크·다음 과제)는 멈춘 동안 발생하지 않으므로 두 의미가 섞이지 않는다.
 	 */
 	UPROPERTY() TObjectPtr<UInputAction> MenuUp;
 	UPROPERTY() TObjectPtr<UInputAction> MenuDown;
