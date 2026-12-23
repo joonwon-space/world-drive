@@ -8,7 +8,7 @@
 
 ### 추가 — WD-049 실제 지도 화면 프리셋과 실행 스크립트 (2026-12-23)
 - 실제 지도로 시작했을 때만 해를 높이고 그림자·대비를 낮추는 조명 프리셋(`[WorldDrive.MapLook]`, 제안값). 연습 코스 화면은 그대로.
-- `Scripts\\win-play-map.bat [map|network|offline]`: 저장소의 토큰을 그 실행에만 넘겨 패키지를 띄운다. 요청 폭주 차단기 이전의 옛 패키지는 토큰을 읽기 전에 거부한다(패키지 안전 표식 `worlddrive-map-safe.txt`).
+- `Scripts\win-play-map.bat [map|network|offline]`: 저장소의 토큰을 그 실행에만 넘겨 패키지를 띄운다. 요청 폭주 차단기 이전의 옛 패키지는 토큰을 읽기 전에 거부한다(패키지 안전 표식 `worlddrive-map-safe.txt`).
 
 ### 추가 — WD-046 새 주행면 런타임 (2026-12-23)
 - 게임이 도로망 주행면 파일을 읽어 충돌면으로 올린다: `?RoadSurface=santa_monica_surface` 또는 `[WorldDrive.World] RoadSurface=`(기본은 꺼짐 — 지금의 Ocean Ave 한 길 방식 그대로). 새 면에서는 자유 주행만(루트·과제·기록 없음), 도로 이탈 복귀가 새 면을 본다. 읽기에 실패하면 연습 코스로 대체하고 사유를 표시한다.
