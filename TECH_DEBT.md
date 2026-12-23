@@ -173,3 +173,4 @@
 | 메모리 누수 | UObject 는 `UPROPERTY`/`TObjectPtr`, 휠 장치는 `TUniquePtr`, 델리게이트는 `EndPlay` 에서 해제 | 눈에 띄는 누수 경로 없음. **프로파일러로 측정한 것은 아님** |
 | ODbL 고지 | `Data/Roads/README.md`, JSON `attribution`, 로드 시 OSM 문구 없으면 거부 | 유지됨 |
 | 플랫폼 격리 | Logitech 헤더 include 0건, `PLATFORM_WINDOWS` 블록은 `WorldDriveSteeringWheel.cpp` 한 곳 | 규칙 지켜짐 (Windows 코드가 아직 없어서이기도 함) |
+- **TD-31** 실제 지도 요청 폭주 방지 장치 없음(WD-034 사고): 지도 연결 감시(`MapConnectTimeoutSeconds`)가 기본 꺼짐이고, 타일셋 로드 반복 횟수를 세어 끊는 장치가 없다. 실제 네트워크로 감시를 검증해 기본으로 켜고, 반복 감지(예: N초 안에 로드 시작 로그 M회)를 넣는다. 패키지 실제 지도 확인을 `win-package-test` 계열의 선택 단계로 만든다(요청 1회).
