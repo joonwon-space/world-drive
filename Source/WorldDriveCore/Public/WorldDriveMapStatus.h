@@ -19,7 +19,7 @@ enum class EWorldDriveMapFallback : uint8
 	NoMapPlugin,
 	/** Google 직접 키 경로는 아직 구현되지 않았다. */
 	UnsupportedKeyType,
-	/** 실제 지도를 열려 했지만 서버가 실패를 알려 왔다. */
+	/** 실제 지도를 열려 했지만 준비에 실패했다. 서버의 실패 응답일 수도, 이 PC 의 도로 데이터·주행면 준비 실패(HTTP 0)일 수도 있다. */
 	LoadFailed,
 	/** 실제 지도를 제한 시간 안에 불러오지 못했다. */
 	LoadTimeout,

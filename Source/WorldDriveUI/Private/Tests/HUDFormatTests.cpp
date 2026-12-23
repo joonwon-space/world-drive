@@ -208,6 +208,11 @@ bool FWorldDriveHUDMapLabelTest::RunTest(const FString& Parameters)
 	for (const TPair<E, const TCHAR*>& Case : Cases)
 	{
 		UWorldDriveHUDWidget::FormatMapLabel(Case.Key, TEXT("산타모니카 Ocean Ave"), Line, Detail);
+		// 로드 실패는 서버 응답뿐 아니라 로컬 준비 실패(HTTP 0)도 포함한다 — 서버·네트워크 탓으로 단정하는 말을 쓰지 않는다 (CONSULT-030 P1)
+		if (Case.Key == E::LoadFailed)
+		{
+			TestFalse(TEXT("로드 실패 문구가 서버 문제로 단정하지 않는다"), (Line + Detail).Contains(TEXT("서버")) || (Line + Detail).Contains(TEXT("네트워크")));
+		}
 		TestEqual(*FString::Printf(TEXT("%s: 첫 줄"), Case.Value), Line, FString(TEXT("맵: 연습 코스 (오프라인)")));
 		TestTrue(*FString::Printf(TEXT("%s: 대체됐다고 말함"), Case.Value), Detail.StartsWith(TEXT("실제 지도를 열 수 없어 연습 코스로 시작했습니다 — ")));
 		TestTrue(*FString::Printf(TEXT("%s: 사유"), Case.Value), Detail.Contains(Case.Value));
