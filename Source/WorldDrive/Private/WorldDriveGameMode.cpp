@@ -13,6 +13,7 @@
 #include "WorldDriveVehicleTuning.h"
 #include "EngineUtils.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -137,6 +138,24 @@ void AWorldDriveGameMode::BeginPlay()
 		if (!StartCesiumWorld(Error))
 		{
 			FallBackToOffline(Error, 0, false, false, bSurfaceStartFailed);
+		}
+		else
+		{
+			// 실제 지도 화면 프리셋 (WD-049): 시작이 성공했을 때만. 실패해 연습 코스로 가는 길에서는 켜지 않는다.
+			TArray<FString> Warnings;
+			const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
+			for (const FString& Warning : Warnings)
+			{
+				UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 화면 프리셋: %s"), *Warning);
+			}
+			if (Look.bEnabled)
+			{
+				SetMapLookPresetActive(true);
+			}
+			else
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋: %s"), *Look.Describe());
+			}
 		}
 	}
 	else
@@ -1369,6 +1388,8 @@ void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Op
 		return;
 	}
 	bFallingBack = true;
+	// 연습 코스로 대체할 때는 원래 빛으로 (다시 여는 맵은 어차피 새로 읽지만, 그 사이 한 틱도 프리셋으로 그리지 않게).
+	SetMapLookPresetActive(false);
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
@@ -1377,3 +1398,66 @@ void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Op
 		UGameplayStatics::OpenLevel(this, FName(*LevelName), true, Options);
 	}));
 }
+
+bool AWorldDriveGameMode::SetMapLookPresetActive(bool bActive)
+{
+	if (bActive == MapLookSnapshot.bApplied)
+	{
+		return false;
+	}
+	if (bActive && bFallingBack)
+	{
+		return false; // 연습 코스로 대체하는 중에는 켜지 않는다
+	}
+	if (!bActive)
+	{
+		WorldDriveMapLook::Restore(MapLookSnapshot);
+		UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋: 되돌림 (맵의 원래 빛)"));
+		return true;
+	}
+	TArray<FString> Warnings;
+	const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
+	FString ApplyLog;
+	const bool bApplied = WorldDriveMapLook::Apply(GetWorld(), Look, MapLookSnapshot, ApplyLog);
+	FWorldDriveMapLookSettings Shown = Look;
+	Shown.bEnabled = true; // Describe 가 값을 보이게
+	UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋: %s — %s (%s)"),
+		bApplied ? TEXT("적용") : TEXT("적용 못 함"), *Shown.Describe(), *ApplyLog);
+	return bApplied;
+}
+
+// 실제 지도에서 한 번 켠 실행 안에서 프리셋 전후를 비교한다 (지도 요청을 아끼기 위해 — 설계 art-direction.md 2.11).
+static FAutoConsoleCommandWithWorldAndArgs GWorldDriveMapLookCommand(
+	TEXT("WorldDrive.MapLook"),
+	TEXT("실제 지도 화면 프리셋 켜기/끄기 (WD-049): WorldDrive.MapLook on | off. 실제 지도에서만 켠다. 값은 엔진이 시작할 때 읽은 [WorldDrive.MapLook] (디스크의 ini 를 다시 읽지 않는다)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+		if (!Gm)
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("WorldDrive.MapLook: 게임 월드가 없습니다."));
+			return;
+		}
+		const FString Arg = Args.Num() > 0 ? Args[0] : FString();
+		if (Arg.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Arg == TEXT("1"))
+		{
+			// 연습 코스의 화면은 바꾸지 않는다 (미리 보기는 시험·캡처가 함수를 직접 부른다).
+			if (Gm->GetWorldSourceDecision().Source != EWorldSource::CesiumIonGoogleTiles || !Gm->GetCesiumWorld())
+			{
+				UE_LOG(LogWorldDrive, Warning, TEXT("WorldDrive.MapLook: 실제 지도에서만 켤 수 있습니다."));
+				return;
+			}
+			// 켠 상태에서 다시 적용하려면 끄고 켠다.
+			Gm->SetMapLookPresetActive(false);
+			Gm->SetMapLookPresetActive(true);
+		}
+		else if (Arg.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Arg == TEXT("0"))
+		{
+			Gm->SetMapLookPresetActive(false);
+		}
+		else
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("WorldDrive.MapLook: 지금 %s. 사용법: WorldDrive.MapLook on | off"),
+				Gm->IsMapLookPresetActive() ? TEXT("켜짐") : TEXT("꺼짐"));
+		}
+	}));

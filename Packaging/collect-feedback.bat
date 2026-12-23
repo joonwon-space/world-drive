@@ -2,6 +2,8 @@
 REM Collects what the developer needs to look at a drive: the newest drive logs, the game log, the best-time file and the
 REM build label. Writes feedback-<time>.zip next to this file. Nothing is sent anywhere - you send the zip yourself.
 REM Run it after closing the game. Messages are ASCII on purpose (a Korean console code page can break batch parsing).
+REM The game log is left out when it is from a real-map run (it can contain the map token, KI-40). Runs started with
+REM Scripts\win-play-map.bat keep their logs in the checkout instead - send only that run's "share" folder.
 setlocal
 set "ERRORLEVEL="
 set "HERE=%~dp0"
@@ -15,7 +17,7 @@ if exist "%ZIP%" goto :zip_exists
 set "WD_SAVED=%SAVED%"
 set "WD_ZIP=%ZIP%"
 set "WD_LABEL=%HERE%WorldDrive\Content\WorldData\BuildInfo\build.txt"
-powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { $items=@(); $d=Join-Path $env:WD_SAVED 'DriveLogs'; if (Test-Path $d) { $items += @(Get-ChildItem $d -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { $_.FullName }) }; foreach ($p in @((Join-Path $env:WD_SAVED 'Logs\WorldDrive.log'), (Join-Path $env:WD_SAVED 'Records\route-best.tsv'), $env:WD_LABEL)) { if (Test-Path $p) { $items += $p } }; if ($items.Count -eq 0) { Write-Output 'NOTHING'; exit 2 }; Compress-Archive -Path $items -DestinationPath $env:WD_ZIP; Write-Output ('items: ' + $items.Count); exit 0 } catch { Write-Output $_.Exception.Message; exit 1 }"
+powershell -NoProfile -Command "$ErrorActionPreference='Stop'; try { $items=@(); $d=Join-Path $env:WD_SAVED 'DriveLogs'; if (Test-Path $d) { $items += @(Get-ChildItem $d -Directory | Sort-Object LastWriteTime -Descending | Select-Object -First 5 | ForEach-Object { $_.FullName }) }; $log=Join-Path $env:WD_SAVED 'Logs\WorldDrive.log'; if (Test-Path $log) { if (Select-String -Path $log -Pattern 'CesiumIonGoogleTiles','access_token' -SimpleMatch -Quiet) { Write-Output 'NOTE: the game log was left out - it is from a real-map run and can contain the map token (KI-40).' } else { $items += $log } }; foreach ($p in @((Join-Path $env:WD_SAVED 'Records\drill-best-v2.tsv'), (Join-Path $env:WD_SAVED 'Records\route-best.tsv'), $env:WD_LABEL)) { if (Test-Path $p) { $items += $p } }; if ($items.Count -eq 0) { Write-Output 'NOTHING'; exit 2 }; Compress-Archive -Path $items -DestinationPath $env:WD_ZIP; Write-Output ('items: ' + $items.Count); exit 0 } catch { Write-Output $_.Exception.Message; exit 1 }"
 set "RC=%ERRORLEVEL%"
 if "%RC%"=="2" goto :nothing
 if not "%RC%"=="0" goto :failed

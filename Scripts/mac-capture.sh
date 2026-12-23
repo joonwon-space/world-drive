@@ -40,6 +40,8 @@ else
 fi
 # 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
 if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout"; else NAMES="cesium_01_chase cesium_02_driver"; fi
+# 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
+[ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset"
 COUNT=0
 for N in $NAMES; do
   [ -s "$RUN/$N.png" ] || fail "스크린샷이 없습니다: $N.png"
