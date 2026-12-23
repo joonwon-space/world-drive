@@ -1,6 +1,7 @@
 #include "DriveDrill.h"
 #include "DriveRouteRecords.h"
 #include "HAL/FileManager.h"
+#include "HAL/CriticalSection.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
@@ -518,29 +519,52 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	FString ForeignAfter;
 	TestTrue(TEXT("모르는 파일은 그대로"), FFileHelper::LoadFileToString(ForeignAfter, *Foreign) && ForeignAfter == TEXT("not ours\n"));
 
-	// 프로세스 사이 잠금 (재심 P1-B). 다른 실행이 잠금을 잡고 있으면 기다리지 않고 실패 — 파일은 그대로, 메모리 기록은 남아 다음에 다시 저장된다.
-	IPlatformFile& Pf = FPlatformFileManager::Get().GetPlatformFile();
+	// 프로세스 사이 잠금 (재심 2: 시스템 전체 뮤텍스). 실제 운영체제 잠금으로 확인한다: 같은 이름의 뮤텍스를 이 시험이 먼저 잡고 있으면
+	// (다른 실행이 저장 중인 상태) 저장은 기다리지 않고 실패 — 파일은 그대로, 메모리 기록은 남아 놓은 뒤 다시 저장된다.
+	// Mac(flock): 같은 프로세스라도 따로 연 파일 기술자끼리는 배타라서 이 시험이 성립한다. Windows(이름 있는 뮤텍스): 대기 0 이면
+	// 이미 있는 뮤텍스를 같은 스레드도 얻지 못한다(엔진 WindowsPlatformMutex.cpp) — Windows 에서는 아직 돌려 보지 않았다.
 	const FString Locked = Dir / TEXT("locked.tsv");
 	FDriveRouteRecordBook First;
 	First.Submit(TEXT("track.lap|980m|v|r2"), 90.0, TEXT("first"));
 	TestTrue(TEXT("잠금: 기준 파일"), First.Save(Locked));
-	TestFalse(TEXT("잠금: 저장이 끝나면 잠금 파일이 남지 않음"), Pf.FileExists(*(Locked + TEXT(".lock"))));
-	FFileHelper::SaveStringToFile(FString(TEXT("pid=1 other\n")), *(Locked + TEXT(".lock"))); // 다른 실행이 저장 중
+	{
+		const FString Other = Dir / TEXT("sub") / TEXT("..") / TEXT("LOCKED.tsv");
+		TestEqual(TEXT("잠금 이름: 같은 파일이면 같은 이름 (상대 경로·대소문자)"), FDriveRouteRecordFileOps::MakeLockName(Other), FDriveRouteRecordFileOps::MakeLockName(Locked));
+		TestNotEqual(TEXT("잠금 이름: 다른 파일이면 다른 이름"), FDriveRouteRecordFileOps::MakeLockName(Dir / TEXT("other.tsv")), FDriveRouteRecordFileOps::MakeLockName(Locked));
+	}
 	FDriveRouteRecordBook Second;
 	Second.Submit(TEXT("track.stopline|150m|v|r2"), 0.3, TEXT("second"), EDriveRecordUnit::Meters);
-	TestFalse(TEXT("잠금: 잡혀 있으면 저장하지 않음"), Second.Save(Locked));
 	FDriveRouteRecordBook Check;
-	TestTrue(TEXT("잠금: 그동안 파일은 그대로"), Check.Load(Locked) && Check.Num() == 1);
-	TestTrue(TEXT("잠금: 메모리 기록은 그대로"), Second.Find(TEXT("track.stopline|150m|v|r2"), V));
-	Pf.DeleteFile(*(Locked + TEXT(".lock"))); // 다른 실행이 끝남
+	{
+		UE::FPlatformSystemWideMutex Held(FDriveRouteRecordFileOps::MakeLockName(Locked), FTimespan::Zero());
+		if (TestTrue(TEXT("잠금: 다른 실행 흉내로 뮤텍스를 먼저 잡음"), Held.IsValid()))
+		{
+			TestFalse(TEXT("잠금: 잡혀 있으면 저장하지 않음 (기다리지 않음)"), Second.Save(Locked));
+			TestTrue(TEXT("잠금: 그동안 파일은 그대로"), Check.Load(Locked) && Check.Num() == 1);
+			TestTrue(TEXT("잠금: 메모리 기록은 그대로"), Second.Find(TEXT("track.stopline|150m|v|r2"), V));
+		}
+	} // 다른 실행이 끝남 (뮤텍스 해제)
 	TestTrue(TEXT("잠금: 풀리면 다시 저장 성공"), Second.Save(Locked));
 	TestTrue(TEXT("잠금: 두 실행의 기록 모두 남음"), Check.Load(Locked) && Check.Num() == 2);
-	// 오래된 잠금(죽은 실행): 치우고 저장한다
-	FFileHelper::SaveStringToFile(FString(TEXT("pid=1 crashed\n")), *(Locked + TEXT(".lock")));
-	Pf.SetTimeStamp(*(Locked + TEXT(".lock")), FDateTime::UtcNow() - FTimespan::FromSeconds(FDriveRouteRecordFileOps::StaleLockSeconds + 60.0));
-	Second.Submit(TEXT("track.stopline|150m|v|r2"), 0.1, TEXT("second-better"), EDriveRecordUnit::Meters);
-	TestTrue(TEXT("잠금: 오래된 잠금은 치우고 저장"), Second.Save(Locked));
-	TestTrue(TEXT("잠금: 치운 뒤 잠금 파일 없음, 값 갱신"), !Pf.FileExists(*(Locked + TEXT(".lock"))) && Check.Load(Locked) && Check.Find(TEXT("track.stopline|150m|v|r2"), V) && FMath::IsNearlyEqual(V, 0.1));
+	{
+		UE::FPlatformSystemWideMutex Released(FDriveRouteRecordFileOps::MakeLockName(Locked), FTimespan::Zero());
+		TestTrue(TEXT("잠금: 저장이 끝나면 뮤텍스를 놓는다"), Released.IsValid());
+	}
+
+	// v2 본 파일이 없고 .bak 만 남은 복구 상태에서 저장해도 .bak 의 기록을 잃지 않는다 (재심 2 신규 P1)
+	{
+		const FString Half = Dir / TEXT("half.tsv");
+		FDriveRouteRecordBook Earlier;
+		Earlier.Submit(TEXT("track.lap|980m|v|r2"), 70.0, TEXT("old"));
+		TestTrue(TEXT(".bak 단독: 준비"), Earlier.Save(Half) && IFileManager::Get().Move(*(Half + TEXT(".bak")), *Half));
+		TestTrue(TEXT(".bak 단독: 본 파일 없음"), !IFileManager::Get().FileExists(*Half) && IFileManager::Get().FileExists(*(Half + TEXT(".bak"))));
+		FDriveRouteRecordBook Fresh; // .bak 을 모르는 실행이 새 기록 하나로 저장
+		Fresh.Submit(TEXT("track.stopline|150m|v|r2"), 1.0, TEXT("fresh"), EDriveRecordUnit::Meters);
+		TestTrue(TEXT(".bak 단독: 저장"), Fresh.Save(Half));
+		FDriveRouteRecordBook After;
+		TestTrue(TEXT(".bak 단독: 본 파일에 .bak 의 기록과 새 기록 모두"), After.Load(Half) && !After.WasLoadedFromBackup() && After.Num() == 2
+			&& After.Find(TEXT("track.lap|980m|v|r2"), V) && FMath::IsNearlyEqual(V, 70.0));
+	}
 	// 파일 동작 주입으로 경합 흉내: 잠금을 못 얻는 실행은 아무 파일도 건드리지 않는다
 	FDriveRouteRecordFileOps Busy = FDriveRouteRecordFileOps::Real();
 	int32 Touched = 0;

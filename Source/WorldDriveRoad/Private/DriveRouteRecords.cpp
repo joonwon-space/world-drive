@@ -2,7 +2,10 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
+#include "HAL/CriticalSection.h"
+#include "HAL/PlatformProcess.h"
 #include "Misc/Guid.h"
+#include "Misc/SecureHash.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
 #include "WorldDriveCore.h"
@@ -253,37 +256,21 @@ FDriveRouteRecordFileOps FDriveRouteRecordFileOps::Real()
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 		return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	};
-	Ops.TryLock = [](const FString& LockPath) -> TFunction<void()>
+	Ops.TryLock = [](const FString& RecordPath) -> TFunction<void()>
 	{
-		IPlatformFile& Pf = FPlatformFileManager::Get().GetPlatformFile();
-		Pf.CreateDirectoryTree(*FPaths::GetPath(LockPath));
-		if (Pf.FileExists(*LockPath))
-		{
-			// 저장은 수 밀리초 동안만 잠근다. 오래된 잠금은 끝나지 못한(죽은) 실행이 남긴 것으로 보고 치운다.
-			// (Windows 에서는 살아 있는 실행이 열어 둔 잠금 파일은 지워지지 않는다.)
-			const double AgeSeconds = (FDateTime::UtcNow() - Pf.GetTimeStamp(*LockPath)).GetTotalSeconds();
-			if (AgeSeconds < FDriveRouteRecordFileOps::StaleLockSeconds || !Pf.DeleteFile(*LockPath))
-			{
-				return TFunction<void()>();
-			}
-			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 오래된 잠금(%.0f초)을 치웠습니다: %s"), AgeSeconds, *LockPath);
-		}
-		// 잠금 파일을 열어 둔 채로 저장한다. Windows 는 공유 없이 연 파일을 다른 실행이 다시 열 수 없고(실행이 죽으면 운영체제가 닫는다),
-		// Mac 에디터 빌드는 같은 열기가 배타 flock 을 건다. (Mac 패키지 빌드는 존재 검사뿐이다 — KNOWN_ISSUES 참고.)
-		IFileHandle* Handle = Pf.OpenWrite(*LockPath, /*bAppend*/ true, /*bAllowRead*/ false);
-		if (!Handle)
+		// 운영체제의 시스템 전체 뮤텍스 (재심 2: UE::FPlatformSystemWideMutex). Windows 는 이름 있는 뮤텍스, Mac 은 잠금 파일의 flock —
+		// 실행이 죽으면 운영체제가 풀어 준다. 시간으로 강제로 회수하지 않고, 잠금 파일을 지우지도 않는다(지우면 살아 있는 잠금이 깨진다).
+		// 대기 0: 다른 실행이 잡고 있으면 바로 실패.
+#if PLATFORM_APPLE
+		// Mac 의 뮤텍스는 ApplicationSettingsDir 아래에 잠금 파일을 연다 — 폴더가 없으면 열지 못하므로 만들어 둔다.
+		FPlatformFileManager::Get().GetPlatformFile().CreateDirectoryTree(FPlatformProcess::ApplicationSettingsDir());
+#endif
+		TSharedPtr<UE::FPlatformSystemWideMutex> Mutex = MakeShared<UE::FPlatformSystemWideMutex>(FDriveRouteRecordFileOps::MakeLockName(RecordPath), FTimespan::Zero());
+		if (!Mutex->IsValid())
 		{
 			return TFunction<void()>();
 		}
-		const FTCHARToUTF8 Token(*FString::Printf(TEXT("pid=%u %s\n"), FPlatformProcess::GetCurrentProcessId(), *FDateTime::UtcNow().ToIso8601()));
-		Handle->Write(reinterpret_cast<const uint8*>(Token.Get()), Token.Length());
-		Handle->Flush();
-		TSharedPtr<IFileHandle> Held(Handle);
-		return [Held, LockPath]() mutable
-		{
-			Held.Reset(); // 닫은 뒤 지운다
-			FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*LockPath);
-		};
+		return [Mutex]() mutable { Mutex.Reset(); };
 	};
 	return Ops;
 }
@@ -291,6 +278,15 @@ FDriveRouteRecordFileOps FDriveRouteRecordFileOps::Real()
 bool FDriveRouteRecordBook::Save(const FString& Path) const
 {
 	return Save(Path, FDriveRouteRecordFileOps::Real());
+}
+
+FString FDriveRouteRecordFileOps::MakeLockName(const FString& RecordPath)
+{
+	// 같은 기록 파일이면 같은 이름: 정규화한 절대 경로(대소문자 무시)의 MD5. 이름 길이·허용 글자 제한을 피한다.
+	FString Full = FPaths::ConvertRelativePathToFull(RecordPath);
+	FPaths::NormalizeFilename(Full);
+	FPaths::CollapseRelativeDirectories(Full);
+	return TEXT("WorldDriveRecords-") + FMD5::HashAnsiString(*Full.ToLower());
 }
 
 void FDriveRouteRecordBook::MergeFrom(const FDriveRouteRecordBook& Other)
@@ -310,7 +306,7 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 {
 	// 신버전 실행끼리의 동시 저장 (재심 P1-B): 프로세스 사이 단일 작성자 잠금 안에서 최신 파일 재읽기 → 키별 병합 → 임시 파일 →
 	// 백업 교체 → 실패 복구를 모두 한다. 잠금을 못 얻으면 기다리지 않고 false — 부른 쪽이 메모리 기록과 "미저장" 을 유지하고 다음에 다시 한다.
-	const TFunction<void()> Unlock = Ops.TryLock ? Ops.TryLock(Path + TEXT(".lock")) : TFunction<void()>([]() {});
+	const TFunction<void()> Unlock = Ops.TryLock ? Ops.TryLock(Path) : TFunction<void()>([]() {});
 	if (!Unlock)
 	{
 		return false;
@@ -319,19 +315,17 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 	// 임시 파일 이름은 실행마다 다르다 (다른 실행의 임시 파일을 옮기거나 지우지 않게).
 	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	const FString Backup = Path + TEXT(".bak");
-	// 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 파일을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다.
-	// 읽기 규칙은 Load 와 같다 — 크기 한도를 넘거나 비었거나 모르는 형식이면 덮어쓰지 않는다.
+	// 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 기록을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다.
+	// 읽기는 Load 그대로다 — 본 파일이 없고 .bak 만 남은 복구 상태도 읽고(재심 2), 크기 한도를 넘거나 비었거나 모르는 형식이면 덮어쓰지 않는다.
 	FString Text = SaveToString();
-	if (Ops.Exists(Path))
+	if (Ops.Exists(Path) || Ops.Exists(Backup))
 	{
-		FString DiskText;
-		if (IFileManager::Get().FileSize(*Path) > MaxRecordFileBytes || !FFileHelper::LoadFileToString(DiskText, *Path) || !IsKnownRecordText(DiskText))
+		FDriveRouteRecordBook Disk;
+		if (!Disk.Load(Path))
 		{
 			return false;
 		}
 		FDriveRouteRecordBook Merged = *this;
-		FDriveRouteRecordBook Disk;
-		Disk.LoadFromString(DiskText);
 		Merged.MergeFrom(Disk);
 		Text = Merged.SaveToString();
 	}
