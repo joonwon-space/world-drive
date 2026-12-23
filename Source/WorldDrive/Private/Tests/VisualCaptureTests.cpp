@@ -17,6 +17,8 @@
 #include "WorldDrivePlayerController.h"
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveCore.h"
+#include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "WorldDriveCesiumWorld.h"
@@ -195,7 +197,12 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	const TArray<FString> Files = { Dir / (Prefix + TEXT("01_chase.png")), Dir / (Prefix + TEXT("02_driver.png")) };
+	// 07_vehicle_side: 차량 옆모습 근접 (WD-028). 바퀴가 서 있는지, 림이 바깥을 보는지처럼 뒤에서는 안 보이는 것을 눈으로 본다. 테스트 트랙에서만.
+	TArray<FString> Files = { Dir / (Prefix + TEXT("01_chase.png")), Dir / (Prefix + TEXT("02_driver.png")) };
+	if (!Cesium.IsValid())
+	{
+		Files.Add(Dir / TEXT("07_vehicle_side.png"));
+	}
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -300,6 +307,47 @@ bool FWorldDriveCaptureTest::RunTest(const FString& Parameters)
 		return Shot(TEXT("01_chase"));
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
+	if (!Cesium.IsValid())
+	{
+		// 차량 왼쪽 앞 대각선, 바퀴 높이 근처에서 차를 본다. 찍고 나면 시점을 차량으로 돌려놓는다.
+		TSharedRef<TWeakObjectPtr<ACameraActor>> SideCamera = MakeShared<TWeakObjectPtr<ACameraActor>>();
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([WeakVehicle, SideCamera]()
+		{
+			AWorldDriveVehiclePawn* V = WeakVehicle.Get();
+			APlayerController* Pc = V ? Cast<APlayerController>(V->GetController()) : nullptr;
+			if (Pc)
+			{
+				const FVector Target = V->GetActorLocation() + V->GetActorUpVector() * 40.0f;
+				const FVector Eye = V->GetActorLocation() - V->GetActorRightVector() * 520.0f + V->GetActorForwardVector() * 260.0f + V->GetActorUpVector() * 110.0f;
+				ACameraActor* Cam = V->GetWorld()->SpawnActor<ACameraActor>(Eye, (Target - Eye).Rotation());
+				if (Cam)
+				{
+					Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+					Cam->GetCameraComponent()->SetFieldOfView(60.0f);
+					Pc->SetViewTarget(Cam);
+					*SideCamera = Cam;
+				}
+			}
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.5f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Shot]() { return Shot(TEXT("07_vehicle_side")); }));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([WeakVehicle, SideCamera]()
+		{
+			AWorldDriveVehiclePawn* V = WeakVehicle.Get();
+			if (APlayerController* Pc = V ? Cast<APlayerController>(V->GetController()) : nullptr)
+			{
+				Pc->SetViewTarget(V);
+			}
+			if (SideCamera->IsValid())
+			{
+				(*SideCamera)->Destroy();
+			}
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(0.5f));
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([WeakVehicle]()
 	{
 		if (WeakVehicle.IsValid() && WeakVehicle->GetCameraMode() != EWorldDriveCameraMode::Driver)
