@@ -32,19 +32,20 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	Super::InitGame(MapName, Options, ErrorMessage);
 
 	const bool bForceOffline = UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
-	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline,
-		WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium(),
+	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumAvailable,
 		[]() { return FMapServiceCredentials::Load(); });
 	FWorldSourceDecision& Decision = Startup.Decision;
 
 	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
+	const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 	if (bForceOffline && !FallbackHttp.IsEmpty())
 	{
-		const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
 		StartupFallbackReason = Decision.Reason;
 	}
+	MapFallback = ClassifyMapFallback(bForceOffline, !FallbackHttp.IsEmpty(), bTimeout, Decision.Source, bCesiumAvailable);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -548,6 +549,31 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 FString AWorldDriveGameMode::GetDataAttribution() const
 {
 	return RoadSurface ? FRoadNetwork::ShortAttribution() : FString();
+}
+
+EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
+	EWorldSource Chosen, bool bCesiumAvailable)
+{
+	if (bForcedOffline)
+	{
+		// 실제 지도를 열다 실패해 다시 연 것인지, 처음부터 연습 코스를 지정한 것인지.
+		if (!bHasFallbackHttp)
+		{
+			return EWorldDriveMapFallback::Requested;
+		}
+		return bTimeout ? EWorldDriveMapFallback::LoadTimeout : EWorldDriveMapFallback::LoadFailed;
+	}
+	switch (Chosen)
+	{
+	case EWorldSource::CesiumIonGoogleTiles:
+		return EWorldDriveMapFallback::None;
+	case EWorldSource::GoogleTilesDirect:
+		// InitGame 이 이 경로를 테스트 트랙으로 바꾼다 (아직 구현되지 않음).
+		return EWorldDriveMapFallback::UnsupportedKeyType;
+	case EWorldSource::OfflineTestTrack:
+	default:
+		return bCesiumAvailable ? EWorldDriveMapFallback::NoCredentials : EWorldDriveMapFallback::NoMapPlugin;
+	}
 }
 
 FString AWorldDriveGameMode::ComposeStartupNotice(const FString& FallbackReason, bool bVehicleTuningRejected)

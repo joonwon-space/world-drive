@@ -10,6 +10,7 @@
 #include "WorldDriveGameMode.h"
 #include "Blueprint/UserWidget.h"
 #include "DriveRoute.h"
+#include "ChaosWheeledVehicleMovementComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -355,16 +356,35 @@ void AWorldDrivePlayerController::UpdateHUD()
 	{
 		Data.DataAttribution = Gm->GetDataAttribution();
 		Data.SystemNotice = Gm->GetScreenNotice();
-		FDriveRouteHudText Route = DriveRouteText::Describe(Gm->GetDriveRoute(), GetWorld()->GetTimeSeconds(), Gm->GetRouteRecordLine());
+		// 맵 표시 (WD-030): 실제 지도인지, 아니면 왜 연습 코스인지. 비밀 값은 넘기지 않는다.
+		Data.MapFallback = Gm->GetMapFallback();
+		Data.MapPlaceName = TEXT("산타모니카 Ocean Ave");
+		const FDriveRoute& DriveRoute = Gm->GetDriveRoute();
+		const double WorldSeconds = GetWorld()->GetTimeSeconds();
+		FDriveRouteHudText Route = DriveRouteText::Describe(DriveRoute, WorldSeconds, Gm->GetRouteRecordLine());
 		Data.RouteLine = MoveTemp(Route.Line);
 		Data.RouteNotice = MoveTemp(Route.Notice);
-		Data.RouteArrivalLines = MoveTemp(Route.ArrivalLines);
+		// 도착 화면은 HUD 가 위계(시간 크게 → 기록 비교 → 보조 줄)대로 배치하도록 항목별로 넘긴다.
+		Data.bRouteArrived = DriveRoute.IsValid() && DriveRoute.GetState() == EDriveRouteState::Arrived;
+		if (Data.bRouteArrived)
+		{
+			Data.ArrivalDestination = DriveRoute.GetDestinationName();
+			Data.ArrivalTime = DriveRouteText::FormatClockTenths(DriveRoute.GetElapsedSeconds(WorldSeconds));
+			Data.ArrivalRecordLine = Gm->GetRouteRecordLine();
+			Data.ArrivalStats = UWorldDriveHUDWidget::FormatArrivalStats(DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
+		}
 	}
+	Data.WorldSeconds = static_cast<float>(GetWorld()->GetTimeSeconds());
 	if (const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Data.SpeedKmh = Vehicle->GetForwardSpeedKmh();
 		Data.Gear = Vehicle->GetCurrentGear();
 		Data.EngineRPM = Vehicle->GetEngineRPM();
+		// rpm 막대의 끝: 차량 튜닝의 MaxRPM 이 실제 엔진에 들어간 값 (읽기만 한다).
+		if (const UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetChaosMovement())
+		{
+			Data.EngineMaxRPM = Movement->EngineSetup.MaxRPM;
+		}
 		Data.Input = Vehicle->GetLastAppliedInput();
 		Data.CameraName = Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver ? TEXT("운전석") : TEXT("추적");
 		Data.bVehicleReady = Vehicle->HasValidVehicleMesh();

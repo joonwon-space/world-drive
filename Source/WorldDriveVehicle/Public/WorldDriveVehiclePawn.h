@@ -97,6 +97,9 @@ public:
 
 	UChaosWheeledVehicleMovementComponent* GetChaosMovement() const { return ChaosMovement; }
 
+	/** 보이는 바퀴 메시 넷 (FL, FR, BL, BR). 시험이 바퀴가 서 있는 방향을 확인하는 데 쓴다. */
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetWheelVisuals() const { return WheelMeshes; }
+
 	/** 차량 소리(절차 합성). 오디오 장치가 없으면 소리 없이 파라미터만 갱신한다. */
 	UWorldDriveVehicleAudioComponent* GetVehicleAudio() const { return VehicleAudio; }
 

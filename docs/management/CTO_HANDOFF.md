@@ -1,15 +1,23 @@
 # 다음 Codex CTO 세션 인계
 
-## 지금 상태 (세션 시작 때 이것만 먼저 읽는다) — 2026-12-22 갱신
+## 지금 상태 (세션 시작 때 이것만 먼저 읽는다) — 2026-12-23 갱신
 
 **새 세션에게**: 너는 이 프로젝트의 CTO(Fable 5.2)이고 자율 개발 중이다. 이 절과 `CLAUDE.md` 의 "역할과 운영 체계" 만 읽고 바로 아래 "다음 실행" 을 시작한다. 다른 관리 문서는 필요할 때만 연다. PO 에게 "계속할까요" 를 묻지 않는다.
 
-### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서)
-- **다음 지시서 WD-028 — 미착수** (PRODUCT-001 의 남은 일): 테스트 트랙 한 바퀴 랩 루트(약 1 km) — 기존 주행·캡처 시험이 직선 루트에 기대고 있어 시험을 랩 주행으로 다시 써야 한다. **사람용과 시험용 루트를 다르게 두지 않는다**(WD-023 의 교훈). 최고 기록 키는 이때 고정 RouteId 로(TD-30). 시작 전에 게임 디자인 팀·CPO 에게 "랩 한 바퀴 vs 직선 유지" 를 한 번 더 묻는 것이 좋다(CEO 의 말로 된 피드백이 아직 없다). 실제 지도를 Windows 에서 띄우는 것은 CEO 승인이 없어 BLOCKED.
-- (2026-12-23 새벽 기준: WD-027 까지 main 병합·푸시. 최신 Windows 패키지 `C:\dev\world-drive\Build\Win64-20261223-023339-13294` = `2895ea9`(안내문·수집 스크립트 포함). CEO 는 자러 갔고 "테스트하고 결과를 모아 논의해서 개발을 진행하라" 고 했다.)
-  - **PO 에게 받을 것**: ① 방호벽 수정 뒤 재주행 느낌(Windows 의 최신 패키지 `C:\dev\world-drive\Build\Win64-20261223-023339-13294\WorldDrive.exe`) ② 첫 주행의 전반적인 느낌(가속·제동·조향·변속·카메라·소리) — 아직 못 들었다. 듣기 전에는 차량 물리 값을 바꾸지 않는다 ③ 실제 지도를 패키지에서 띄워도 되는지(토큰·Google 요청).
-  - **변속 왕복은 일부러 손대지 않았다 (CONSULT-026, VALIDATION_REQUIRED)**: PO 가 표시도 말도 하지 않은 것이고, 왕복 7회 중 일부는 방호벽 수정 전의 차속 급감 때문이다. PO 재주행 뒤 "코너에서 액셀을 뗐다 다시 밟을 때 엔진 소리나 가속 반응이 자연스러웠나요? 변속이 잦거나 가속이 늦다고 느낀 구간이 있었나요?" 를 묻는다(답을 유도하지 않게). 필요해지면 자문이 권한 B2 방식(기본 꺼짐)과 필수 시험 목록은 `Saved/Evidence/CONSULT-026/codex-answer.md` 5~6절. 그 전에 해도 되는 일: 주행 기록에 변속 판단 근거(목표 기어·변속용 스로틀·보류 사유)를 남기는 계측.
-  - **PO 첫 주행 기록에서 아직 손대지 않은 사실** (`Saved/Evidence/S-01-windows/20261222-233841/`): 변속 18회 중 3초 안 왕복 7회(55~60초에 4→3→2→3→2→1, 키보드 액셀 온오프 + 급조향). 59.9초에 48 km/h 풀 액셀에서 1단으로 내려가 76 km/h·5,670 rpm 까지 유지. 프레임은 1440p 에서 약 66 fps 로 안정(테스트 트랙).
+### 0. 진행 중인 작업 (끊긴 지점 — 여기부터 이어서) — 2026-12-23 오전 갱신
+**오늘의 목표 (CEO 지시 2026-12-23)**: CEO 가 직접 달린 피드백 네 가지(바퀴가 누움 / 지도가 아니라 한 길 / 키보드 조향은 좋음 / 그래픽이 90년대 같다 — "2026년답게")를 받아 **기획·디자인을 전체적으로 개선하고 그에 맞는 개발을 병렬로**. 내일 아침까지 CEO 의 테스트·G29 없이 내부 개선. 기획서와 마일스톤은 [PRODUCT_REVIEWS.md](PRODUCT_REVIEWS.md) PRODUCT-002 와 `Saved/Evidence/PRODUCT-002/`(cpo.md, art-direction.md, ux.md, content.md, game-design.md, game-ops.md, visual.md), CEO 용 아티팩트 "WORLD DRIVE 개발 현황"(원본 `Saved/Reports/dev-status/index.html`, 슬러그 `844759ae-4741-46b0-bc64-0cf7c52e6630`).
+- **끝나 main 에 병합된 것**: WD-028 바퀴 세우기(CONSULT-029), WD-029 캡처 13장 + 화면 검수 절차(`SCREEN_REVIEW.md`), WD-031 도로망 1단계 데이터(`docs/ROAD_NETWORK_PLAN.md`), WD-034 패키지에 Cesium 콘텐츠 쿡.
+- **구현 중 (서브에이전트, 각자 `.claude/worktrees/agent-*` 의 브랜치 — `git worktree list` 로 본다. 세션이 끊겼으면 그 브랜치의 커밋을 보고 이어받는다)**:
+  - WD-030 HUD 재구성 + 맵 표시(H 레인: `Source/WorldDriveUI/`, PlayerController 의 HUD 데이터)
+  - WD-032 그래픽 1차 — 빛·하늘·후처리·렌더 설정·품질 단계(`Config/DefaultEngine.ini`, 맵 생성 스크립트, `.umap`)
+  - WD-033 그래픽 2차 — 절차적 노면·트랙 주변(`TestTrackActor` 겉모습, 새 장식 액터, `Content/Track/`, `Scripts/Art/`)
+  - WD-035 과제 목록 — 직선(기본 유지)·한 바퀴·정지선 정지, Enter 로 전환, 기록 키를 고정 ID 로(TD-30)
+  - 돌아오면: CTO 가 캡처를 직접 보고 → 독립 화면 검수(서브에이전트, `SCREEN_REVIEW.md`) → 게임 코드는 GPT Astra 6.3 리뷰 → Windows(`winsync.sh` → `win-build`·`win-test`·`win-package`·`win-package-test`·`win-capture`) → 하나씩 병합(병합마다 전체 시험). 겹치는 파일: `expected-tests.txt`, 캡처 스크립트의 파일 목록, `DEVELOPMENT_RESULTS.md`(끝에 덧붙이는 문서는 충돌이 난다 — 양쪽을 모두 살린다).
+- **마지막(M7)**: Mac·Windows 전체 시험, `mac-package-check.sh`(오늘 한 번도 못 돌림 — 다른 빌드와 겹쳐 실패. 사본은 31 GB 라 끝나면 지운다), 커밋 하나로 고정한 Windows 패키지, 네 지적의 전/후 비교 페이지(아티팩트 갱신), RX 590 에서 그래픽 품질 단계별 fps 측정(art-direction.md 5절 PoC P1).
+- **실제 지도 — 요청 중단 중 (WD-034 사고)**: Windows 에디터 실행으로는 처음 열렸다(캡처 `Saved/Screenshots/WorldDrive/windows-map-20261223/`). 패키지에서는 Cesium 콘텐츠가 빠져 열리지 않았고(수정함), 수정 전 실행 한 번이 타일셋 로드를 7,362회 되풀이한 뒤 Google 이 HTTP 429 를 준다 — 월 무료 한도 소진 가능성. **CEO 가 Cesium ion 사용량을 확인해 주기 전에는 실제 지도 요청을 하지 않는다.** 패키지에서 지도가 끝까지 열리는지는 미확인. 재발 방지는 TD-31. 토큰은 Windows 체크아웃의 `Config/Secrets.ini` 에만 있다.
+- **CEO 에게 물어 둔 것 (답 대기 — 답이 없어도 나머지는 진행)**: ① 다운타운 블록 도로 데이터용 OSM 질의 1회 + USGS 고도 조회 약 1,200회 ② 그래픽용 CC0 에셋(Poly Haven·ambientCG) 내려받기 ③ Cesium ion 사용량 확인.
+- **디스크**: 병렬 빌드 사본으로 98%까지 찼었다. 끝난 `$TMPDIR/wd-iso-*`·`worlddrive-package` 와 병합된 worktree 는 바로 지운다(`git worktree remove --force`).
+- **CEO 피드백으로 확정된 것**: 키보드 조향은 그대로 둔다. 변속 왕복(CONSULT-026)은 CEO 가 언급하지 않았다 — 손대지 않는다.
 - 이 절은 작업을 끊을 때마다 갱신한다(PO 지시 2026-12-22, `CLAUDE.md` "핸드오프").
 
 ### 1. 상태

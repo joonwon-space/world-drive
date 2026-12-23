@@ -2,7 +2,9 @@
 # 기본 전체 실행(필터 WorldDrive)에서 완료돼야 하는 자동화 테스트 이름. 한 줄에 하나.
 # 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).
 WorldDrive.Capture.TestTrackCameras
+WorldDrive.Capture.TestTrackDriving
 WorldDrive.Capture.TestTrackRouteScreens
+WorldDrive.Capture.TestTrackVehicleCloseups
 WorldDrive.Core.BuildInfo
 WorldDrive.Core.Input.DeadZone
 WorldDrive.Core.Input.NormalizePedal
@@ -31,6 +33,7 @@ WorldDrive.Functional.TestTrack.SteerThroughCurve
 WorldDrive.Functional.TestTrack.ThrottleLinkedShifting
 WorldDrive.Functional.TestTrack.WheelDirectionSelect
 WorldDrive.Functional.TestTrack.WheelDriveAndFallback
+WorldDrive.Functional.TestTrack.WheelVisualOrientation
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
@@ -54,9 +57,14 @@ WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
 WorldDrive.Track.MaterialAssets
 WorldDrive.Track.SceneryHasNoCollision
+WorldDrive.UI.HUD.Arrival
+WorldDrive.UI.HUD.ControlsHint
 WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
+WorldDrive.UI.HUD.Gauge
 WorldDrive.UI.HUD.InfoLine
+WorldDrive.UI.HUD.MapFallbackClassify
+WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth

@@ -561,3 +561,50 @@ CTO 세션 직접 구현(`ba19a02`), 브랜치 `review/WD-010`. 지시: [WD-010]
 - **재검증**: 기본 전체 통과 · 캡처 4장 성공(초기화 뒤 첫 장이 대기 화면 그대로인 것을 눈으로 확인) · 루트 시험 단독 실행 성공 · 같은 폴더 재실행은 덮어쓰기 거부로 Fail, 기존 파일 해시 불변.
 - **반영 뒤에도 미검증**: 실제 지도 실행에서 새 시험이 건너뛰고 2장으로 통과하는지(코드로만 확인), 체크포인트 미도달 시간 초과의 실제 실행, 역순 실행.
 - **상태**: APPROVED ([판정](CODE_REVIEW.md#wd-010-판정--2026-12-22)).
+
+## WD-028 · 누워 있던 바퀴 세우기 · 2026-12-23
+
+CTO 세션 직접 구현(`2c36a85`), 브랜치 `review/WD-028`. 계기: CEO 직접 주행 피드백 "바퀴가 세로가 아닌 가로로 배치". 기존 스크린샷에도 찍혀 있었는데 CTO·UX 팀이 놓쳤다.
+- **원인**: 휠 메시(차축 = 메시 Y)를 `Phys_Wheel_*` 본에 회전 없이 붙였는데 본의 Y 축이 위를 본다. **수정**: 본의 기준 자세 회전을 되돌려 붙이고(`BoneInVehicle.Inverse() * Wanted`), 메시 +Y(림)가 바깥을 보게 왼쪽을 뒤집는다(엔진 원본 템플릿 BP 와 같은 방향).
+- **시험**: 새 `WorldDrive.Functional.TestTrack.WheelVisualOrientation` — 차축이 좌우와 나란한지, 림 면이 바깥인지(부호), 휠 본에 붙었는지. 수정 전 실패 재현 두 번(누움: 좌우 성분 0.000 / 림 안쪽: 바깥 성분 -1.000). 캡처에 `07_vehicle_side.png` 추가.
+- **확인**: Mac 격리 80개 Success, Windows 에디터 80개, Windows 패키지 게임 80개(`Build\Win64-20261223-091133-25426`) 모두 `RESULT: PASS`. 캡처는 CTO 가 봄(증거 `Saved/Evidence/WD-028/`) — 1차 판단(림 방향)은 틀렸고 자문이 바로잡았다.
+- **함께 고친 것**: `win-first-run.bat` 이 "Cesium 미설치" 안내를 항상 출력하던 줄을 실패 분기로 옮김.
+- **미검증**: 주행 중 바퀴의 회전·조향·서스펜션 화면(WD-029 캡처 확대에서), Mac 패키지 확인(이번에 돌리지 않음), 사람 확인.
+
+## WD-031 · 도로망 일반화 1단계 (데이터) · 2026-12-23
+
+구현 서브에이전트(R 레인), worktree 브랜치. 런타임 C++ 변경 없음. 상세와 수치: [ROAD_NETWORK_PLAN.md](../ROAD_NETWORK_PLAN.md) 2장.
+
+- **구현**: `Scripts/Data/build_road_network.py` — 캐시된 원본(`ocean_ave_osm.json`, `usgs_3dep_elevation_cache.json`)만으로 도로망 그래프 `Content/WorldData/Roads/santa_monica_network.json`(형식 `worlddrive-road-network-v1`: 노드=교차점·이음점·끝, 엣지=도로 구간, 차로·폭·이름·제한속도·고도)을 만든다. `build_roads.py` 의 범위 규칙·샘플링을 그대로 불러 같은 캐시 키를 쓴다(수정하지 않음). 프로세스 안에서 소켓 연결·이름 조회를 막는다. 고도 누락 구간은 만들지 않고 보고.
+- **검증** (macOS, `sandbox-exec -f Scripts/Dev/nonet.sb` 외부 통신 차단): `Scripts/Data/test_road_network.py` 14개 통과 — 재생성 바이트 동일, 참조 무결성, 노드 중심선 높이 차 0, 영길이·중복 없음, 좌표·높이 범위, 요약 재계산, 고립 조각 0, `build_roads.py` 가 임시 폴더에서 커밋된 `ocean_ave_roads.json` 과 같은 바이트를 만듦. 실행 전후 SHA-256 으로 기존 세 파일 불변 확인.
+- **수치**: 노드 74, 엣지 74, 총 6,253.0 m, 고립 조각 0, 강연결 요소 13, 교차로 겹침 턱 추정 최대 0.423 m(중앙값 0.112), 고도 누락 0.
+- **미검증**: 게임이 이 파일을 읽지 않는다(2단계). 겹침 턱은 계산 추정이지 충돌 실측이 아니다. 패키지에 새 JSON(약 136 KB)이 같이 들어가지만(`WorldData/Roads` 통째 스테이징) 패키지 확인은 돌리지 않았다. 범위 확장 요청 수는 추정.
+- **상태**: REVIEW_REQUIRED.
+
+## WD-034 · Windows 실제 지도 첫 실행과 패키지 결함 · 2026-12-23
+
+CTO 세션 직접(`8420761`), 브랜치 `review/WD-034`. 계기: CEO 가 Windows 에서 실제 지도를 띄우는 것을 승인(2026-12-23).
+- **에디터 실행(-game, 창 없는 GPU 렌더링)으로 Windows 에서 실제 지도가 처음 열렸다**: 월드 소스 CesiumIonGoogleTiles, 타일 로드 100%, 캡처 2장(`Saved/Screenshots/WorldDrive/windows-map-20261223/`), 출처 표시 양쪽 보임. 화면은 Mac 때와 같이 길 높이에서 건물·나무가 뭉개져 보인다. Google 루트 요청 1회.
+- **패키지 게임에서는 열리지 않았다(결함)**: Cesium 플러그인이 출처 표시 위젯(`CesiumCreditSystemBP`)을 경로로 불러오는데 패키지에 쿡되지 않아 `SpawnActor failed because no class was specified` → 플러그인이 타일셋 로드를 매 프레임 되풀이. **수정**: `Config/DefaultGame.ini` 에 `+DirectoriesToAlwaysCook=(Path="/CesiumForUnreal")`. 수정 뒤 패키지(`Build\Win64-20261223-091912-27216`)에서는 그 경고와 반복이 사라졌다(로그 `Saved/Evidence/WD-034/pkgmap2-capture.log`: 타일셋 로드 1회).
+- **사고 — 요청 폭주**: 수정 전 패키지 실행 한 번(51초)에서 타일셋 로드가 **7,362회** 되풀이됐다(`pkgmap-capture.log`). 그 뒤 수정본 실행에서 Google 이 `root.json` 에 **HTTP 429** 를 돌려줘 연습 코스로 대체됐다. 무료 월 한도(루트 요청 1,000회)를 소진했을 가능성이 크다 — 일시 제한인지 월 한도인지는 확인하지 못했다(Cesium ion 사용량 화면에서 확인 필요). 과금 없는 계정. 이후 실제 지도 요청 중단.
+- **정리**: 토큰 파일은 Windows 체크아웃의 `Config/Secrets.ini`(Git 무시)에만 남김. 패키지 폴더에 복사했던 것은 실행 직후 삭제(확인). 패키지 폴더에 생긴 `cesium-request-cache.sqlite*` 삭제.
+- **교훈**: ① 패키지에서 실제 지도를 한 번도 열어 보지 않은 채 "지도는 된다" 고 적어 왔다 — 패키지 실제 지도는 지금도 미확인이다. ② 외부 요청을 내는 첫 실행에는 시간 제한·반복 감시를 걸고 들어간다. 지도 연결 감시(WD-005, 기본 꺼짐)가 켜져 있었으면 수십 초 안에 끊겼을 것 — 기본값을 켜는 안을 협의한다(TD-31). ③ 패키지 폴더에 플러그인의 요청 캐시가 생긴다 — 남에게 건네기 전에 지운다(`win-package.bat` 은 새 폴더라 해당 없음, 실행한 패키지를 건넬 때만).
+- **미검증**: 패키지에서 지도가 끝까지 열리는 것, Mac 패키지 확인(`mac-package-check.sh` — 쿡 대상이 늘어 용량·시간이 달라진다), 패키지 용량 증가분.
+
+## WD-029 · 캡처 장면 확대와 화면 검수 절차 · 2026-12-23
+
+구현 서브에이전트(opus, `5977598`), 브랜치 `review/WD-029`. 계기: 바퀴가 누운 것을 기존 6장(정지 뒤모습·UI)에서 아무도 못 봤다.
+- 새 캡처 시험 `WorldDrive.Capture.TestTrackVehicleCloseups`(08 앞 3/4, 09 뒤 3/4, 10 왼쪽 끝 조향), `WorldDrive.Capture.TestTrackDriving`(11 주행 중 추적, 12 주행 중 운전석, 13 곡선). 캡처는 13장.
+- `docs/management/SCREEN_REVIEW.md`: 만든 사람이 아닌 눈이 체크리스트 16항목으로 본다. 결과는 "에이전트 눈 확인" — 사람 확인과 구분.
+- **확인**: 최신 main(바퀴 수정 포함)과 합쳐 Mac 격리 82개 Success(건너뜀은 캡처 4개), 캡처 13장 생성. 구현자가 수정 전 코드의 근접 화면에서 "림이 안쪽" 의심을 스스로 짚었다 — 근접 장면이 그 결함을 드러낸다는 방증.
+- **첫 독립 검수**(sonnet, `Saved/Evidence/WD-029/screen-review.md`): 바퀴 방향·림·조향 OK. NG 1건 — 04·05·06 의 지면 질감이 고대비 조각무늬로 깨짐(격자 머티리얼의 밉 문제로 추정, WD-033 에서 노면을 교체). 모름 — 오프라인의 출처 표시(오프라인에는 OSM 데이터가 없어 표시하지 않는 것이 의도), 밝은 하늘 위 흰 글자 대비(WD-030 HUD 에서).
+- **미검증**: Windows `win-capture.bat`(통합 때), 오른쪽 조향·주행 중 옆모습 장면(검수 팀 제안), 사람 확인.
+
+## WD-030 · 계기판 HUD 재구성 + 맵 표시 · 2026-12-23
+
+구현 서브에이전트(opus), 브랜치 `review/WD-030` (`dd0de7f`). 계기: CEO "90년대 게임 같다", 그리고 실제 지도 대신 연습 코스가 말없이 뜬 것.
+- **화면**: 오른쪽 아래 어두운 판에 큰 속도 숫자·주황 기어 글자·rpm 막대(높은 회전에서 색 변화)·액셀/브레이크 막대. 위 가운데 루트 판. 왼쪽 위 상시 "맵: 연습 코스 (오프라인)" / "맵: 실제 지도 · …" 와, 대체됐을 때 사용자 말로 된 사유 한 줄. 조작 안내는 키캡 모양으로 처음에만(처음 20초와 처음 움직인 뒤 5초 중 늦은 쪽). 도착 화면은 시간이 가장 크고 최고 기록 비교, "Backspace 다시 달리기". 색 5개·글자 크기 5단계 상수. 엔진의 DPI 곡선(짧은 변 비례)이라 별도 배율 없음.
+- **코드**: 새 `WorldDriveMapStatus.h`(열거형), `AWorldDriveGameMode::ClassifyMapFallback`(순수 함수). 차량·입력은 읽기만.
+- **시험**: 새 `WorldDrive.UI.HUD.ControlsHint`·`.Gauge`·`.MapLabel`·`.Arrival`·`.MapFallbackClassify`. main 과 합쳐 Mac 격리 87개 Success, Windows 에디터 87개·패키지 게임 87개(`Build\Win64-20261223-094529-32013`) `RESULT: PASS`. Windows 캡처 13장(`Saved/Screenshots/WorldDrive/windows-wd030/`) — CTO 가 Mac 3·4번과 Windows 11번을 봄.
+- **리뷰**: CONSULT-030 — P1(로컬 준비 실패를 서버 탓으로 표시) 수정 뒤 APPROVE.
+- **미검증**: 2560x1440 실제 모니터에서의 글자 크기, 실제 지도 모드의 맵 표시, 실제 대체 경로 화면, 휠 연결 시 줄, 4:3 에서 루트 줄이 단어 중간에서 끊김, 독립 화면 검수(그래픽 개편 뒤 통합 캡처로 한 번에), 사람 확인.

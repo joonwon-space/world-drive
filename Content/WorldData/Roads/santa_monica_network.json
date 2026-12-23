@@ -1,0 +1,8414 @@
+{
+ "format": "worlddrive-road-network-v1",
+ "attribution": [
+  "Road geometry, lane counts, turn lanes and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
+  "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain"
+ ],
+ "osm_base_timestamp": "2026-12-21T15:18:08Z",
+ "osm_fetch": {
+  "endpoint": "https://overpass-api.de/api/interpreter",
+  "query": "[out:json][timeout:90];way[\"highway\"][\"name\"=\"Ocean Avenue\"](34.004000,-118.509000,34.023500,-118.486000)->.main;node(w.main)->.n;way(bn.n)[\"highway\"~\"^(primary|secondary|tertiary|residential|unclassified|living_street)$\"]->.cross;(.main;.cross;);out body geom;",
+  "fetched_utc": "2026-12-21T15:19:36Z"
+ },
+ "sources": {
+  "osm": {
+   "file": "Data/Roads/ocean_ave_osm.json",
+   "sha256": "bf4fdae96531cd54c378486b56afb6294bb8534076e250820c86f78b3c99f850"
+  },
+  "elevation": {
+   "file": "Data/Roads/usgs_3dep_elevation_cache.json",
+   "sha256": "8e5d4a4cc2f81ffda8b5676743f79f4451f005d69b932353dda4bdf2d01e1108"
+  }
+ },
+ "coverage_note": "Ocean Avenue (bbox [34.004, -118.509, 34.0235, -118.486]) 전체 + Ocean Ave 교차점에서 150 m 까지의 교차 도로. 고도가 캐시된 범위만. coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다.",
+ "geoid_height_m": -35.756,
+ "geoid_note": "NOAA NGS GEOID18 at 1550 Ocean Ave, applied to the whole area (approximation)",
+ "sample_spacing_m": 10.0,
+ "shoulder_m": 1.0,
+ "summary": {
+  "node_count": 74,
+  "edge_count": 74,
+  "node_kinds": {
+   "coverage_end": 6,
+   "joint": 21,
+   "junction": 24,
+   "open_end": 23
+  },
+  "total_length_m": 6253.0,
+  "oneway_edges": 18,
+  "suspect_dem_edges": 1,
+  "maxspeed_missing_edges": 4,
+  "road_names": [
+   "Alta Avenue",
+   "Arizona Avenue",
+   "Bay Street",
+   "Bicknell Avenue",
+   "Broadway",
+   "California Avenue",
+   "California Incline",
+   "Colorado Avenue",
+   "East Ocean Avenue",
+   "Georgina Avenue",
+   "Idaho Avenue",
+   "Marguerita Avenue",
+   "Montana Avenue",
+   "Moomat Ahiko Way",
+   "Neilson Way",
+   "North Ocean Avenue",
+   "Ocean Avenue",
+   "Ocean Way",
+   "Olympic Drive",
+   "Pacific Terrace",
+   "Palisades Avenue",
+   "Pico Boulevard",
+   "Santa Monica Boulevard",
+   "Seaside Terrace",
+   "Vicente Terrace",
+   "Washington Avenue",
+   "Wilshire Boulevard"
+  ],
+  "components_undirected": 1,
+  "largest_component_nodes": 74,
+  "strong_components_directed": 13,
+  "largest_strong_component_nodes": 58,
+  "max_overlap_step_m_at_junctions": 0.423,
+  "bbox": [
+   34.0052419,
+   -118.5129116,
+   34.0265562,
+   -118.489302
+  ],
+  "height_range_m": [
+   5.081,
+   50.959
+  ],
+  "skipped_ways": [],
+  "excluded_edges": [],
+  "missing_elevation_points": 0
+ },
+ "nodes": [
+  {
+   "id": "10076396238",
+   "osm_node_id": 10076396238,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.505004,
+   "lat": 34.0216346,
+   "height_m": 38.752,
+   "ellipsoid_height_m": 2.996,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "10938939165",
+   "osm_node_id": 10938939165,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4904462,
+   "lat": 34.0061279,
+   "height_m": 12.966,
+   "ellipsoid_height_m": -22.79,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "12242473166",
+   "osm_node_id": 12242473166,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.5034288,
+   "lat": 34.0187114,
+   "height_m": 33.444,
+   "ellipsoid_height_m": -2.312,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.077
+  },
+  {
+   "id": "122563590",
+   "osm_node_id": 122563590,
+   "kind": "junction",
+   "degree": 6,
+   "osm_way_count": 6,
+   "lon": -118.4903368,
+   "lat": 34.0075203,
+   "height_m": 14.986,
+   "ellipsoid_height_m": -20.77,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 18.3,
+   "overlap_step_m": 0.423
+  },
+  {
+   "id": "122563594",
+   "osm_node_id": 122563594,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4897024,
+   "lat": 34.0079777,
+   "height_m": 16.351,
+   "ellipsoid_height_m": -19.405,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "122643203",
+   "osm_node_id": 122643203,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.502816,
+   "lat": 34.0181695,
+   "height_m": 32.248,
+   "ellipsoid_height_m": -3.508,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 86.4,
+   "overlap_step_m": 0.114
+  },
+  {
+   "id": "122666332",
+   "osm_node_id": 122666332,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4919196,
+   "lat": 34.0073122,
+   "height_m": 7.14,
+   "ellipsoid_height_m": -28.616,
+   "junction_radius_m": 2.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "122666334",
+   "osm_node_id": 122666334,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4909401,
+   "lat": 34.0080589,
+   "height_m": 15.45,
+   "ellipsoid_height_m": -20.306,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 38.3,
+   "overlap_step_m": 0.312
+  },
+  {
+   "id": "122685856",
+   "osm_node_id": 122685856,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.5125717,
+   "lat": 34.02557,
+   "height_m": 49.303,
+   "ellipsoid_height_m": 13.547,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 83.9,
+   "overlap_step_m": 0.065
+  },
+  {
+   "id": "122738692",
+   "osm_node_id": 122738692,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.496479,
+   "lat": 34.0127544,
+   "height_m": 20.402,
+   "ellipsoid_height_m": -15.354,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 89.7,
+   "overlap_step_m": 0.141
+  },
+  {
+   "id": "122738694",
+   "osm_node_id": 122738694,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.495488,
+   "lat": 34.0135571,
+   "height_m": 20.934,
+   "ellipsoid_height_m": -14.822,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "122773809",
+   "osm_node_id": 122773809,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.507509,
+   "lat": 34.0222217,
+   "height_m": 39.133,
+   "ellipsoid_height_m": 3.377,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 91.0,
+   "overlap_step_m": 0.023
+  },
+  {
+   "id": "122906008",
+   "osm_node_id": 122906008,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4897301,
+   "lat": 34.0052987,
+   "height_m": 11.894,
+   "ellipsoid_height_m": -23.862,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 140.4,
+   "overlap_step_m": 0.072
+  },
+  {
+   "id": "122922097",
+   "osm_node_id": 122922097,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.494923,
+   "lat": 34.0114408,
+   "height_m": 18.235,
+   "ellipsoid_height_m": -17.521,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 70.1,
+   "overlap_step_m": 0.166
+  },
+  {
+   "id": "122923730",
+   "osm_node_id": 122923730,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.511136,
+   "lat": 34.0247422,
+   "height_m": 46.4,
+   "ellipsoid_height_m": 10.644,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 82.0,
+   "overlap_step_m": 0.065
+  },
+  {
+   "id": "122923733",
+   "osm_node_id": 122923733,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.5096917,
+   "lat": 34.0239084,
+   "height_m": 43.509,
+   "ellipsoid_height_m": 7.753,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 85.9,
+   "overlap_step_m": 0.061
+  },
+  {
+   "id": "122923739",
+   "osm_node_id": 122923739,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.499632,
+   "lat": 34.0154278,
+   "height_m": 25.316,
+   "ellipsoid_height_m": -10.44,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.0,
+   "overlap_step_m": 0.165
+  },
+  {
+   "id": "122923740",
+   "osm_node_id": 122923740,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.4980621,
+   "lat": 34.0140922,
+   "height_m": 22.617,
+   "ellipsoid_height_m": -13.139,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.6,
+   "overlap_step_m": 0.096
+  },
+  {
+   "id": "122923742",
+   "osm_node_id": 122923742,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.4938099,
+   "lat": 34.0104997,
+   "height_m": 17.68,
+   "ellipsoid_height_m": -18.076,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 89.9,
+   "overlap_step_m": 0.416
+  },
+  {
+   "id": "123244025",
+   "osm_node_id": 123244025,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4986227,
+   "lat": 34.0162265,
+   "height_m": 26.225,
+   "ellipsoid_height_m": -9.531,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "123244029",
+   "osm_node_id": 123244029,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4970705,
+   "lat": 34.0148983,
+   "height_m": 22.933,
+   "ellipsoid_height_m": -12.823,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "13406451561",
+   "osm_node_id": 13406451561,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.489593,
+   "lat": 34.0067139,
+   "height_m": 14.385,
+   "ellipsoid_height_m": -21.371,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "13418555783",
+   "osm_node_id": 13418555783,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.4941068,
+   "lat": 34.0107501,
+   "height_m": 17.982,
+   "ellipsoid_height_m": -17.774,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 86.9,
+   "overlap_step_m": 0.262
+  },
+  {
+   "id": "13418555784",
+   "osm_node_id": 13418555784,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.4941983,
+   "lat": 34.0108198,
+   "height_m": 18.019,
+   "ellipsoid_height_m": -17.737,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 84.4,
+   "overlap_step_m": 0.238
+  },
+  {
+   "id": "1963997420",
+   "osm_node_id": 1963997420,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4896108,
+   "lat": 34.0052419,
+   "height_m": 11.874,
+   "ellipsoid_height_m": -23.882,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 64.1,
+   "overlap_step_m": 0.099
+  },
+  {
+   "id": "249535474",
+   "osm_node_id": 249535474,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.494848,
+   "lat": 34.0113793,
+   "height_m": 18.209,
+   "ellipsoid_height_m": -17.547,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 178.5,
+   "overlap_step_m": 0.033
+  },
+  {
+   "id": "3260392217",
+   "osm_node_id": 3260392217,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.492962,
+   "lat": 34.0097623,
+   "height_m": 17.433,
+   "ellipsoid_height_m": -18.323,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.9,
+   "overlap_step_m": 0.09
+  },
+  {
+   "id": "3260392218",
+   "osm_node_id": 3260392218,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4924638,
+   "lat": 34.0101762,
+   "height_m": 17.164,
+   "ellipsoid_height_m": -18.592,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "338391586",
+   "osm_node_id": 338391586,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.494904,
+   "lat": 34.0106358,
+   "height_m": 15.817,
+   "ellipsoid_height_m": -19.939,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "338393769",
+   "osm_node_id": 338393769,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.495106,
+   "lat": 34.010789,
+   "height_m": 14.388,
+   "ellipsoid_height_m": -21.368,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "338399829",
+   "osm_node_id": 338399829,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.4900479,
+   "lat": 34.0063748,
+   "height_m": 13.815,
+   "ellipsoid_height_m": -21.941,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 80.7,
+   "overlap_step_m": 0.032
+  },
+  {
+   "id": "338399831",
+   "osm_node_id": 338399831,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.4899143,
+   "lat": 34.0065199,
+   "height_m": 13.852,
+   "ellipsoid_height_m": -21.904,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 74.6,
+   "overlap_step_m": 0.039
+  },
+  {
+   "id": "4002638149",
+   "osm_node_id": 4002638149,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.5002363,
+   "lat": 34.0159449,
+   "height_m": 26.713,
+   "ellipsoid_height_m": -9.043,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.2,
+   "overlap_step_m": 0.173
+  },
+  {
+   "id": "4003135357",
+   "osm_node_id": 4003135357,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4912077,
+   "lat": 34.0082082,
+   "height_m": 15.491,
+   "ellipsoid_height_m": -20.265,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.068
+  },
+  {
+   "id": "4003135358",
+   "osm_node_id": 4003135358,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4915802,
+   "lat": 34.008526,
+   "height_m": 16.116,
+   "ellipsoid_height_m": -19.64,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.053
+  },
+  {
+   "id": "4003135361",
+   "osm_node_id": 4003135361,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4935634,
+   "lat": 34.0102878,
+   "height_m": 17.543,
+   "ellipsoid_height_m": -18.213,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.023
+  },
+  {
+   "id": "4003135362",
+   "osm_node_id": 4003135362,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4945099,
+   "lat": 34.0110774,
+   "height_m": 18.05,
+   "ellipsoid_height_m": -17.706,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 177.3,
+   "overlap_step_m": 0.013
+  },
+  {
+   "id": "4003135364",
+   "osm_node_id": 4003135364,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.496944,
+   "lat": 34.0131499,
+   "height_m": 21.035,
+   "ellipsoid_height_m": -14.721,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.4,
+   "overlap_step_m": 0.1
+  },
+  {
+   "id": "4003135365",
+   "osm_node_id": 4003135365,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4987494,
+   "lat": 34.0146663,
+   "height_m": 23.799,
+   "ellipsoid_height_m": -11.957,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 178.4,
+   "overlap_step_m": 0.122
+  },
+  {
+   "id": "4011057256",
+   "osm_node_id": 4011057256,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4898114,
+   "lat": 34.0055217,
+   "height_m": 12.541,
+   "ellipsoid_height_m": -23.215,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 178.0,
+   "overlap_step_m": 0.07
+  },
+  {
+   "id": "4011057257",
+   "osm_node_id": 4011057257,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.489302,
+   "lat": 34.0055888,
+   "height_m": 12.53,
+   "ellipsoid_height_m": -23.226,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "4063040873",
+   "osm_node_id": 4063040873,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5008511,
+   "lat": 34.0170966,
+   "height_m": 29.091,
+   "ellipsoid_height_m": -6.665,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "4808351317",
+   "osm_node_id": 4808351317,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4910901,
+   "lat": 34.0082406,
+   "height_m": 15.624,
+   "ellipsoid_height_m": -20.132,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.7,
+   "overlap_step_m": 0.037
+  },
+  {
+   "id": "536314532",
+   "osm_node_id": 536314532,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5129116,
+   "lat": 34.025763,
+   "height_m": 49.644,
+   "ellipsoid_height_m": 13.888,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "559225576",
+   "osm_node_id": 559225576,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.489611,
+   "lat": 34.0053748,
+   "height_m": 12.3,
+   "ellipsoid_height_m": -23.456,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 54.9,
+   "overlap_step_m": 0.112
+  },
+  {
+   "id": "559225592",
+   "osm_node_id": 559225592,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4900447,
+   "lat": 34.0069589,
+   "height_m": 14.355,
+   "ellipsoid_height_m": -21.401,
+   "junction_radius_m": 2.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "5767398106",
+   "osm_node_id": 5767398106,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4948686,
+   "lat": 34.011532,
+   "height_m": 18.04,
+   "ellipsoid_height_m": -17.716,
+   "junction_radius_m": 2.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "5997087196",
+   "osm_node_id": 5997087196,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4930427,
+   "lat": 34.0098331,
+   "height_m": 17.44,
+   "ellipsoid_height_m": -18.316,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.031
+  },
+  {
+   "id": "5997087198",
+   "osm_node_id": 5997087198,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.492888,
+   "lat": 34.0096972,
+   "height_m": 17.408,
+   "ellipsoid_height_m": -18.348,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 61.8,
+   "overlap_step_m": 0.092
+  },
+  {
+   "id": "6080382431",
+   "osm_node_id": 6080382431,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4939473,
+   "lat": 34.0092427,
+   "height_m": 8.148,
+   "ellipsoid_height_m": -27.608,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "6080398200",
+   "osm_node_id": 6080398200,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4949381,
+   "lat": 34.0096149,
+   "height_m": 5.081,
+   "ellipsoid_height_m": -30.675,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "6204098641",
+   "osm_node_id": 6204098641,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.496028,
+   "lat": 34.0123754,
+   "height_m": 19.761,
+   "ellipsoid_height_m": -15.995,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.1
+  },
+  {
+   "id": "6338433125",
+   "osm_node_id": 6338433125,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.5032574,
+   "lat": 34.0185607,
+   "height_m": 33.069,
+   "ellipsoid_height_m": -2.687,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.123
+  },
+  {
+   "id": "6338433150",
+   "osm_node_id": 6338433150,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.5018454,
+   "lat": 34.0173318,
+   "height_m": 30.146,
+   "ellipsoid_height_m": -5.61,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.1,
+   "overlap_step_m": 0.163
+  },
+  {
+   "id": "6338433154",
+   "osm_node_id": 6338433154,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.504384,
+   "lat": 34.0195419,
+   "height_m": 34.84,
+   "ellipsoid_height_m": -0.916,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 88.5,
+   "overlap_step_m": 0.045
+  },
+  {
+   "id": "6338433216",
+   "osm_node_id": 6338433216,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5034322,
+   "lat": 34.0203122,
+   "height_m": 36.743,
+   "ellipsoid_height_m": 0.987,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "6338433233",
+   "osm_node_id": 6338433233,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.5012214,
+   "lat": 34.0168051,
+   "height_m": 28.8,
+   "ellipsoid_height_m": -6.956,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 89.6,
+   "overlap_step_m": 0.153
+  },
+  {
+   "id": "6400841169",
+   "osm_node_id": 6400841169,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4999981,
+   "lat": 34.0157398,
+   "height_m": 26.164,
+   "ellipsoid_height_m": -9.592,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.174
+  },
+  {
+   "id": "6804554283",
+   "osm_node_id": 6804554283,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5031201,
+   "lat": 34.0180344,
+   "height_m": 31.229,
+   "ellipsoid_height_m": -4.527,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "6896048554",
+   "osm_node_id": 6896048554,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4907126,
+   "lat": 34.0072717,
+   "height_m": 12.296,
+   "ellipsoid_height_m": -23.46,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "7621598819",
+   "osm_node_id": 7621598819,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.494621,
+   "lat": 34.0111799,
+   "height_m": 18.084,
+   "ellipsoid_height_m": -17.672,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 178.9,
+   "overlap_step_m": 0.033
+  },
+  {
+   "id": "820017789",
+   "osm_node_id": 820017789,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.5126976,
+   "lat": 34.0256421,
+   "height_m": 49.478,
+   "ellipsoid_height_m": 13.722,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.7,
+   "overlap_step_m": 0.079
+  },
+  {
+   "id": "9007608754",
+   "osm_node_id": 9007608754,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4899394,
+   "lat": 34.0071695,
+   "height_m": 14.734,
+   "ellipsoid_height_m": -21.022,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "9658330418",
+   "osm_node_id": 9658330418,
+   "kind": "open_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4897699,
+   "lat": 34.0068887,
+   "height_m": 14.553,
+   "ellipsoid_height_m": -21.203,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "9750783092",
+   "osm_node_id": 9750783092,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4914981,
+   "lat": 34.0084564,
+   "height_m": 15.951,
+   "ellipsoid_height_m": -19.805,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.1
+  },
+  {
+   "id": "9890955359",
+   "osm_node_id": 9890955359,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.5085187,
+   "lat": 34.0230783,
+   "height_m": 41.053,
+   "ellipsoid_height_m": 5.297,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 87.8,
+   "overlap_step_m": 0.06
+  },
+  {
+   "id": "9890955362",
+   "osm_node_id": 9890955362,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 2,
+   "lon": -118.5059467,
+   "lat": 34.0208796,
+   "height_m": 37.403,
+   "ellipsoid_height_m": 1.647,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 89.6,
+   "overlap_step_m": 0.063
+  },
+  {
+   "id": "9956492667",
+   "osm_node_id": 9956492667,
+   "kind": "junction",
+   "degree": 3,
+   "osm_way_count": 3,
+   "lon": -118.49311,
+   "lat": 34.0098918,
+   "height_m": 17.471,
+   "ellipsoid_height_m": -18.285,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 89.2,
+   "overlap_step_m": 0.346
+  },
+  {
+   "id": "clip:13298169:end",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.511464,
+   "lat": 34.0265562,
+   "height_m": 50.959,
+   "ellipsoid_height_m": 15.203,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "clip:13358463:end",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5085374,
+   "lat": 34.0248563,
+   "height_m": 45.436,
+   "ellipsoid_height_m": 9.68,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "clip:13385375:end",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5073513,
+   "lat": 34.0240161,
+   "height_m": 43.099,
+   "ellipsoid_height_m": 7.343,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "clip:13390590:end",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5100005,
+   "lat": 34.0257066,
+   "height_m": 47.611,
+   "ellipsoid_height_m": 11.855,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "clip:42896755:start",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.506343,
+   "lat": 34.0231607,
+   "height_m": 41.605,
+   "ellipsoid_height_m": 5.849,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  },
+  {
+   "id": "clip:508404958:end",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.5016527,
+   "lat": 34.0191106,
+   "height_m": 33.732,
+   "ellipsoid_height_m": -2.024,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0
+  }
+ ],
+ "edges": [
+  {
+   "id": "e13295287_0",
+   "from": "122666334",
+   "to": "122666332",
+   "osm_way_id": 13295287,
+   "name": "Vicente Terrace",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 123.1,
+   "max_grade": 0.0814,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4909401,
+     34.0080589,
+     15.45,
+     -20.306
+    ],
+    [
+     -118.4910122,
+     34.0080209,
+     15.23,
+     -20.526
+    ],
+    [
+     -118.4910843,
+     34.0079828,
+     14.841,
+     -20.915
+    ],
+    [
+     -118.4911515,
+     34.0079273,
+     14.263,
+     -21.493
+    ],
+    [
+     -118.4912187,
+     34.0078719,
+     13.585,
+     -22.171
+    ],
+    [
+     -118.4912859,
+     34.0078164,
+     12.932,
+     -22.824
+    ],
+    [
+     -118.4913532,
+     34.007761,
+     12.317,
+     -23.439
+    ],
+    [
+     -118.4914204,
+     34.0077055,
+     11.684,
+     -24.072
+    ],
+    [
+     -118.4914876,
+     34.00765,
+     11.029,
+     -24.727
+    ],
+    [
+     -118.4915548,
+     34.0075946,
+     10.365,
+     -25.391
+    ],
+    [
+     -118.491622,
+     34.0075391,
+     9.721,
+     -26.035
+    ],
+    [
+     -118.4916875,
+     34.0074892,
+     9.089,
+     -26.667
+    ],
+    [
+     -118.4917529,
+     34.0074393,
+     8.421,
+     -27.335
+    ],
+    [
+     -118.4918184,
+     34.0073893,
+     7.818,
+     -27.938
+    ],
+    [
+     -118.4918838,
+     34.0073394,
+     7.377,
+     -28.379
+    ],
+    [
+     -118.4919196,
+     34.0073122,
+     7.14,
+     -28.616
+    ]
+   ]
+  },
+  {
+   "id": "e13298169_0",
+   "from": "122685856",
+   "to": "clip:13298169:end",
+   "osm_way_id": 13298169,
+   "name": "Georgina Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 150.0,
+   "max_grade": 0.0283,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5125717,
+     34.02557,
+     49.303,
+     13.547
+    ],
+    [
+     -118.5125278,
+     34.0256122,
+     49.266,
+     13.51
+    ],
+    [
+     -118.512484,
+     34.0256543,
+     49.302,
+     13.546
+    ],
+    [
+     -118.5124579,
+     34.02568,
+     49.408,
+     13.652
+    ],
+    [
+     -118.5123876,
+     34.0257421,
+     49.498,
+     13.742
+    ],
+    [
+     -118.5123174,
+     34.0258043,
+     49.599,
+     13.843
+    ],
+    [
+     -118.5122471,
+     34.0258664,
+     49.718,
+     13.962
+    ],
+    [
+     -118.5121768,
+     34.0259285,
+     49.843,
+     14.087
+    ],
+    [
+     -118.5121065,
+     34.0259906,
+     49.953,
+     14.197
+    ],
+    [
+     -118.5120363,
+     34.0260528,
+     50.055,
+     14.299
+    ],
+    [
+     -118.511966,
+     34.0261149,
+     50.137,
+     14.381
+    ],
+    [
+     -118.5118943,
+     34.0261779,
+     50.248,
+     14.492
+    ],
+    [
+     -118.5118226,
+     34.026241,
+     50.359,
+     14.603
+    ],
+    [
+     -118.5117509,
+     34.026304,
+     50.489,
+     14.733
+    ],
+    [
+     -118.5116792,
+     34.0263671,
+     50.612,
+     14.856
+    ],
+    [
+     -118.5116074,
+     34.0264301,
+     50.732,
+     14.976
+    ],
+    [
+     -118.5115357,
+     34.0264931,
+     50.848,
+     15.092
+    ],
+    [
+     -118.511464,
+     34.0265562,
+     50.959,
+     15.203
+    ]
+   ]
+  },
+  {
+   "id": "e13306384_0",
+   "from": "122738694",
+   "to": "122738692",
+   "osm_way_id": 13306384,
+   "name": "Broadway",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 127.85,
+   "max_grade": 0.0171,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.495488,
+     34.0135571,
+     20.934,
+     -14.822
+    ],
+    [
+     -118.495531,
+     34.0135221,
+     20.855,
+     -14.901
+    ],
+    [
+     -118.495574,
+     34.0134871,
+     20.76,
+     -14.996
+    ],
+    [
+     -118.4956396,
+     34.0134341,
+     20.658,
+     -15.098
+    ],
+    [
+     -118.4957052,
+     34.013381,
+     20.569,
+     -15.187
+    ],
+    [
+     -118.4957708,
+     34.013328,
+     20.505,
+     -15.251
+    ],
+    [
+     -118.4958364,
+     34.0132749,
+     20.444,
+     -15.312
+    ],
+    [
+     -118.495902,
+     34.0132219,
+     20.396,
+     -15.36
+    ],
+    [
+     -118.4959676,
+     34.0131688,
+     20.339,
+     -15.417
+    ],
+    [
+     -118.496037,
+     34.0131127,
+     20.283,
+     -15.473
+    ],
+    [
+     -118.4961064,
+     34.0130566,
+     20.23,
+     -15.526
+    ],
+    [
+     -118.4961758,
+     34.0130005,
+     20.173,
+     -15.583
+    ],
+    [
+     -118.4962452,
+     34.0129444,
+     20.144,
+     -15.612
+    ],
+    [
+     -118.4963146,
+     34.0128883,
+     20.145,
+     -15.611
+    ],
+    [
+     -118.496384,
+     34.0128322,
+     20.223,
+     -15.533
+    ],
+    [
+     -118.4964315,
+     34.0127933,
+     20.315,
+     -15.441
+    ],
+    [
+     -118.496479,
+     34.0127544,
+     20.402,
+     -15.354
+    ]
+   ]
+  },
+  {
+   "id": "e13311328_0",
+   "from": "9890955362",
+   "to": "10076396238",
+   "osm_way_id": 13311328,
+   "name": "Idaho Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 120.95,
+   "max_grade": 0.0446,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5059467,
+     34.0208796,
+     37.403,
+     1.647
+    ],
+    [
+     -118.5059045,
+     34.0209121,
+     37.328,
+     1.572
+    ],
+    [
+     -118.5058623,
+     34.0209446,
+     37.346,
+     1.59
+    ],
+    [
+     -118.5058269,
+     34.0209728,
+     37.463,
+     1.707
+    ],
+    [
+     -118.5057529,
+     34.0210317,
+     37.597,
+     1.841
+    ],
+    [
+     -118.505679,
+     34.0210906,
+     37.715,
+     1.959
+    ],
+    [
+     -118.505605,
+     34.0211495,
+     37.802,
+     2.046
+    ],
+    [
+     -118.5055311,
+     34.0212084,
+     37.911,
+     2.155
+    ],
+    [
+     -118.5054571,
+     34.0212673,
+     38.012,
+     2.256
+    ],
+    [
+     -118.5053807,
+     34.0213293,
+     38.122,
+     2.366
+    ],
+    [
+     -118.5053042,
+     34.0213913,
+     38.219,
+     2.463
+    ],
+    [
+     -118.5052278,
+     34.0214532,
+     38.342,
+     2.586
+    ],
+    [
+     -118.5051513,
+     34.0215152,
+     38.488,
+     2.732
+    ],
+    [
+     -118.5050749,
+     34.0215772,
+     38.594,
+     2.838
+    ],
+    [
+     -118.5050595,
+     34.0215896,
+     38.683,
+     2.927
+    ],
+    [
+     -118.505004,
+     34.0216346,
+     38.752,
+     2.996
+    ]
+   ]
+  },
+  {
+   "id": "e13358463_0",
+   "from": "122923733",
+   "to": "clip:13358463:end",
+   "osm_way_id": 13358463,
+   "name": "Alta Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 150.0,
+   "max_grade": 0.0512,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5096917,
+     34.0239084,
+     43.509,
+     7.753
+    ],
+    [
+     -118.5096499,
+     34.0239501,
+     43.499,
+     7.743
+    ],
+    [
+     -118.509608,
+     34.0239917,
+     43.551,
+     7.795
+    ],
+    [
+     -118.509589,
+     34.0240113,
+     43.695,
+     7.939
+    ],
+    [
+     -118.509511,
+     34.0240734,
+     43.808,
+     8.052
+    ],
+    [
+     -118.509433,
+     34.0241355,
+     43.942,
+     8.186
+    ],
+    [
+     -118.509355,
+     34.0241976,
+     44.075,
+     8.319
+    ],
+    [
+     -118.509277,
+     34.0242596,
+     44.214,
+     8.458
+    ],
+    [
+     -118.509199,
+     34.0243217,
+     44.346,
+     8.59
+    ],
+    [
+     -118.509121,
+     34.0243838,
+     44.465,
+     8.709
+    ],
+    [
+     -118.509043,
+     34.0244459,
+     44.584,
+     8.828
+    ],
+    [
+     -118.5089708,
+     34.0245045,
+     44.71,
+     8.954
+    ],
+    [
+     -118.5088986,
+     34.0245632,
+     44.829,
+     9.073
+    ],
+    [
+     -118.5088263,
+     34.0246218,
+     44.945,
+     9.189
+    ],
+    [
+     -118.5087541,
+     34.0246804,
+     45.058,
+     9.302
+    ],
+    [
+     -118.5086819,
+     34.024739,
+     45.188,
+     9.432
+    ],
+    [
+     -118.5086097,
+     34.0247977,
+     45.313,
+     9.557
+    ],
+    [
+     -118.5085374,
+     34.0248563,
+     45.436,
+     9.68
+    ]
+   ]
+  },
+  {
+   "id": "e13384988_0",
+   "from": "122563590",
+   "to": "338399829",
+   "osm_way_id": 13384988,
+   "name": "East Ocean Avenue",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "osm:lanes",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 130.41,
+   "max_grade": 0.0217,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4903368,
+     34.0075203,
+     14.986,
+     -20.77
+    ],
+    [
+     -118.49033,
+     34.0074529,
+     14.822,
+     -20.934
+    ],
+    [
+     -118.4903232,
+     34.0073855,
+     14.711,
+     -21.045
+    ],
+    [
+     -118.4903037,
+     34.0073206,
+     14.651,
+     -21.105
+    ],
+    [
+     -118.4902841,
+     34.0072557,
+     14.616,
+     -21.14
+    ],
+    [
+     -118.4902736,
+     34.0072133,
+     14.554,
+     -21.202
+    ],
+    [
+     -118.4902508,
+     34.0071327,
+     14.485,
+     -21.271
+    ],
+    [
+     -118.490228,
+     34.0070521,
+     14.409,
+     -21.347
+    ],
+    [
+     -118.4902053,
+     34.0069716,
+     14.342,
+     -21.414
+    ],
+    [
+     -118.4901825,
+     34.006891,
+     14.271,
+     -21.485
+    ],
+    [
+     -118.4901631,
+     34.0068161,
+     14.196,
+     -21.56
+    ],
+    [
+     -118.4901436,
+     34.0067412,
+     14.133,
+     -21.623
+    ],
+    [
+     -118.4901241,
+     34.0066663,
+     14.064,
+     -21.692
+    ],
+    [
+     -118.4901047,
+     34.0065913,
+     13.988,
+     -21.768
+    ],
+    [
+     -118.4900852,
+     34.0065164,
+     13.921,
+     -21.835
+    ],
+    [
+     -118.4900658,
+     34.0064415,
+     13.863,
+     -21.893
+    ],
+    [
+     -118.4900479,
+     34.0063748,
+     13.815,
+     -21.941
+    ]
+   ]
+  },
+  {
+   "id": "e13385375_0",
+   "from": "9890955359",
+   "to": "clip:13385375:end",
+   "osm_way_id": 13385375,
+   "name": "Palisades Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 150.0,
+   "max_grade": 0.017,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5085187,
+     34.0230783,
+     41.053,
+     5.297
+    ],
+    [
+     -118.508444,
+     34.0231359,
+     40.971,
+     5.215
+    ],
+    [
+     -118.5084051,
+     34.0231676,
+     40.99,
+     5.234
+    ],
+    [
+     -118.5083375,
+     34.0232218,
+     41.11,
+     5.354
+    ],
+    [
+     -118.5082699,
+     34.0232759,
+     41.232,
+     5.476
+    ],
+    [
+     -118.5082023,
+     34.0233301,
+     41.362,
+     5.606
+    ],
+    [
+     -118.5081348,
+     34.0233842,
+     41.506,
+     5.75
+    ],
+    [
+     -118.5080672,
+     34.0234384,
+     41.65,
+     5.894
+    ],
+    [
+     -118.5079996,
+     34.0234925,
+     41.798,
+     6.042
+    ],
+    [
+     -118.507932,
+     34.0235467,
+     41.941,
+     6.185
+    ],
+    [
+     -118.5078594,
+     34.0236054,
+     42.086,
+     6.33
+    ],
+    [
+     -118.5077868,
+     34.0236641,
+     42.232,
+     6.476
+    ],
+    [
+     -118.5077142,
+     34.0237227,
+     42.387,
+     6.631
+    ],
+    [
+     -118.5076417,
+     34.0237814,
+     42.531,
+     6.775
+    ],
+    [
+     -118.5075691,
+     34.0238401,
+     42.671,
+     6.915
+    ],
+    [
+     -118.5074965,
+     34.0238988,
+     42.809,
+     7.053
+    ],
+    [
+     -118.5074239,
+     34.0239574,
+     42.951,
+     7.195
+    ],
+    [
+     -118.5073513,
+     34.0240161,
+     43.099,
+     7.343
+    ]
+   ]
+  },
+  {
+   "id": "e13390590_0",
+   "from": "122923730",
+   "to": "clip:13390590:end",
+   "osm_way_id": 13390590,
+   "name": "Marguerita Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 150.0,
+   "max_grade": 0.0145,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.511136,
+     34.0247422,
+     46.4,
+     10.644
+    ],
+    [
+     -118.511096,
+     34.0247778,
+     46.322,
+     10.566
+    ],
+    [
+     -118.511056,
+     34.0248134,
+     46.29,
+     10.534
+    ],
+    [
+     -118.5110197,
+     34.0248442,
+     46.354,
+     10.598
+    ],
+    [
+     -118.5109471,
+     34.0249056,
+     46.466,
+     10.71
+    ],
+    [
+     -118.5108745,
+     34.024967,
+     46.596,
+     10.84
+    ],
+    [
+     -118.5108019,
+     34.0250284,
+     46.702,
+     10.946
+    ],
+    [
+     -118.5107294,
+     34.0250898,
+     46.8,
+     11.044
+    ],
+    [
+     -118.5106568,
+     34.0251512,
+     46.891,
+     11.135
+    ],
+    [
+     -118.5105842,
+     34.0252126,
+     46.97,
+     11.214
+    ],
+    [
+     -118.5105116,
+     34.025274,
+     47.059,
+     11.303
+    ],
+    [
+     -118.5104386,
+     34.0253358,
+     47.149,
+     11.393
+    ],
+    [
+     -118.5103656,
+     34.0253976,
+     47.231,
+     11.475
+    ],
+    [
+     -118.5102926,
+     34.0254594,
+     47.301,
+     11.545
+    ],
+    [
+     -118.5102196,
+     34.0255212,
+     47.372,
+     11.616
+    ],
+    [
+     -118.5101466,
+     34.025583,
+     47.453,
+     11.697
+    ],
+    [
+     -118.5100735,
+     34.0256448,
+     47.533,
+     11.777
+    ],
+    [
+     -118.5100005,
+     34.0257066,
+     47.611,
+     11.855
+    ]
+   ]
+  },
+  {
+   "id": "e13450467_0",
+   "from": "122923739",
+   "to": "123244025",
+   "osm_way_id": 13450467,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 128.77,
+   "max_grade": 0.0612,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.499632,
+     34.0154278,
+     25.316,
+     -10.44
+    ],
+    [
+     -118.4995771,
+     34.0154714,
+     25.175,
+     -10.581
+    ],
+    [
+     -118.4995223,
+     34.0155151,
+     25.114,
+     -10.642
+    ],
+    [
+     -118.4994885,
+     34.015542,
+     25.16,
+     -10.596
+    ],
+    [
+     -118.4994215,
+     34.0155935,
+     25.286,
+     -10.47
+    ],
+    [
+     -118.4993545,
+     34.0156449,
+     25.406,
+     -10.35
+    ],
+    [
+     -118.4992874,
+     34.0156964,
+     25.481,
+     -10.275
+    ],
+    [
+     -118.4992204,
+     34.0157479,
+     25.563,
+     -10.193
+    ],
+    [
+     -118.4991534,
+     34.0157993,
+     25.64,
+     -10.116
+    ],
+    [
+     -118.4990864,
+     34.0158508,
+     25.733,
+     -10.023
+    ],
+    [
+     -118.4990097,
+     34.0159121,
+     25.828,
+     -9.928
+    ],
+    [
+     -118.498933,
+     34.0159734,
+     25.924,
+     -9.832
+    ],
+    [
+     -118.4988564,
+     34.0160346,
+     25.99,
+     -9.766
+    ],
+    [
+     -118.4987797,
+     34.0160959,
+     26.043,
+     -9.713
+    ],
+    [
+     -118.498703,
+     34.0161572,
+     26.073,
+     -9.683
+    ],
+    [
+     -118.4986954,
+     34.0161641,
+     26.137,
+     -9.619
+    ],
+    [
+     -118.4986227,
+     34.0162265,
+     26.225,
+     -9.531
+    ]
+   ]
+  },
+  {
+   "id": "e13463299_0",
+   "from": "4011057256",
+   "to": "122906008",
+   "osm_way_id": 13463299,
+   "name": "Ocean Avenue",
+   "highway": "tertiary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "through",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 25.97,
+   "max_grade": 0.0333,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4898114,
+     34.0055217,
+     12.541,
+     -23.215
+    ],
+    [
+     -118.4897902,
+     34.0054532,
+     12.373,
+     -23.383
+    ],
+    [
+     -118.489769,
+     34.0053847,
+     12.197,
+     -23.559
+    ],
+    [
+     -118.4897495,
+     34.0053417,
+     12.027,
+     -23.729
+    ],
+    [
+     -118.4897301,
+     34.0052987,
+     11.894,
+     -23.862
+    ]
+   ]
+  },
+  {
+   "id": "e30603708_0",
+   "from": "122906008",
+   "to": "1963997420",
+   "osm_way_id": 30603708,
+   "name": "Ocean Way",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.7,
+   "max_grade": 0.0021,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4897301,
+     34.0052987,
+     11.894,
+     -23.862
+    ],
+    [
+     -118.4896705,
+     34.0052703,
+     11.887,
+     -23.869
+    ],
+    [
+     -118.4896108,
+     34.0052419,
+     11.874,
+     -23.882
+    ]
+   ]
+  },
+  {
+   "id": "e42896755_0",
+   "from": "clip:42896755:start",
+   "to": "122773809",
+   "osm_way_id": 42896755,
+   "name": "Montana Avenue",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 150.0,
+   "max_grade": 0.0247,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.506343,
+     34.0231607,
+     41.605,
+     5.849
+    ],
+    [
+     -118.5064137,
+     34.0231036,
+     41.451,
+     5.695
+    ],
+    [
+     -118.5064844,
+     34.0230466,
+     41.309,
+     5.553
+    ],
+    [
+     -118.5065551,
+     34.0229895,
+     41.194,
+     5.438
+    ],
+    [
+     -118.5065954,
+     34.022957,
+     41.084,
+     5.328
+    ],
+    [
+     -118.5066358,
+     34.0229244,
+     40.959,
+     5.203
+    ],
+    [
+     -118.5067099,
+     34.0228646,
+     40.796,
+     5.04
+    ],
+    [
+     -118.5067839,
+     34.0228048,
+     40.628,
+     4.872
+    ],
+    [
+     -118.506858,
+     34.022745,
+     40.462,
+     4.706
+    ],
+    [
+     -118.5069321,
+     34.0226852,
+     40.318,
+     4.562
+    ],
+    [
+     -118.5069802,
+     34.0226464,
+     40.179,
+     4.423
+    ],
+    [
+     -118.5070282,
+     34.0226076,
+     40.026,
+     4.27
+    ],
+    [
+     -118.5071025,
+     34.0225484,
+     39.862,
+     4.106
+    ],
+    [
+     -118.5071768,
+     34.0224892,
+     39.679,
+     3.923
+    ],
+    [
+     -118.5072511,
+     34.02243,
+     39.509,
+     3.753
+    ],
+    [
+     -118.5073254,
+     34.0223708,
+     39.344,
+     3.588
+    ],
+    [
+     -118.5073997,
+     34.0223116,
+     39.205,
+     3.449
+    ],
+    [
+     -118.5074344,
+     34.0222817,
+     39.137,
+     3.381
+    ],
+    [
+     -118.507509,
+     34.0222217,
+     39.133,
+     3.377
+    ]
+   ]
+  },
+  {
+   "id": "e42901367_0",
+   "from": "122643203",
+   "to": "6338433150",
+   "osm_way_id": 42901367,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 129.29,
+   "max_grade": 0.0198,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.502816,
+     34.0181695,
+     32.248,
+     -3.508
+    ],
+    [
+     -118.5027679,
+     34.0181276,
+     32.163,
+     -3.593
+    ],
+    [
+     -118.5027199,
+     34.0180856,
+     32.064,
+     -3.692
+    ],
+    [
+     -118.5026584,
+     34.0180326,
+     31.954,
+     -3.802
+    ],
+    [
+     -118.5025969,
+     34.0179796,
+     31.812,
+     -3.944
+    ],
+    [
+     -118.5025353,
+     34.0179267,
+     31.682,
+     -4.074
+    ],
+    [
+     -118.5024738,
+     34.0178737,
+     31.543,
+     -4.213
+    ],
+    [
+     -118.5024123,
+     34.0178207,
+     31.406,
+     -4.35
+    ],
+    [
+     -118.502346,
+     34.0177636,
+     31.253,
+     -4.503
+    ],
+    [
+     -118.5022798,
+     34.0177065,
+     31.105,
+     -4.651
+    ],
+    [
+     -118.5022136,
+     34.0176494,
+     30.955,
+     -4.801
+    ],
+    [
+     -118.5021473,
+     34.0175923,
+     30.807,
+     -4.949
+    ],
+    [
+     -118.5020811,
+     34.0175352,
+     30.656,
+     -5.1
+    ],
+    [
+     -118.5020148,
+     34.0174781,
+     30.507,
+     -5.249
+    ],
+    [
+     -118.5019486,
+     34.017421,
+     30.364,
+     -5.392
+    ],
+    [
+     -118.5018823,
+     34.0173639,
+     30.244,
+     -5.512
+    ],
+    [
+     -118.5018454,
+     34.0173318,
+     30.146,
+     -5.61
+    ]
+   ]
+  },
+  {
+   "id": "e43973986_0",
+   "from": "559225576",
+   "to": "338399831",
+   "osm_way_id": 43973986,
+   "name": "Ocean Avenue",
+   "highway": "residential",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 130.58,
+   "max_grade": 0.0177,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.489611,
+     34.0053748,
+     12.3,
+     -23.456
+    ],
+    [
+     -118.4896186,
+     34.0054294,
+     12.388,
+     -23.368
+    ],
+    [
+     -118.4896262,
+     34.0054841,
+     12.447,
+     -23.309
+    ],
+    [
+     -118.4896492,
+     34.0055667,
+     12.523,
+     -23.233
+    ],
+    [
+     -118.4896722,
+     34.0056493,
+     12.637,
+     -23.119
+    ],
+    [
+     -118.4896952,
+     34.0057319,
+     12.802,
+     -22.954
+    ],
+    [
+     -118.4897182,
+     34.0058145,
+     12.969,
+     -22.787
+    ],
+    [
+     -118.4897412,
+     34.0058971,
+     13.133,
+     -22.623
+    ],
+    [
+     -118.4897641,
+     34.0059796,
+     13.285,
+     -22.471
+    ],
+    [
+     -118.4897871,
+     34.0060622,
+     13.415,
+     -22.341
+    ],
+    [
+     -118.4898101,
+     34.0061448,
+     13.514,
+     -22.242
+    ],
+    [
+     -118.4898331,
+     34.0062274,
+     13.592,
+     -22.164
+    ],
+    [
+     -118.4898561,
+     34.00631,
+     13.663,
+     -22.093
+    ],
+    [
+     -118.4898791,
+     34.0063926,
+     13.72,
+     -22.036
+    ],
+    [
+     -118.4898912,
+     34.0064315,
+     13.776,
+     -21.98
+    ],
+    [
+     -118.4899027,
+     34.0064757,
+     13.816,
+     -21.94
+    ],
+    [
+     -118.4899143,
+     34.0065199,
+     13.852,
+     -21.904
+    ]
+   ]
+  },
+  {
+   "id": "e43992033_0",
+   "from": "122563590",
+   "to": "122563594",
+   "osm_way_id": 43992033,
+   "name": "Pico Boulevard",
+   "highway": "secondary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 77.6,
+   "max_grade": 0.0549,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4903368,
+     34.0075203,
+     14.986,
+     -20.77
+    ],
+    [
+     -118.4902746,
+     34.007565,
+     15.132,
+     -20.624
+    ],
+    [
+     -118.4902124,
+     34.0076096,
+     15.245,
+     -20.511
+    ],
+    [
+     -118.4901922,
+     34.0076239,
+     15.38,
+     -20.376
+    ],
+    [
+     -118.4901157,
+     34.007678,
+     15.529,
+     -20.227
+    ],
+    [
+     -118.4900392,
+     34.0077321,
+     15.711,
+     -20.045
+    ],
+    [
+     -118.4899627,
+     34.0077863,
+     15.863,
+     -19.893
+    ],
+    [
+     -118.4898862,
+     34.0078404,
+     16.01,
+     -19.746
+    ],
+    [
+     -118.4898097,
+     34.0078945,
+     16.135,
+     -19.621
+    ],
+    [
+     -118.489756,
+     34.0079361,
+     16.257,
+     -19.499
+    ],
+    [
+     -118.4897024,
+     34.0079777,
+     16.351,
+     -19.405
+    ]
+   ]
+  },
+  {
+   "id": "e168953781_0",
+   "from": "122923739",
+   "to": "6400841169",
+   "osm_way_id": 168953781,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 48.45,
+   "max_grade": 0.0181,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.499632,
+     34.0154278,
+     25.316,
+     -10.44
+    ],
+    [
+     -118.4997041,
+     34.0154861,
+     25.482,
+     -10.274
+    ],
+    [
+     -118.4997776,
+     34.0155495,
+     25.651,
+     -10.105
+    ],
+    [
+     -118.4998511,
+     34.0156129,
+     25.818,
+     -9.938
+    ],
+    [
+     -118.4999246,
+     34.0156764,
+     25.996,
+     -9.76
+    ],
+    [
+     -118.4999981,
+     34.0157398,
+     26.164,
+     -9.592
+    ]
+   ]
+  },
+  {
+   "id": "e168953783_0",
+   "from": "122922097",
+   "to": "249535474",
+   "osm_way_id": 168953783,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.73,
+   "max_grade": 0.0027,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494923,
+     34.0114408,
+     18.235,
+     -17.521
+    ],
+    [
+     -118.494848,
+     34.0113793,
+     18.209,
+     -17.547
+    ]
+   ]
+  },
+  {
+   "id": "e168954641_0",
+   "from": "4003135364",
+   "to": "122923740",
+   "osm_way_id": 168954641,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 147.14,
+   "max_grade": 0.0134,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.496944,
+     34.0131499,
+     21.035,
+     -14.721
+    ],
+    [
+     -118.4970157,
+     34.0132095,
+     21.131,
+     -14.625
+    ],
+    [
+     -118.4970874,
+     34.0132691,
+     21.236,
+     -14.52
+    ],
+    [
+     -118.497159,
+     34.0133287,
+     21.344,
+     -14.412
+    ],
+    [
+     -118.4972307,
+     34.0133884,
+     21.44,
+     -14.316
+    ],
+    [
+     -118.4973024,
+     34.013448,
+     21.538,
+     -14.218
+    ],
+    [
+     -118.4973741,
+     34.0135076,
+     21.632,
+     -14.124
+    ],
+    [
+     -118.4974322,
+     34.0135558,
+     21.72,
+     -14.036
+    ],
+    [
+     -118.4974903,
+     34.013604,
+     21.801,
+     -13.955
+    ],
+    [
+     -118.4975485,
+     34.0136523,
+     21.882,
+     -13.874
+    ],
+    [
+     -118.4976066,
+     34.0137005,
+     21.984,
+     -13.772
+    ],
+    [
+     -118.4976805,
+     34.0137637,
+     22.082,
+     -13.674
+    ],
+    [
+     -118.4977544,
+     34.0138268,
+     22.193,
+     -13.563
+    ],
+    [
+     -118.4978282,
+     34.01389,
+     22.301,
+     -13.455
+    ],
+    [
+     -118.4979021,
+     34.0139531,
+     22.42,
+     -13.336
+    ],
+    [
+     -118.497976,
+     34.0140163,
+     22.513,
+     -13.243
+    ],
+    [
+     -118.498019,
+     34.0140543,
+     22.578,
+     -13.178
+    ],
+    [
+     -118.4980621,
+     34.0140922,
+     22.617,
+     -13.139
+    ]
+   ]
+  },
+  {
+   "id": "e185735860_0",
+   "from": "559225576",
+   "to": "4011057257",
+   "osm_way_id": 185735860,
+   "name": "Bicknell Avenue",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "right"
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 37.16,
+   "max_grade": 0.0098,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.489611,
+     34.0053748,
+     12.3,
+     -23.456
+    ],
+    [
+     -118.4895394,
+     34.0054276,
+     12.378,
+     -23.378
+    ],
+    [
+     -118.4894753,
+     34.0054712,
+     12.454,
+     -23.302
+    ],
+    [
+     -118.4894175,
+     34.0055104,
+     12.491,
+     -23.265
+    ],
+    [
+     -118.4893598,
+     34.0055496,
+     12.521,
+     -23.235
+    ],
+    [
+     -118.489302,
+     34.0055888,
+     12.53,
+     -23.226
+    ]
+   ]
+  },
+  {
+   "id": "e185735909_0",
+   "from": "4003135361",
+   "to": "9956492667",
+   "osm_way_id": 185735909,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 60.78,
+   "max_grade": 0.0024,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4935634,
+     34.0102878,
+     17.543,
+     -18.213
+    ],
+    [
+     -118.4935113,
+     34.0102417,
+     17.526,
+     -18.23
+    ],
+    [
+     -118.4934592,
+     34.0101956,
+     17.516,
+     -18.24
+    ],
+    [
+     -118.4934071,
+     34.0101495,
+     17.505,
+     -18.251
+    ],
+    [
+     -118.4933328,
+     34.0100851,
+     17.496,
+     -18.26
+    ],
+    [
+     -118.4932586,
+     34.0100207,
+     17.481,
+     -18.275
+    ],
+    [
+     -118.4931843,
+     34.0099562,
+     17.474,
+     -18.282
+    ],
+    [
+     -118.49311,
+     34.0098918,
+     17.471,
+     -18.285
+    ]
+   ]
+  },
+  {
+   "id": "e185735910_0",
+   "from": "1963997420",
+   "to": "559225576",
+   "osm_way_id": 185735910,
+   "name": "Ocean Way",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 14.81,
+   "max_grade": 0.0361,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4896108,
+     34.0052419,
+     11.874,
+     -23.882
+    ],
+    [
+     -118.489607,
+     34.0052871,
+     12.056,
+     -23.7
+    ],
+    [
+     -118.489611,
+     34.0053748,
+     12.3,
+     -23.456
+    ]
+   ]
+  },
+  {
+   "id": "e197409446_0",
+   "from": "6204098641",
+   "to": "122922097",
+   "osm_way_id": 197409446,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 145.67,
+   "max_grade": 0.016,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.496028,
+     34.0123754,
+     19.761,
+     -15.995
+    ],
+    [
+     -118.4959594,
+     34.0123174,
+     19.681,
+     -16.075
+    ],
+    [
+     -118.4958907,
+     34.0122594,
+     19.593,
+     -16.163
+    ],
+    [
+     -118.4958221,
+     34.0122014,
+     19.503,
+     -16.253
+    ],
+    [
+     -118.4957534,
+     34.0121434,
+     19.405,
+     -16.351
+    ],
+    [
+     -118.4956848,
+     34.0120854,
+     19.32,
+     -16.436
+    ],
+    [
+     -118.4956162,
+     34.0120274,
+     19.238,
+     -16.518
+    ],
+    [
+     -118.4955475,
+     34.0119694,
+     19.158,
+     -16.598
+    ],
+    [
+     -118.4954789,
+     34.0119114,
+     19.064,
+     -16.692
+    ],
+    [
+     -118.4954098,
+     34.0118531,
+     18.967,
+     -16.789
+    ],
+    [
+     -118.4953406,
+     34.0117947,
+     18.86,
+     -16.896
+    ],
+    [
+     -118.4952715,
+     34.0117364,
+     18.738,
+     -17.018
+    ],
+    [
+     -118.4952024,
+     34.0116781,
+     18.592,
+     -17.164
+    ],
+    [
+     -118.4951333,
+     34.0116198,
+     18.447,
+     -17.309
+    ],
+    [
+     -118.4950641,
+     34.0115614,
+     18.341,
+     -17.415
+    ],
+    [
+     -118.494995,
+     34.0115031,
+     18.277,
+     -17.479
+    ],
+    [
+     -118.494923,
+     34.0114408,
+     18.235,
+     -17.521
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_0",
+   "from": "820017789",
+   "to": "122685856",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 14.12,
+   "max_grade": 0.0126,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5126976,
+     34.0256421,
+     49.478,
+     13.722
+    ],
+    [
+     -118.5126346,
+     34.0256061,
+     49.389,
+     13.633
+    ],
+    [
+     -118.5125717,
+     34.02557,
+     49.303,
+     13.547
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_2",
+   "from": "122685856",
+   "to": "122923730",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 161.36,
+   "max_grade": 0.0215,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5125717,
+     34.02557,
+     49.303,
+     13.547
+    ],
+    [
+     -118.5125199,
+     34.0255403,
+     49.219,
+     13.463
+    ],
+    [
+     -118.5124682,
+     34.0255105,
+     49.112,
+     13.356
+    ],
+    [
+     -118.5123866,
+     34.025463,
+     48.981,
+     13.225
+    ],
+    [
+     -118.5123051,
+     34.0254156,
+     48.814,
+     13.058
+    ],
+    [
+     -118.5122236,
+     34.0253681,
+     48.638,
+     12.882
+    ],
+    [
+     -118.512142,
+     34.0253206,
+     48.463,
+     12.707
+    ],
+    [
+     -118.5120605,
+     34.0252732,
+     48.286,
+     12.53
+    ],
+    [
+     -118.5119789,
+     34.0252257,
+     48.123,
+     12.367
+    ],
+    [
+     -118.5119109,
+     34.0251863,
+     47.975,
+     12.219
+    ],
+    [
+     -118.5118429,
+     34.0251469,
+     47.824,
+     12.068
+    ],
+    [
+     -118.5117749,
+     34.0251076,
+     47.683,
+     11.927
+    ],
+    [
+     -118.5117069,
+     34.0250682,
+     47.53,
+     11.774
+    ],
+    [
+     -118.5116272,
+     34.0250224,
+     47.373,
+     11.617
+    ],
+    [
+     -118.5115475,
+     34.0249767,
+     47.208,
+     11.452
+    ],
+    [
+     -118.5114677,
+     34.0249309,
+     47.043,
+     11.287
+    ],
+    [
+     -118.511388,
+     34.0248852,
+     46.875,
+     11.119
+    ],
+    [
+     -118.5113083,
+     34.0248394,
+     46.721,
+     10.965
+    ],
+    [
+     -118.5112528,
+     34.0248074,
+     46.587,
+     10.831
+    ],
+    [
+     -118.5111944,
+     34.0247748,
+     46.489,
+     10.733
+    ],
+    [
+     -118.511136,
+     34.0247422,
+     46.4,
+     10.644
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_22",
+   "from": "122923730",
+   "to": "122923733",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 162.4,
+   "max_grade": 0.0234,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.511136,
+     34.0247422,
+     46.4,
+     10.644
+    ],
+    [
+     -118.5110854,
+     34.0247129,
+     46.328,
+     10.572
+    ],
+    [
+     -118.5110349,
+     34.0246836,
+     46.244,
+     10.488
+    ],
+    [
+     -118.5109811,
+     34.0246534,
+     46.121,
+     10.365
+    ],
+    [
+     -118.5109019,
+     34.0246088,
+     45.973,
+     10.217
+    ],
+    [
+     -118.5108226,
+     34.0245642,
+     45.804,
+     10.048
+    ],
+    [
+     -118.5107434,
+     34.0245197,
+     45.638,
+     9.882
+    ],
+    [
+     -118.5106641,
+     34.0244751,
+     45.482,
+     9.726
+    ],
+    [
+     -118.5105849,
+     34.0244305,
+     45.316,
+     9.56
+    ],
+    [
+     -118.5105067,
+     34.0243856,
+     45.151,
+     9.395
+    ],
+    [
+     -118.5104286,
+     34.0243406,
+     44.984,
+     9.228
+    ],
+    [
+     -118.510343,
+     34.0242902,
+     44.812,
+     9.056
+    ],
+    [
+     -118.5102574,
+     34.0242399,
+     44.633,
+     8.877
+    ],
+    [
+     -118.5101719,
+     34.0241895,
+     44.449,
+     8.693
+    ],
+    [
+     -118.5100863,
+     34.0241391,
+     44.266,
+     8.51
+    ],
+    [
+     -118.5100007,
+     34.0240888,
+     44.091,
+     8.335
+    ],
+    [
+     -118.5099151,
+     34.0240384,
+     43.934,
+     8.178
+    ],
+    [
+     -118.5098706,
+     34.0240122,
+     43.816,
+     8.06
+    ],
+    [
+     -118.509826,
+     34.023986,
+     43.712,
+     7.956
+    ],
+    [
+     -118.5097588,
+     34.0239472,
+     43.612,
+     7.856
+    ],
+    [
+     -118.5096917,
+     34.0239084,
+     43.509,
+     7.753
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_42",
+   "from": "122923733",
+   "to": "9890955359",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 142.8,
+   "max_grade": 0.0206,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5096917,
+     34.0239084,
+     43.509,
+     7.753
+    ],
+    [
+     -118.5096329,
+     34.0238735,
+     43.428,
+     7.672
+    ],
+    [
+     -118.509574,
+     34.0238386,
+     43.309,
+     7.553
+    ],
+    [
+     -118.5094925,
+     34.0237906,
+     43.164,
+     7.408
+    ],
+    [
+     -118.5094186,
+     34.0237479,
+     43.003,
+     7.247
+    ],
+    [
+     -118.5093447,
+     34.0237052,
+     42.853,
+     7.097
+    ],
+    [
+     -118.5092709,
+     34.0236625,
+     42.702,
+     6.946
+    ],
+    [
+     -118.509197,
+     34.0236198,
+     42.552,
+     6.796
+    ],
+    [
+     -118.5091391,
+     34.0235816,
+     42.412,
+     6.656
+    ],
+    [
+     -118.5090812,
+     34.0235433,
+     42.281,
+     6.525
+    ],
+    [
+     -118.5090192,
+     34.0234969,
+     42.154,
+     6.398
+    ],
+    [
+     -118.5089573,
+     34.0234505,
+     42.015,
+     6.259
+    ],
+    [
+     -118.5088943,
+     34.0233975,
+     41.869,
+     6.113
+    ],
+    [
+     -118.5088312,
+     34.0233445,
+     41.717,
+     5.961
+    ],
+    [
+     -118.5087682,
+     34.0232914,
+     41.557,
+     5.801
+    ],
+    [
+     -118.5087051,
+     34.0232384,
+     41.404,
+     5.648
+    ],
+    [
+     -118.5086421,
+     34.0231854,
+     41.273,
+     5.517
+    ],
+    [
+     -118.5086058,
+     34.0231529,
+     41.175,
+     5.419
+    ],
+    [
+     -118.5085622,
+     34.0231156,
+     41.106,
+     5.35
+    ],
+    [
+     -118.5085187,
+     34.0230783,
+     41.053,
+     5.297
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_61",
+   "from": "9890955359",
+   "to": "122773809",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 133.31,
+   "max_grade": 0.0213,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5085187,
+     34.0230783,
+     41.053,
+     5.297
+    ],
+    [
+     -118.5084724,
+     34.0230401,
+     40.972,
+     5.216
+    ],
+    [
+     -118.5084261,
+     34.0230019,
+     40.898,
+     5.142
+    ],
+    [
+     -118.5083902,
+     34.0229716,
+     40.798,
+     5.042
+    ],
+    [
+     -118.5083197,
+     34.0229113,
+     40.674,
+     4.918
+    ],
+    [
+     -118.5082492,
+     34.0228511,
+     40.517,
+     4.761
+    ],
+    [
+     -118.5081787,
+     34.0227908,
+     40.369,
+     4.613
+    ],
+    [
+     -118.5081082,
+     34.0227305,
+     40.218,
+     4.462
+    ],
+    [
+     -118.5080377,
+     34.0226702,
+     40.072,
+     4.316
+    ],
+    [
+     -118.5079671,
+     34.02261,
+     39.918,
+     4.162
+    ],
+    [
+     -118.5078966,
+     34.0225497,
+     39.765,
+     4.009
+    ],
+    [
+     -118.5078261,
+     34.0224894,
+     39.606,
+     3.85
+    ],
+    [
+     -118.5077556,
+     34.0224291,
+     39.44,
+     3.684
+    ],
+    [
+     -118.5076851,
+     34.0223689,
+     39.294,
+     3.538
+    ],
+    [
+     -118.5076146,
+     34.0223086,
+     39.204,
+     3.448
+    ],
+    [
+     -118.5075876,
+     34.0222854,
+     39.167,
+     3.411
+    ],
+    [
+     -118.5075483,
+     34.0222536,
+     39.154,
+     3.398
+    ],
+    [
+     -118.507509,
+     34.0222217,
+     39.133,
+     3.377
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_78",
+   "from": "122773809",
+   "to": "9890955362",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 207.61,
+   "max_grade": 0.0164,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.507509,
+     34.0222217,
+     39.133,
+     3.377
+    ],
+    [
+     -118.5074689,
+     34.0221862,
+     39.105,
+     3.349
+    ],
+    [
+     -118.5074287,
+     34.0221507,
+     39.079,
+     3.323
+    ],
+    [
+     -118.5074006,
+     34.0221266,
+     39.032,
+     3.276
+    ],
+    [
+     -118.5073264,
+     34.0220629,
+     38.978,
+     3.222
+    ],
+    [
+     -118.5072522,
+     34.0219991,
+     38.911,
+     3.155
+    ],
+    [
+     -118.507178,
+     34.0219354,
+     38.859,
+     3.103
+    ],
+    [
+     -118.5071038,
+     34.0218717,
+     38.801,
+     3.045
+    ],
+    [
+     -118.5070296,
+     34.0218079,
+     38.737,
+     2.981
+    ],
+    [
+     -118.5069554,
+     34.0217442,
+     38.655,
+     2.899
+    ],
+    [
+     -118.5068812,
+     34.0216805,
+     38.567,
+     2.811
+    ],
+    [
+     -118.506807,
+     34.0216167,
+     38.481,
+     2.725
+    ],
+    [
+     -118.5067327,
+     34.021553,
+     38.398,
+     2.642
+    ],
+    [
+     -118.5066585,
+     34.0214893,
+     38.31,
+     2.554
+    ],
+    [
+     -118.5065843,
+     34.0214255,
+     38.226,
+     2.47
+    ],
+    [
+     -118.5065101,
+     34.0213618,
+     38.129,
+     2.373
+    ],
+    [
+     -118.5064359,
+     34.0212981,
+     38.034,
+     2.278
+    ],
+    [
+     -118.5063617,
+     34.0212343,
+     37.934,
+     2.178
+    ],
+    [
+     -118.5062875,
+     34.0211706,
+     37.842,
+     2.086
+    ],
+    [
+     -118.5062133,
+     34.0211069,
+     37.759,
+     2.003
+    ],
+    [
+     -118.5061391,
+     34.0210431,
+     37.664,
+     1.908
+    ],
+    [
+     -118.5060649,
+     34.0209794,
+     37.586,
+     1.83
+    ],
+    [
+     -118.5060308,
+     34.0209497,
+     37.511,
+     1.755
+    ],
+    [
+     -118.5059888,
+     34.0209147,
+     37.457,
+     1.701
+    ],
+    [
+     -118.5059467,
+     34.0208796,
+     37.403,
+     1.647
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_102",
+   "from": "9890955362",
+   "to": "6338433154",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 207.28,
+   "max_grade": 0.0176,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5059467,
+     34.0208796,
+     37.403,
+     1.647
+    ],
+    [
+     -118.5058769,
+     34.0208182,
+     37.347,
+     1.591
+    ],
+    [
+     -118.5058305,
+     34.0207785,
+     37.266,
+     1.51
+    ],
+    [
+     -118.5057564,
+     34.0207151,
+     37.154,
+     1.398
+    ],
+    [
+     -118.5056823,
+     34.0206518,
+     37.03,
+     1.274
+    ],
+    [
+     -118.5056082,
+     34.0205884,
+     36.907,
+     1.151
+    ],
+    [
+     -118.505534,
+     34.0205251,
+     36.787,
+     1.031
+    ],
+    [
+     -118.5054599,
+     34.0204617,
+     36.663,
+     0.907
+    ],
+    [
+     -118.5053858,
+     34.0203983,
+     36.54,
+     0.784
+    ],
+    [
+     -118.5053117,
+     34.020335,
+     36.427,
+     0.671
+    ],
+    [
+     -118.5052376,
+     34.0202716,
+     36.315,
+     0.559
+    ],
+    [
+     -118.5051634,
+     34.0202082,
+     36.198,
+     0.442
+    ],
+    [
+     -118.5050893,
+     34.0201449,
+     36.079,
+     0.323
+    ],
+    [
+     -118.5050152,
+     34.0200815,
+     35.953,
+     0.197
+    ],
+    [
+     -118.5049411,
+     34.0200182,
+     35.823,
+     0.067
+    ],
+    [
+     -118.504867,
+     34.0199548,
+     35.684,
+     -0.072
+    ],
+    [
+     -118.5047929,
+     34.0198914,
+     35.549,
+     -0.207
+    ],
+    [
+     -118.5047187,
+     34.0198281,
+     35.417,
+     -0.339
+    ],
+    [
+     -118.5046446,
+     34.0197647,
+     35.277,
+     -0.479
+    ],
+    [
+     -118.5045705,
+     34.0197014,
+     35.138,
+     -0.618
+    ],
+    [
+     -118.5044964,
+     34.019638,
+     35.024,
+     -0.732
+    ],
+    [
+     -118.504463,
+     34.0196097,
+     34.947,
+     -0.809
+    ],
+    [
+     -118.5044235,
+     34.0195758,
+     34.893,
+     -0.863
+    ],
+    [
+     -118.504384,
+     34.0195419,
+     34.84,
+     -0.916
+    ]
+   ]
+  },
+  {
+   "id": "e301637219_125",
+   "from": "6338433154",
+   "to": "12242473166",
+   "osm_way_id": 301637219,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 127.73,
+   "max_grade": 0.0145,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.504384,
+     34.0195419,
+     34.84,
+     -0.916
+    ],
+    [
+     -118.5043085,
+     34.0194788,
+     34.759,
+     -0.997
+    ],
+    [
+     -118.5042774,
+     34.0194526,
+     34.702,
+     -1.054
+    ],
+    [
+     -118.5042067,
+     34.0193908,
+     34.626,
+     -1.13
+    ],
+    [
+     -118.504136,
+     34.0193291,
+     34.52,
+     -1.236
+    ],
+    [
+     -118.5040652,
+     34.0192673,
+     34.383,
+     -1.373
+    ],
+    [
+     -118.5039945,
+     34.0192055,
+     34.255,
+     -1.501
+    ],
+    [
+     -118.5039238,
+     34.0191438,
+     34.148,
+     -1.608
+    ],
+    [
+     -118.5038531,
+     34.019082,
+     34.043,
+     -1.713
+    ],
+    [
+     -118.5037824,
+     34.0190202,
+     33.946,
+     -1.81
+    ],
+    [
+     -118.5037117,
+     34.0189585,
+     33.845,
+     -1.911
+    ],
+    [
+     -118.503641,
+     34.0188967,
+     33.753,
+     -2.003
+    ],
+    [
+     -118.5035702,
+     34.0188349,
+     33.657,
+     -2.099
+    ],
+    [
+     -118.5034995,
+     34.0187732,
+     33.556,
+     -2.2
+    ],
+    [
+     -118.5034288,
+     34.0187114,
+     33.444,
+     -2.312
+    ]
+   ]
+  },
+  {
+   "id": "e382736102_0",
+   "from": "122563590",
+   "to": "9658330418",
+   "osm_way_id": 382736102,
+   "name": "Neilson Way",
+   "highway": "secondary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 88.06,
+   "max_grade": 0.0171,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4903368,
+     34.0075203,
+     14.986,
+     -20.77
+    ],
+    [
+     -118.4903094,
+     34.0074669,
+     14.876,
+     -20.88
+    ],
+    [
+     -118.490282,
+     34.0074135,
+     14.796,
+     -20.96
+    ],
+    [
+     -118.490218,
+     34.0073479,
+     14.753,
+     -21.003
+    ],
+    [
+     -118.490154,
+     34.0072823,
+     14.734,
+     -21.022
+    ],
+    [
+     -118.49009,
+     34.0072167,
+     14.73,
+     -21.026
+    ],
+    [
+     -118.4900259,
+     34.0071511,
+     14.721,
+     -21.035
+    ],
+    [
+     -118.4899619,
+     34.0070855,
+     14.705,
+     -21.051
+    ],
+    [
+     -118.4898979,
+     34.0070199,
+     14.668,
+     -21.088
+    ],
+    [
+     -118.4898339,
+     34.0069543,
+     14.619,
+     -21.137
+    ],
+    [
+     -118.4897699,
+     34.0068887,
+     14.553,
+     -21.203
+    ]
+   ]
+  },
+  {
+   "id": "e384314827_0",
+   "from": "122923740",
+   "to": "4003135365",
+   "osm_way_id": 384314827,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 90.04,
+   "max_grade": 0.0152,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4980621,
+     34.0140922,
+     22.617,
+     -13.139
+    ],
+    [
+     -118.4980996,
+     34.0141255,
+     22.672,
+     -13.084
+    ],
+    [
+     -118.498137,
+     34.0141588,
+     22.743,
+     -13.013
+    ],
+    [
+     -118.4981984,
+     34.0142102,
+     22.827,
+     -12.929
+    ],
+    [
+     -118.4982598,
+     34.0142616,
+     22.931,
+     -12.825
+    ],
+    [
+     -118.4983212,
+     34.014313,
+     23.035,
+     -12.721
+    ],
+    [
+     -118.4983826,
+     34.0143644,
+     23.139,
+     -12.617
+    ],
+    [
+     -118.498444,
+     34.0144158,
+     23.257,
+     -12.499
+    ],
+    [
+     -118.4985204,
+     34.0144784,
+     23.377,
+     -12.379
+    ],
+    [
+     -118.4985967,
+     34.0145411,
+     23.511,
+     -12.245
+    ],
+    [
+     -118.498673,
+     34.0146037,
+     23.648,
+     -12.108
+    ],
+    [
+     -118.4987494,
+     34.0146663,
+     23.799,
+     -11.957
+    ]
+   ]
+  },
+  {
+   "id": "e384961127_0",
+   "from": "3260392218",
+   "to": "3260392217",
+   "osm_way_id": 384961127,
+   "name": "Olympic Drive",
+   "highway": "unclassified",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 65.09,
+   "max_grade": 0.01,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4924638,
+     34.0101762,
+     17.164,
+     -18.592
+    ],
+    [
+     -118.4925362,
+     34.0101156,
+     17.206,
+     -18.55
+    ],
+    [
+     -118.4926086,
+     34.010055,
+     17.252,
+     -18.504
+    ],
+    [
+     -118.4926811,
+     34.0099945,
+     17.309,
+     -18.447
+    ],
+    [
+     -118.4927535,
+     34.0099339,
+     17.308,
+     -18.448
+    ],
+    [
+     -118.4928259,
+     34.0098733,
+     17.324,
+     -18.432
+    ],
+    [
+     -118.4928939,
+     34.0098178,
+     17.345,
+     -18.411
+    ],
+    [
+     -118.492962,
+     34.0097623,
+     17.433,
+     -18.323
+    ]
+   ]
+  },
+  {
+   "id": "e384961288_0",
+   "from": "13418555783",
+   "to": "13418555784",
+   "osm_way_id": 384961288,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 4,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.47,
+   "max_grade": 0.0039,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4941068,
+     34.0107501,
+     17.982,
+     -17.774
+    ],
+    [
+     -118.4941525,
+     34.010785,
+     17.997,
+     -17.759
+    ],
+    [
+     -118.4941983,
+     34.0108198,
+     18.019,
+     -17.737
+    ]
+   ]
+  },
+  {
+   "id": "e384961289_0",
+   "from": "13418555783",
+   "to": "122923742",
+   "osm_way_id": 384961289,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 39.09,
+   "max_grade": 0.0088,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4941068,
+     34.0107501,
+     17.982,
+     -17.774
+    ],
+    [
+     -118.4940522,
+     34.0107064,
+     17.934,
+     -17.822
+    ],
+    [
+     -118.4939967,
+     34.0106596,
+     17.87,
+     -17.886
+    ],
+    [
+     -118.4939344,
+     34.0106063,
+     17.799,
+     -17.957
+    ],
+    [
+     -118.4938722,
+     34.010553,
+     17.733,
+     -18.023
+    ],
+    [
+     -118.4938099,
+     34.0104997,
+     17.68,
+     -18.076
+    ]
+   ]
+  },
+  {
+   "id": "e384961290_0",
+   "from": "6080398200",
+   "to": "122923742",
+   "osm_way_id": 384961290,
+   "name": "Seaside Terrace",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 144.36,
+   "max_grade": 0.2714,
+   "suspect_dem": true,
+   "points": [
+    [
+     -118.4949381,
+     34.0096149,
+     5.081,
+     -30.675
+    ],
+    [
+     -118.4949299,
+     34.0096137,
+     5.141,
+     -30.615
+    ],
+    [
+     -118.4949176,
+     34.009614,
+     5.214,
+     -30.542
+    ],
+    [
+     -118.4949025,
+     34.0096175,
+     5.314,
+     -30.442
+    ],
+    [
+     -118.4948892,
+     34.0096219,
+     5.438,
+     -30.318
+    ],
+    [
+     -118.4948718,
+     34.0096298,
+     5.568,
+     -30.188
+    ],
+    [
+     -118.4948603,
+     34.0096364,
+     5.919,
+     -29.837
+    ],
+    [
+     -118.4947948,
+     34.0096897,
+     6.45,
+     -29.306
+    ],
+    [
+     -118.4947294,
+     34.0097429,
+     7.221,
+     -28.535
+    ],
+    [
+     -118.4946639,
+     34.0097962,
+     7.831,
+     -27.925
+    ],
+    [
+     -118.4946353,
+     34.0098217,
+     8.316,
+     -27.44
+    ],
+    [
+     -118.4945945,
+     34.0098592,
+     8.683,
+     -27.073
+    ],
+    [
+     -118.4945418,
+     34.009909,
+     9.171,
+     -26.585
+    ],
+    [
+     -118.4944891,
+     34.0099588,
+     9.672,
+     -26.084
+    ],
+    [
+     -118.4944635,
+     34.0099827,
+     10.249,
+     -25.507
+    ],
+    [
+     -118.4944092,
+     34.0100256,
+     10.887,
+     -24.869
+    ],
+    [
+     -118.4943549,
+     34.0100684,
+     11.732,
+     -24.024
+    ],
+    [
+     -118.4942835,
+     34.0101247,
+     12.686,
+     -23.07
+    ],
+    [
+     -118.4942121,
+     34.010181,
+     13.679,
+     -22.077
+    ],
+    [
+     -118.4941407,
+     34.0102373,
+     14.699,
+     -21.057
+    ],
+    [
+     -118.4940693,
+     34.0102936,
+     15.7,
+     -20.056
+    ],
+    [
+     -118.4939979,
+     34.0103499,
+     16.53,
+     -19.226
+    ],
+    [
+     -118.4939265,
+     34.0104062,
+     17.112,
+     -18.644
+    ],
+    [
+     -118.4938682,
+     34.010453,
+     17.439,
+     -18.317
+    ],
+    [
+     -118.4938099,
+     34.0104997,
+     17.68,
+     -18.076
+    ]
+   ]
+  },
+  {
+   "id": "e384961619_0",
+   "from": "338391586",
+   "to": "13418555783",
+   "osm_way_id": 384961619,
+   "name": "Moomat Ahiko Way",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left",
+    "right",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 72.4,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 79.83,
+   "max_grade": 0.0461,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494904,
+     34.0106358,
+     15.817,
+     -19.939
+    ],
+    [
+     -118.4948251,
+     34.0106165,
+     16.167,
+     -19.589
+    ],
+    [
+     -118.4947417,
+     34.0106018,
+     16.489,
+     -19.267
+    ],
+    [
+     -118.4946523,
+     34.0105938,
+     16.757,
+     -18.999
+    ],
+    [
+     -118.4945666,
+     34.0105915,
+     16.963,
+     -18.793
+    ],
+    [
+     -118.4944844,
+     34.010593,
+     17.117,
+     -18.639
+    ],
+    [
+     -118.4944347,
+     34.0105955,
+     17.222,
+     -18.534
+    ],
+    [
+     -118.4943854,
+     34.010601,
+     17.289,
+     -18.467
+    ],
+    [
+     -118.4943355,
+     34.0106091,
+     17.345,
+     -18.411
+    ],
+    [
+     -118.4942984,
+     34.0106192,
+     17.402,
+     -18.354
+    ],
+    [
+     -118.494262,
+     34.0106335,
+     17.471,
+     -18.285
+    ],
+    [
+     -118.4942248,
+     34.0106549,
+     17.635,
+     -18.121
+    ],
+    [
+     -118.4941658,
+     34.0107025,
+     17.81,
+     -17.946
+    ],
+    [
+     -118.4941068,
+     34.0107501,
+     17.982,
+     -17.774
+    ]
+   ]
+  },
+  {
+   "id": "e384961620_0",
+   "from": "13418555784",
+   "to": "338393769",
+   "osm_way_id": 384961620,
+   "name": "Moomat Ahiko Way",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 72.4,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 90.34,
+   "max_grade": 0.0613,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4941983,
+     34.0108198,
+     18.019,
+     -17.737
+    ],
+    [
+     -118.4942575,
+     34.0107766,
+     17.867,
+     -17.889
+    ],
+    [
+     -118.4943167,
+     34.0107335,
+     17.719,
+     -18.037
+    ],
+    [
+     -118.4943466,
+     34.0107191,
+     17.565,
+     -18.191
+    ],
+    [
+     -118.4943812,
+     34.0107072,
+     17.474,
+     -18.282
+    ],
+    [
+     -118.4944237,
+     34.0106975,
+     17.367,
+     -18.389
+    ],
+    [
+     -118.4944673,
+     34.0106908,
+     17.204,
+     -18.552
+    ],
+    [
+     -118.4945301,
+     34.0106849,
+     17.025,
+     -18.731
+    ],
+    [
+     -118.4945933,
+     34.0106822,
+     16.779,
+     -18.977
+    ],
+    [
+     -118.4946597,
+     34.010683,
+     16.554,
+     -19.202
+    ],
+    [
+     -118.4947236,
+     34.010687,
+     16.273,
+     -19.483
+    ],
+    [
+     -118.4947893,
+     34.0106947,
+     16.01,
+     -19.746
+    ],
+    [
+     -118.4948561,
+     34.0107074,
+     15.721,
+     -20.035
+    ],
+    [
+     -118.4949196,
+     34.010723,
+     15.456,
+     -20.3
+    ],
+    [
+     -118.4949778,
+     34.010741,
+     15.138,
+     -20.618
+    ],
+    [
+     -118.4950426,
+     34.0107642,
+     14.785,
+     -20.971
+    ],
+    [
+     -118.495106,
+     34.010789,
+     14.388,
+     -21.368
+    ]
+   ]
+  },
+  {
+   "id": "e384964552_0",
+   "from": "249535474",
+   "to": "7621598819",
+   "osm_way_id": 384964552,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 30.52,
+   "max_grade": 0.011,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494848,
+     34.0113793,
+     18.209,
+     -17.547
+    ],
+    [
+     -118.49483,
+     34.0113653,
+     18.184,
+     -17.572
+    ],
+    [
+     -118.4947603,
+     34.0113035,
+     18.15,
+     -17.606
+    ],
+    [
+     -118.4946907,
+     34.0112417,
+     18.108,
+     -17.648
+    ],
+    [
+     -118.494621,
+     34.0111799,
+     18.084,
+     -17.672
+    ]
+   ]
+  },
+  {
+   "id": "e384964939_0",
+   "from": "122666334",
+   "to": "122563590",
+   "osm_way_id": 384964939,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 81.84,
+   "max_grade": 0.0102,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4909401,
+     34.0080589,
+     15.45,
+     -20.306
+    ],
+    [
+     -118.4908825,
+     34.0080067,
+     15.38,
+     -20.376
+    ],
+    [
+     -118.4908248,
+     34.0079544,
+     15.32,
+     -20.436
+    ],
+    [
+     -118.4907671,
+     34.0079022,
+     15.272,
+     -20.484
+    ],
+    [
+     -118.4907095,
+     34.00785,
+     15.217,
+     -20.539
+    ],
+    [
+     -118.4906436,
+     34.0077936,
+     15.157,
+     -20.599
+    ],
+    [
+     -118.4905777,
+     34.0077371,
+     15.109,
+     -20.647
+    ],
+    [
+     -118.4905117,
+     34.0076806,
+     15.079,
+     -20.677
+    ],
+    [
+     -118.4904458,
+     34.0076242,
+     15.064,
+     -20.692
+    ],
+    [
+     -118.4904247,
+     34.0076061,
+     15.035,
+     -20.721
+    ],
+    [
+     -118.4903807,
+     34.0075632,
+     15.011,
+     -20.745
+    ],
+    [
+     -118.4903368,
+     34.0075203,
+     14.986,
+     -20.77
+    ]
+   ]
+  },
+  {
+   "id": "e397470295_0",
+   "from": "4002638149",
+   "to": "6338433233",
+   "osm_way_id": 397470295,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 132.03,
+   "max_grade": 0.0177,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5002363,
+     34.0159449,
+     26.713,
+     -9.043
+    ],
+    [
+     -118.5003084,
+     34.0160079,
+     26.885,
+     -8.871
+    ],
+    [
+     -118.5003806,
+     34.016071,
+     27.054,
+     -8.702
+    ],
+    [
+     -118.5004527,
+     34.016134,
+     27.218,
+     -8.538
+    ],
+    [
+     -118.5005248,
+     34.0161971,
+     27.38,
+     -8.376
+    ],
+    [
+     -118.5005969,
+     34.0162601,
+     27.535,
+     -8.221
+    ],
+    [
+     -118.5006691,
+     34.0163232,
+     27.688,
+     -8.068
+    ],
+    [
+     -118.5007412,
+     34.0163862,
+     27.843,
+     -7.913
+    ],
+    [
+     -118.5008138,
+     34.0164496,
+     27.997,
+     -7.759
+    ],
+    [
+     -118.5008863,
+     34.016513,
+     28.152,
+     -7.604
+    ],
+    [
+     -118.5009589,
+     34.0165763,
+     28.293,
+     -7.463
+    ],
+    [
+     -118.5010314,
+     34.0166397,
+     28.433,
+     -7.323
+    ],
+    [
+     -118.501104,
+     34.0167031,
+     28.552,
+     -7.204
+    ],
+    [
+     -118.5011627,
+     34.0167541,
+     28.678,
+     -7.078
+    ],
+    [
+     -118.5012214,
+     34.0168051,
+     28.8,
+     -6.956
+    ]
+   ]
+  },
+  {
+   "id": "e397470296_0",
+   "from": "536314532",
+   "to": "820017789",
+   "osm_way_id": 397470296,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 23.89,
+   "max_grade": 0.01,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5129116,
+     34.025763,
+     49.644,
+     13.888
+    ],
+    [
+     -118.5128403,
+     34.0257227,
+     49.613,
+     13.857
+    ],
+    [
+     -118.5127689,
+     34.0256824,
+     49.558,
+     13.802
+    ],
+    [
+     -118.5126976,
+     34.0256421,
+     49.478,
+     13.722
+    ]
+   ]
+  },
+  {
+   "id": "e397470298_0",
+   "from": "6338433125",
+   "to": "122643203",
+   "osm_way_id": 397470298,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "through",
+    "right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 59.63,
+   "max_grade": 0.0154,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5032574,
+     34.0185607,
+     33.069,
+     -2.687
+    ],
+    [
+     -118.5031928,
+     34.0185037,
+     32.961,
+     -2.795
+    ],
+    [
+     -118.5031282,
+     34.0184466,
+     32.842,
+     -2.914
+    ],
+    [
+     -118.5030635,
+     34.0183896,
+     32.71,
+     -3.046
+    ],
+    [
+     -118.5029989,
+     34.0183325,
+     32.576,
+     -3.18
+    ],
+    [
+     -118.5029343,
+     34.0182755,
+     32.455,
+     -3.301
+    ],
+    [
+     -118.5028751,
+     34.0182225,
+     32.348,
+     -3.408
+    ],
+    [
+     -118.502816,
+     34.0181695,
+     32.248,
+     -3.508
+    ]
+   ]
+  },
+  {
+   "id": "e397524139_0",
+   "from": "4003135365",
+   "to": "122923739",
+   "osm_way_id": 397524139,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 117.56,
+   "max_grade": 0.0147,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4987494,
+     34.0146663,
+     23.799,
+     -11.957
+    ],
+    [
+     -118.4988163,
+     34.0147242,
+     23.906,
+     -11.85
+    ],
+    [
+     -118.4988832,
+     34.014782,
+     24.019,
+     -11.737
+    ],
+    [
+     -118.4989502,
+     34.0148399,
+     24.143,
+     -11.613
+    ],
+    [
+     -118.4990171,
+     34.0148977,
+     24.261,
+     -11.495
+    ],
+    [
+     -118.499084,
+     34.0149556,
+     24.379,
+     -11.377
+    ],
+    [
+     -118.4991435,
+     34.0150079,
+     24.497,
+     -11.259
+    ],
+    [
+     -118.4992116,
+     34.0150671,
+     24.621,
+     -11.135
+    ],
+    [
+     -118.4992797,
+     34.0151264,
+     24.747,
+     -11.009
+    ],
+    [
+     -118.4993477,
+     34.0151856,
+     24.863,
+     -10.893
+    ],
+    [
+     -118.4994158,
+     34.0152448,
+     24.98,
+     -10.776
+    ],
+    [
+     -118.4994839,
+     34.0153041,
+     25.097,
+     -10.659
+    ],
+    [
+     -118.499552,
+     34.0153633,
+     25.186,
+     -10.57
+    ],
+    [
+     -118.499592,
+     34.0153955,
+     25.259,
+     -10.497
+    ],
+    [
+     -118.499632,
+     34.0154278,
+     25.316,
+     -10.44
+    ]
+   ]
+  },
+  {
+   "id": "e397524140_0",
+   "from": "3260392217",
+   "to": "5997087198",
+   "osm_way_id": 397524140,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "reverse",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.96,
+   "max_grade": 0.0025,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492962,
+     34.0097623,
+     17.433,
+     -18.323
+    ],
+    [
+     -118.492888,
+     34.0096972,
+     17.408,
+     -18.348
+    ]
+   ]
+  },
+  {
+   "id": "e397524142_0",
+   "from": "4003135362",
+   "to": "13418555784",
+   "osm_way_id": 397524142,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 40.61,
+   "max_grade": 0.0018,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4945099,
+     34.0110774,
+     18.05,
+     -17.706
+    ],
+    [
+     -118.4944399,
+     34.0110185,
+     18.041,
+     -17.715
+    ],
+    [
+     -118.4943813,
+     34.010969,
+     18.037,
+     -17.719
+    ],
+    [
+     -118.4943226,
+     34.0109196,
+     18.036,
+     -17.72
+    ],
+    [
+     -118.494296,
+     34.0108968,
+     18.037,
+     -17.719
+    ],
+    [
+     -118.4942504,
+     34.0108602,
+     18.031,
+     -17.725
+    ],
+    [
+     -118.4941983,
+     34.0108198,
+     18.019,
+     -17.737
+    ]
+   ]
+  },
+  {
+   "id": "e397524144_0",
+   "from": "122923742",
+   "to": "4003135361",
+   "osm_way_id": 397524144,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 32.77,
+   "max_grade": 0.0069,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4938099,
+     34.0104997,
+     17.68,
+     -18.076
+    ],
+    [
+     -118.4937516,
+     34.01045,
+     17.627,
+     -18.129
+    ],
+    [
+     -118.4936932,
+     34.0104003,
+     17.588,
+     -18.168
+    ],
+    [
+     -118.4936349,
+     34.0103506,
+     17.562,
+     -18.194
+    ],
+    [
+     -118.4935634,
+     34.0102878,
+     17.543,
+     -18.213
+    ]
+   ]
+  },
+  {
+   "id": "e397524145_0",
+   "from": "4003135357",
+   "to": "122666334",
+   "osm_way_id": 397524145,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 31.39,
+   "max_grade": 0.0055,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4912077,
+     34.0082082,
+     15.491,
+     -20.265
+    ],
+    [
+     -118.4911532,
+     34.0081614,
+     15.451,
+     -20.305
+    ],
+    [
+     -118.4910987,
+     34.0081145,
+     15.422,
+     -20.334
+    ],
+    [
+     -118.4910442,
+     34.0080677,
+     15.428,
+     -20.328
+    ],
+    [
+     -118.4909401,
+     34.0080589,
+     15.45,
+     -20.306
+    ]
+   ]
+  },
+  {
+   "id": "e397524146_0",
+   "from": "9750783092",
+   "to": "4003135357",
+   "osm_way_id": 397524146,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 38.49,
+   "max_grade": 0.0153,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4914981,
+     34.0084564,
+     15.951,
+     -19.805
+    ],
+    [
+     -118.491427,
+     34.0083957,
+     15.828,
+     -19.928
+    ],
+    [
+     -118.491356,
+     34.0083351,
+     15.726,
+     -20.03
+    ],
+    [
+     -118.4912849,
+     34.0082744,
+     15.647,
+     -20.109
+    ],
+    [
+     -118.4912463,
+     34.0082413,
+     15.568,
+     -20.188
+    ],
+    [
+     -118.4912077,
+     34.0082082,
+     15.491,
+     -20.265
+    ]
+   ]
+  },
+  {
+   "id": "e397524147_0",
+   "from": "5997087198",
+   "to": "4003135358",
+   "osm_way_id": 397524147,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 178.94,
+   "max_grade": 0.013,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492888,
+     34.0096972,
+     17.408,
+     -18.348
+    ],
+    [
+     -118.4928696,
+     34.0096227,
+     17.323,
+     -18.433
+    ],
+    [
+     -118.4928062,
+     34.0095699,
+     17.277,
+     -18.479
+    ],
+    [
+     -118.4927428,
+     34.0095172,
+     17.266,
+     -18.49
+    ],
+    [
+     -118.4926794,
+     34.0094644,
+     17.252,
+     -18.504
+    ],
+    [
+     -118.4926098,
+     34.0094027,
+     17.233,
+     -18.523
+    ],
+    [
+     -118.4925346,
+     34.0093387,
+     17.195,
+     -18.561
+    ],
+    [
+     -118.4924593,
+     34.0092747,
+     17.155,
+     -18.601
+    ],
+    [
+     -118.4923841,
+     34.0092108,
+     17.098,
+     -18.658
+    ],
+    [
+     -118.4923089,
+     34.0091468,
+     17.044,
+     -18.712
+    ],
+    [
+     -118.4922336,
+     34.0090828,
+     16.975,
+     -18.781
+    ],
+    [
+     -118.4921584,
+     34.0090188,
+     16.907,
+     -18.849
+    ],
+    [
+     -118.4921114,
+     34.0089787,
+     16.847,
+     -18.909
+    ],
+    [
+     -118.4920645,
+     34.0089387,
+     16.798,
+     -18.958
+    ],
+    [
+     -118.4920033,
+     34.0088866,
+     16.737,
+     -19.019
+    ],
+    [
+     -118.4919421,
+     34.0088344,
+     16.658,
+     -19.098
+    ],
+    [
+     -118.4918809,
+     34.0087823,
+     16.552,
+     -19.204
+    ],
+    [
+     -118.4918057,
+     34.0087182,
+     16.454,
+     -19.302
+    ],
+    [
+     -118.4917305,
+     34.0086541,
+     16.338,
+     -19.418
+    ],
+    [
+     -118.4916554,
+     34.0085901,
+     16.233,
+     -19.523
+    ],
+    [
+     -118.4915802,
+     34.008526,
+     16.116,
+     -19.64
+    ]
+   ]
+  },
+  {
+   "id": "e397524148_0",
+   "from": "122666334",
+   "to": "4808351317",
+   "osm_way_id": 397524148,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 25.41,
+   "max_grade": 0.0084,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4909401,
+     34.0080589,
+     15.45,
+     -20.306
+    ],
+    [
+     -118.4909539,
+     34.0081234,
+     15.476,
+     -20.28
+    ],
+    [
+     -118.4909934,
+     34.0081585,
+     15.517,
+     -20.239
+    ],
+    [
+     -118.4910417,
+     34.0081996,
+     15.571,
+     -20.185
+    ],
+    [
+     -118.4910901,
+     34.0082406,
+     15.624,
+     -20.132
+    ]
+   ]
+  },
+  {
+   "id": "e398340945_0",
+   "from": "338399829",
+   "to": "4011057256",
+   "osm_way_id": 398340945,
+   "name": "Ocean Avenue",
+   "highway": "tertiary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 97.49,
+   "max_grade": 0.0179,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4900479,
+     34.0063748,
+     13.815,
+     -21.941
+    ],
+    [
+     -118.490018,
+     34.0063016,
+     13.753,
+     -22.003
+    ],
+    [
+     -118.489995,
+     34.0062149,
+     13.683,
+     -22.073
+    ],
+    [
+     -118.4899721,
+     34.0061283,
+     13.601,
+     -22.155
+    ],
+    [
+     -118.4899491,
+     34.0060416,
+     13.498,
+     -22.258
+    ],
+    [
+     -118.4899262,
+     34.005955,
+     13.365,
+     -22.391
+    ],
+    [
+     -118.4899032,
+     34.0058683,
+     13.211,
+     -22.545
+    ],
+    [
+     -118.4898803,
+     34.0057817,
+     13.034,
+     -22.722
+    ],
+    [
+     -118.4898573,
+     34.005695,
+     12.863,
+     -22.893
+    ],
+    [
+     -118.4898344,
+     34.0056084,
+     12.695,
+     -23.061
+    ],
+    [
+     -118.4898114,
+     34.0055217,
+     12.541,
+     -23.215
+    ]
+   ]
+  },
+  {
+   "id": "e404024406_0",
+   "from": "6338433233",
+   "to": "4063040873",
+   "osm_way_id": 404024406,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "left",
+    "right"
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 47.12,
+   "max_grade": 0.0114,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5012214,
+     34.0168051,
+     28.8,
+     -6.956
+    ],
+    [
+     -118.5011742,
+     34.0168419,
+     28.765,
+     -6.991
+    ],
+    [
+     -118.501127,
+     34.0168787,
+     28.775,
+     -6.981
+    ],
+    [
+     -118.501058,
+     34.0169332,
+     28.823,
+     -6.933
+    ],
+    [
+     -118.5009891,
+     34.0169877,
+     28.904,
+     -6.852
+    ],
+    [
+     -118.5009201,
+     34.0170421,
+     28.991,
+     -6.765
+    ],
+    [
+     -118.5008511,
+     34.0170966,
+     29.091,
+     -6.665
+    ]
+   ]
+  },
+  {
+   "id": "e508404958_0",
+   "from": "122643203",
+   "to": "clip:508404958:end",
+   "osm_way_id": 508404958,
+   "name": "California Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 150.0,
+   "max_grade": 0.0451,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.502816,
+     34.0181695,
+     32.248,
+     -3.508
+    ],
+    [
+     -118.5027653,
+     34.0182111,
+     32.133,
+     -3.623
+    ],
+    [
+     -118.5027146,
+     34.0182527,
+     32.137,
+     -3.619
+    ],
+    [
+     -118.5026567,
+     34.0183001,
+     32.239,
+     -3.517
+    ],
+    [
+     -118.5025909,
+     34.0183531,
+     32.385,
+     -3.371
+    ],
+    [
+     -118.502525,
+     34.0184062,
+     32.509,
+     -3.247
+    ],
+    [
+     -118.5024591,
+     34.0184592,
+     32.63,
+     -3.126
+    ],
+    [
+     -118.5023933,
+     34.0185122,
+     32.743,
+     -3.013
+    ],
+    [
+     -118.5023522,
+     34.0185448,
+     32.813,
+     -2.943
+    ],
+    [
+     -118.502311,
+     34.0185774,
+     32.879,
+     -2.877
+    ],
+    [
+     -118.5022452,
+     34.0186301,
+     32.971,
+     -2.785
+    ],
+    [
+     -118.5021794,
+     34.0186827,
+     33.101,
+     -2.655
+    ],
+    [
+     -118.5021137,
+     34.0187354,
+     33.236,
+     -2.52
+    ],
+    [
+     -118.5020479,
+     34.0187881,
+     33.347,
+     -2.409
+    ],
+    [
+     -118.5019821,
+     34.0188407,
+     33.423,
+     -2.333
+    ],
+    [
+     -118.5019163,
+     34.0188934,
+     33.451,
+     -2.305
+    ],
+    [
+     -118.5019101,
+     34.0188984,
+     33.485,
+     -2.271
+    ],
+    [
+     -118.5018327,
+     34.0189604,
+     33.519,
+     -2.237
+    ],
+    [
+     -118.5017876,
+     34.0189989,
+     33.566,
+     -2.19
+    ],
+    [
+     -118.5017425,
+     34.0190375,
+     33.587,
+     -2.169
+    ],
+    [
+     -118.5017374,
+     34.0190419,
+     33.617,
+     -2.139
+    ],
+    [
+     -118.501695,
+     34.0190763,
+     33.661,
+     -2.095
+    ],
+    [
+     -118.5016527,
+     34.0191106,
+     33.732,
+     -2.024
+    ]
+   ]
+  },
+  {
+   "id": "e508797290_0",
+   "from": "6338433154",
+   "to": "6338433216",
+   "osm_way_id": 508797290,
+   "name": "Washington Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 122.77,
+   "max_grade": 0.0341,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.504384,
+     34.0195419,
+     34.84,
+     -0.916
+    ],
+    [
+     -118.5043421,
+     34.0195772,
+     34.795,
+     -0.961
+    ],
+    [
+     -118.5043003,
+     34.0196124,
+     34.843,
+     -0.913
+    ],
+    [
+     -118.504262,
+     34.0196419,
+     35.008,
+     -0.748
+    ],
+    [
+     -118.5041867,
+     34.0196999,
+     35.177,
+     -0.579
+    ],
+    [
+     -118.5041113,
+     34.0197578,
+     35.335,
+     -0.421
+    ],
+    [
+     -118.504036,
+     34.0198158,
+     35.481,
+     -0.275
+    ],
+    [
+     -118.5039606,
+     34.0198737,
+     35.643,
+     -0.113
+    ],
+    [
+     -118.5038853,
+     34.0199317,
+     35.79,
+     0.034
+    ],
+    [
+     -118.5038212,
+     34.0199856,
+     35.924,
+     0.168
+    ],
+    [
+     -118.503757,
+     34.0200394,
+     36.049,
+     0.293
+    ],
+    [
+     -118.5036929,
+     34.0200933,
+     36.205,
+     0.449
+    ],
+    [
+     -118.5036288,
+     34.0201471,
+     36.352,
+     0.596
+    ],
+    [
+     -118.5035646,
+     34.0202009,
+     36.461,
+     0.705
+    ],
+    [
+     -118.5035005,
+     34.0202548,
+     36.585,
+     0.829
+    ],
+    [
+     -118.5034322,
+     34.0203122,
+     36.743,
+     0.987
+    ]
+   ]
+  },
+  {
+   "id": "e583536153_0",
+   "from": "4808351317",
+   "to": "5997087198",
+   "osm_way_id": 583536153,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 233.42,
+   "max_grade": 0.0127,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4910901,
+     34.0082406,
+     15.624,
+     -20.132
+    ],
+    [
+     -118.4911633,
+     34.0083033,
+     15.685,
+     -20.071
+    ],
+    [
+     -118.4912366,
+     34.008366,
+     15.768,
+     -19.988
+    ],
+    [
+     -118.4913098,
+     34.0084287,
+     15.887,
+     -19.869
+    ],
+    [
+     -118.491383,
+     34.0084914,
+     16.005,
+     -19.751
+    ],
+    [
+     -118.4914563,
+     34.008554,
+     16.129,
+     -19.627
+    ],
+    [
+     -118.4915295,
+     34.0086167,
+     16.244,
+     -19.512
+    ],
+    [
+     -118.4916027,
+     34.0086794,
+     16.354,
+     -19.402
+    ],
+    [
+     -118.491676,
+     34.0087421,
+     16.467,
+     -19.289
+    ],
+    [
+     -118.4917492,
+     34.0088048,
+     16.577,
+     -19.179
+    ],
+    [
+     -118.4918148,
+     34.0088611,
+     16.685,
+     -19.071
+    ],
+    [
+     -118.4918804,
+     34.0089174,
+     16.78,
+     -18.976
+    ],
+    [
+     -118.4919459,
+     34.0089736,
+     16.857,
+     -18.899
+    ],
+    [
+     -118.4920115,
+     34.0090299,
+     16.939,
+     -18.817
+    ],
+    [
+     -118.4920771,
+     34.0090862,
+     17.009,
+     -18.747
+    ],
+    [
+     -118.492145,
+     34.0091442,
+     17.079,
+     -18.677
+    ],
+    [
+     -118.492213,
+     34.0092021,
+     17.128,
+     -18.628
+    ],
+    [
+     -118.4922809,
+     34.0092601,
+     17.178,
+     -18.578
+    ],
+    [
+     -118.492351,
+     34.0093201,
+     17.214,
+     -18.542
+    ],
+    [
+     -118.492421,
+     34.00938,
+     17.257,
+     -18.499
+    ],
+    [
+     -118.4924911,
+     34.00944,
+     17.283,
+     -18.473
+    ],
+    [
+     -118.4925596,
+     34.0094967,
+     17.316,
+     -18.44
+    ],
+    [
+     -118.4926281,
+     34.0095534,
+     17.334,
+     -18.422
+    ],
+    [
+     -118.4926965,
+     34.0096101,
+     17.351,
+     -18.405
+    ],
+    [
+     -118.492765,
+     34.0096668,
+     17.383,
+     -18.373
+    ],
+    [
+     -118.4928265,
+     34.009682,
+     17.399,
+     -18.357
+    ],
+    [
+     -118.492888,
+     34.0096972,
+     17.408,
+     -18.348
+    ]
+   ]
+  },
+  {
+   "id": "e603531511_0",
+   "from": "122923740",
+   "to": "123244029",
+   "osm_way_id": 603531511,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 128.16,
+   "max_grade": 0.0052,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4980621,
+     34.0140922,
+     22.617,
+     -13.139
+    ],
+    [
+     -118.4980125,
+     34.0141325,
+     22.614,
+     -13.142
+    ],
+    [
+     -118.4979628,
+     34.0141729,
+     22.591,
+     -13.165
+    ],
+    [
+     -118.4978915,
+     34.0142309,
+     22.564,
+     -13.192
+    ],
+    [
+     -118.4978202,
+     34.0142889,
+     22.565,
+     -13.191
+    ],
+    [
+     -118.4977488,
+     34.0143468,
+     22.595,
+     -13.161
+    ],
+    [
+     -118.4976775,
+     34.0144048,
+     22.63,
+     -13.126
+    ],
+    [
+     -118.4976062,
+     34.0144628,
+     22.665,
+     -13.091
+    ],
+    [
+     -118.4975349,
+     34.0145208,
+     22.693,
+     -13.063
+    ],
+    [
+     -118.4974623,
+     34.0145798,
+     22.742,
+     -13.014
+    ],
+    [
+     -118.4973898,
+     34.0146388,
+     22.784,
+     -12.972
+    ],
+    [
+     -118.4973172,
+     34.0146978,
+     22.832,
+     -12.924
+    ],
+    [
+     -118.4972611,
+     34.0147434,
+     22.857,
+     -12.899
+    ],
+    [
+     -118.497205,
+     34.014789,
+     22.88,
+     -12.876
+    ],
+    [
+     -118.4971489,
+     34.0148346,
+     22.902,
+     -12.854
+    ],
+    [
+     -118.4971097,
+     34.0148664,
+     22.922,
+     -12.834
+    ],
+    [
+     -118.4970705,
+     34.0148983,
+     22.933,
+     -12.823
+    ]
+   ]
+  },
+  {
+   "id": "e662724291_0",
+   "from": "122738692",
+   "to": "4003135364",
+   "osm_way_id": 662724291,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 61.48,
+   "max_grade": 0.012,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.496479,
+     34.0127544,
+     20.402,
+     -15.354
+    ],
+    [
+     -118.496522,
+     34.0127909,
+     20.459,
+     -15.297
+    ],
+    [
+     -118.496565,
+     34.0128275,
+     20.527,
+     -15.229
+    ],
+    [
+     -118.4966282,
+     34.0128812,
+     20.605,
+     -15.151
+    ],
+    [
+     -118.4966913,
+     34.012935,
+     20.682,
+     -15.074
+    ],
+    [
+     -118.4967545,
+     34.0129887,
+     20.764,
+     -14.992
+    ],
+    [
+     -118.4968177,
+     34.0130424,
+     20.854,
+     -14.902
+    ],
+    [
+     -118.4968808,
+     34.0130962,
+     20.949,
+     -14.807
+    ],
+    [
+     -118.496944,
+     34.0131499,
+     21.035,
+     -14.721
+    ]
+   ]
+  },
+  {
+   "id": "e662724292_0",
+   "from": "122738692",
+   "to": "6204098641",
+   "osm_way_id": 662724292,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 59.26,
+   "max_grade": 0.0121,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.496479,
+     34.0127544,
+     20.402,
+     -15.354
+    ],
+    [
+     -118.496406,
+     34.0126937,
+     20.287,
+     -15.469
+    ],
+    [
+     -118.4963304,
+     34.01263,
+     20.173,
+     -15.583
+    ],
+    [
+     -118.4962548,
+     34.0125664,
+     20.064,
+     -15.692
+    ],
+    [
+     -118.4961792,
+     34.0125027,
+     19.963,
+     -15.793
+    ],
+    [
+     -118.4961036,
+     34.0124391,
+     19.863,
+     -15.893
+    ],
+    [
+     -118.496028,
+     34.0123754,
+     19.761,
+     -15.995
+    ]
+   ]
+  },
+  {
+   "id": "e667762819_0",
+   "from": "338399831",
+   "to": "559225592",
+   "osm_way_id": 667762819,
+   "name": "North Ocean Avenue",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 50.59,
+   "max_grade": 0.025,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4899143,
+     34.0065199,
+     13.852,
+     -21.904
+    ],
+    [
+     -118.4899361,
+     34.0066027,
+     13.934,
+     -21.822
+    ],
+    [
+     -118.4899578,
+     34.0066855,
+     14.012,
+     -21.744
+    ],
+    [
+     -118.4899796,
+     34.0067682,
+     14.094,
+     -21.662
+    ],
+    [
+     -118.4900013,
+     34.006851,
+     14.18,
+     -21.576
+    ],
+    [
+     -118.4900231,
+     34.0069338,
+     14.269,
+     -21.487
+    ],
+    [
+     -118.4900447,
+     34.0069589,
+     14.355,
+     -21.401
+    ]
+   ]
+  },
+  {
+   "id": "e676885971_0",
+   "from": "6338433150",
+   "to": "6338433233",
+   "osm_way_id": 676885971,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 82.18,
+   "max_grade": 0.0191,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5018454,
+     34.0173318,
+     30.146,
+     -5.61
+    ],
+    [
+     -118.5017782,
+     34.0172751,
+     29.977,
+     -5.779
+    ],
+    [
+     -118.501711,
+     34.0172184,
+     29.814,
+     -5.942
+    ],
+    [
+     -118.5016439,
+     34.0171617,
+     29.66,
+     -6.096
+    ],
+    [
+     -118.5015767,
+     34.017105,
+     29.506,
+     -6.25
+    ],
+    [
+     -118.5015095,
+     34.0170484,
+     29.351,
+     -6.405
+    ],
+    [
+     -118.5014423,
+     34.0169917,
+     29.197,
+     -6.559
+    ],
+    [
+     -118.5013752,
+     34.016935,
+     29.054,
+     -6.702
+    ],
+    [
+     -118.501308,
+     34.0168783,
+     28.943,
+     -6.813
+    ],
+    [
+     -118.5012647,
+     34.0168417,
+     28.86,
+     -6.896
+    ],
+    [
+     -118.5012214,
+     34.0168051,
+     28.8,
+     -6.956
+    ]
+   ]
+  },
+  {
+   "id": "e683382937_0",
+   "from": "6400841169",
+   "to": "4002638149",
+   "osm_way_id": 683382937,
+   "name": "Ocean Avenue",
+   "highway": "primary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 31.69,
+   "max_grade": 0.0336,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4999981,
+     34.0157398,
+     26.164,
+     -9.592
+    ],
+    [
+     -118.5000706,
+     34.0158023,
+     26.336,
+     -9.42
+    ],
+    [
+     -118.5001432,
+     34.0158649,
+     26.499,
+     -9.257
+    ],
+    [
+     -118.5002157,
+     34.0159274,
+     26.622,
+     -9.134
+    ],
+    [
+     -118.5002363,
+     34.0159449,
+     26.713,
+     -9.043
+    ]
+   ]
+  },
+  {
+   "id": "e709254971_0",
+   "from": "5767398106",
+   "to": "122922097",
+   "osm_way_id": 709254971,
+   "name": "Colorado Avenue",
+   "highway": "secondary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 1,
+   "lanes_source": "estimate:highway",
+   "width_m": 3.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.33,
+   "max_grade": 0.0186,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4948686,
+     34.011532,
+     18.04,
+     -17.716
+    ],
+    [
+     -118.4948958,
+     34.0114864,
+     18.145,
+     -17.611
+    ],
+    [
+     -118.494923,
+     34.0114408,
+     18.235,
+     -17.521
+    ]
+   ]
+  },
+  {
+   "id": "e997222832_0",
+   "from": "7621598819",
+   "to": "4003135362",
+   "osm_way_id": 997222832,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 15.34,
+   "max_grade": 0.0029,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494621,
+     34.0111799,
+     18.084,
+     -17.672
+    ],
+    [
+     -118.4945654,
+     34.0111287,
+     18.062,
+     -17.694
+    ],
+    [
+     -118.4945099,
+     34.0110774,
+     18.05,
+     -17.706
+    ]
+   ]
+  },
+  {
+   "id": "e1017787135_0",
+   "from": "5997087196",
+   "to": "3260392217",
+   "osm_way_id": 1017787135,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 10.84,
+   "max_grade": 0.0009,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4930427,
+     34.0098331,
+     17.44,
+     -18.316
+    ],
+    [
+     -118.4930024,
+     34.0097977,
+     17.438,
+     -18.318
+    ],
+    [
+     -118.492962,
+     34.0097623,
+     17.433,
+     -18.323
+    ]
+   ]
+  },
+  {
+   "id": "e1047867488_0",
+   "from": "9007608754",
+   "to": "122563590",
+   "osm_way_id": 1047867488,
+   "name": "Neilson Way",
+   "highway": "secondary",
+   "legacy_role": "cross",
+   "oneway": true,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [
+    "left",
+    "none",
+    "through;right"
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 53.83,
+   "max_grade": 0.0102,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4899394,
+     34.0071695,
+     14.734,
+     -21.022
+    ],
+    [
+     -118.4899954,
+     34.007225,
+     14.747,
+     -21.009
+    ],
+    [
+     -118.4900513,
+     34.0072805,
+     14.763,
+     -20.993
+    ],
+    [
+     -118.4900982,
+     34.0073254,
+     14.781,
+     -20.975
+    ],
+    [
+     -118.4901451,
+     34.0073704,
+     14.818,
+     -20.938
+    ],
+    [
+     -118.4901952,
+     34.0074207,
+     14.856,
+     -20.9
+    ],
+    [
+     -118.4902259,
+     34.0074515,
+     14.901,
+     -20.855
+    ],
+    [
+     -118.4902814,
+     34.0074859,
+     14.94,
+     -20.816
+    ],
+    [
+     -118.4903368,
+     34.0075203,
+     14.986,
+     -20.77
+    ]
+   ]
+  },
+  {
+   "id": "e1047867489_0",
+   "from": "338399831",
+   "to": "13406451561",
+   "osm_way_id": 1047867489,
+   "name": "Bay Street",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 36.8,
+   "max_grade": 0.0298,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4899143,
+     34.0065199,
+     13.852,
+     -21.904
+    ],
+    [
+     -118.489847,
+     34.0065492,
+     13.841,
+     -21.915
+    ],
+    [
+     -118.4897894,
+     34.0065809,
+     13.912,
+     -21.844
+    ],
+    [
+     -118.4897195,
+     34.0066271,
+     14.044,
+     -21.712
+    ],
+    [
+     -118.4896782,
+     34.0066547,
+     14.15,
+     -21.606
+    ],
+    [
+     -118.4896474,
+     34.0066745,
+     14.257,
+     -21.499
+    ],
+    [
+     -118.489593,
+     34.0067139,
+     14.385,
+     -21.371
+    ]
+   ]
+  },
+  {
+   "id": "e1061264802_0",
+   "from": "4003135358",
+   "to": "9750783092",
+   "osm_way_id": 1061264802,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": true,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 0,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 10.84,
+   "max_grade": 0.0163,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4915802,
+     34.008526,
+     16.116,
+     -19.64
+    ],
+    [
+     -118.4915391,
+     34.0084912,
+     16.039,
+     -19.717
+    ],
+    [
+     -118.4914981,
+     34.0084564,
+     15.951,
+     -19.805
+    ]
+   ]
+  },
+  {
+   "id": "e1086630683_0",
+   "from": "6080382431",
+   "to": "9956492667",
+   "osm_way_id": 1086630683,
+   "name": "Pacific Terrace",
+   "highway": "residential",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 105.99,
+   "max_grade": 0.1107,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4939473,
+     34.0092427,
+     8.148,
+     -27.608
+    ],
+    [
+     -118.4939056,
+     34.0092664,
+     8.318,
+     -27.438
+    ],
+    [
+     -118.4938503,
+     34.0092979,
+     8.798,
+     -26.958
+    ],
+    [
+     -118.4937785,
+     34.0093489,
+     9.581,
+     -26.175
+    ],
+    [
+     -118.4937066,
+     34.0094,
+     10.503,
+     -25.253
+    ],
+    [
+     -118.4936348,
+     34.009451,
+     11.427,
+     -24.329
+    ],
+    [
+     -118.4935669,
+     34.0095089,
+     12.39,
+     -23.366
+    ],
+    [
+     -118.493499,
+     34.0095667,
+     13.314,
+     -22.442
+    ],
+    [
+     -118.4934312,
+     34.0096246,
+     14.308,
+     -21.448
+    ],
+    [
+     -118.4933633,
+     34.0096824,
+     15.265,
+     -20.491
+    ],
+    [
+     -118.4932954,
+     34.0097403,
+     16.116,
+     -19.64
+    ],
+    [
+     -118.4932549,
+     34.0097737,
+     16.652,
+     -19.104
+    ],
+    [
+     -118.4932145,
+     34.0098072,
+     16.999,
+     -18.757
+    ],
+    [
+     -118.4931622,
+     34.0098495,
+     17.226,
+     -18.53
+    ],
+    [
+     -118.49311,
+     34.0098918,
+     17.471,
+     -18.285
+    ]
+   ]
+  },
+  {
+   "id": "e1177454791_0",
+   "from": "10938939165",
+   "to": "338399829",
+   "osm_way_id": 1177454791,
+   "name": "Bay Street",
+   "highway": "unclassified",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 46.03,
+   "max_grade": 0.0263,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4904462,
+     34.0061279,
+     12.966,
+     -22.79
+    ],
+    [
+     -118.4904013,
+     34.0061575,
+     13.105,
+     -22.651
+    ],
+    [
+     -118.4903259,
+     34.0062071,
+     13.275,
+     -22.481
+    ],
+    [
+     -118.4902506,
+     34.0062568,
+     13.461,
+     -22.295
+    ],
+    [
+     -118.4901752,
+     34.0063064,
+     13.599,
+     -22.157
+    ],
+    [
+     -118.4901333,
+     34.0063372,
+     13.713,
+     -22.043
+    ],
+    [
+     -118.4900479,
+     34.0063748,
+     13.815,
+     -21.941
+    ]
+   ]
+  },
+  {
+   "id": "e1221506482_0",
+   "from": "9956492667",
+   "to": "5997087196",
+   "osm_way_id": 1221506482,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 9.01,
+   "max_grade": 0.0034,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.49311,
+     34.0098918,
+     17.471,
+     -18.285
+    ],
+    [
+     -118.4930427,
+     34.0098331,
+     17.44,
+     -18.316
+    ]
+   ]
+  },
+  {
+   "id": "e1227466205_0",
+   "from": "12242473166",
+   "to": "6338433125",
+   "osm_way_id": 1227466205,
+   "name": "Ocean Avenue",
+   "highway": "secondary",
+   "legacy_role": "main",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 23.06,
+   "max_grade": 0.0171,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5034288,
+     34.0187114,
+     33.444,
+     -2.312
+    ],
+    [
+     -118.5033717,
+     34.0186612,
+     33.312,
+     -2.444
+    ],
+    [
+     -118.5033145,
+     34.0186109,
+     33.187,
+     -2.569
+    ],
+    [
+     -118.5032574,
+     34.0185607,
+     33.069,
+     -2.687
+    ]
+   ]
+  },
+  {
+   "id": "e1272526717_0",
+   "from": "6896048554",
+   "to": "122563590",
+   "osm_way_id": 1272526717,
+   "name": "Pico Boulevard",
+   "highway": "tertiary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 44.37,
+   "max_grade": 0.1308,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4907126,
+     34.0072717,
+     12.296,
+     -23.46
+    ],
+    [
+     -118.490688,
+     34.0072884,
+     12.603,
+     -23.153
+    ],
+    [
+     -118.4906302,
+     34.0073267,
+     12.987,
+     -22.769
+    ],
+    [
+     -118.4905725,
+     34.0073649,
+     13.435,
+     -22.321
+    ],
+    [
+     -118.4905147,
+     34.0074032,
+     13.803,
+     -21.953
+    ],
+    [
+     -118.4904869,
+     34.0074216,
+     14.232,
+     -21.524
+    ],
+    [
+     -118.4904118,
+     34.0074709,
+     14.601,
+     -21.155
+    ],
+    [
+     -118.4903368,
+     34.0075203,
+     14.986,
+     -20.77
+    ]
+   ]
+  },
+  {
+   "id": "e1290364468_0",
+   "from": "6804554283",
+   "to": "122643203",
+   "osm_way_id": 1290364468,
+   "name": "California Incline",
+   "highway": "primary",
+   "legacy_role": "cross",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 32.47,
+   "max_grade": 0.0644,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.5031201,
+     34.0180344,
+     31.229,
+     -4.527
+    ],
+    [
+     -118.5030791,
+     34.0180382,
+     31.474,
+     -4.282
+    ],
+    [
+     -118.503038,
+     34.0180469,
+     31.69,
+     -4.066
+    ],
+    [
+     -118.5029999,
+     34.0180597,
+     31.878,
+     -3.878
+    ],
+    [
+     -118.502962,
+     34.0180776,
+     32.018,
+     -3.738
+    ],
+    [
+     -118.5029224,
+     34.0180992,
+     32.14,
+     -3.616
+    ],
+    [
+     -118.5028767,
+     34.0181285,
+     32.209,
+     -3.547
+    ],
+    [
+     -118.502816,
+     34.0181695,
+     32.248,
+     -3.508
+    ]
+   ]
+  }
+ ]
+}

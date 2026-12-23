@@ -328,6 +328,7 @@ bool FWorldDriveScreenNoticeTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestTrue(TEXT("오프라인으로 바로 시작한 실행에는 안내가 없다"), C->Gm->GetScreenNotice().IsEmpty());
+	TestTrue(TEXT("오프라인을 직접 지정한 실행의 맵 표시 사유 = 지정함 (WD-030)"), C->Gm->GetMapFallback() == EWorldDriveMapFallback::Requested);
 	auto Step = [this, C](TFunction<void()> Body)
 	{
 		return [this, C, Body]()
@@ -391,6 +392,31 @@ bool FWorldDriveScreenNoticeTest::RunTest(const FString& Parameters)
 		if (C->Gm.IsValid()) { C->Gm->ShowScreenNotice(FString()); }
 		return true;
 	}));
+	return true;
+}
+
+/**
+ * 맵 표시 (WD-030): 시작 때의 사실로 "왜 연습 코스인가" 를 정한다 (순수 함수).
+ * 실제 지도가 열리지 않은 이유를 사람 말로 화면에 옮기는 근거라, 이유가 서로 섞이면 안 된다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapFallbackClassifyTest, "WorldDrive.UI.HUD.MapFallbackClassify",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveMapFallbackClassifyTest::RunTest(const FString& Parameters)
+{
+	using E = EWorldDriveMapFallback;
+	auto Classify = [](bool bForced, bool bHttp, bool bTimeout, EWorldSource Chosen, bool bCesium)
+	{
+		return AWorldDriveGameMode::ClassifyMapFallback(bForced, bHttp, bTimeout, Chosen, bCesium);
+	};
+	TestTrue(TEXT("실제 지도"), Classify(false, false, false, EWorldSource::CesiumIonGoogleTiles, true) == E::None);
+	TestTrue(TEXT("오프라인 직접 지정"), Classify(true, false, false, EWorldSource::OfflineTestTrack, true) == E::Requested);
+	TestTrue(TEXT("직접 지정 + 시간 초과 표시만 있고 실패 옵션 없음 → 지정함"), Classify(true, false, true, EWorldSource::OfflineTestTrack, true) == E::Requested);
+	TestTrue(TEXT("실제 지도 실패로 다시 엶"), Classify(true, true, false, EWorldSource::OfflineTestTrack, true) == E::LoadFailed);
+	TestTrue(TEXT("실제 지도 시간 초과로 다시 엶"), Classify(true, true, true, EWorldSource::OfflineTestTrack, true) == E::LoadTimeout);
+	TestTrue(TEXT("열쇠 없음"), Classify(false, false, false, EWorldSource::OfflineTestTrack, true) == E::NoCredentials);
+	TestTrue(TEXT("플러그인 없음"), Classify(false, false, false, EWorldSource::OfflineTestTrack, false) == E::NoMapPlugin);
+	TestTrue(TEXT("Google 직접 키 (미구현)"), Classify(false, false, false, EWorldSource::GoogleTilesDirect, true) == E::UnsupportedKeyType);
 	return true;
 }
 

@@ -13,7 +13,7 @@ SB="$ROOT/Scripts/Dev/nonet.sb"
 mkdir -p "$ISO"
 ISO="$(cd "$ISO" && pwd -P)"   # 심볼릭 링크 경로(/var → /private/var)로는 UE 가 PCH 를 찾지 못한다
 OUT="$ISO/out"; mkdir -p "$OUT"
-rsync -a --delete --exclude .git --exclude Intermediate --exclude Saved --exclude Binaries --exclude DerivedDataCache --exclude Build \
+rsync -a --delete --exclude .git --exclude .claude --exclude Intermediate --exclude Saved --exclude Binaries --exclude DerivedDataCache --exclude Build \
   --exclude out --exclude 'cesium-request-cache.sqlite*' --exclude 'Config/Secrets.ini' "$ROOT/" "$ISO/"
 unset WORLDDRIVE_CESIUM_ION_TOKEN WORLDDRIVE_GOOGLE_MAPS_KEY
 cd "$ISO"
