@@ -84,6 +84,9 @@ class Graph:
         self.row = 0
         # 쿠킹된 게임에서는 용도 표시를 자동으로 켤 수 없다 — 인스턴스 메시에 쓰는 것은 여기서 켠다.
         self.mat.set_editor_property("used_with_instanced_static_meshes", instanced)
+        # 물리 재질은 지정하지 않는다 (엔진 기본값이 쓰인다 = 예전 그리드 머티리얼과 같다). 기존 에셋을 다시 쓸 때
+        # 남아 있을 수 있는 값도 명시적으로 비운다 — 겉모습 에셋이 마찰을 바꾸면 안 된다 (WD033-R2).
+        self.mat.set_editor_property("phys_material", None)
 
     def node(self, cls, **props):
         self.row += 1
@@ -327,6 +330,8 @@ rough = lerp(rough, 0.5, km);
 Rough = saturate(rough);
 // 노멀 섞기용: 아스팔트, 자갈, 평평하게(칠·콘크리트)
 Wts = float3(as, gv * (1.0 - as) * (1.0 - cs), saturate(wm + cm + km + cs * 0.6));
+#undef WDBAND
+#undef WDSTEP
 return col;
 """
 
@@ -485,6 +490,10 @@ def build_sea():
 
 
 def main():
+    # 게임 코드가 이 에셋들을 붙든 채로 그래프를 비우면 에디터가 단언(!IsRooted)으로 죽고 멈춘 채 남는다.
+    # 실행 스크립트가 주는 인자가 없으면 아무것도 건드리지 않고 끝낸다.
+    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower():
+        raise RuntimeError("-WDRebuildTrackAssets 인자가 없습니다. Scripts/mac-create-track-assets.sh 로 실행하세요.")
     import_textures()
     build_track()
     build_barrier()

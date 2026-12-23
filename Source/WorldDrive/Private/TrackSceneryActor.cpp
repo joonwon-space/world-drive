@@ -260,34 +260,70 @@ void ATrackSceneryActor::Build(const FTrackSceneryLayout& Layout)
 
 void ATrackSceneryActor::BuildBarriers(const FTrackSceneryLayout& Layout)
 {
-	// 충돌용 큐브는 중심 ±20 cm, 높이 80 cm. 겉모습의 발은 충돌 면과 같은 ±20 cm 이고 윗부분은 더 좁다
-	// (실제 콘크리트 방호벽처럼 발이 먼저 닿는다) — 차가 벽에 붙어도 겉모습과 겹치지 않는다. 단면은 반시계 방향.
-	static const FProfilePoint Profile[] = {
-		{ 20.0f, 0.0f }, { 20.0f, 7.0f }, { 11.0f, 34.0f }, { 8.0f, 86.0f },
-		{ -8.0f, 86.0f }, { -11.0f, 34.0f }, { -20.0f, 7.0f }, { -20.0f, 0.0f } };
-	const TArray<FPathPoint> Path = MakePath(Layout.StraightHalfLength, Layout.CurveRadius, 500.0f, 200.0f);
+	// 충돌용 큐브 하나마다 같은 자리·같은 크기의 블록을 만든다 (틈도 그대로 틈이다 — 임시 서킷의 분절 방호벽).
+	// 단면은 충돌 상자 그대로이고 윗모서리 두 줄만 2 cm 안쪽으로 깎는다: 겉면은 어디서나 충돌 면의 2 cm 안, 상자 밖으로는 나가지 않는다.
+	if (Layout.BarrierPieces.IsEmpty())
+	{
+		return;
+	}
+	constexpr float Chamfer = 2.0f;
 	const FLinearColor Concrete(0.36f, 0.35f, 0.33f, 0.0f);
 	const FLinearColor Cap(0.30f, 0.29f, 0.28f, 0.0f);
 	const FLinearColor Red(0.52f, 0.035f, 0.03f, 1.0f);
 	const FLinearColor White(0.72f, 0.72f, 0.69f, 1.0f);
 	FMeshBuf Buf;
-	auto ColorOf = [&](const FPathPoint& At, int32 Edge)
+	int32 CurvePieces = 0;
+	for (const FTransform& Piece : Layout.BarrierPieces)
 	{
-		if (At.ArcStep >= 0)
+		const FVector HalfSize = Piece.GetScale3D() * 50.0; // 엔진 기본 큐브는 한 변 100 cm
+		const float Hx = float(HalfSize.X);
+		const float Hy = float(HalfSize.Y);
+		const float Hz = float(HalfSize.Z);
+		const float C = FMath::Min(Chamfer, FMath::Min(Hy, Hz) * 0.5f);
+		const FTransform Place(Piece.GetRotation(), Piece.GetLocation());
+		// 곡선의 블록은 좌우 반원에 한 쌍씩 들어온다 — 한 쌍마다 적·백을 바꾼다.
+		const bool bCurve = FMath::Abs(Piece.GetLocation().X) > Layout.StraightHalfLength + 1.0;
+		const FLinearColor Side = bCurve ? (((CurvePieces++ / 2) % 2 == 0) ? Red : White) : Concrete;
+		const FLinearColor Top = bCurve ? Side : Cap;
+		// 단면 (로컬 Y, Z), 반시계 방향: 바닥은 땅에 묻혀 보이지 않으므로 만들지 않는다.
+		const FVector2D Section[] = { { Hy, -Hz }, { Hy, Hz - C }, { Hy - C, Hz }, { -Hy + C, Hz }, { -Hy, Hz - C }, { -Hy, -Hz } };
+		float V = 0.0f;
+		const int32 SectionNum = int32(UE_ARRAY_COUNT(Section));
+		for (int32 Edge = 0; Edge + 1 < SectionNum; ++Edge)
 		{
-			return ((At.ArcStep / 2) % 2 == 0) ? Red : White; // 곡선: 4 m 마다 적·백
+			const FVector2D A = Section[Edge];
+			const FVector2D B = Section[Edge + 1];
+			const FVector2D Dir = (B - A).GetSafeNormal();
+			const FVector Normal = Place.TransformVectorNoScale(FVector(0.0, Dir.Y, -Dir.X));
+			const FVector Tangent = Place.TransformVectorNoScale(FVector(1.0, 0.0, 0.0));
+			const float Length = float((B - A).Size());
+			const FLinearColor Color = (Edge == 2) ? Top : Side;
+			const float U0 = float(Piece.GetLocation().X + Piece.GetLocation().Y) / 300.0f;
+			const int32 I0 = Buf.Add(Place.TransformPositionNoScale(FVector(-Hx, A.X, A.Y)), Normal, FVector2D(U0, V / 300.0f), Color, Tangent);
+			const int32 I1 = Buf.Add(Place.TransformPositionNoScale(FVector(Hx, A.X, A.Y)), Normal, FVector2D(U0 + 2.0f * Hx / 300.0f, V / 300.0f), Color, Tangent);
+			const int32 I2 = Buf.Add(Place.TransformPositionNoScale(FVector(Hx, B.X, B.Y)), Normal, FVector2D(U0 + 2.0f * Hx / 300.0f, (V + Length) / 300.0f), Color, Tangent);
+			const int32 I3 = Buf.Add(Place.TransformPositionNoScale(FVector(-Hx, B.X, B.Y)), Normal, FVector2D(U0, (V + Length) / 300.0f), Color, Tangent);
+			Buf.Quad(I0, I1, I2, I3);
+			V += Length;
 		}
-		return Edge == 3 ? Cap : Concrete;
-	};
-	auto Flat = [](const FPathPoint&) { return 1.0f; };
-	const float Half = Layout.TrackWidth * 0.5f;
-	Sweep(Buf, Path, -Half, Profile, true, 300.0f, ColorOf, Flat);
-	Sweep(Buf, Path, Half, Profile, true, 300.0f, ColorOf, Flat);
-	UProceduralMeshComponent* Mesh = AddMesh(TEXT("BarrierSkin"), true);
-	Buf.Commit(Mesh, 0, BarrierMaterial);
+		// 양 끝 면 (육각형 = 사각형 둘)
+		for (float End : { -1.0f, 1.0f })
+		{
+			const FVector Normal = Place.TransformVectorNoScale(FVector(End, 0.0, 0.0));
+			const FVector Tangent = Place.TransformVectorNoScale(FVector(0.0, 1.0, 0.0));
+			int32 Ids[6];
+			for (int32 k = 0; k < 6; ++k)
+			{
+				Ids[k] = Buf.Add(Place.TransformPositionNoScale(FVector(End * Hx, Section[k].X, Section[k].Y)), Normal,
+					FVector2D(Section[k].X, Section[k].Y) / 300.0f, Side, Tangent);
+			}
+			Buf.Quad(Ids[0], Ids[1], Ids[4], Ids[5]);
+			Buf.Quad(Ids[1], Ids[2], Ids[3], Ids[4]);
+		}
+	}
+	BarrierSkin = AddMesh(TEXT("BarrierSkin"), true);
+	Buf.Commit(BarrierSkin, 0, BarrierMaterial);
 	bHasBarrierSkin = true;
-	// 주행면 쪽으로 가장 나온 곳 = 발 끝. 충돌 면(20 cm) 기준으로 얼마나 들어왔는지 기록한다.
-	DeepestIntrusionCm = FMath::Max(DeepestIntrusionCm, Profile[0].S - 20.0f);
 }
 
 void ATrackSceneryActor::BuildGuardrail(const FTrackSceneryLayout& Layout)
@@ -376,8 +412,6 @@ void ATrackSceneryActor::BuildTowersAndGantry(const FTrackSceneryLayout& Layout)
 	}
 	Frames->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX, -R, BeamZ + 25.0f), FVector(0.45f, (LegOffset * 2.0f + 35.0f) / 100.0f, 0.5f)));
 	Banners->AddInstance(FTransform(FRotator::ZeroRotator, FVector(GantryX - 26.0f, -R, BeamZ - 40.0f), FVector(0.08f, (Half * 2.0f - 200.0f) / 100.0f, 0.75f)));
-	// 기둥 안쪽 면이 방호벽 충돌 면보다 바깥인지: (LegOffset - 17.5) - (Half + 20) > 0
-	DeepestIntrusionCm = FMath::Max(DeepestIntrusionCm, (Half + 20.0f) - (LegOffset - 17.5f));
 }
 
 void ATrackSceneryActor::BuildFarField(const FTrackSceneryLayout& Layout)

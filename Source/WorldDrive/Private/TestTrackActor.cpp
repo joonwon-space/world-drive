@@ -144,6 +144,18 @@ void ATestTrackActor::SpawnScenery()
 	Layout.StraightHalfLength = StraightHalfLength;
 	Layout.CurveRadius = CurveRadius;
 	Layout.TrackWidth = TrackWidth;
+	// 겉모습은 실제 충돌 큐브의 변환에서 만든다 (컴포넌트가 루트에 변환 없이 붙어 있어 컴포넌트 로컬 = 액터 로컬).
+	for (const UInstancedStaticMeshComponent* Barriers : { InnerBarriers.Get(), OuterBarriers.Get() })
+	{
+		for (int32 Index = 0; Index < Barriers->GetInstanceCount(); ++Index)
+		{
+			FTransform Piece;
+			if (Barriers->GetInstanceTransform(Index, Piece, /*bWorldSpace*/ false))
+			{
+				Layout.BarrierPieces.Add(Piece);
+			}
+		}
+	}
 	Scenery->Build(Layout);
 	// 방호벽 겉모습이 만들어졌으면 충돌용 큐브는 감춘다. 보이지 않을 뿐 충돌·마찰은 그대로다
 	// (시험: WorldDrive.Track.SceneryHasNoCollision, WorldDrive.Functional.TestTrack.BarrierScrape).
@@ -152,6 +164,17 @@ void ATestTrackActor::SpawnScenery()
 		InnerBarriers->SetVisibility(false);
 		OuterBarriers->SetVisibility(false);
 	}
+}
+
+void ATestTrackActor::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 장식은 이 액터가 만든 것이다 — 트랙이 사라지면 함께 없앤다 (소유자 지정만으로는 보장되지 않는다).
+	if (Scenery)
+	{
+		Scenery->Destroy();
+		Scenery = nullptr;
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void ATestTrackActor::OnConstruction(const FTransform& Transform)

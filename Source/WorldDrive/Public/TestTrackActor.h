@@ -31,6 +31,7 @@ public:
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	/** 차량 시작 위치(액터 로컬): 아래쪽 직선 위, +X 방향. */
 	UFUNCTION(BlueprintPure, Category = "TestTrack")
@@ -51,6 +52,8 @@ public:
 	bool HasTrackMaterial() const { return TrackMaterial != nullptr; }
 	UStaticMeshComponent* GetGroundComponent() const { return Ground; }
 	UInstancedStaticMeshComponent* GetOuterBarriers() const { return OuterBarriers; }
+	UInstancedStaticMeshComponent* GetInnerBarriers() const { return InnerBarriers; }
+	UInstancedStaticMeshComponent* GetRampPieces() const { return RampPieces; }
 
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Ground") float GroundHalfSize = 60000.0f;
 	UPROPERTY(EditAnywhere, Category = "TestTrack|Oval") float StraightHalfLength = 15000.0f;
