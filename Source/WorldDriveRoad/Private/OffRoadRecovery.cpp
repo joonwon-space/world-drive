@@ -29,12 +29,38 @@ bool FOffRoadRecovery::IsStableOnRoad(const FOffRoadSample& Sample, const FOffRo
 		&& FMath::Abs(DropBelowRoadCm(Sample)) <= Config.OnRoadMaxHeightCm;
 }
 
+bool FOffRoadRecovery::IsStuckOnEdge(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config)
+{
+	// 바퀴가 다 닿아 있으면 그냥 가장자리 근처에 서 있는 것이다 (갓길 주차). 면 한가운데에서 바퀴가 뜬 것(전복·점프)도 아니다.
+	return Sample.bSurfaceQuery && Sample.bHasRoad && !Sample.bAllWheelsContact
+		&& Sample.SurfaceEdgeInsetCm < Config.OnRoadEdgeMarginCm
+		&& Sample.SpeedCmPerSec < Config.StuckSpeedCmPerSec;
+}
+
 bool FOffRoadRecovery::Update(const FOffRoadSample& Sample, double WorldSeconds)
 {
 	if (WorldSeconds - LastRecoveryTime < Config.CooldownSeconds)
 	{
 		OnRoadSince = -1.0;
+		StuckSince = -1.0;
 		return false;
+	}
+	// 가장자리 걸림: 떨어지지 않으므로 아래의 낙하 판정으로는 영영 복귀하지 않는다.
+	if (IsStuckOnEdge(Sample, Config))
+	{
+		if (StuckSince < 0.0)
+		{
+			StuckSince = WorldSeconds;
+		}
+		if (WorldSeconds - StuckSince >= Config.StuckSeconds)
+		{
+			OnRoadSince = -1.0;
+			return true;
+		}
+	}
+	else
+	{
+		StuckSince = -1.0;
 	}
 	if (IsStableOnRoad(Sample, Config))
 	{
@@ -66,6 +92,7 @@ void FOffRoadRecovery::NotifyRecovered(double WorldSeconds)
 {
 	LastRecoveryTime = WorldSeconds;
 	OnRoadSince = -1.0;
+	StuckSince = -1.0;
 	++RecoveryCount;
 }
 

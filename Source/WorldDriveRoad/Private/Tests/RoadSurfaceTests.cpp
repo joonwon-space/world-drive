@@ -899,6 +899,34 @@ bool FRoadSurfaceRecoveryLogicTest::RunTest(const FString& Parameters)
 	R.NotifyRecovered(10.80);
 	TestFalse(TEXT("복귀 직후에는 다시 판정하지 않는다"), R.Update(Sample(false, -300.0f, 350.0, false), 11.00));
 	TestEqual(TEXT("복귀 1회"), R.GetRecoveryCount(), 1);
+
+	// 가장자리 걸림 (WD-047): 떨어지지 않고 가장자리에 걸쳐 멈춘 차. 바퀴가 뜬 채·가장자리 1.5 m 안(또는 면 밖)·0.5 m/s 미만으로 3초.
+	auto Stuck = [&Sample](bool bInside, float InsetCm, bool bWheels, float Speed)
+	{
+		FOffRoadSample S = Sample(bInside, InsetCm, 5.0, bWheels);
+		S.SpeedCmPerSec = Speed;
+		return S;
+	};
+	TestTrue(TEXT("걸림: 면 안 30 cm, 바퀴 뜸, 멈춤"), FOffRoadRecovery::IsStuckOnEdge(Stuck(true, 30.0f, false, 0.0f), Config));
+	TestTrue(TEXT("걸림: 면 밖 3 cm, 바퀴 뜸, 멈춤"), FOffRoadRecovery::IsStuckOnEdge(Stuck(false, -3.0f, false, 10.0f), Config));
+	TestFalse(TEXT("걸림 아님: 네 바퀴가 닿아 있다 (갓길에 세운 차)"), FOffRoadRecovery::IsStuckOnEdge(Stuck(true, 30.0f, true, 0.0f), Config));
+	TestFalse(TEXT("걸림 아님: 가장자리에서 2 m 안쪽 (면 한가운데에서 바퀴가 뜬 것)"), FOffRoadRecovery::IsStuckOnEdge(Stuck(true, 200.0f, false, 0.0f), Config));
+	TestFalse(TEXT("걸림 아님: 움직이고 있다 (가장자리를 스치며 달림·떨어지는 중)"), FOffRoadRecovery::IsStuckOnEdge(Stuck(true, 30.0f, false, 300.0f), Config));
+	FOffRoadSample Legacy = Stuck(true, 30.0f, false, 0.0f);
+	Legacy.bSurfaceQuery = false;
+	TestFalse(TEXT("걸림 아님: v1 표본 (예전 동작 그대로)"), FOffRoadRecovery::IsStuckOnEdge(Legacy, Config));
+	FOffRoadRecovery K;
+	TestFalse(TEXT("걸림 0.0 s"), K.Update(Stuck(true, 30.0f, false, 0.0f), 20.0));
+	TestFalse(TEXT("걸림 2.9 s: 아직"), K.Update(Stuck(true, 30.0f, false, 0.0f), 22.9));
+	TestFalse(TEXT("잠깐 움직이면 다시 센다"), K.Update(Stuck(true, 30.0f, false, 200.0f), 23.0));
+	TestFalse(TEXT("다시 걸림 0.0 s"), K.Update(Stuck(true, 30.0f, false, 0.0f), 23.1));
+	TestFalse(TEXT("다시 걸림 2.9 s"), K.Update(Stuck(true, 30.0f, false, 0.0f), 26.0));
+	TestTrue(TEXT("걸림 3 s: 복귀"), K.Update(Stuck(true, 30.0f, false, 0.0f), 26.1));
+	K.NotifyRecovered(26.1);
+	TestFalse(TEXT("복귀 뒤 1초 안에는 다시 세지 않는다"), K.Update(Stuck(true, 30.0f, false, 0.0f), 26.5));
+	TestFalse(TEXT("복귀 뒤의 걸림은 처음부터 센다 (1.2 s)"), K.Update(Stuck(true, 30.0f, false, 0.0f), 27.3));
+	TestFalse(TEXT("복귀 뒤 2.9 s"), K.Update(Stuck(true, 30.0f, false, 0.0f), 30.2));
+	TestTrue(TEXT("복귀 뒤 3 s 넘게 걸려 있으면 다시 복귀"), K.Update(Stuck(true, 30.0f, false, 0.0f), 30.4));
 	return true;
 }
 

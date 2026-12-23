@@ -38,6 +38,12 @@ WorldDrive.Functional.Surface.DriveOceanAveNetwork
 WorldDrive.Functional.Surface.DriveSixway
 WorldDrive.Functional.Surface.FullNetwork
 WorldDrive.Functional.Surface.GameModeIsolation
+WorldDrive.Functional.Surface.Integration.EndsAndRecovery
+WorldDrive.Functional.Surface.Integration.JunctionTraces
+WorldDrive.Functional.Surface.Integration.Junctions
+WorldDrive.Functional.Surface.Integration.Loops
+WorldDrive.Functional.Surface.Integration.Performance
+WorldDrive.Functional.Surface.Integration.WidthSteps
 WorldDrive.Functional.TestTrack.AccelerateAndBrake
 WorldDrive.Functional.TestTrack.BarrierScrape
 WorldDrive.Functional.TestTrack.DriveOverRamp
