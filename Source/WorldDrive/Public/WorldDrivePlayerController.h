@@ -6,6 +6,7 @@
 #include "KeyboardVehicleInputSource.h"
 #include "SteeringWheelCalibration.h"
 #include "SteeringWheelDevice.h"
+#include "WorldDrivePauseMenu.h"
 #include "WorldDrivePlayerController.generated.h"
 
 class UWorldDriveInputActions;
@@ -49,6 +50,19 @@ public:
 	bool IsGamePaused() const;
 
 	/**
+	 * 일시정지 메뉴 (WD-037): 계속하기 / 과제 다시 시작 / 다음 과제 / 조작 방법 / 게임 끝내기.
+	 * 멈출 때마다 첫 항목으로 새로 열린다. 키: W·↑ / S·↓ 고르기, Enter 결정, Esc·P 뒤로(목록에서는 계속하기).
+	 * 멈춘 그 프레임에 함께 눌린 결정·이동은 듣지 않는다 (Esc 와 Enter 를 같이 눌러 바로 풀리지 않게).
+	 */
+	const FWorldDrivePauseMenu& GetPauseMenu() const { return PauseMenu; }
+	/**
+	 * 게임 끝내기를 실제로 실행하는 함수. 기본은 UKismetSystemLibrary::QuitGame (콘솔 "quit" → 엔진 종료 → 월드 EndPlay(Quit)).
+	 * 자동화 시험은 프로세스를 끝내면 안 되므로 깃발만 세우는 함수로 바꾼다. 빈 함수를 주면 기본으로 돌아간다.
+	 */
+	using FQuitHandler = TFunction<void(AWorldDrivePlayerController&)>;
+	void SetQuitHandlerForTest(FQuitHandler Handler) { QuitHandler = MoveTemp(Handler); }
+
+	/**
 	 * 주행 기록 (WD-019): 매 프레임의 차량 상태와 사건을 <폴더>/drive.csv 에 남긴다.
 	 * 사람이 직접 띄운 실행에서는 BeginPlay 가 스스로 시작한다 (ShouldAutoRecordDriveLog). 자동화 실행은 시작하지 않는다.
 	 */
@@ -85,6 +99,18 @@ private:
 	void OnRestartRoute();
 	void OnNextDrill();
 	void OnTogglePause();
+	void OnMenuUp();
+	void OnMenuDown();
+	void OnMenuConfirm();
+	/** 메뉴 입력을 받을 때인가: 멈춰 있고, 메뉴가 이번 프레임에 열린 것이 아니다. */
+	bool AcceptsPauseMenuInput() const;
+	void OpenPauseMenu();
+	void RefreshPauseMenu();
+	void ExecutePauseCommand(EWorldDrivePauseCommand Command);
+	/** 다시 시작·다음 과제의 실제 동작 (Backspace·Enter 와 메뉴가 함께 쓴다). 멈춰 있으면 하지 않는다. */
+	bool DoRestartRoute();
+	bool DoNextDrill();
+	void RequestQuitGame();
 	void OnMarkMoment();
 	void RecordDriveLog(float DeltaTime);
 	bool LogDriveEvent(const TCHAR* Event, const FString& Text = FString());
@@ -100,6 +126,11 @@ private:
 	TUniquePtr<ISteeringWheelDevice> WheelDevice;
 	FSteeringWheelInputSource WheelSource;
 	FName ActiveSourceName = NAME_None;
+
+	FWorldDrivePauseMenu PauseMenu;
+	/** 메뉴가 열린 엔진 프레임 (같은 프레임의 결정·이동을 무시한다). */
+	uint64 PauseMenuOpenedFrame = 0;
+	FQuitHandler QuitHandler;
 
 	FDriveLogRecorder DriveLog;
 	double DriveLogRealStart = 0.0;

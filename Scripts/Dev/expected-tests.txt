@@ -21,6 +21,7 @@ WorldDrive.Functional.Drill.RecordMigration
 WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Pause.FreezeAndResume
+WorldDrive.Functional.Pause.Menu
 WorldDrive.Functional.Pause.WheelDirectionKey
 WorldDrive.Functional.Road.OceanAveSurfaceAndDrive
 WorldDrive.Functional.Road.OffRoadRecovery
@@ -84,6 +85,9 @@ WorldDrive.UI.HUD.InfoLine
 WorldDrive.UI.HUD.MapFallbackClassify
 WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp
+WorldDrive.UI.PauseMenu.Commands
+WorldDrive.UI.PauseMenu.Navigation
+WorldDrive.UI.PauseMenu.QuitNeedsConfirm
 WorldDrive.Vehicle.Audio.Model
 WorldDrive.Vehicle.Audio.Synth
 WorldDrive.Vehicle.BrakeLightLevel

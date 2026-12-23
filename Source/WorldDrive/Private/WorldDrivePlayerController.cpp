@@ -11,6 +11,7 @@
 #include "Blueprint/UserWidget.h"
 #include "DriveRoute.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -344,6 +345,10 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->RestartRoute, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnRestartRoute);
 	Eic->BindAction(InputActions->MarkMoment, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMarkMoment);
 	Eic->BindAction(InputActions->NextDrill, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnNextDrill);
+	// 일시정지 메뉴 (WD-037): 멈춘 동안에만 처리한다. 일시정지보다 먼저 바인딩해야(= 나중에 실행) 같은 프레임에 멈춘 뒤 메뉴가 그 프레임을 무시할 수 있다.
+	Eic->BindAction(InputActions->MenuUp, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuUp);
+	Eic->BindAction(InputActions->MenuDown, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuDown);
+	Eic->BindAction(InputActions->MenuConfirm, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuConfirm);
 	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
 	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
 	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
@@ -487,8 +492,112 @@ void AWorldDrivePlayerController::SyncPauseScreen()
 {
 	if (HUDWidget && HUDWidget->IsPauseMenuVisible() != IsGamePaused())
 	{
+		// 새로 멈췄으면(원인과 무관하게) 메뉴를 첫 항목으로 새로 연다.
+		if (IsGamePaused())
+		{
+			OpenPauseMenu();
+		}
 		HUDWidget->SetPauseMenuVisible(IsGamePaused());
 	}
+}
+
+void AWorldDrivePlayerController::OpenPauseMenu()
+{
+	// 과제가 없으면 다시 시작을, 과제가 하나뿐인 곳(실제 지도)이면 다음 과제를 쓸 수 없게 표시한다.
+	const AWorldDriveGameMode* Gm = GetWorld() ? GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	const bool bHasDrill = Gm && Gm->GetCurrentDrill().IsValid();
+	PauseMenu.Open(bHasDrill, bHasDrill && Gm->GetDrillCount() > 1);
+	PauseMenuOpenedFrame = GFrameCounter;
+	RefreshPauseMenu();
+}
+
+void AWorldDrivePlayerController::RefreshPauseMenu()
+{
+	if (HUDWidget)
+	{
+		HUDWidget->SetPauseMenuState(PauseMenu);
+	}
+}
+
+bool AWorldDrivePlayerController::AcceptsPauseMenuInput() const
+{
+	return IsGamePaused() && GFrameCounter != PauseMenuOpenedFrame;
+}
+
+void AWorldDrivePlayerController::OnMenuUp()
+{
+	if (AcceptsPauseMenuInput() && PauseMenu.Move(-1))
+	{
+		RefreshPauseMenu();
+	}
+}
+
+void AWorldDrivePlayerController::OnMenuDown()
+{
+	if (AcceptsPauseMenuInput() && PauseMenu.Move(1))
+	{
+		RefreshPauseMenu();
+	}
+}
+
+void AWorldDrivePlayerController::OnMenuConfirm()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_MenuConfirm"));
+	// 달리는 중의 Enter 는 다음 과제다 — 메뉴는 멈춘 동안에만 듣는다.
+	if (!AcceptsPauseMenuInput())
+	{
+		return;
+	}
+	ExecutePauseCommand(PauseMenu.Confirm());
+}
+
+void AWorldDrivePlayerController::ExecutePauseCommand(EWorldDrivePauseCommand Command)
+{
+	switch (Command)
+	{
+	case EWorldDrivePauseCommand::Resume:
+		SetGamePaused(false);
+		break;
+	case EWorldDrivePauseCommand::RestartDrill:
+		// 먼저 풀고 실행한다 (다시 시작·다음 과제는 멈춘 동안에는 하지 않는다).
+		if (SetGamePaused(false))
+		{
+			DoRestartRoute();
+		}
+		break;
+	case EWorldDrivePauseCommand::NextDrill:
+		if (SetGamePaused(false))
+		{
+			DoNextDrill();
+		}
+		break;
+	case EWorldDrivePauseCommand::Quit:
+		RequestQuitGame();
+		break;
+	case EWorldDrivePauseCommand::None:
+	default:
+		RefreshPauseMenu();
+		break;
+	}
+}
+
+void AWorldDrivePlayerController::RequestQuitGame()
+{
+	UE_LOG(LogWorldDrive, Display, TEXT("게임 끝내기: 일시정지 메뉴에서 확인함"));
+	// 주행 기록 파일은 엔진 종료 때 월드 EndPlay(Quit) → 이 컨트롤러의 EndPlay → StopDriveLog 로 닫힌다. 끝낸 이유를 남겨 둔다.
+	LogDriveEvent(TEXT("QUIT"), TEXT("menu"));
+	if (QuitHandler)
+	{
+		QuitHandler(*this);
+		return;
+	}
+	// 자동화 보호 (CONSULT-036 P2-02): 시험이 종료 함수를 바꾸지 않은 채 여기 오면 실행 전체가 조용히 끝난다 — 끝내지 않고 오류로 남긴다.
+	if (GIsAutomationTesting)
+	{
+		UE_LOG(LogWorldDrive, Error, TEXT("게임 끝내기 무시: 자동화 시험 중입니다 (시험은 SetQuitHandlerForTest 로 종료 함수를 바꿔야 합니다)"));
+		return;
+	}
+	UKismetSystemLibrary::QuitGame(this, this, EQuitPreference::Quit, /*bIgnorePlatformRestrictions*/ false);
 }
 
 void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const bool bGamePaused)
@@ -506,40 +615,59 @@ void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const 
 void AWorldDrivePlayerController::OnTogglePause()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_TogglePause"));
+	// 메뉴의 하위 화면(조작 방법·종료 확인)에서는 뒤로 — 목록으로 돌아간다. 목록에서는 계속하기.
+	if (IsGamePaused() && HUDWidget && HUDWidget->IsPauseMenuVisible())
+	{
+		ExecutePauseCommand(PauseMenu.Back());
+		return;
+	}
 	SetGamePaused(!IsGamePaused());
 }
 
 void AWorldDrivePlayerController::OnRestartRoute()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_RestartRoute"));
+	DoRestartRoute();
+}
+
+bool AWorldDrivePlayerController::DoRestartRoute()
+{
 	// 일시정지 키와 같은 프레임에 눌리면 엔진이 일시정지를 먼저 실행한다(Started 는 나중에 바인딩한 것부터). 멈춘 뒤에는 실행하지 않는다.
 	if (IsGamePaused())
 	{
-		return;
+		return false;
 	}
 	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	if (Gm && Gm->RestartDriveRoute(Cast<AWorldDriveVehiclePawn>(GetPawn())))
 	{
 		// 통과 수를 지켜보는 것으로는 첫 체크포인트 전의 다시 시작(0 → 0)을 놓친다 — 성공한 자리에서 직접 남긴다.
 		LogDriveEvent(TEXT("ROUTE_RESTART"));
-		return;
+		return true;
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("다시 시작 무시: 드라이브 루트가 없습니다"));
+	return false;
 }
 
 void AWorldDrivePlayerController::OnNextDrill()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_NextDrill"));
-	// 다시 시작과 같은 규칙: 멈춘 동안에는 듣지 않는다.
+	DoNextDrill();
+}
+
+bool AWorldDrivePlayerController::DoNextDrill()
+{
+	// 다시 시작과 같은 규칙: 멈춘 동안에는 듣지 않는다 (멈춘 동안의 Enter 는 메뉴 결정이다, WD-037).
 	if (IsGamePaused())
 	{
-		return;
+		return false;
 	}
 	AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	if (Gm && Gm->NextDrill(Cast<AWorldDriveVehiclePawn>(GetPawn())))
 	{
 		LogDriveEvent(TEXT("DRILL"), Gm->GetCurrentDrill().Id);
+		return true;
 	}
+	return false;
 }
 
 void AWorldDrivePlayerController::OnToggleCamera()
