@@ -30,7 +30,32 @@ call :check "PhysicsMaterials\NonSlippery.uasset"
 call :check "PhysicsMaterials\Slippery.uasset"
 if defined BAD goto :bad
 echo Copy complete: "%DST%"
+
+REM --- Track scenery trees (WD-036): HillTree_02 from the ArchVis template (about 29 MB). Epic content, not in the repository.
+REM The assets refer to /Game/ArchVis/SampleScene/Tree/..., so they must be copied to the same relative path.
+REM Optional, unlike the vehicle: without it the game runs with no trees and says so in the start-up log.
+REM Missing in the engine folder = warning and success. Present but the copy fails = failure.
+set "TREE_SRC=%UE_ROOT%\Templates\TemplateResources\Standard\ArchVis\Content\SampleScene\Tree"
+set "TREE_DST=%~dp0..\Content\ArchVis\SampleScene\Tree"
+if not exist "%TREE_SRC%\HillTree_02.uasset" goto :no_trees
+robocopy "%TREE_SRC%" "%TREE_DST%" /E >nul
+if errorlevel 8 goto :tree_copy_failed
+set "SA=0"
+set "SB=0"
+for %%X in ("%TREE_SRC%\HillTree_02.uasset") do set "SA=%%~zX"
+if exist "%TREE_DST%\HillTree_02.uasset" for %%X in ("%TREE_DST%\HillTree_02.uasset") do set "SB=%%~zX"
+if "%SA%"=="0" goto :tree_copy_failed
+if not "%SA%"=="%SB%" goto :tree_copy_failed
+echo Tree assets copied: "%TREE_DST%"
 exit /b 0
+
+:no_trees
+echo WARNING: tree asset not found in the engine folder: "%TREE_SRC%\HillTree_02.uasset" - the practice course will have no trees (everything else is normal).
+exit /b 0
+
+:tree_copy_failed
+echo FAILED: tree asset copy problem (robocopy error or size mismatch): "%TREE_DST%"
+exit /b 1
 
 REM :check <relative path>  - the file must exist in the engine folder, be non-empty, and have the same size in the copy.
 :check

@@ -150,7 +150,10 @@ def normal_from_height(n, h, strength):
 # ---------------------------------------------------------------- 표면별
 
 def make_asphalt(n, rng):
-    """새 아스팔트: 어두운 역청 사이로 잔 골재가 살짝 솟아 있다. 2 m 에 한 번 반복하도록 쓴다."""
+    """새 아스팔트: 어두운 역청 사이로 잔 골재가 살짝 솟아 있다. 2 m 에 한 번 반복하도록 쓴다.
+
+    WD-036: 낮은 해 아래에서 사포·모래처럼 보였다(화면 검수). 밝은 알갱이·밝기 대비·거칠기 대비·노멀 세기를 줄였다.
+    """
     fine = value_noise(n, n // 3, n // 3, rng)
     mid = value_noise(n, n // 6, n // 6, rng)
     grit = value_noise(n, n // 2, n // 2, rng)
@@ -159,10 +162,10 @@ def make_asphalt(n, rng):
     # 밝은 골재 알갱이는 드물게
     bright = [clamp01((c - 0.78) * 6.0) * clamp01((a - 0.5) * 4.0) for a, c in zip(fine, grit)]
     height = [0.85 * s + 0.15 * l for s, l in zip(stones, low)]
-    lum = [0.5 + (s - 0.5) * 0.30 + (l - 0.5) * 0.25 + br * 0.30 for s, l, br in zip(stones, low, bright)]
-    rough = [0.80 - 0.20 * s + (l - 0.5) * 0.10 for s, l in zip(stones, low)]
+    lum = [0.5 + (s - 0.5) * 0.16 + (l - 0.5) * 0.22 + br * 0.10 for s, l, br in zip(stones, low, bright)]
+    rough = [0.74 - 0.09 * s + (l - 0.5) * 0.10 for s, l in zip(stones, low)]
     cavity = [0.55 + 0.45 * s for s in stones]
-    return pack_rgb(lum, rough, cavity), normal_from_height(n, height, 1.5)
+    return pack_rgb(lum, rough, cavity), normal_from_height(n, height, 0.75)
 
 
 def make_grass(n, rng):

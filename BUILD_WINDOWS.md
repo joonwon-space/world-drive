@@ -68,7 +68,7 @@ Scripts\win-package.bat
 
 | 명령 | 하는 일 |
 |---|---|
-| `import-engine-vehicle.bat` | 최초 1회. 엔진 템플릿 차량 에셋을 `Content\Vehicles` 로 복사하고 필수 파일을 엔진 폴더와 크기로 대조 |
+| `import-engine-vehicle.bat` | 최초 1회. 엔진 템플릿 차량 에셋을 `Content\Vehicles` 로 복사하고 필수 파일을 엔진 폴더와 크기로 대조. 연습 코스의 나무(ArchVis `HillTree_02`, 약 29 MB)도 `Content\ArchVis\SampleScene\Tree` 로 복사한다 (WD-036, Windows 미검증 — 없으면 나무 없이 실행된다) |
 | `install-cesium.bat` | 최초 1회(**필수** — WD-023 부터 Cesium 없이는 빌드되지 않는다). Cesium for Unreal v2.32.0 → 엔진 Marketplace 폴더 (관리자 권한이 필요할 수 있음, Fab 설치로 대체 가능) |
 | `win-build.bat` | `WorldDriveEditor` Win64 Development 컴파일 |
 | `win-build.bat game` | `WorldDrive`(게임 타깃) 컴파일 — 패키징이 컴파일하는 것 |

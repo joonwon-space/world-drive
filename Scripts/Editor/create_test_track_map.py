@@ -10,8 +10,12 @@
 "해 질 녘, 태평양 절벽 위의 주행 시험장" — 태양 고도 13° 의 3/4 역광, 층진 구름, 해안 헤이즈, 주황 대 청록 색 보정.
 이 액터들은 실제 지도(Google 3D Tiles) 모드도 그대로 쓴다 (같은 맵 위에 타일셋을 스폰한다).
 노출 값은 EV100 단위다 — Config/DefaultEngine.ini 의 r.DefaultFeature.AutoExposure.ExtendDefaultLuminanceRange=True 와 짝이다.
-품질 단계가 끄고 켜는 것(구름 그림자, 볼류메트릭 안개, 렌즈 플레어, 그레인, 거리장 그림자)은 여기서 켜 두고
+품질 단계가 끄고 켜는 것(구름 그림자, 볼류메트릭 안개, 그레인, 거리장 그림자)은 여기서 켜 두고
 Config/DefaultGame.ini [WorldDrive.Graphics.*] 의 콘솔 변수가 단계별로 끈다.
+
+톤 재조정 (WD-036, 근거 Saved/Evidence/WD-033/screen-review.md): 그늘 채움(스카이라이트 2.2·아래 반구 0.17·로컬 노출 그늘 0.6),
+하이라이트 억제(라이트 샤프트 블룸 끔·미 산란 0.0045·안개 태양 쪽 휘도 절반·블룸 0.25·로컬 노출 하이라이트 0.72),
+노출 범위 0.0~2.6 EV100, 렌즈 플레어 끔, 모션 블러 0.15.
 """
 import unreal
 
@@ -26,9 +30,11 @@ SUN_YAW_DEG = 150.0
 SUN_INTENSITY_LUX = 8.0
 
 # 노출 범위 (EV100). 완전 고정이 아니라 좁은 범위: 장면이 바뀌어도 출렁이지 않고, 실제 지도의 밝은 건물에서도 버틴다.
-# 값은 mac-capture.sh 스크린샷을 보며 맞췄다 (WD-032).
-EXPOSURE_MIN_EV100 = 0.5
-EXPOSURE_MAX_EV100 = 2.0
+# 값은 mac-capture.sh 스크린샷을 보며 맞췄다 (WD-032, WD-036).
+# WD-036: 범위를 위아래로 조금 넓혔다 — 해를 등진 장면(곡선·근접)은 더 밝게, 해를 마주 본 장면은 더 어둡게 잡힌다.
+#   (0.5~2.0 에서는 해를 등진 장면의 그늘이 검은 덩어리였고 해 주변은 하얗게 날아갔다 — Saved/Evidence/WD-033/screen-review.md)
+EXPOSURE_MIN_EV100 = 0.0
+EXPOSURE_MAX_EV100 = 2.6
 EXPOSURE_BIAS = 0.2
 
 def spawn(cls, location=(0, 0, 0), rotation=(0, 0, 0), label=None):
@@ -71,15 +77,14 @@ def spawn_sun():
          # 구름이 땅과 대기에 그림자를 드리운다 (낮음 단계는 r.VolumetricCloud.ShadowMap=0 으로 끈다)
          cast_cloud_shadows=True,
          cloud_shadow_strength=0.6,
-         # 낮은 태양의 빛 번짐
-         enable_light_shaft_bloom=True,
-         bloom_scale=0.05)
+         # 낮은 태양의 빛 번짐(라이트 샤프트 블룸)은 끈다 (WD-036): 해 주변이 넓게 하얗게 날아가는 원인 중 하나였다.
+         enable_light_shaft_bloom=False)
     return sun
 
 def spawn_sky():
     atmosphere = spawn(unreal.SkyAtmosphere, label="SkyAtmosphere")
     setp(component(atmosphere, unreal.SkyAtmosphereComponent),
-         mie_scattering_scale=0.006,                    # 해안 헤이즈 (엔진 기본 0.003996). 0.010 은 가까운 곳까지 뿌옇게 덮었다
+         mie_scattering_scale=0.0045,                   # 해안 헤이즈 (엔진 기본 0.003996). 0.006 은 해 주변 하늘이 넓게 하얗게 날아갔다 (WD-036)
          aerial_pespective_view_distance_scale=1.5,     # 1 km 안쪽에서도 대기 원근이 보이게 (엔진 프로퍼티 이름의 오타 그대로)
          multi_scattering_factor=1.0)
 
@@ -96,14 +101,14 @@ def spawn_sky():
     sky.root_component.set_mobility(unreal.ComponentMobility.MOVABLE)
     setp(component(sky, unreal.SkyLightComponent),
          real_time_capture=True,      # 구름·대기가 주변광과 반사에 들어간다
-         intensity=1.8,               # 1.0 은 그늘이 검게 죽었다 — 하늘빛으로 그늘을 푸르게 채운다
+         intensity=2.2,               # 1.0 은 그늘이 검게 죽었고 1.8 도 근접·곡선 장면의 그늘이 덩어리였다 (WD-036)
          # 아래 반구: 검정 대신 어두운 따뜻한 회색 — 땅에서 올라오는 빛 (벽의 그늘 면이 새까맣지 않게)
          lower_hemisphere_is_black=False,
-         lower_hemisphere_color=unreal.LinearColor(0.08, 0.07, 0.06, 1.0),
+         lower_hemisphere_color=unreal.LinearColor(0.17, 0.15, 0.13, 1.0),   # 0.08 → 0.17: 차체 아랫면·그늘 면을 채운다 (WD-036)
          cloud_ambient_occlusion=False,
          # 거리장 AO (r.DistanceFieldAO, 중간 단계 이상)
          occlusion_max_distance=800.0,
-         min_occlusion=0.3)
+         min_occlusion=0.45)          # 거리장 AO 가 가장 어두워도 하늘빛의 45% 는 남긴다 (0.3 은 벽 밑이 검었다)
 
 def spawn_fog():
     fog = spawn(unreal.ExponentialHeightFog, label="HeightFog")
@@ -114,6 +119,7 @@ def spawn_fog():
          fog_inscattering_luminance=unreal.LinearColor(0.0, 0.0, 0.0, 1.0),  # 색은 SkyAtmosphere 가 준다
          directional_inscattering_exponent=16.0,             # 태양 쪽 안개가 빛난다 (좁게 — 8 은 화면 절반이 하얗게 떴다)
          directional_inscattering_start_distance=15000.0,
+         directional_inscattering_luminance=unreal.LinearColor(0.12, 0.11, 0.07, 1.0),  # 엔진 기본 (0.25,0.25,0.125) 의 절반 — 해 쪽 과노출 억제 (WD-036)
          fog_max_opacity=0.85,
          # 볼류메트릭 안개는 켜 두고 r.VolumetricFog 로 단계가 고른다 (높음만 1, 기본 0 — DefaultEngine.ini [SystemSettings])
          enable_volumetric_fog=True)
@@ -134,28 +140,31 @@ def spawn_post_process():
         auto_exposure_speed_up=2.0,
         auto_exposure_speed_down=1.0,
         # 로컬 노출: 역광에서 차의 그늘 면이 죽지 않게 (엔진 차량 템플릿과 같은 값)
-        local_exposure_highlight_contrast_scale=0.8,
-        local_exposure_shadow_contrast_scale=0.8,
+        # WD-036: 0.8/0.8 → 0.72/0.6. 낮을수록 밝은 곳은 눌리고 그늘은 들린다 (한 화면 안의 밝기 차를 줄인다).
+        local_exposure_highlight_contrast_scale=0.72,
+        local_exposure_shadow_contrast_scale=0.6,
         # 블룸: 표준 방식 (컨볼루션은 비싸다)
         bloom_method=unreal.BloomMethod.BM_SOG,
-        bloom_intensity=0.35,
+        bloom_intensity=0.25,
         bloom_threshold=-1.0,
-        # 렌즈 플레어·그레인: 낮음 단계는 r.LensFlareQuality=0, r.FilmGrain=0 으로 끈다
-        lens_flare_intensity=0.06,
+        # 렌즈 플레어는 끈다 (WD-036): 엔진의 화면 공간 플레어는 해 위치와 무관해 보이는 원형 고스트를 차 뒤에 박아 놓았다.
+        # 그레인: 낮음 단계는 r.FilmGrain=0 으로 끈다
+        lens_flare_intensity=0.0,
         film_grain_intensity=0.08,
         # 색 보정: 주황(빛) 대 청록(그림자)
         white_temp=6200.0,
-        color_saturation=color4(1.05, 1.05, 1.05),
-        color_contrast=color4(1.08, 1.08, 1.08),
+        color_saturation=color4(1.10, 1.10, 1.10),      # 그늘을 들면서 빠진 색을 조금 돌려준다 (WD-036)
+        color_contrast=color4(1.05, 1.05, 1.05),   # 1.08 은 그늘을 더 눌렀다 (WD-036)
         color_gain_shadows=color4(0.95, 1.0, 1.05),
         color_gain_highlights=color4(1.05, 1.0, 0.94),
-        film_toe=0.6,
+        film_toe=0.5,                   # 0.6 → 0.5: 어두운 쪽 톤 커브를 풀어 그늘의 계조를 살린다 (WD-036)
         film_slope=0.9,
         vignette_intensity=0.3,
         scene_fringe_intensity=0.0,     # 색수차 없음
         # 모션 블러: 끄지 않고 약하게 (엔진 기본 0.5 / 5%). 취향 항목 — 사람이 본 뒤 조정
-        motion_blur_amount=0.3,
-        motion_blur_max=2.5,
+        # WD-036: 0.3 / 2.5% → 0.15 / 1.5%. 60 km/h 에서 노면이 가로로 지저분하게 번졌다.
+        motion_blur_amount=0.15,
+        motion_blur_max=1.5,
         motion_blur_target_fps=60,
         # 화면 공간 AO: 거리장 AO 가 못 잡는 작은 틈
         ambient_occlusion_intensity=0.6,
