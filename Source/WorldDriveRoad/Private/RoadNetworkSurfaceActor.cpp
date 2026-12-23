@@ -38,8 +38,13 @@ bool ARoadNetworkSurfaceActor::Build(const FRoadSurfaceBundle& InBundle, FString
 		OutError = TEXT("주행면 데이터가 비었거나 그래프와 이어지지 않았습니다.");
 		return false;
 	}
+	// 위치 색인을 먼저 만든다 (예산을 넘으면 충돌을 만들기 전에 실패한다).
+	if (!Index.Build(InBundle, OutError))
+	{
+		Index = FRoadSurfaceIndex();
+		return false;
+	}
 	Bundle = InBundle;
-	Index.Build(Bundle);
 
 	// 받은 삼각망을 그대로, 한 번에 등록한다. 법선·UV·접선은 화면에 그리지 않으므로 주지 않는다 (충돌은 정점과 번호만 쓴다).
 	const double CollisionStart = FPlatformTime::Seconds();
@@ -122,20 +127,33 @@ bool ARoadNetworkSurfaceActor::IsFootprintSupported(const FVector& WorldSurfaceL
 bool ARoadNetworkSurfaceActor::FindRecoveryTransform(const FVector& WorldFrom, const FVector& PreferredForward, const FRoadSurfaceRecoveryOptions& Options,
 	FTransform& OutTransform, FRoadSurfaceRecoveryResult* OutResult, bool* OutSupported) const
 {
+	if (OutSupported)
+	{
+		*OutSupported = false;
+	}
+	FRoadSurfaceRecoveryOptions Local = Options;
+	Local.AvoidLocation -= GetActorLocation();
 	FRoadSurfaceRecoveryResult Result;
-	if (!bReady || !Index.FindRecoveryPoint(WorldFrom - GetActorLocation(), PreferredForward, Options, Result))
+	if (!bReady || !Index.FindRecoveryPoint(WorldFrom - GetActorLocation(), PreferredForward, Local, Result))
 	{
 		return false;
 	}
 	Result.Location += GetActorLocation();
+	// 실제 충돌면의 지지는 언제나 확인한다. 결과를 받아 가지 않는 호출자에게는 받쳐지지 않는 자리를 돌려주지 않는다
+	// (지지 확인을 건너뛰는 것이 기본 동작이 되지 않게 — CONSULT-041 CR-046-03).
+	const bool bSupported = IsFootprintSupported(Result.Location, Result.Forward, Options.FootprintHalfCm);
+	if (OutSupported)
+	{
+		*OutSupported = bSupported;
+	}
+	else if (!bSupported)
+	{
+		return false;
+	}
 	OutTransform = FTransform(Result.Forward.Rotation(), Result.Location);
 	if (OutResult)
 	{
 		*OutResult = Result;
-	}
-	if (OutSupported)
-	{
-		*OutSupported = IsFootprintSupported(Result.Location, Result.Forward, Options.FootprintHalfCm);
 	}
 	return true;
 }

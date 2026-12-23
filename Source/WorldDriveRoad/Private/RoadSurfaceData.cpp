@@ -1,5 +1,6 @@
 #include "RoadSurfaceData.h"
 #include "Dom/JsonObject.h"
+#include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
@@ -99,8 +100,15 @@ namespace RoadSurfaceLoad
 
 bool FRoadSurfaceData::LoadFromFile(const FString& Path, FRoadSurfaceData& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage)
 {
+	// 크기를 먼저 본다: 엔진의 파일 읽기는 파일 크기만큼 먼저 할당하고, 개수 상한은 JSON 전체를 메모리에 올린 뒤에야 듣는다.
+	const int64 FileBytes = IFileManager::Get().FileSize(*Path);
+	if (FileBytes > MaxFileBytes)
+	{
+		return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::FileTooLarge,
+			FString::Printf(TEXT("주행면 파일이 너무 큽니다 (%lld 바이트, 상한 %lld): %s"), FileBytes, MaxFileBytes, *Path), OutError, OutMessage);
+	}
 	FString Json;
-	if (!FFileHelper::LoadFileToString(Json, *Path))
+	if (FileBytes < 0 || !FFileHelper::LoadFileToString(Json, *Path))
 	{
 		return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::FileNotFound, FString::Printf(TEXT("주행면 파일을 읽지 못했습니다: %s"), *Path), OutError, OutMessage);
 	}
@@ -254,12 +262,23 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 	}
 	TMap<uint64, int32> EdgeUse;
 	EdgeUse.Reserve(TriangleCount * 2);
+	TSet<uint64> DirectedEdges;
+	DirectedEdges.Reserve(TriangleCount * 3);
 	for (int32 t = 0; t < TriangleCount; ++t)
 	{
 		const int32 Ia = R.Triangles[t * 3], Ib = R.Triangles[t * 3 + 1], Ic = R.Triangles[t * 3 + 2];
 		const FIntVector& A = R.VerticesMm[Ia];
 		const FIntVector& B = R.VerticesMm[Ib];
 		const FIntVector& C = R.VerticesMm[Ic];
+		// 변의 길이: 도로 면의 삼각형은 수십 m 를 넘지 않는다. 터무니없이 긴 변은 손상된 좌표다.
+		for (const FIntVector* Pair : { &A, &B, &C })
+		{
+			const FIntVector& Next = Pair == &A ? B : (Pair == &B ? C : A);
+			if (FMath::Abs(static_cast<int64>(Next.X) - Pair->X) > MaxTriangleEdgeMm || FMath::Abs(static_cast<int64>(Next.Y) - Pair->Y) > MaxTriangleEdgeMm)
+			{
+				return Fail(ERoadSurfaceLoadError::TriangleTooLarge, FString::Printf(TEXT("삼각형 %d 의 변이 %lld m 를 넘습니다."), t, MaxTriangleEdgeMm / 1000), OutError, OutMessage);
+			}
+		}
 		const int64 Cross = static_cast<int64>(B.X - A.X) * static_cast<int64>(C.Y - A.Y) - static_cast<int64>(B.Y - A.Y) * static_cast<int64>(C.X - A.X);
 		if (Ia == Ib || Ib == Ic || Ia == Ic || Cross == 0)
 		{
@@ -268,6 +287,16 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		if (Cross < 0)
 		{
 			return Fail(ERoadSurfaceLoadError::FlippedTriangle, FString::Printf(TEXT("삼각형 %d 가 뒤집혀 있습니다 (ENU 를 위에서 볼 때 시계 방향)."), t), OutError, OutMessage);
+		}
+		// 같은 방향의 변을 두 삼각형이 쓰면 겹치거나 중복된 삼각형이다 (모두 반시계이므로 이웃 삼각형은 공유 변을 반대 방향으로 쓴다).
+		for (const TPair<int32, int32>& Directed : { TPair<int32, int32>(Ia, Ib), TPair<int32, int32>(Ib, Ic), TPair<int32, int32>(Ic, Ia) })
+		{
+			bool bSeen = false;
+			DirectedEdges.Add((static_cast<uint64>(static_cast<uint32>(Directed.Key)) << 32) | static_cast<uint32>(Directed.Value), &bSeen);
+			if (bSeen)
+			{
+				return Fail(ERoadSurfaceLoadError::DuplicateDirectedEdge, FString::Printf(TEXT("삼각형 %d 가 다른 삼각형과 같은 방향의 변을 씁니다 (겹침·중복)."), t), OutError, OutMessage);
+			}
 		}
 		for (const uint64 Key : { EdgeKey(Ia, Ib), EdgeKey(Ib, Ic), EdgeKey(Ic, Ia) })
 		{
@@ -285,6 +314,10 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		{
 			return Fail(ERoadSurfaceLoadError::MissingField, TEXT("junction_groups 가 없습니다."), OutError, OutMessage);
 		}
+		if (Groups->Num() > TriangleCount)
+		{
+			return Fail(ERoadSurfaceLoadError::BadCount, TEXT("junction_groups 가 삼각형보다 많습니다."), OutError, OutMessage);
+		}
 		for (int32 g = 0; g < Groups->Num(); ++g)
 		{
 			const TSharedPtr<FJsonObject>* GObj = nullptr;
@@ -297,6 +330,7 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 			(*GObj)->TryGetStringField(TEXT("height_model"), Group.HeightModel);
 			ReadStrings(*GObj, TEXT("nodes"), Group.Nodes);
 			ReadStrings(*GObj, TEXT("internal_edges"), Group.InternalEdges);
+			Group.bHasThrough = (*GObj)->HasField(TEXT("through")) && !(*GObj)->HasTypedField<EJson::Null>(TEXT("through"));
 			const FJsonArray* Planes = nullptr;
 			if ((*GObj)->TryGetArrayField(TEXT("planes"), Planes) && Planes)
 			{
@@ -347,6 +381,10 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		if (!Root->TryGetArrayField(TEXT("regions"), RegionValues) || !RegionValues || RegionValues->IsEmpty())
 		{
 			return Fail(ERoadSurfaceLoadError::MissingField, TEXT("regions 가 없거나 비어 있습니다."), OutError, OutMessage);
+		}
+		if (RegionValues->Num() > TriangleCount)
+		{
+			return Fail(ERoadSurfaceLoadError::BadCount, TEXT("regions 가 삼각형보다 많습니다."), OutError, OutMessage);
 		}
 		if (!ReadIntArray(Root, TEXT("triangle_region"), 0, RegionValues->Num() - 1, true, R.TriangleRegion, OutError, OutMessage))
 		{
@@ -429,6 +467,29 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 					return Fail(ERoadSurfaceLoadError::BadRegion, FString::Printf(TEXT("regions[%d] 의 stations_mm 이 오름차순이 아닙니다."), r), OutError, OutMessage);
 				}
 			}
+			// 단면과 삼각형의 대응 (복귀 중심선이 실제 충돌면과 어긋나지 않게): 칸 k 의 삼각형 둘은 그 칸의 네 정점
+			// (오른쪽·왼쪽 k, k+1)만 쓰고, 둘이 합쳐 네 정점을 다 써야 한다.
+			for (int32 Cell = 0; Cell + 1 < N; ++Cell)
+			{
+				const int32 Quad[4] = { Region.Right[Cell], Region.Left[Cell], Region.Right[Cell + 1], Region.Left[Cell + 1] };
+				int32 UsedMask = 0;
+				bool bOnlyQuad = true;
+				for (int32 k = 0; k < 6; ++k)
+				{
+					const int32 Vertex = R.Triangles[(Region.TriFirst + Cell * 2) * 3 + k];
+					int32 Which = INDEX_NONE;
+					for (int32 q = 0; q < 4; ++q)
+					{
+						Which = Quad[q] == Vertex ? q : Which;
+					}
+					bOnlyQuad &= Which != INDEX_NONE;
+					UsedMask |= Which != INDEX_NONE ? (1 << Which) : 0;
+				}
+				if (!bOnlyQuad || UsedMask != 15)
+				{
+					return Fail(ERoadSurfaceLoadError::BadRegion, FString::Printf(TEXT("regions[%d] 의 단면 %d 칸이 그 칸의 삼각형 두 개와 맞지 않습니다."), r, Cell), OutError, OutMessage);
+				}
+			}
 			for (int32 i = 0; i < N; ++i)
 			{
 				if (Region.Right[i] == Region.Left[i])
@@ -484,7 +545,46 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		}
 	}
 
-	ReadStrings(Root, TEXT("excluded_edges"), R.ExcludedEdges);
+	// 만들지 않은 엣지: 객체 배열 ({ "edge": id, "reason": … }). 없으면 빈 것으로 본다.
+	// 겹치면 안 되고, 면을 만든 엣지(영역)나 교차로에 흡수된 엣지와 같아도 안 된다 — "만들지 않았다" 와 모순이다.
+	{
+		const FJsonArray* Excluded = nullptr;
+		if (Root->HasField(TEXT("excluded_edges")) && (!Root->TryGetArrayField(TEXT("excluded_edges"), Excluded) || !Excluded))
+		{
+			return Fail(ERoadSurfaceLoadError::BadExcludedEdge, TEXT("excluded_edges 가 배열이 아닙니다."), OutError, OutMessage);
+		}
+		TSet<FString> UsedEdges;
+		for (const FRoadSurfaceRegion& Region : R.Regions)
+		{
+			if (Region.Kind != ERoadSurfaceRegionKind::Junction)
+			{
+				UsedEdges.Add(Region.Edge);
+			}
+		}
+		for (const FRoadSurfaceJunctionGroup& Group : R.JunctionGroups)
+		{
+			UsedEdges.Append(Group.InternalEdges);
+		}
+		for (int32 i = 0; Excluded && i < Excluded->Num(); ++i)
+		{
+			const TSharedPtr<FJsonObject>* EObj = nullptr;
+			FRoadSurfaceExcludedEdge Entry;
+			if (!(*Excluded)[i].IsValid() || !(*Excluded)[i]->TryGetObject(EObj) || !EObj || !(*EObj)->TryGetStringField(TEXT("edge"), Entry.Edge) || Entry.Edge.IsEmpty())
+			{
+				return Fail(ERoadSurfaceLoadError::BadExcludedEdge, FString::Printf(TEXT("excluded_edges[%d] 가 { \"edge\": id } 꼴의 객체가 아닙니다."), i), OutError, OutMessage);
+			}
+			if (R.IsEdgeExcluded(Entry.Edge))
+			{
+				return Fail(ERoadSurfaceLoadError::BadExcludedEdge, FString::Printf(TEXT("excluded_edges 에 %s 가 두 번 있습니다."), *Entry.Edge.Left(64)), OutError, OutMessage);
+			}
+			if (UsedEdges.Contains(Entry.Edge))
+			{
+				return Fail(ERoadSurfaceLoadError::BadExcludedEdge, FString::Printf(TEXT("excluded_edges 의 %s 는 면을 만든 엣지이거나 교차로에 흡수된 엣지입니다."), *Entry.Edge.Left(64)), OutError, OutMessage);
+			}
+			(*EObj)->TryGetStringField(TEXT("reason"), Entry.Reason);
+			R.ExcludedEdges.Add(MoveTemp(Entry));
+		}
+	}
 
 	// 품질 요약: 개수는 실제와 같아야 한다. 나머지는 시험이 충돌 결과와 대조한다.
 	{
@@ -520,29 +620,61 @@ const FRoadGraphNode* FRoadGraphInfo::FindNode(const FString& Id) const
 	return Found ? &Nodes[*Found] : nullptr;
 }
 
+bool FRoadGraphInfo::IsApprovedGraphFile(const FString& ProjectRelativeFile)
+{
+	const FString Dir(ApprovedDir);
+	if (ProjectRelativeFile.Len() > 200 || !ProjectRelativeFile.StartsWith(Dir, ESearchCase::CaseSensitive) || !ProjectRelativeFile.EndsWith(TEXT(".json"), ESearchCase::CaseSensitive))
+	{
+		return false;
+	}
+	const FString Name = ProjectRelativeFile.Mid(Dir.Len(), ProjectRelativeFile.Len() - Dir.Len() - 5);
+	if (Name.IsEmpty())
+	{
+		return false;
+	}
+	for (const TCHAR C : Name)
+	{
+		if (!(FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-')) || C > 127)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 bool FRoadGraphInfo::LoadFromFile(const FString& Path, const FString& ExpectedSha256, FRoadGraphInfo& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage)
 {
 	using namespace RoadSurfaceLoad;
+	const int64 FileBytes = IFileManager::Get().FileSize(*Path);
+	if (FileBytes > MaxFileBytes)
+	{
+		return Fail(ERoadSurfaceLoadError::FileTooLarge, FString::Printf(TEXT("그래프 파일이 너무 큽니다 (%lld 바이트, 상한 %lld): %s"), FileBytes, MaxFileBytes, *Path), OutError, OutMessage);
+	}
 	TArray<uint8> Bytes;
-	if (!FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
+	if (FileBytes < 0 || !FFileHelper::LoadFileToArray(Bytes, *Path, FILEREAD_Silent))
 	{
 		return Fail(ERoadSurfaceLoadError::GraphNotFound, FString::Printf(TEXT("주행면이 가리키는 그래프 파일을 읽지 못했습니다: %s"), *Path), OutError, OutMessage);
 	}
 	FRoadGraphInfo R;
 	R.Sha256 = RoadSurfaceHash::Sha256Hex(Bytes.GetData(), Bytes.Num());
-	if (!ExpectedSha256.IsEmpty() && R.Sha256 != ExpectedSha256 && Bytes.Contains(static_cast<uint8>('\r')))
+	if (!ExpectedSha256.IsEmpty() && R.Sha256 != ExpectedSha256)
 	{
-		// Git 이 체크아웃할 때 줄바꿈을 CRLF 로 바꾼 경우(Windows): 내용은 같다. LF 로 되돌린 바이트로 다시 본다.
+		// Git 이 체크아웃할 때 줄바꿈을 CRLF 로 바꾼 경우(Windows): CR LF 쌍만 LF 로 되돌려 다시 본다 (홀로 있는 CR 은 건드리지 않는다).
+		// 맞으면 그 뒤의 JSON 읽기도 해시를 확인한 바로 그 바이트로 한다.
 		TArray<uint8> Lf;
 		Lf.Reserve(Bytes.Num());
-		for (const uint8 B : Bytes)
+		for (int32 i = 0; i < Bytes.Num(); ++i)
 		{
-			if (B != static_cast<uint8>('\r'))
+			if (!(Bytes[i] == static_cast<uint8>('\r') && i + 1 < Bytes.Num() && Bytes[i + 1] == static_cast<uint8>('\n')))
 			{
-				Lf.Add(B);
+				Lf.Add(Bytes[i]);
 			}
 		}
-		R.Sha256 = RoadSurfaceHash::Sha256Hex(Lf.GetData(), Lf.Num());
+		if (Lf.Num() != Bytes.Num())
+		{
+			R.Sha256 = RoadSurfaceHash::Sha256Hex(Lf.GetData(), Lf.Num());
+			Bytes = MoveTemp(Lf);
+		}
 	}
 	if (!ExpectedSha256.IsEmpty() && R.Sha256 != ExpectedSha256)
 	{
@@ -552,12 +684,20 @@ bool FRoadGraphInfo::LoadFromFile(const FString& Path, const FString& ExpectedSh
 	}
 	FString Json;
 	FFileHelper::BufferToString(Json, Bytes.GetData(), Bytes.Num());
+	return LoadFromString(Json, R.Sha256, Out, OutError, OutMessage);
+}
+
+bool FRoadGraphInfo::LoadFromString(const FString& Json, const FString& KnownSha256, FRoadGraphInfo& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage)
+{
+	using namespace RoadSurfaceLoad;
+	FRoadGraphInfo R;
+	R.Sha256 = KnownSha256;
 	TSharedPtr<FJsonObject> Root;
 	FString Format;
 	if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid()
 		|| !Root->TryGetStringField(TEXT("format"), Format) || Format != FormatName)
 	{
-		return Fail(ERoadSurfaceLoadError::GraphNotFound, FString::Printf(TEXT("그래프 파일이 %s 형식이 아닙니다: %s"), FormatName, *Path), OutError, OutMessage);
+		return Fail(ERoadSurfaceLoadError::GraphNotFound, FString::Printf(TEXT("그래프 파일이 %s 형식이 아닙니다."), FormatName), OutError, OutMessage);
 	}
 	const FJsonArray* EdgeValues = nullptr;
 	const FJsonArray* NodeValues = nullptr;
@@ -565,48 +705,82 @@ bool FRoadGraphInfo::LoadFromFile(const FString& Path, const FString& ExpectedSh
 	{
 		return Fail(ERoadSurfaceLoadError::GraphNotFound, TEXT("그래프 파일에 edges / nodes 가 없습니다."), OutError, OutMessage);
 	}
-	for (const TSharedPtr<FJsonValue>& EV : *EdgeValues)
+	// 노드를 먼저 읽는다 (엣지의 from / to 를 대조하려고).
+	for (int32 n = 0; n < NodeValues->Num(); ++n)
+	{
+		const TSharedPtr<FJsonObject>* NObj = nullptr;
+		FRoadGraphNode Node;
+		double Lon = 0.0, Lat = 0.0, H = 0.0;
+		if (!(*NodeValues)[n].IsValid() || !(*NodeValues)[n]->TryGetObject(NObj) || !NObj || !(*NObj)->TryGetStringField(TEXT("id"), Node.Id) || Node.Id.IsEmpty()
+			|| !(*NObj)->TryGetNumberField(TEXT("lon"), Lon) || !(*NObj)->TryGetNumberField(TEXT("lat"), Lat) || !(*NObj)->TryGetNumberField(TEXT("ellipsoid_height_m"), H)
+			|| !FMath::IsFinite(Lon) || !FMath::IsFinite(Lat) || !FMath::IsFinite(H) || FMath::Abs(Lon) > 180.0 || FMath::Abs(Lat) > 90.0 || H < -1000.0 || H > 10000.0)
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 노드 %d 에 id 가 없거나 좌표가 수가 아니거나 범위를 벗어났습니다."), n), OutError, OutMessage);
+		}
+		if (R.NodeById.Contains(Node.Id))
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 노드 id 가 겹칩니다: %s"), *Node.Id.Left(64)), OutError, OutMessage);
+		}
+		Node.LonLatHeight = FVector(Lon, Lat, H);
+		R.NodeById.Add(Node.Id, R.Nodes.Num());
+		R.Nodes.Add(MoveTemp(Node));
+	}
+	for (int32 e = 0; e < EdgeValues->Num(); ++e)
 	{
 		const TSharedPtr<FJsonObject>* EObj = nullptr;
-		if (!EV.IsValid() || !EV->TryGetObject(EObj) || !EObj)
-		{
-			continue;
-		}
 		FRoadGraphEdge Edge;
-		double Number = 0.0;
-		if (!(*EObj)->TryGetStringField(TEXT("id"), Edge.Id) || !(*EObj)->TryGetNumberField(TEXT("width_m"), Number) || Number <= 0.0)
+		if (!(*EdgeValues)[e].IsValid() || !(*EdgeValues)[e]->TryGetObject(EObj) || !EObj || !(*EObj)->TryGetStringField(TEXT("id"), Edge.Id) || Edge.Id.IsEmpty())
 		{
-			return Fail(ERoadSurfaceLoadError::GraphNotFound, TEXT("그래프 엣지에 id 또는 폭이 없습니다."), OutError, OutMessage);
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 %d 에 id 가 없습니다."), e), OutError, OutMessage);
 		}
-		Edge.WidthM = static_cast<float>(Number);
-		(*EObj)->TryGetStringField(TEXT("from"), Edge.From);
-		(*EObj)->TryGetStringField(TEXT("to"), Edge.To);
+		const FString Tag = Edge.Id.Left(64);
+		if (R.EdgeById.Contains(Edge.Id))
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 id 가 겹칩니다: %s"), *Tag), OutError, OutMessage);
+		}
+		double Width = 0.0;
+		if (!(*EObj)->TryGetNumberField(TEXT("width_m"), Width) || !FMath::IsFinite(Width) || Width <= 0.0 || Width > MaxWidthM)
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 %s 의 폭이 0 ~ %.0f m 의 수가 아닙니다."), *Tag, MaxWidthM), OutError, OutMessage);
+		}
+		Edge.WidthM = static_cast<float>(Width);
+		// 일방통행 여부는 꼭 있어야 한다: 없을 때 양방향으로 읽으면 일방통행을 거꾸로 놓게 된다.
+		const TSharedPtr<FJsonValue> Oneway = (*EObj)->TryGetField(TEXT("oneway"));
+		if (!Oneway.IsValid() || Oneway->Type != EJson::Boolean)
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 %s 에 oneway (참·거짓) 가 없습니다."), *Tag), OutError, OutMessage);
+		}
+		Edge.bOneway = Oneway->AsBool();
+		// 차로 수: 정수 0 ~ MaxLanes. 방향별은 없거나 null 이면 모름(-1).
+		int64 Lanes = 0;
+		if (!ReadInt((*EObj)->TryGetField(TEXT("lanes")), 0, MaxLanes, Lanes))
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 %s 의 lanes 가 0 ~ %d 의 정수가 아닙니다."), *Tag, MaxLanes), OutError, OutMessage);
+		}
+		Edge.Lanes = static_cast<int32>(Lanes);
+		for (const TPair<const TCHAR*, int32*>& Directional : { TPair<const TCHAR*, int32*>(TEXT("lanes_forward"), &Edge.LanesForward), TPair<const TCHAR*, int32*>(TEXT("lanes_backward"), &Edge.LanesBackward) })
+		{
+			const TSharedPtr<FJsonValue> Value = (*EObj)->TryGetField(Directional.Key);
+			*Directional.Value = -1;
+			if (Value.IsValid() && Value->Type != EJson::Null)
+			{
+				int64 Count = 0;
+				if (!ReadInt(Value, 0, MaxLanes, Count))
+				{
+					return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 %s 의 %s 가 0 ~ %d 의 정수가 아닙니다."), *Tag, Directional.Key, MaxLanes), OutError, OutMessage);
+				}
+				*Directional.Value = static_cast<int32>(Count);
+			}
+		}
+		if (!(*EObj)->TryGetStringField(TEXT("from"), Edge.From) || !(*EObj)->TryGetStringField(TEXT("to"), Edge.To) || !R.NodeById.Contains(Edge.From) || !R.NodeById.Contains(Edge.To))
+		{
+			return Fail(ERoadSurfaceLoadError::GraphInvalid, FString::Printf(TEXT("그래프 엣지 %s 의 from / to 가 없는 노드를 가리킵니다."), *Tag), OutError, OutMessage);
+		}
 		(*EObj)->TryGetStringField(TEXT("name"), Edge.Name);
-		(*EObj)->TryGetBoolField(TEXT("oneway"), Edge.bOneway);
-		Edge.Lanes = (*EObj)->TryGetNumberField(TEXT("lanes"), Number) ? static_cast<int32>(Number) : 0;
-		Edge.LanesForward = (*EObj)->TryGetNumberField(TEXT("lanes_forward"), Number) ? static_cast<int32>(Number) : -1;
-		Edge.LanesBackward = (*EObj)->TryGetNumberField(TEXT("lanes_backward"), Number) ? static_cast<int32>(Number) : -1;
 		(*EObj)->TryGetStringArrayField(TEXT("turn_lanes_forward"), Edge.TurnLanesForward);
 		(*EObj)->TryGetStringArrayField(TEXT("turn_lanes_backward"), Edge.TurnLanesBackward);
 		R.EdgeById.Add(Edge.Id, R.Edges.Num());
 		R.Edges.Add(MoveTemp(Edge));
-	}
-	for (const TSharedPtr<FJsonValue>& NV : *NodeValues)
-	{
-		const TSharedPtr<FJsonObject>* NObj = nullptr;
-		if (!NV.IsValid() || !NV->TryGetObject(NObj) || !NObj)
-		{
-			continue;
-		}
-		FRoadGraphNode Node;
-		double Lon = 0.0, Lat = 0.0, H = 0.0;
-		if ((*NObj)->TryGetStringField(TEXT("id"), Node.Id) && (*NObj)->TryGetNumberField(TEXT("lon"), Lon) && (*NObj)->TryGetNumberField(TEXT("lat"), Lat)
-			&& (*NObj)->TryGetNumberField(TEXT("ellipsoid_height_m"), H))
-		{
-			Node.LonLatHeight = FVector(Lon, Lat, H);
-			R.NodeById.Add(Node.Id, R.Nodes.Num());
-			R.Nodes.Add(MoveTemp(Node));
-		}
 	}
 	if (R.Edges.IsEmpty())
 	{
@@ -635,7 +809,33 @@ bool FRoadSurfaceBundle::Bind(const FRoadSurfaceData& InSurface, const FRoadGrap
 		}
 		RegionEdge.Add(Edge);
 	}
+	// 만들지 않은 엣지와 교차로에 흡수된 엣지도 그래프에 있는 것이어야 한다.
+	TArray<int32> ExcludedIndex;
+	for (const FRoadSurfaceExcludedEdge& Excluded : InSurface.ExcludedEdges)
+	{
+		ExcludedIndex.Add(InGraph.FindEdge(Excluded.Edge));
+		if (ExcludedIndex.Last() == INDEX_NONE)
+		{
+			return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::GraphEdgeMissing,
+				FString::Printf(TEXT("excluded_edges 의 엣지 \"%s\" 가 그래프에 없습니다."), *Excluded.Edge.Left(64)), OutError, OutMessage);
+		}
+	}
+	for (const FRoadSurfaceJunctionGroup& Group : InSurface.JunctionGroups)
+	{
+		for (const FString& Internal : Group.InternalEdges)
+		{
+			if (InGraph.FindEdge(Internal) == INDEX_NONE)
+			{
+				return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::GraphEdgeMissing,
+					FString::Printf(TEXT("군집 %s 의 흡수 엣지 \"%s\" 가 그래프에 없습니다."), *Group.Id.Left(64), *Internal.Left(64)), OutError, OutMessage);
+			}
+		}
+	}
 	Out.Surface = InSurface;
+	for (int32 i = 0; i < ExcludedIndex.Num(); ++i)
+	{
+		Out.Surface.ExcludedEdges[i].EdgeIndex = ExcludedIndex[i];
+	}
 	Out.Graph = InGraph;
 	Out.RegionEdgeIndex = MoveTemp(RegionEdge);
 	return true;
@@ -648,11 +848,11 @@ bool FRoadSurfaceBundle::Load(const FString& SurfacePath, FRoadSurfaceBundle& Ou
 	{
 		return false;
 	}
-	// 그래프 경로는 데이터에서 온 글자다: 프로젝트 폴더 안의 상대 경로만 받는다.
+	// 그래프 경로는 데이터에서 온 글자다: 승인된 도로 데이터 폴더(Content/WorldData/Roads)의 평범한 이름의 JSON 만 받는다.
 	const FString& File = Loaded.NetworkFile;
-	if (!FPaths::IsRelative(File) || File.Contains(TEXT("..")) || File.Contains(TEXT(":")) || File.StartsWith(TEXT("/")) || File.StartsWith(TEXT("\\")))
+	if (!FRoadGraphInfo::IsApprovedGraphFile(File))
 	{
-		return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::GraphNotFound, TEXT("network.file 이 프로젝트 폴더 기준 상대 경로가 아닙니다."), OutError, OutMessage);
+		return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::GraphNotFound, TEXT("network.file 이 Content/WorldData/Roads 의 JSON 파일이 아닙니다."), OutError, OutMessage);
 	}
 	FRoadGraphInfo LoadedGraph;
 	if (!FRoadGraphInfo::LoadFromFile(FPaths::ProjectDir() / File, Loaded.NetworkSha256, LoadedGraph, OutError, OutMessage))
@@ -790,11 +990,13 @@ FRoadSurfaceSelection RoadSurfaceSelection::Resolve(const FString& UrlOptionValu
 	const FString& Raw = !Url.IsEmpty() ? Url : Config;
 	Out.Origin = !Url.IsEmpty() ? TEXT("URL 옵션") : (!Config.IsEmpty() ? TEXT("설정") : TEXT("기본"));
 	// 로그·화면에 옮길 글자: 경로에 쓰는 문자만 남긴다 (옵션은 누구든 임의 문자열을 넣을 수 있다).
-	bool bPlainName = !Raw.IsEmpty();
-	bool bPathChars = true;
+	// 길이를 먼저 본다 (200자 넘는 값은 이름으로도 경로로도 받지 않는다). 문자 검사는 전체에 한다.
+	const bool bTooLong = Raw.Len() > 200;
+	bool bPlainName = !Raw.IsEmpty() && !bTooLong;
+	bool bPathChars = !bTooLong;
 	for (const TCHAR C : Raw.Left(200))
 	{
-		const bool bWord = FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-');
+		const bool bWord = C <= 127 && (FChar::IsAlnum(C) || C == TEXT('_') || C == TEXT('-'));
 		const bool bPath = bWord || C == TEXT('/') || C == TEXT('.');
 		bPlainName &= bWord;
 		bPathChars &= bPath;
@@ -819,7 +1021,7 @@ FRoadSurfaceSelection RoadSurfaceSelection::Resolve(const FString& UrlOptionValu
 		}
 		return Out;
 	}
-	if (bPathChars && Raw.Len() <= 200 && Raw.EndsWith(TEXT(".json")) && !Raw.Contains(TEXT("..")) && !Raw.StartsWith(TEXT("/")))
+	if (bPathChars && Raw.EndsWith(TEXT(".json")) && !Raw.Contains(TEXT("..")) && !Raw.StartsWith(TEXT("/")))
 	{
 		const FString Candidate = ProjectDir / Raw;
 		if (FileExists(Candidate))

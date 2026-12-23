@@ -92,66 +92,130 @@ void FRoadSurfaceChain::PointAlong(double InAlongCm, FVector& OutPoint, FVector&
 	}
 }
 
-void FRoadSurfaceIndex::Build(const FRoadSurfaceBundle& InBundle)
+bool FRoadSurfaceIndex::Build(const FRoadSurfaceBundle& InBundle, FString& OutError, int64 InMaxCellItems)
 {
 	using namespace RoadSurfaceIndexDetail;
-	Bundle = MakeShared<const FRoadSurfaceBundle>(InBundle);
-	const FRoadSurfaceData& Data = Bundle->Surface;
-
-	Vertices.Reset(Data.NumVertices());
-	Bounds = FBox(ForceInit);
-	for (int32 i = 0; i < Data.NumVertices(); ++i)
+	*this = FRoadSurfaceIndex();
+	const FRoadSurfaceData& Source = InBundle.Surface;
+	if (Source.NumVertices() < 3 || Source.NumTriangles() < 1 || InBundle.RegionEdgeIndex.Num() != Source.Regions.Num())
 	{
-		Vertices.Add(Data.VertexCm(i));
-		Bounds += Vertices.Last();
+		OutError = TEXT("주행면 데이터가 비었거나 그래프와 이어지지 않았습니다.");
+		return false;
 	}
-
-	Boundary.Reset();
-	auto AddBoundary = [this](const TArray<int32>& Pairs, ERoadSurfaceBoundaryKind Kind)
+	TArray<FVector> NewVertices;
+	NewVertices.Reserve(Source.NumVertices());
+	FBox NewBounds(ForceInit);
+	for (int32 i = 0; i < Source.NumVertices(); ++i)
+	{
+		NewVertices.Add(Source.VertexCm(i));
+		NewBounds += NewVertices.Last();
+	}
+	TArray<FBoundarySegment> NewBoundary;
+	auto AddBoundary = [&NewBoundary, &NewVertices](const TArray<int32>& Pairs, ERoadSurfaceBoundaryKind Kind)
 	{
 		for (int32 i = 0; i + 1 < Pairs.Num(); i += 2)
 		{
-			FBoundarySegment& Segment = Boundary.AddDefaulted_GetRef();
-			Segment.A = Vertices[Pairs[i]];
-			Segment.B = Vertices[Pairs[i + 1]];
+			FBoundarySegment& Segment = NewBoundary.AddDefaulted_GetRef();
+			Segment.A = NewVertices[Pairs[i]];
+			Segment.B = NewVertices[Pairs[i + 1]];
 			Segment.Kind = Kind;
 		}
 	};
-	AddBoundary(Data.BoundarySide, ERoadSurfaceBoundaryKind::Side);
-	AddBoundary(Data.BoundaryEnd, ERoadSurfaceBoundaryKind::End);
-	AddBoundary(Data.BoundaryOpen, ERoadSurfaceBoundaryKind::Open);
+	AddBoundary(Source.BoundarySide, ERoadSurfaceBoundaryKind::Side);
+	AddBoundary(Source.BoundaryEnd, ERoadSurfaceBoundaryKind::End);
+	AddBoundary(Source.BoundaryOpen, ERoadSurfaceBoundaryKind::Open);
 
-	// 격자: 칸 수가 400만을 넘지 않게 칸을 키운다 (넓은 범위에서도 메모리가 한정되게).
-	CellCm = DefaultCellCm;
-	const FVector Size = Bounds.GetSize();
-	while ((Size.X / CellCm + 1.0) * (Size.Y / CellCm + 1.0) > 4.0e6)
+	// 격자 크기를 정한다. 칸 수(400만)뿐 아니라 "항목이 걸치는 칸의 합" 도 예산 안이어야 한다 — 큰 삼각형·긴 변은 칸마다 한 번씩
+	// 등록되므로 칸 수만 묶어서는 메모리가 묶이지 않는다 (CONSULT-041 CR-046-01). 합은 int64 로, 할당·등록 전에 센다.
+	const FVector Size = NewBounds.GetSize();
+	if (!FMath::IsFinite(Size.X) || !FMath::IsFinite(Size.Y))
 	{
-		CellCm *= 2.0;
+		OutError = TEXT("주행면의 범위가 유한하지 않습니다.");
+		return false;
 	}
-	GridMin = FVector2D(Bounds.Min.X, Bounds.Min.Y);
-	CellsX = FMath::Max(1, static_cast<int32>(FMath::FloorToDouble(Size.X / CellCm)) + 1);
-	CellsY = FMath::Max(1, static_cast<int32>(FMath::FloorToDouble(Size.Y / CellCm)) + 1);
+	// 포함 판정의 수치 여유(변 바로 위의 점)가 옆 칸으로 넘어가도 찾을 수 있게 등록 상자를 조금 넓힌다.
+	const double Pad = 0.01;
+	double NewCellCm = DefaultCellCm;
+	int32 NewCellsX = 0, NewCellsY = 0;
+	int64 TriangleItems = 0, SegmentItems = 0;
+	for (;;)
+	{
+		const double CountX = FMath::FloorToDouble(Size.X / NewCellCm) + 1.0, CountY = FMath::FloorToDouble(Size.Y / NewCellCm) + 1.0;
+		bool bFits = CountX * CountY <= 4.0e6;
+		if (bFits)
+		{
+			NewCellsX = static_cast<int32>(CountX);
+			NewCellsY = static_cast<int32>(CountY);
+			auto Span = [NewCellCm](double Lo, double Hi, double Min, int32 Count)
+			{
+				const double First = FMath::Clamp(FMath::FloorToDouble((Lo - Min) / NewCellCm), 0.0, static_cast<double>(Count - 1));
+				const double Last = FMath::Clamp(FMath::FloorToDouble((Hi - Min) / NewCellCm), 0.0, static_cast<double>(Count - 1));
+				return static_cast<int64>(Last - First) + 1;
+			};
+			TriangleItems = 0;
+			for (int32 t = 0; t < Source.NumTriangles() && TriangleItems <= InMaxCellItems; ++t)
+			{
+				const FVector& A = NewVertices[Source.Triangles[t * 3]];
+				const FVector& B = NewVertices[Source.Triangles[t * 3 + 1]];
+				const FVector& C = NewVertices[Source.Triangles[t * 3 + 2]];
+				TriangleItems += Span(FMath::Min3(A.X, B.X, C.X) - Pad, FMath::Max3(A.X, B.X, C.X) + Pad, NewBounds.Min.X, NewCellsX)
+					* Span(FMath::Min3(A.Y, B.Y, C.Y) - Pad, FMath::Max3(A.Y, B.Y, C.Y) + Pad, NewBounds.Min.Y, NewCellsY);
+			}
+			SegmentItems = 0;
+			for (int32 k = 0; k < NewBoundary.Num() && SegmentItems <= InMaxCellItems; ++k)
+			{
+				const FBoundarySegment& Segment = NewBoundary[k];
+				SegmentItems += Span(FMath::Min(Segment.A.X, Segment.B.X), FMath::Max(Segment.A.X, Segment.B.X), NewBounds.Min.X, NewCellsX)
+					* Span(FMath::Min(Segment.A.Y, Segment.B.Y), FMath::Max(Segment.A.Y, Segment.B.Y), NewBounds.Min.Y, NewCellsY);
+			}
+			bFits = TriangleItems <= InMaxCellItems && SegmentItems <= InMaxCellItems;
+		}
+		if (bFits)
+		{
+			break;
+		}
+		if (NewCellCm * 2.0 > MaxCellCm)
+		{
+			OutError = FString::Printf(TEXT("주행면 위치 색인이 예산을 넘습니다 (칸 %.0f cm 에서 격자 %.0f × %.0f 칸, 삼각형 등록 %lld·경계 등록 %lld, 상한 %lld). 삼각형이 너무 크거나 범위가 너무 넓습니다."),
+				NewCellCm, CountX, CountY, TriangleItems, SegmentItems, InMaxCellItems);
+			return false;
+		}
+		NewCellCm *= 2.0;
+	}
 
-	FillCells(Data.NumTriangles(), CellsX, CellsY, [this, &Data](int32 t, int32& X0, int32& Y0, int32& X1, int32& Y1)
+	Bundle = MakeShared<const FRoadSurfaceBundle>(InBundle);
+	const FRoadSurfaceData& Data = Bundle->Surface;
+	Vertices = MoveTemp(NewVertices);
+	Boundary = MoveTemp(NewBoundary);
+	Bounds = NewBounds;
+	CellCm = NewCellCm;
+	CellsX = NewCellsX;
+	CellsY = NewCellsY;
+	GridMin = FVector2D(Bounds.Min.X, Bounds.Min.Y);
+
+	FillCells(Data.NumTriangles(), CellsX, CellsY, [this, &Data, Pad](int32 t, int32& X0, int32& Y0, int32& X1, int32& Y1)
 	{
 		const FVector& A = Vertices[Data.Triangles[t * 3]];
 		const FVector& B = Vertices[Data.Triangles[t * 3 + 1]];
 		const FVector& C = Vertices[Data.Triangles[t * 3 + 2]];
-		X0 = CellOf(FMath::Min3(A.X, B.X, C.X), GridMin.X, CellsX);
-		X1 = CellOf(FMath::Max3(A.X, B.X, C.X), GridMin.X, CellsX);
-		Y0 = CellOf(FMath::Min3(A.Y, B.Y, C.Y), GridMin.Y, CellsY);
-		Y1 = CellOf(FMath::Max3(A.Y, B.Y, C.Y), GridMin.Y, CellsY);
+		X0 = CellOf(FMath::Min3(A.X, B.X, C.X) - Pad, GridMin.X, CellsX);
+		X1 = CellOf(FMath::Max3(A.X, B.X, C.X) + Pad, GridMin.X, CellsX);
+		Y0 = CellOf(FMath::Min3(A.Y, B.Y, C.Y) - Pad, GridMin.Y, CellsY);
+		Y1 = CellOf(FMath::Max3(A.Y, B.Y, C.Y) + Pad, GridMin.Y, CellsY);
 	}, TriStart, TriItems);
-	FillCells(Boundary.Num(), CellsX, CellsY, [this](int32 s, int32& X0, int32& Y0, int32& X1, int32& Y1)
+	FillCells(Boundary.Num(), CellsX, CellsY, [this](int32 k, int32& X0, int32& Y0, int32& X1, int32& Y1)
 	{
-		const FBoundarySegment& Segment = Boundary[s];
+		const FBoundarySegment& Segment = Boundary[k];
 		X0 = CellOf(FMath::Min(Segment.A.X, Segment.B.X), GridMin.X, CellsX);
 		X1 = CellOf(FMath::Max(Segment.A.X, Segment.B.X), GridMin.X, CellsX);
 		Y0 = CellOf(FMath::Min(Segment.A.Y, Segment.B.Y), GridMin.Y, CellsY);
 		Y1 = CellOf(FMath::Max(Segment.A.Y, Segment.B.Y), GridMin.Y, CellsY);
 	}, SegStart, SegItems);
+	check(TriItems.Num() == TriangleItems && SegItems.Num() == SegmentItems);
 
 	BuildChains();
+	bBuilt = true;
+	return true;
 }
 
 void FRoadSurfaceIndex::BuildChains()
@@ -174,6 +238,25 @@ void FRoadSurfaceIndex::BuildChains()
 	{
 		EndKinds.FindOrAdd(PairKey(Data.BoundarySide[i], Data.BoundarySide[i + 1]), ERoadSurfaceChainEnd::End);
 	}
+
+	// 이음 자리 번호: 같은 교차로 군집에 든 노드는 한 자리, 그 밖의 노드는 노드마다 한 자리.
+	TMap<FString, int32> JointOfNode;
+	for (int32 g = 0; g < Data.JunctionGroups.Num(); ++g)
+	{
+		for (const FString& Node : Data.JunctionGroups[g].Nodes)
+		{
+			JointOfNode.FindOrAdd(Node, g);
+		}
+	}
+	int32 NextJoint = Data.JunctionGroups.Num();
+	auto JointOf = [&JointOfNode, &NextJoint](const FString& Node)
+	{
+		if (const int32* Found = JointOfNode.Find(Node))
+		{
+			return *Found;
+		}
+		return JointOfNode.Add(Node, NextJoint++);
+	};
 
 	// 엣지별로 띠·전이 영역을 진행거리 순서로 모은다.
 	TMap<int32, TArray<int32>> RegionsByEdge;
@@ -226,11 +309,39 @@ void FRoadSurfaceIndex::BuildChains()
 		}
 		Close();
 	}
+	// 이어진 끝에 이음 자리 번호를 단다. 한 엣지에 몸통이 여럿이면(가운데가 잘린 표본) 첫 몸통의 시작과 마지막 몸통의 끝만 노드에 닿는다.
+	for (int32 c = 0; c < Chains.Num(); ++c)
+	{
+		FRoadSurfaceChain& Chain = Chains[c];
+		const FRoadGraphEdge& Edge = Bundle->Graph.Edges[Chain.EdgeIndex];
+		const bool bFirstOfEdge = c == 0 || Chains[c - 1].EdgeIndex != Chain.EdgeIndex;
+		const bool bLastOfEdge = c + 1 == Chains.Num() || Chains[c + 1].EdgeIndex != Chain.EdgeIndex;
+		Chain.StartJoint = Chain.StartKind == ERoadSurfaceChainEnd::Connected && bFirstOfEdge ? JointOf(Edge.From) : INDEX_NONE;
+		Chain.EndJoint = Chain.EndKind == ERoadSurfaceChainEnd::Connected && bLastOfEdge ? JointOf(Edge.To) : INDEX_NONE;
+	}
+}
+
+bool FRoadSurfaceIndex::AreChainsConnected(int32 ChainA, int32 ChainB) const
+{
+	if (!Chains.IsValidIndex(ChainA) || !Chains.IsValidIndex(ChainB))
+	{
+		return false;
+	}
+	const FRoadSurfaceChain& A = Chains[ChainA];
+	const FRoadSurfaceChain& B = Chains[ChainB];
+	for (const int32 Ja : { A.StartJoint, A.EndJoint })
+	{
+		if (Ja != INDEX_NONE && (Ja == B.StartJoint || Ja == B.EndJoint))
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool FRoadSurfaceIndex::FindTriangle(const FVector2D& Point, int32& OutTriangle, double& OutZ) const
 {
-	if (!IsBuilt() || Point.X < Bounds.Min.X - 1.0 || Point.X > Bounds.Max.X + 1.0 || Point.Y < Bounds.Min.Y - 1.0 || Point.Y > Bounds.Max.Y + 1.0)
+	if (!IsBuilt() || !FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y) || Point.X < Bounds.Min.X - 1.0 || Point.X > Bounds.Max.X + 1.0 || Point.Y < Bounds.Min.Y - 1.0 || Point.Y > Bounds.Max.Y + 1.0)
 	{
 		return false;
 	}
@@ -298,7 +409,7 @@ void FRoadSurfaceIndex::DescribeTriangle(int32 Triangle, const FVector2D& Point,
 
 double FRoadSurfaceIndex::DistanceToBoundaryCm(const FVector2D& Point, double MaxCm) const
 {
-	if (!IsBuilt())
+	if (!IsBuilt() || !FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y))
 	{
 		return MaxCm;
 	}
@@ -325,7 +436,7 @@ double FRoadSurfaceIndex::DistanceToBoundaryCm(const FVector2D& Point, double Ma
 bool FRoadSurfaceIndex::Locate(const FVector& Point, FRoadSurfaceLocation& Out) const
 {
 	Out = FRoadSurfaceLocation();
-	if (!IsBuilt())
+	if (!IsBuilt() || !FMath::IsFinite(Point.X) || !FMath::IsFinite(Point.Y) || !FMath::IsFinite(Point.Z))
 	{
 		return false;
 	}
@@ -361,8 +472,12 @@ bool FRoadSurfaceIndex::Locate(const FVector& Point, FRoadSurfaceLocation& Out) 
 	return true;
 }
 
-bool FRoadSurfaceIndex::IsFootprintOnSurface(const FVector& SurfacePoint, const FVector& Forward2D, const FVector2D& HalfCm, bool bAllowJunction) const
+bool FRoadSurfaceIndex::IsFootprintOnSurface(const FVector& SurfacePoint, const FVector& Forward2D, const FVector2D& HalfCm, bool bAllowJunction, int32 RequiredEdge) const
 {
+	if (!IsBuilt())
+	{
+		return false;
+	}
 	const FRoadSurfaceData& Data = Bundle->Surface;
 	const FVector Right = RoadLane::RightOf(Forward2D);
 	const double Offsets[5][2] = { { 0.0, 0.0 }, { -1.0, -1.0 }, { -1.0, 1.0 }, { 1.0, -1.0 }, { 1.0, 1.0 } };
@@ -375,7 +490,12 @@ bool FRoadSurfaceIndex::IsFootprintOnSurface(const FVector& SurfacePoint, const 
 		{
 			return false;
 		}
-		if (!bAllowJunction && Data.Regions[Data.TriangleRegion[Triangle]].Kind == ERoadSurfaceRegionKind::Junction)
+		const int32 Region = Data.TriangleRegion[Triangle];
+		if (!bAllowJunction && Data.Regions[Region].Kind == ERoadSurfaceRegionKind::Junction)
+		{
+			return false;
+		}
+		if (RequiredEdge != INDEX_NONE && Bundle->RegionEdgeIndex[Region] != RequiredEdge)
 		{
 			return false;
 		}
@@ -385,12 +505,63 @@ bool FRoadSurfaceIndex::IsFootprintOnSurface(const FVector& SurfacePoint, const 
 
 bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& PreferredForward, const FRoadSurfaceRecoveryOptions& Options, FRoadSurfaceRecoveryResult& Out) const
 {
-	if (!IsBuilt())
+	if (!IsBuilt() || !FMath::IsFinite(From.X) || !FMath::IsFinite(From.Y) || !FMath::IsFinite(From.Z))
 	{
 		return false;
 	}
 	const FVector Preferred = PreferredForward.GetSafeNormal2D();
+	const FVector2D From2D(From.X, From.Y);
+	// 수평 거리로 찾을 때는 투영도 수평으로 한다 (떨어진 높이에 따라 경사로 위의 투영 위치가 달라지지 않게).
+	auto Nearest = [&](const FRoadSurfaceChain& Chain, double& OutAlong, FVector& OutDir)
+	{
+		double BestD = TNumericLimits<double>::Max();
+		for (int32 i = 0; i + 1 < Chain.Center.Num(); ++i)
+		{
+			const FVector Dir = (Chain.Center[i + 1] - Chain.Center[i]).GetSafeNormal2D();
+			if (Dir.IsNearlyZero())
+			{
+				continue;
+			}
+			const FVector P = Options.bHorizontalDistanceOnly
+				? FMath::Lerp(Chain.Center[i], Chain.Center[i + 1], RoadSurfaceIndexDetail::ClosestT2D(From2D, Chain.Center[i], Chain.Center[i + 1]))
+				: FMath::ClosestPointOnSegment(From, Chain.Center[i], Chain.Center[i + 1]);
+			const double D = Options.bHorizontalDistanceOnly ? FVector::Dist2D(P, From) : FVector::Dist(P, From);
+			if (D < BestD)
+			{
+				BestD = D;
+				OutAlong = Chain.AlongCm[i] + FVector::Dist(Chain.Center[i], P);
+				OutDir = Dir;
+			}
+		}
+		return BestD;
+	};
+
+	// 기준 몸통: From 에서 가장 가까운 몸통 (자리가 있든 없든). 후보는 이 몸통에서 이어진 순서로 고른다.
+	int32 Home = INDEX_NONE;
+	double HomeD = TNumericLimits<double>::Max();
+	bool bHomeBackward = false;
+	for (int32 c = 0; c < Chains.Num(); ++c)
+	{
+		double Along = 0.0;
+		FVector Dir = FVector::ForwardVector;
+		const double D = Nearest(Chains[c], Along, Dir);
+		if (D < HomeD)
+		{
+			HomeD = D;
+			Home = c;
+			bHomeBackward = !Bundle->Graph.Edges[Chains[c].EdgeIndex].bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(Dir, Preferred) < 0.0;
+		}
+	}
+	if (Home == INDEX_NONE)
+	{
+		return false;
+	}
+	// 기준 몸통의 상류 쪽 이음 자리: 진행 방향의 뒤쪽 끝.
+	const int32 UpstreamJoint = bHomeBackward ? Chains[Home].EndJoint : Chains[Home].StartJoint;
+
+	const double FarAhead = 1.0e12;
 	double BestScore = TNumericLimits<double>::Max();
+	int32 BestTier = MAX_int32;
 	bool bFound = false;
 	for (int32 c = 0; c < Chains.Num(); ++c)
 	{
@@ -400,6 +571,23 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 		{
 			continue;
 		}
+		int32 Tier = 3;
+		if (c == Home)
+		{
+			Tier = 0;
+		}
+		else if (UpstreamJoint != INDEX_NONE && (Chain.StartJoint == UpstreamJoint || Chain.EndJoint == UpstreamJoint))
+		{
+			Tier = 1;
+		}
+		else if (AreChainsConnected(Home, c))
+		{
+			Tier = 2;
+		}
+		if (Tier > BestTier)
+		{
+			continue; // 더 가까이 이어진 단계에서 이미 자리를 찾았다
+		}
 		// 놓을 수 있는 범위: 끝에서는 EndInsetCm, 교차로·이어진 끝에서는 ConnectedClearCm 만큼 안쪽.
 		const double Total = Chain.LengthCm();
 		const double Lower = Chain.StartKind == ERoadSurfaceChainEnd::Connected ? Options.ConnectedClearCm : Options.EndInsetCm;
@@ -408,26 +596,9 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 		{
 			continue; // 들어갈 자리가 없는 짧은 몸통
 		}
-		// From 에서 가장 가까운 지점
-		double Along = 0.0, BestD = TNumericLimits<double>::Max();
+		double Along = 0.0;
 		FVector NearDir = FVector::ForwardVector;
-		for (int32 i = 0; i + 1 < Chain.Center.Num(); ++i)
-		{
-			const FVector Dir = (Chain.Center[i + 1] - Chain.Center[i]).GetSafeNormal2D();
-			if (Dir.IsNearlyZero())
-			{
-				continue;
-			}
-			const FVector P = FMath::ClosestPointOnSegment(From, Chain.Center[i], Chain.Center[i + 1]);
-			const double D = Options.bHorizontalDistanceOnly ? FVector::Dist2D(P, From) : FVector::Dist(P, From);
-			if (D < BestD)
-			{
-				BestD = D;
-				Along = Chain.AlongCm[i] + FVector::Dist(Chain.Center[i], P);
-				NearDir = Dir;
-			}
-		}
-		if (BestD == TNumericLimits<double>::Max())
+		if (Nearest(Chain, Along, NearDir) == TNumericLimits<double>::Max())
 		{
 			continue;
 		}
@@ -436,41 +607,39 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 		// 진행 방향: 일방통행은 엣지 방향만, 양방향은 요청 방향에 가까운 쪽.
 		bool bBackward = !Edge.bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(NearDir, Preferred) < 0.0;
 		bool bRedirected = false;
-		double Penalty = Edge.bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(NearDir, Preferred) < 0.0 ? Options.WrongWayPenaltyCm : 0.0;
-		auto EndAhead = [&Chain, &Options, Total](bool bBack, double At)
+		const double Penalty = Edge.bOneway && !Preferred.IsNearlyZero() && FVector::DotProduct(NearDir, Preferred) < 0.0 ? Options.WrongWayPenaltyCm : 0.0;
+		// 진행 방향으로 주행면의 끝까지 남은 길이. 앞이 이어져 있으면 아주 크다.
+		auto Ahead = [&Chain, Total, FarAhead](bool bBack, double At)
 		{
 			const ERoadSurfaceChainEnd Kind = bBack ? Chain.StartKind : Chain.EndKind;
-			return Kind != ERoadSurfaceChainEnd::Connected && (bBack ? At : Total - At) < Options.EndTurnAroundCm;
+			return Kind == ERoadSurfaceChainEnd::Connected ? FarAhead : (bBack ? At : Total - At);
 		};
-		if (Options.bAvoidEndAhead && EndAhead(bBackward, Along))
+		if (Options.bAvoidEndAhead && Ahead(bBackward, Along) < Options.EndTurnAroundCm)
 		{
-			if (!Edge.bOneway)
+			bRedirected = true;
+			if (!Edge.bOneway && Ahead(!bBackward, Along) >= Options.EndTurnAroundCm)
 			{
-				// 양방향: 반대쪽이 끝이 아니면 돌린다 (양쪽 다 가까운 끝이면 어느 쪽도 같으므로 그대로).
-				if (!EndAhead(!bBackward, Along))
-				{
-					bBackward = !bBackward;
-					bRedirected = true;
-				}
+				bBackward = !bBackward; // 양방향: 반대쪽으로 충분히 갈 수 있으면 돌린다
 			}
 			else
 			{
-				// 일방통행: 방향을 뒤집지 않고 상류로 물린다. 다 못 물리면 가까운 다른 엣지가 뽑히게 점수를 깎는다.
-				Along = FMath::Max(Lower, FMath::Min(Along, Total - Options.EndTurnAroundCm));
-				bRedirected = true;
-				if (EndAhead(false, Along))
-				{
-					Penalty += 3000.0;
-				}
+				// 방향을 바꿀 수 없으면(일방통행, 또는 양쪽 다 끝) 앞이 EndTurnAroundCm 넘게 남는 곳까지 물린다.
+				Along = bBackward ? FMath::Max(Along, Options.EndTurnAroundCm) : FMath::Min(Along, Total - Options.EndTurnAroundCm);
+			}
+			// 그래도 앞이 모자라면(몸통이 짧다) 이 몸통에는 놓지 않는다 — 이어진 다른 몸통에서 찾는다.
+			if (Along < Lower || Along > Upper || Ahead(bBackward, Along) < Options.EndTurnAroundCm)
+			{
+				continue;
 			}
 		}
 
 		// 그 방향의 직진 가능한 가장 오른쪽 차로. 방향별 차로 합이 전체보다 크면 어긋난 데이터 → 가장 오른쪽 차로.
-		const bool bConsistent = Edge.LanesForward < 0 || Edge.LanesBackward < 0 || Edge.LanesForward + Edge.LanesBackward <= Edge.Lanes;
+		const bool bConsistent = Edge.LanesForward < 0 || Edge.LanesBackward < 0 || static_cast<int64>(Edge.LanesForward) + Edge.LanesBackward <= Edge.Lanes;
 		const float OffsetCm = RoadLane::ResetLaneOffsetCm(Edge.WidthM * 100.0f, Edge.Lanes,
 			bConsistent ? (bBackward ? Edge.LanesBackward : Edge.LanesForward) : -1, bBackward ? Edge.TurnLanesBackward : Edge.TurnLanesForward);
 
-		// 발자국이 띠·전이 위에 다 들어가는 자리를 찾는다. 안 되면 범위의 가운데 쪽으로 2 m 씩 옮겨 본다.
+		// 발자국이 이 엣지의 띠·전이 위에 다 들어가는 자리를 찾는다. 안 되면 범위의 가운데 쪽으로 2 m 씩 옮겨 본다
+		// (끝을 피하는 중이면 앞이 모자라지는 쪽으로는 옮기지 않는다).
 		const double Mid = (Lower + Upper) * 0.5;
 		for (int32 Try = 0; Try < 8; ++Try)
 		{
@@ -481,14 +650,16 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 			Point += RoadLane::RightOf(Dir) * OffsetCm;
 			int32 Triangle = INDEX_NONE;
 			double Z = 0.0;
-			if (FindTriangle(FVector2D(Point.X, Point.Y), Triangle, Z))
+			const bool bAvoided = Options.AvoidRadiusCm > 0.0 && FVector::Dist2D(Point, Options.AvoidLocation) < Options.AvoidRadiusCm;
+			if (!bAvoided && FindTriangle(FVector2D(Point.X, Point.Y), Triangle, Z))
 			{
 				Point.Z = Z;
-				if (IsFootprintOnSurface(Point, Dir, Options.FootprintHalfCm, false))
+				if (IsFootprintOnSurface(Point, Dir, Options.FootprintHalfCm, false, Chain.EdgeIndex))
 				{
 					const double Score = (Options.bHorizontalDistanceOnly ? FVector::Dist2D(Point, From) : FVector::Dist(Point, From)) + Penalty;
-					if (Score < BestScore)
+					if (Tier < BestTier || Score < BestScore)
 					{
+						BestTier = Tier;
 						BestScore = Score;
 						bFound = true;
 						Out.Location = Point;
@@ -498,15 +669,19 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 						Out.StationMm = Station;
 						Out.bBackward = bBackward;
 						Out.bRedirected = bRedirected;
+						Out.ConnectionTier = Tier;
+						Out.AheadToEndCm = Ahead(bBackward, Along);
 					}
 					break;
 				}
 			}
-			if (FMath::Abs(Along - Mid) <= 200.0)
+			const double Next = Along + (Along < Mid ? 200.0 : -200.0);
+			if (FMath::Abs(Along - Mid) <= 200.0 || Next < Lower || Next > Upper
+				|| (Options.bAvoidEndAhead && Ahead(bBackward, Next) < Options.EndTurnAroundCm))
 			{
 				break;
 			}
-			Along += Along < Mid ? 200.0 : -200.0;
+			Along = Next;
 		}
 	}
 	return bFound;

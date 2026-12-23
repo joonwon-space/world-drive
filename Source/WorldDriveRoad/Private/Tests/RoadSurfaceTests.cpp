@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include <limits>
 #include "Algo/Reverse.h"
 #include "Dom/JsonObject.h"
 #include "HAL/FileManager.h"
@@ -246,8 +247,69 @@ bool FRoadSurfaceRejectBrokenTest::RunTest(const FString& Parameters)
 		Side[1] = MakeShared<FJsonValueNumber>(Good.Triangles.Last());
 		O.GetObjectField(TEXT("boundary_edges"))->SetArrayField(TEXT("side"), Side);
 	}), ERoadSurfaceLoadError::BadBoundary);
+	// CONSULT-041 CR-046-02: 터무니없이 큰 삼각형, 겹친(중복) 삼각형, 단면과 삼각형의 대응이 어긋난 영역
+	Expect(TEXT("변이 500 m 를 넘는 삼각형 (좌표 범위 안)"), Mutated(Json, [&Good](FJsonObject& O)
+	{
+		SetNumber(O, TEXT("vertices_mm"), Good.Triangles[0] * 3, Good.VerticesMm[Good.Triangles[0]].X + 150000000);
+	}), ERoadSurfaceLoadError::TriangleTooLarge);
+	Expect(TEXT("중복된 삼각형 (같은 방향의 변)"), Mutated(Json, [&Good](FJsonObject& O)
+	{
+		for (int32 k = 0; k < 3; ++k)
+		{
+			SetNumber(O, TEXT("triangles"), 3 + k, Good.Triangles[k]);
+		}
+	}), ERoadSurfaceLoadError::DuplicateDirectedEdge);
+	if (StripRegion != INDEX_NONE)
+	{
+		Expect(TEXT("단면의 정점이 그 칸의 삼각형과 다름"), Mutated(Json, [StripRegion, &Good](FJsonObject& O)
+		{
+			// 띠의 첫 단면 오른쪽 정점을 범위 안의 다른 정점(마지막 단면의 것)으로 바꾼다 — 번호는 유효하지만 삼각형과 맞지 않는다.
+			const TSharedPtr<FJsonObject> Region = O.GetArrayField(TEXT("regions"))[StripRegion]->AsObject();
+			TArray<TSharedPtr<FJsonValue>> Right = Region->GetArrayField(TEXT("right"));
+			Right[0] = MakeShared<FJsonValueNumber>(Good.Regions[StripRegion].Right.Last());
+			Region->SetArrayField(TEXT("right"), Right);
+		}), ERoadSurfaceLoadError::BadRegion);
+	}
+	// 만들지 않은 엣지 (CONSULT-042 P1-3): 객체 배열이고, 겹치지 않고, 면을 만든 엣지와 같으면 안 된다.
+	auto Excluded = [](std::initializer_list<const TCHAR*> Ids, bool bAsStrings = false)
+	{
+		TArray<TSharedPtr<FJsonValue>> Array;
+		for (const TCHAR* Id : Ids)
+		{
+			if (bAsStrings)
+			{
+				Array.Add(MakeShared<FJsonValueString>(Id));
+				continue;
+			}
+			const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+			Entry->SetStringField(TEXT("edge"), Id);
+			Entry->SetStringField(TEXT("reason"), TEXT("시험"));
+			Array.Add(MakeShared<FJsonValueObject>(Entry));
+		}
+		return Array;
+	};
+	{
+		FRoadSurfaceData Out;
+		TestTrue(TEXT("제외 엣지 객체 배열을 읽는다"), FRoadSurfaceData::LoadFromString(Mutated(Json, [&Excluded](FJsonObject& O) { O.SetArrayField(TEXT("excluded_edges"), Excluded({ TEXT("e_one"), TEXT("e_two") })); }), Out, Code, Message)
+			&& Out.ExcludedEdges.Num() == 2 && Out.ExcludedEdges[0].Edge == TEXT("e_one") && Out.ExcludedEdges[1].Reason == TEXT("시험") && Out.IsEdgeExcluded(TEXT("e_two")) && !Out.IsEdgeExcluded(TEXT("e_three")));
+		TestTrue(TEXT("excluded_edges 가 없어도 통과 (빈 것으로)"), FRoadSurfaceData::LoadFromString(Mutated(Json, [](FJsonObject& O) { O.RemoveField(TEXT("excluded_edges")); }), Out, Code, Message) && Out.ExcludedEdges.IsEmpty());
+	}
+	Expect(TEXT("제외 엣지가 글자 배열 (옛 해석)"), Mutated(Json, [&Excluded](FJsonObject& O) { O.SetArrayField(TEXT("excluded_edges"), Excluded({ TEXT("e_one") }, true)); }), ERoadSurfaceLoadError::BadExcludedEdge);
+	Expect(TEXT("제외 엣지에 edge 가 없음"), Mutated(Json, [](FJsonObject& O)
+	{
+		const TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+		Entry->SetStringField(TEXT("name"), TEXT("이름만"));
+		O.SetArrayField(TEXT("excluded_edges"), TArray<TSharedPtr<FJsonValue>>({ MakeShared<FJsonValueObject>(Entry) }));
+	}), ERoadSurfaceLoadError::BadExcludedEdge);
+	Expect(TEXT("제외 엣지가 겹침"), Mutated(Json, [&Excluded](FJsonObject& O) { O.SetArrayField(TEXT("excluded_edges"), Excluded({ TEXT("e_one"), TEXT("e_one") })); }), ERoadSurfaceLoadError::BadExcludedEdge);
+	Expect(TEXT("excluded_edges 가 배열이 아님"), Mutated(Json, [](FJsonObject& O) { O.SetStringField(TEXT("excluded_edges"), TEXT("none")); }), ERoadSurfaceLoadError::BadExcludedEdge);
+	if (StripRegion != INDEX_NONE)
+	{
+		const FString UsedEdge = Good.Regions[StripRegion].Edge;
+		Expect(TEXT("면을 만든 엣지를 제외했다고 적음"), Mutated(Json, [&Excluded, &UsedEdge](FJsonObject& O) { O.SetArrayField(TEXT("excluded_edges"), Excluded({ *UsedEdge })); }), ERoadSurfaceLoadError::BadExcludedEdge);
+	}
 	Expect(TEXT("품질 요약의 삼각형 수가 다름"), Mutated(Json, [](FJsonObject& O) { O.GetObjectField(TEXT("quality_summary"))->SetNumberField(TEXT("triangles"), 1); }), ERoadSurfaceLoadError::BadSummary);
-	TestTrue(TEXT("거부 변형 20개 이상 검사"), Checked >= 20);
+	TestTrue(TEXT("거부 변형 30개 이상 검사"), Checked >= 30);
 
 	// 모르는 필드는 무시한다 (형식에 필드가 더해질 수 있다).
 	{
@@ -281,6 +343,75 @@ bool FRoadSurfaceRejectBrokenTest::RunTest(const FString& Parameters)
 			TestFalse(TEXT("그래프에 없는 엣지"), FRoadSurfaceBundle::Bind(Renamed, Graph, Unbound, Code, Message));
 			TestEqual(TEXT("그래프에 없는 엣지: 이유"), static_cast<int32>(Code), static_cast<int32>(ERoadSurfaceLoadError::GraphEdgeMissing));
 			TestTrue(TEXT("그래프에 없는 엣지: 결과를 남기지 않음"), Unbound.RegionEdgeIndex.IsEmpty() && Unbound.Surface.VerticesMm.IsEmpty());
+			// 제외 엣지: 그래프에 있는 id 여야 하고, 있으면 번호가 채워진다.
+			FRoadSurfaceData WithExcluded = Good;
+			WithExcluded.ExcludedEdges.AddDefaulted();
+			WithExcluded.ExcludedEdges[0].Edge = TEXT("e_no_such_edge");
+			TestFalse(TEXT("그래프에 없는 제외 엣지"), FRoadSurfaceBundle::Bind(WithExcluded, Graph, Unbound, Code, Message));
+			TestEqual(TEXT("그래프에 없는 제외 엣지: 이유"), static_cast<int32>(Code), static_cast<int32>(ERoadSurfaceLoadError::GraphEdgeMissing));
+			const FString* Unused = nullptr;
+			for (const FRoadGraphEdge& Edge : Graph.Edges)
+			{
+				const bool bUsed = Good.Regions.ContainsByPredicate([&Edge](const FRoadSurfaceRegion& Region) { return Region.Edge == Edge.Id; });
+				Unused = !Unused && !bUsed ? &Edge.Id : Unused;
+			}
+			if (TestNotNull(TEXT("표본이 쓰지 않는 그래프 엣지"), Unused))
+			{
+				WithExcluded.ExcludedEdges[0].Edge = *Unused;
+				FRoadSurfaceBundle Bound;
+				TestTrue(TEXT("그래프에 있는 제외 엣지는 이어지고 번호가 채워진다"), FRoadSurfaceBundle::Bind(WithExcluded, Graph, Bound, Code, Message)
+					&& Bound.Surface.ExcludedEdges.Num() == 1 && Bound.Surface.ExcludedEdges[0].EdgeIndex == Graph.FindEdge(*Unused));
+			}
+			FRoadSurfaceData BadInternal = Good;
+			if (BadInternal.JunctionGroups.Num() > 0)
+			{
+				BadInternal.JunctionGroups[0].InternalEdges.Add(TEXT("e_no_such_edge"));
+				TestFalse(TEXT("그래프에 없는 흡수 엣지"), FRoadSurfaceBundle::Bind(BadInternal, Graph, Unbound, Code, Message));
+			}
+		}
+
+		// 그래프의 수치·참조 (CONSULT-041 CR-046-02): 폭·차로 수·좌표·oneway·중복 id·없는 노드
+		FString GraphJson;
+		if (TestTrue(TEXT("그래프 글자 읽기"), FFileHelper::LoadFileToString(GraphJson, *GraphPath)))
+		{
+			FRoadGraphInfo Parsed;
+			TestTrue(TEXT("고치지 않은 그래프는 통과"), FRoadGraphInfo::LoadFromString(GraphJson, TEXT("x"), Parsed, Code, Message) && Parsed.Edges.Num() == Graph.Edges.Num() && Parsed.Nodes.Num() == Graph.Nodes.Num());
+			int32 GraphChecked = 0;
+			auto ExpectGraph = [&](const TCHAR* What, TFunctionRef<void(FJsonObject& Edge0, FJsonObject& Edge1, FJsonObject& Node0)> Break)
+			{
+				const FString Broken = Mutated(GraphJson, [&Break](FJsonObject& O)
+				{
+					Break(*O.GetArrayField(TEXT("edges"))[0]->AsObject(), *O.GetArrayField(TEXT("edges"))[1]->AsObject(), *O.GetArrayField(TEXT("nodes"))[0]->AsObject());
+				});
+				FRoadGraphInfo Out;
+				ERoadSurfaceLoadError Got = ERoadSurfaceLoadError::None;
+				FString Why;
+				TestFalse(FString::Printf(TEXT("그래프 %s: 거부"), What), FRoadGraphInfo::LoadFromString(Broken, TEXT("x"), Out, Got, Why));
+				TestEqual(FString::Printf(TEXT("그래프 %s: 이유 (%s)"), What, *Why), static_cast<int32>(Got), static_cast<int32>(ERoadSurfaceLoadError::GraphInvalid));
+				TestTrue(FString::Printf(TEXT("그래프 %s: 결과를 남기지 않음"), What), Out.Edges.IsEmpty() && Out.Nodes.IsEmpty());
+				++GraphChecked;
+			};
+			ExpectGraph(TEXT("폭 1e9"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetNumberField(TEXT("width_m"), 1.0e9); });
+			ExpectGraph(TEXT("폭 0"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetNumberField(TEXT("width_m"), 0.0); });
+			ExpectGraph(TEXT("폭이 글자"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetStringField(TEXT("width_m"), TEXT("wide")); });
+			ExpectGraph(TEXT("차로 수 2.5"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetNumberField(TEXT("lanes"), 2.5); });
+			ExpectGraph(TEXT("차로 수 1e12"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetNumberField(TEXT("lanes"), 1.0e12); });
+			ExpectGraph(TEXT("방향 차로 수 -3"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetNumberField(TEXT("lanes_forward"), -3.0); });
+			ExpectGraph(TEXT("방향 차로 수 3e9"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetNumberField(TEXT("lanes_backward"), 3.0e9); });
+			ExpectGraph(TEXT("oneway 없음"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.RemoveField(TEXT("oneway")); });
+			ExpectGraph(TEXT("oneway 가 글자"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetStringField(TEXT("oneway"), TEXT("yes")); });
+			ExpectGraph(TEXT("없는 노드를 가리키는 from"), [](FJsonObject& E, FJsonObject&, FJsonObject&) { E.SetStringField(TEXT("from"), TEXT("no_such_node")); });
+			ExpectGraph(TEXT("겹치는 엣지 id"), [](FJsonObject& E, FJsonObject& E1, FJsonObject&) { E1.SetStringField(TEXT("id"), E.GetStringField(TEXT("id"))); });
+			ExpectGraph(TEXT("노드 경도 999"), [](FJsonObject&, FJsonObject&, FJsonObject& N) { N.SetNumberField(TEXT("lon"), 999.0); });
+			ExpectGraph(TEXT("노드 높이가 글자"), [](FJsonObject&, FJsonObject&, FJsonObject& N) { N.SetStringField(TEXT("ellipsoid_height_m"), TEXT("high")); });
+			TestEqual(TEXT("그래프 거부 변형 13개"), GraphChecked, 13);
+		}
+		// 그래프 경로: 승인된 폴더(Content/WorldData/Roads)의 평범한 이름의 JSON 만
+		TestTrue(TEXT("표본이 가리키는 그래프 경로는 승인된 폴더"), FRoadGraphInfo::IsApprovedGraphFile(Good.NetworkFile));
+		for (const TCHAR* Bad : { TEXT("Config/DefaultGame.ini"), TEXT("Content/WorldData/Roads/../../Config/x.json"), TEXT("Content/WorldData/Roads/sub/x.json"), TEXT("/Content/WorldData/Roads/x.json"),
+			TEXT("Content/WorldData/Roads/x.txt"), TEXT("Content/WorldData/Roads/.json"), TEXT("Data/Roads/x.json"), TEXT("C:/Content/WorldData/Roads/x.json"), TEXT("Content/WorldData/Roads/a b.json") })
+		{
+			TestFalse(FString::Printf(TEXT("받지 않는 그래프 경로: %s"), Bad), FRoadGraphInfo::IsApprovedGraphFile(Bad));
 		}
 	}
 	return true;
@@ -320,6 +451,15 @@ bool FRoadSurfaceSelectionTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("\"%s\" → 새 주행면 요청, 경로 없음"), Bad), S.bNetworkSurface && S.Path.IsEmpty());
 		TestTrue(FString::Printf(TEXT("\"%s\" 의 로그 줄"), Bad), S.DescribeForLog().Contains(TEXT("찾지 못했거나")));
 	}
+	{
+		// 200자를 넘는 값은 이름으로도 받지 않는다 (파일이 "있다" 고 답해도) — CONSULT-041 CR-046-02
+		const FString Long = FString::ChrN(201, TEXT('a'));
+		const FRoadSurfaceSelection S = RoadSurfaceSelection::Resolve(Long, TEXT(""), Root, [](const FString&) { return true; });
+		TestTrue(TEXT("201자 이름 → 새 주행면 요청, 경로 없음"), S.bNetworkSurface && S.Path.IsEmpty() && S.Requested.Len() <= 200);
+		const FRoadSurfaceSelection Tail = RoadSurfaceSelection::Resolve(FString::ChrN(200, TEXT('a')) + TEXT("/../../x"), TEXT(""), Root, [](const FString&) { return true; });
+		TestTrue(TEXT("200자 뒤에 숨긴 경로 문자 → 경로 없음"), Tail.bNetworkSurface && Tail.Path.IsEmpty());
+		TestFalse(TEXT("200자 이름은 받는다"), RoadSurfaceSelection::Resolve(FString::ChrN(200, TEXT('a')), TEXT(""), Root, [](const FString&) { return true; }).Path.IsEmpty());
+	}
 	TestFalse(TEXT("요청 값의 이상한 문자는 로그에 옮기지 않는다"), Resolve(TEXT("a b<c>"), TEXT("")).Requested.Contains(TEXT("<")));
 
 	// 2) SHA-256 (FIPS 180-4 의 알려진 값)
@@ -353,180 +493,253 @@ bool FRoadSurfaceSelectionTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** 위치 검색·복귀 지점 검사 (표본들, 또는 전체 도로망 파일 하나). */
+namespace RoadSurfaceTest
+{
+	static bool CheckIndexAndRecovery(FAutomationTestBase& Test, const TArray<FString>& Files, bool bSamples)
+	{
+		Test.TestTrue(TEXT("고정 표본 7개 이상"), !bSamples || Files.Num() >= 7);
+		int32 ShortOnewayChains = 0;
+		ON_SCOPE_EXIT
+		{
+			// 지금 표본에는 그런 몸통이 하나 있다 (④ 의 e397524148, 16 m). 표본을 다시 만들어 없어지면 이 검사가 비게 되므로 알린다.
+			Test.TestTrue(TEXT("표본에 짧은 일방통행 몸통이 하나 이상 있다 (CR-046-05 의 반례)"), !bSamples || ShortOnewayChains >= 1);
+		};
+		for (const FString& Path : Files)
+		{
+			const FString Name = FPaths::GetBaseFilename(Path);
+			FRoadSurfaceBundle Bundle;
+			ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+			FString Message;
+			if (!Test.TestTrue(FString::Printf(TEXT("%s: 읽기 (%s)"), *Name, *Message), FRoadSurfaceBundle::Load(Path, Bundle, Code, Message)))
+			{
+				continue;
+			}
+			const FRoadSurfaceData& S = Bundle.Surface;
+			FRoadSurfaceIndex Index;
+			FString IndexError;
+			if (!Test.TestTrue(FString::Printf(TEXT("%s: 색인 생성 (%s)"), *Name, *IndexError), Index.Build(Bundle, IndexError)))
+			{
+				continue;
+			}
+			const TArray<FVector>& V = Index.GetVertices();
+
+			// 1) 삼각형 → 영역 → 엣지·진행거리 / 군집: 모든 삼각형의 무게중심에서 묻는다.
+			int32 WrongTriangle = 0, WrongRegion = 0, WrongStation = 0, WrongHeight = 0;
+			for (int32 t = 0; t < S.NumTriangles(); ++t)
+			{
+				const FVector Centroid = (V[S.Triangles[t * 3]] + V[S.Triangles[t * 3 + 1]] + V[S.Triangles[t * 3 + 2]]) / 3.0;
+				FRoadSurfaceLocation Where;
+				if (!Index.Locate(Centroid + FVector(0.0, 0.0, 37.0), Where) || !Where.bOnSurface || Where.Triangle != t)
+				{
+					++WrongTriangle;
+					continue;
+				}
+				const FRoadSurfaceRegion& Region = S.Regions[S.TriangleRegion[t]];
+				const bool bJunction = Region.Kind == ERoadSurfaceRegionKind::Junction;
+				if (Where.Region != S.TriangleRegion[t] || Where.Kind != Region.Kind || Where.EdgeIndex != Bundle.RegionEdgeIndex[Where.Region]
+					|| Where.Group != (bJunction ? Region.Group : INDEX_NONE) || (bJunction ? Where.EdgeIndex != INDEX_NONE : Bundle.Graph.Edges[Where.EdgeIndex].Id != Region.Edge))
+				{
+					++WrongRegion;
+				}
+				if (!bJunction)
+				{
+					const int32 Cell = (t - Region.TriFirst) / 2;
+					if (Where.StationMm < Region.StationsMm[Cell] - 1.0 || Where.StationMm > Region.StationsMm[Cell + 1] + 1.0)
+					{
+						++WrongStation;
+					}
+				}
+				WrongHeight += FMath::Abs(Where.SurfacePoint.Z - Centroid.Z) > 0.001 || Where.Normal.Z <= 0.5 ? 1 : 0;
+			}
+			Test.TestEqual(FString::Printf(TEXT("%s: 무게중심 → 그 삼각형"), *Name), WrongTriangle, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 삼각형 → 영역·엣지·군집"), *Name), WrongRegion, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 띠·전이의 진행거리가 그 칸의 범위 안"), *Name), WrongStation, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 면 높이 = 삼각형 보간, 법선은 위쪽"), *Name), WrongHeight, 0);
+
+			// 2) 면 밖: 범위 상자의 네 귀퉁이에서 10 m 바깥 → 면 밖, 가장 가까운 경계까지의 거리가 음수로 나온다.
+			const FBox Box = Index.GetBounds();
+			for (const FVector2D& Corner : { FVector2D(Box.Min.X - 1000.0, Box.Min.Y - 1000.0), FVector2D(Box.Max.X + 1000.0, Box.Max.Y + 1000.0),
+				FVector2D(Box.Min.X - 1000.0, Box.Max.Y + 1000.0), FVector2D(Box.Max.X + 1000.0, Box.Min.Y - 1000.0) })
+			{
+				FRoadSurfaceLocation Where;
+				Test.TestTrue(FString::Printf(TEXT("%s: 범위 밖은 면 밖 (경계까지 10 m 이상)"), *Name),
+					Index.Locate(FVector(Corner.X, Corner.Y, 0.0), Where) && !Where.bOnSurface && Where.EdgeInsetCm <= -1000.0 && Where.Triangle == INDEX_NONE);
+			}
+
+			// 3) 엣지 몸통: 진행거리 오름차순, 자른 곳(open)의 수 = 몸통의 Open 끝 수
+			const TArray<FRoadSurfaceChain>& Chains = Index.GetChains();
+			int32 OpenEnds = 0, RealEnds = 0, Connected = 0;
+			for (const FRoadSurfaceChain& Chain : Chains)
+			{
+				bool bAscending = Chain.Center.Num() >= 2 && Chain.Center.Num() == Chain.StationsMm.Num() && Chain.Center.Num() == Chain.AlongCm.Num();
+				for (int32 i = 0; bAscending && i + 1 < Chain.StationsMm.Num(); ++i)
+				{
+					bAscending = Chain.StationsMm[i + 1] > Chain.StationsMm[i] && Chain.AlongCm[i + 1] > Chain.AlongCm[i];
+				}
+				Test.TestTrue(FString::Printf(TEXT("%s: 몸통의 단면이 진행거리 순서"), *Name), bAscending);
+				for (const ERoadSurfaceChainEnd Kind : { Chain.StartKind, Chain.EndKind })
+				{
+					OpenEnds += Kind == ERoadSurfaceChainEnd::Open ? 1 : 0;
+					RealEnds += Kind == ERoadSurfaceChainEnd::End ? 1 : 0;
+					Connected += Kind == ERoadSurfaceChainEnd::Connected ? 1 : 0;
+				}
+			}
+			Test.TestEqual(FString::Printf(TEXT("%s: 자른 곳(open) 변의 수 = 몸통의 Open 끝 수"), *Name), OpenEnds, S.BoundaryOpen.Num() / 2);
+			Test.TestTrue(FString::Printf(TEXT("%s: 교차로로 이어진 몸통 끝이 둘 이상"), *Name), Connected >= 2);
+
+			int32 HeightDependent = 0, AvoidAsked = 0, AvoidViolations = 0;
+			// 4) 복귀 지점: 여러 출발 위치·방향에서 — 띠·전이 위(교차로 밖), 발자국이 다 면 위, 일방통행은 엣지 방향, 끝에서 안쪽.
+			const FRoadSurfaceRecoveryOptions Defaults;
+			int32 Asked = 0, Found = 0, InJunction = 0, BadFootprint = 0, WrongWay = 0, NearEnd = 0, FacingEnd = 0, Redirected = 0, WrongAhead = 0, Disconnected = 0;
+			auto Check = [&](const FVector& From, const FVector& Preferred, const FRoadSurfaceRecoveryOptions& Options)
+			{
+				++Asked;
+				FRoadSurfaceRecoveryResult R;
+				if (!Index.FindRecoveryPoint(From, Preferred, Options, R))
+				{
+					return;
+				}
+				++Found;
+				Redirected += R.bRedirected ? 1 : 0;
+				FRoadSurfaceLocation Where;
+				if (!Index.Locate(R.Location, Where) || !Where.bOnSurface || Where.Kind == ERoadSurfaceRegionKind::Junction || Where.EdgeIndex != R.EdgeIndex)
+				{
+					++InJunction;
+				}
+				// 발자국 다섯 점이 모두 그 엣지의 띠·전이 위 (옆 엣지의 띠에 걸치지 않는다)
+				BadFootprint += Index.IsFootprintOnSurface(R.Location, R.Forward, Options.FootprintHalfCm, false, R.EdgeIndex) ? 0 : 1;
+				const FRoadSurfaceChain& Chain = Chains[R.ChainIndex];
+				const FRoadGraphEdge& Edge = Bundle.Graph.Edges[Chain.EdgeIndex];
+				// 결과 지점의 몸통 위 위치와 방향
+				double Along = 0.0, BestD = TNumericLimits<double>::Max();
+				FVector Dir = FVector::ForwardVector;
+				for (int32 i = 0; i + 1 < Chain.Center.Num(); ++i)
+				{
+					const FVector P = FMath::ClosestPointOnSegment(R.Location, Chain.Center[i], Chain.Center[i + 1]);
+					if (FVector::Dist2D(P, R.Location) < BestD)
+					{
+						BestD = FVector::Dist2D(P, R.Location);
+						Along = Chain.AlongCm[i] + FVector::Dist(Chain.Center[i], P);
+						Dir = (Chain.Center[i + 1] - Chain.Center[i]).GetSafeNormal2D();
+					}
+				}
+				const double Dot = FVector::DotProduct(R.Forward, Dir);
+				WrongWay += (Edge.bOneway ? Dot < 0.99 : FMath::Abs(Dot) < 0.99) || (Dot < 0.0) != R.bBackward ? 1 : 0;
+				const double Total = Chain.LengthCm();
+				const bool bStartIsEnd = Chain.StartKind != ERoadSurfaceChainEnd::Connected, bEndIsEnd = Chain.EndKind != ERoadSurfaceChainEnd::Connected;
+				NearEnd += (bStartIsEnd && Along < Options.EndInsetCm - 5.0) || (bEndIsEnd && Total - Along < Options.EndInsetCm - 5.0) ? 1 : 0;
+				// 양방향인데 앞 20 m 안에 끝이 있고 반대쪽은 그렇지 않으면 돌렸어야 한다.
+				// (정확히 20 m 에 놓인 자리가 차로 오프셋·굽은 구간의 투영 차이로 걸리지 않게 5 cm 여유)
+			const bool bAheadIsEnd = R.bBackward ? (bStartIsEnd && Along < Options.EndTurnAroundCm - 5.0) : (bEndIsEnd && Total - Along < Options.EndTurnAroundCm - 5.0);
+				const bool bBehindIsEnd = R.bBackward ? (bEndIsEnd && Total - Along < Options.EndTurnAroundCm) : (bStartIsEnd && Along < Options.EndTurnAroundCm);
+				// 끝을 피하는 질의에서는 일방통행이든 양방향이든 "앞 20 m 안에 끝" 인 자리가 나오면 안 된다 (벌점이 아니라 탈락 — CR-046-05).
+				FacingEnd += Options.bAvoidEndAhead && bAheadIsEnd ? 1 : 0;
+				WrongAhead += Options.bAvoidEndAhead && R.AheadToEndCm < Options.EndTurnAroundCm ? 1 : 0;
+				Disconnected += R.ConnectionTier > 2 ? 1 : 0;
+				(void)bBehindIsEnd;
+			};
+			for (const FRoadSurfaceChain& Chain : Chains)
+			{
+				for (const double Fraction : { 0.0, 0.1, 0.5, 0.9, 1.0 })
+				{
+					FVector Point, Dir;
+					Chain.PointAlong(Chain.LengthCm() * Fraction, Point, Dir);
+					for (const FVector& Preferred : { Dir, -Dir, FVector::ZeroVector })
+					{
+						Check(Point + FVector(0.0, 0.0, 80.0), Preferred, Defaults);
+					}
+					// 60 m 아래로 떨어진 위치 (수평 거리로 찾는다)
+					FRoadSurfaceRecoveryOptions Fallen = Defaults;
+					Fallen.bHorizontalDistanceOnly = true;
+					Check(Point - FVector(0.0, 0.0, 6000.0), Dir, Fallen);
+				}
+				// 끝(자른 곳·실제 끝)에서 5 m 밖으로 나간 위치, 끝을 향한 방향
+				FVector P0, D0, P1, D1;
+				Chain.PointAlong(0.0, P0, D0);
+				Chain.PointAlong(Chain.LengthCm(), P1, D1);
+				Check(P0 - D0 * 500.0, -D0, Defaults);
+				Check(P1 + D1 * 500.0, D1, Defaults);
+			}
+			// 교차로 내부(군집 삼각형의 무게중심)에서 찾아도 교차로 밖에 놓는다.
+			for (const FRoadSurfaceRegion& Region : S.Regions)
+			{
+				if (Region.Kind == ERoadSurfaceRegionKind::Junction)
+				{
+					const int32 t = Region.TriFirst + Region.TriCount / 2;
+					const FVector Centroid = (V[S.Triangles[t * 3]] + V[S.Triangles[t * 3 + 1]] + V[S.Triangles[t * 3 + 2]]) / 3.0;
+					for (const FVector& Preferred : { FVector(1.0, 0.0, 0.0), FVector(0.0, 1.0, 0.0), FVector(-1.0, 0.0, 0.0), FVector(0.0, -1.0, 0.0) })
+					{
+						Check(Centroid, Preferred, Defaults);
+					}
+				}
+			}
+			Note(Test, FString::Printf(TEXT("%s: 엣지 몸통 %d개 (끝: 이어짐 %d, 실제 끝 %d, 자른 곳 %d). 복귀 질의 %d건 중 %d건 찾음, 끝을 피해 바꾼 것 %d건"),
+				*Name, Chains.Num(), Connected, RealEnds, OpenEnds, Asked, Found, Redirected));
+			Test.TestEqual(FString::Printf(TEXT("%s: 복귀 질의는 모두 자리를 찾는다"), *Name), Found, Asked);
+			Test.TestEqual(FString::Printf(TEXT("%s: 복귀 지점은 띠·전이 위 (교차로 밖)"), *Name), InJunction, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 복귀 지점의 발자국이 다 면 위·교차로 밖"), *Name), BadFootprint, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 일방통행은 엣지 방향, 방향 표시가 맞다"), *Name), WrongWay, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 끝에서 8 m 안쪽"), *Name), NearEnd, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 끝을 피하는 질의는 앞 20 m 안에 끝이 있는 자리를 돌려주지 않는다"), *Name), FacingEnd, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 결과의 '앞으로 남은 길이' 가 20 m 이상"), *Name), WrongAhead, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 이어지지 않은 몸통으로 가지 않는다"), *Name), Disconnected, 0);
+
+			// 5) 짧은 일방통행 몸통 (CR-046-05): 교차로에서 4 m 떨어진 뒤 끝까지 20 m 가 안 남는 일방통행 몸통에서는,
+			//    그 끝에서 찾아도 그 몸통에 놓지 않고 이어진 다른 몸통(상류 쪽 이음 자리에 닿은 것)에 놓는다.
+			for (int32 c = 0; c < Chains.Num(); ++c)
+			{
+				const FRoadSurfaceChain& Chain = Chains[c];
+				const FRoadGraphEdge& Edge = Bundle.Graph.Edges[Chain.EdgeIndex];
+				const bool bEndsAtEnd = Chain.EndKind != ERoadSurfaceChainEnd::Connected && Chain.StartKind == ERoadSurfaceChainEnd::Connected;
+				if (!Edge.bOneway || !bEndsAtEnd || Chain.LengthCm() - Defaults.ConnectedClearCm >= Defaults.EndTurnAroundCm)
+				{
+					continue;
+				}
+				++ShortOnewayChains;
+				FVector P, D;
+				Chain.PointAlong(Chain.LengthCm(), P, D);
+				FRoadSurfaceRecoveryResult R;
+				const bool bGot = Index.FindRecoveryPoint(P + FVector(0.0, 0.0, 80.0), D, Defaults, R);
+				Note(Test, FString::Printf(TEXT("%s: 짧은 일방통행 몸통 %s (길이 %.1f m) 의 끝에서 → %s (단계 %d, 앞으로 %.0f m)"), *Name, *Edge.Id, Chain.LengthCm() / 100.0,
+					bGot ? *Bundle.Graph.Edges[R.EdgeIndex].Id : TEXT("없음"), bGot ? R.ConnectionTier : -1, bGot ? FMath::Min(R.AheadToEndCm, 1.0e6) / 100.0 : 0.0));
+				Test.TestTrue(FString::Printf(TEXT("%s: 짧은 일방통행 몸통에는 놓지 않고 이어진 몸통에 놓는다"), *Name),
+					bGot && R.ChainIndex != c && Index.AreChainsConnected(c, R.ChainIndex) && R.ConnectionTier == 1 && R.AheadToEndCm >= Defaults.EndTurnAroundCm);
+			}
+
+			// 6) 같은 자리 빼기: 방금 고른 자리 둘레 15 m 를 빼고 다시 찾으면 그 밖의 자리가 나온다 (되풀이 복귀).
+			//    떨어진 높이는 수평 거리 질의의 결과를 바꾸지 않는다 (투영도 수평).
+			for (const FRoadSurfaceChain& Chain : Chains)
+			{
+				FVector P, D;
+				Chain.PointAlong(Chain.LengthCm() * 0.5, P, D);
+				FRoadSurfaceRecoveryOptions Fallen = Defaults;
+				Fallen.bHorizontalDistanceOnly = true;
+				FRoadSurfaceRecoveryResult High, Low, Again;
+				if (Test.TestTrue(FString::Printf(TEXT("%s: 떨어진 위치에서 자리 찾기"), *Name), Index.FindRecoveryPoint(P + FVector(0.0, 0.0, 300.0), D, Fallen, High) && Index.FindRecoveryPoint(P - FVector(0.0, 0.0, 9000.0), D, Fallen, Low)))
+				{
+					HeightDependent += FVector::Dist(High.Location, Low.Location) > 0.01 ? 1 : 0;
+					Fallen.AvoidLocation = High.Location;
+					Fallen.AvoidRadiusCm = 1500.0;
+					if (Index.FindRecoveryPoint(P - FVector(0.0, 0.0, 9000.0), D, Fallen, Again))
+					{
+						++AvoidAsked;
+						AvoidViolations += FVector::Dist2D(Again.Location, High.Location) < 1500.0 ? 1 : 0;
+					}
+				}
+			}
+			Test.TestEqual(FString::Printf(TEXT("%s: 수평 거리 질의는 떨어진 높이에 따라 달라지지 않는다"), *Name), HeightDependent, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 뺀 자리 둘레 15 m 안으로 다시 놓지 않는다"), *Name), AvoidViolations, 0);
+		}
+		return true;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceIndexTest, "WorldDrive.Road.Surface.IndexAndRecovery", RoadSurfaceTest::Flags)
 
 bool FRoadSurfaceIndexTest::RunTest(const FString& Parameters)
 {
-	const TArray<FString> Files = RoadSurfaceTest::SampleFiles();
-	TestTrue(TEXT("고정 표본 7개 이상"), Files.Num() >= 7);
-	for (const FString& Path : Files)
-	{
-		const FString Name = FPaths::GetBaseFilename(Path);
-		FRoadSurfaceBundle Bundle;
-		ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
-		FString Message;
-		if (!TestTrue(FString::Printf(TEXT("%s: 읽기 (%s)"), *Name, *Message), FRoadSurfaceBundle::Load(Path, Bundle, Code, Message)))
-		{
-			continue;
-		}
-		const FRoadSurfaceData& S = Bundle.Surface;
-		FRoadSurfaceIndex Index;
-		Index.Build(Bundle);
-		const TArray<FVector>& V = Index.GetVertices();
-
-		// 1) 삼각형 → 영역 → 엣지·진행거리 / 군집: 모든 삼각형의 무게중심에서 묻는다.
-		int32 WrongTriangle = 0, WrongRegion = 0, WrongStation = 0, WrongHeight = 0;
-		for (int32 t = 0; t < S.NumTriangles(); ++t)
-		{
-			const FVector Centroid = (V[S.Triangles[t * 3]] + V[S.Triangles[t * 3 + 1]] + V[S.Triangles[t * 3 + 2]]) / 3.0;
-			FRoadSurfaceLocation Where;
-			if (!Index.Locate(Centroid + FVector(0.0, 0.0, 37.0), Where) || !Where.bOnSurface || Where.Triangle != t)
-			{
-				++WrongTriangle;
-				continue;
-			}
-			const FRoadSurfaceRegion& Region = S.Regions[S.TriangleRegion[t]];
-			const bool bJunction = Region.Kind == ERoadSurfaceRegionKind::Junction;
-			if (Where.Region != S.TriangleRegion[t] || Where.Kind != Region.Kind || Where.EdgeIndex != Bundle.RegionEdgeIndex[Where.Region]
-				|| Where.Group != (bJunction ? Region.Group : INDEX_NONE) || (bJunction ? Where.EdgeIndex != INDEX_NONE : Bundle.Graph.Edges[Where.EdgeIndex].Id != Region.Edge))
-			{
-				++WrongRegion;
-			}
-			if (!bJunction)
-			{
-				const int32 Cell = (t - Region.TriFirst) / 2;
-				if (Where.StationMm < Region.StationsMm[Cell] - 1.0 || Where.StationMm > Region.StationsMm[Cell + 1] + 1.0)
-				{
-					++WrongStation;
-				}
-			}
-			WrongHeight += FMath::Abs(Where.SurfacePoint.Z - Centroid.Z) > 0.001 || Where.Normal.Z <= 0.5 ? 1 : 0;
-		}
-		TestEqual(FString::Printf(TEXT("%s: 무게중심 → 그 삼각형"), *Name), WrongTriangle, 0);
-		TestEqual(FString::Printf(TEXT("%s: 삼각형 → 영역·엣지·군집"), *Name), WrongRegion, 0);
-		TestEqual(FString::Printf(TEXT("%s: 띠·전이의 진행거리가 그 칸의 범위 안"), *Name), WrongStation, 0);
-		TestEqual(FString::Printf(TEXT("%s: 면 높이 = 삼각형 보간, 법선은 위쪽"), *Name), WrongHeight, 0);
-
-		// 2) 면 밖: 범위 상자의 네 귀퉁이에서 10 m 바깥 → 면 밖, 가장 가까운 경계까지의 거리가 음수로 나온다.
-		const FBox Box = Index.GetBounds();
-		for (const FVector2D& Corner : { FVector2D(Box.Min.X - 1000.0, Box.Min.Y - 1000.0), FVector2D(Box.Max.X + 1000.0, Box.Max.Y + 1000.0),
-			FVector2D(Box.Min.X - 1000.0, Box.Max.Y + 1000.0), FVector2D(Box.Max.X + 1000.0, Box.Min.Y - 1000.0) })
-		{
-			FRoadSurfaceLocation Where;
-			TestTrue(FString::Printf(TEXT("%s: 범위 밖은 면 밖 (경계까지 10 m 이상)"), *Name),
-				Index.Locate(FVector(Corner.X, Corner.Y, 0.0), Where) && !Where.bOnSurface && Where.EdgeInsetCm <= -1000.0 && Where.Triangle == INDEX_NONE);
-		}
-
-		// 3) 엣지 몸통: 진행거리 오름차순, 자른 곳(open)의 수 = 몸통의 Open 끝 수
-		const TArray<FRoadSurfaceChain>& Chains = Index.GetChains();
-		int32 OpenEnds = 0, RealEnds = 0, Connected = 0;
-		for (const FRoadSurfaceChain& Chain : Chains)
-		{
-			bool bAscending = Chain.Center.Num() >= 2 && Chain.Center.Num() == Chain.StationsMm.Num() && Chain.Center.Num() == Chain.AlongCm.Num();
-			for (int32 i = 0; bAscending && i + 1 < Chain.StationsMm.Num(); ++i)
-			{
-				bAscending = Chain.StationsMm[i + 1] > Chain.StationsMm[i] && Chain.AlongCm[i + 1] > Chain.AlongCm[i];
-			}
-			TestTrue(FString::Printf(TEXT("%s: 몸통의 단면이 진행거리 순서"), *Name), bAscending);
-			for (const ERoadSurfaceChainEnd Kind : { Chain.StartKind, Chain.EndKind })
-			{
-				OpenEnds += Kind == ERoadSurfaceChainEnd::Open ? 1 : 0;
-				RealEnds += Kind == ERoadSurfaceChainEnd::End ? 1 : 0;
-				Connected += Kind == ERoadSurfaceChainEnd::Connected ? 1 : 0;
-			}
-		}
-		TestEqual(FString::Printf(TEXT("%s: 자른 곳(open) 변의 수 = 몸통의 Open 끝 수"), *Name), OpenEnds, S.BoundaryOpen.Num() / 2);
-		TestTrue(FString::Printf(TEXT("%s: 교차로로 이어진 몸통 끝이 둘 이상"), *Name), Connected >= 2);
-
-		// 4) 복귀 지점: 여러 출발 위치·방향에서 — 띠·전이 위(교차로 밖), 발자국이 다 면 위, 일방통행은 엣지 방향, 끝에서 안쪽.
-		const FRoadSurfaceRecoveryOptions Defaults;
-		int32 Asked = 0, Found = 0, InJunction = 0, BadFootprint = 0, WrongWay = 0, NearEnd = 0, FacingEnd = 0, Redirected = 0;
-		auto Check = [&](const FVector& From, const FVector& Preferred, const FRoadSurfaceRecoveryOptions& Options)
-		{
-			++Asked;
-			FRoadSurfaceRecoveryResult R;
-			if (!Index.FindRecoveryPoint(From, Preferred, Options, R))
-			{
-				return;
-			}
-			++Found;
-			Redirected += R.bRedirected ? 1 : 0;
-			FRoadSurfaceLocation Where;
-			if (!Index.Locate(R.Location, Where) || !Where.bOnSurface || Where.Kind == ERoadSurfaceRegionKind::Junction || Where.EdgeIndex != R.EdgeIndex)
-			{
-				++InJunction;
-			}
-			BadFootprint += Index.IsFootprintOnSurface(R.Location, R.Forward, Options.FootprintHalfCm, false) ? 0 : 1;
-			const FRoadSurfaceChain& Chain = Chains[R.ChainIndex];
-			const FRoadGraphEdge& Edge = Bundle.Graph.Edges[Chain.EdgeIndex];
-			// 결과 지점의 몸통 위 위치와 방향
-			double Along = 0.0, BestD = TNumericLimits<double>::Max();
-			FVector Dir = FVector::ForwardVector;
-			for (int32 i = 0; i + 1 < Chain.Center.Num(); ++i)
-			{
-				const FVector P = FMath::ClosestPointOnSegment(R.Location, Chain.Center[i], Chain.Center[i + 1]);
-				if (FVector::Dist2D(P, R.Location) < BestD)
-				{
-					BestD = FVector::Dist2D(P, R.Location);
-					Along = Chain.AlongCm[i] + FVector::Dist(Chain.Center[i], P);
-					Dir = (Chain.Center[i + 1] - Chain.Center[i]).GetSafeNormal2D();
-				}
-			}
-			const double Dot = FVector::DotProduct(R.Forward, Dir);
-			WrongWay += (Edge.bOneway ? Dot < 0.99 : FMath::Abs(Dot) < 0.99) || (Dot < 0.0) != R.bBackward ? 1 : 0;
-			const double Total = Chain.LengthCm();
-			const bool bStartIsEnd = Chain.StartKind != ERoadSurfaceChainEnd::Connected, bEndIsEnd = Chain.EndKind != ERoadSurfaceChainEnd::Connected;
-			NearEnd += (bStartIsEnd && Along < Options.EndInsetCm - 5.0) || (bEndIsEnd && Total - Along < Options.EndInsetCm - 5.0) ? 1 : 0;
-			// 양방향인데 앞 20 m 안에 끝이 있고 반대쪽은 그렇지 않으면 돌렸어야 한다.
-			const bool bAheadIsEnd = R.bBackward ? (bStartIsEnd && Along < Options.EndTurnAroundCm) : (bEndIsEnd && Total - Along < Options.EndTurnAroundCm);
-			const bool bBehindIsEnd = R.bBackward ? (bEndIsEnd && Total - Along < Options.EndTurnAroundCm) : (bStartIsEnd && Along < Options.EndTurnAroundCm);
-			FacingEnd += Options.bAvoidEndAhead && !Edge.bOneway && bAheadIsEnd && !bBehindIsEnd ? 1 : 0;
-		};
-		for (const FRoadSurfaceChain& Chain : Chains)
-		{
-			for (const double Fraction : { 0.0, 0.1, 0.5, 0.9, 1.0 })
-			{
-				FVector Point, Dir;
-				Chain.PointAlong(Chain.LengthCm() * Fraction, Point, Dir);
-				for (const FVector& Preferred : { Dir, -Dir, FVector::ZeroVector })
-				{
-					Check(Point + FVector(0.0, 0.0, 80.0), Preferred, Defaults);
-				}
-				// 60 m 아래로 떨어진 위치 (수평 거리로 찾는다)
-				FRoadSurfaceRecoveryOptions Fallen = Defaults;
-				Fallen.bHorizontalDistanceOnly = true;
-				Check(Point - FVector(0.0, 0.0, 6000.0), Dir, Fallen);
-			}
-			// 끝(자른 곳·실제 끝)에서 5 m 밖으로 나간 위치, 끝을 향한 방향
-			FVector P0, D0, P1, D1;
-			Chain.PointAlong(0.0, P0, D0);
-			Chain.PointAlong(Chain.LengthCm(), P1, D1);
-			Check(P0 - D0 * 500.0, -D0, Defaults);
-			Check(P1 + D1 * 500.0, D1, Defaults);
-		}
-		// 교차로 내부(군집 삼각형의 무게중심)에서 찾아도 교차로 밖에 놓는다.
-		for (const FRoadSurfaceRegion& Region : S.Regions)
-		{
-			if (Region.Kind == ERoadSurfaceRegionKind::Junction)
-			{
-				const int32 t = Region.TriFirst + Region.TriCount / 2;
-				const FVector Centroid = (V[S.Triangles[t * 3]] + V[S.Triangles[t * 3 + 1]] + V[S.Triangles[t * 3 + 2]]) / 3.0;
-				for (const FVector& Preferred : { FVector(1.0, 0.0, 0.0), FVector(0.0, 1.0, 0.0), FVector(-1.0, 0.0, 0.0), FVector(0.0, -1.0, 0.0) })
-				{
-					Check(Centroid, Preferred, Defaults);
-				}
-			}
-		}
-		RoadSurfaceTest::Note(*this, FString::Printf(TEXT("%s: 엣지 몸통 %d개 (끝: 이어짐 %d, 실제 끝 %d, 자른 곳 %d). 복귀 질의 %d건 중 %d건 찾음, 끝을 피해 바꾼 것 %d건"),
-			*Name, Chains.Num(), Connected, RealEnds, OpenEnds, Asked, Found, Redirected));
-		TestEqual(FString::Printf(TEXT("%s: 복귀 질의는 모두 자리를 찾는다"), *Name), Found, Asked);
-		TestEqual(FString::Printf(TEXT("%s: 복귀 지점은 띠·전이 위 (교차로 밖)"), *Name), InJunction, 0);
-		TestEqual(FString::Printf(TEXT("%s: 복귀 지점의 발자국이 다 면 위·교차로 밖"), *Name), BadFootprint, 0);
-		TestEqual(FString::Printf(TEXT("%s: 일방통행은 엣지 방향, 방향 표시가 맞다"), *Name), WrongWay, 0);
-		TestEqual(FString::Printf(TEXT("%s: 끝에서 8 m 안쪽"), *Name), NearEnd, 0);
-		TestEqual(FString::Printf(TEXT("%s: 양방향은 가까운 끝을 향해 놓지 않는다"), *Name), FacingEnd, 0);
-	}
-	return true;
+	return RoadSurfaceTest::CheckIndexAndRecovery(*this, RoadSurfaceTest::SampleFiles(), true);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceRecoveryLogicTest, "WorldDrive.Road.Surface.RecoveryLogic", RoadSurfaceTest::Flags)
@@ -569,6 +782,327 @@ bool FRoadSurfaceRecoveryLogicTest::RunTest(const FString& Parameters)
 	R.NotifyRecovered(10.80);
 	TestFalse(TEXT("복귀 직후에는 다시 판정하지 않는다"), R.Update(Sample(false, -300.0f, 350.0, false), 11.00));
 	TestEqual(TEXT("복귀 1회"), R.GetRecoveryCount(), 1);
+	return true;
+}
+
+/**
+ * 위치 색인의 메모리 예산 (CONSULT-041 CR-046-01): 칸 수뿐 아니라 "항목이 걸치는 칸의 합" 이 예산 안이어야 하고,
+ * 넘으면 할당·등록 전에 실패한다. 실제로 큰 메모리를 잡지 않고 본다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceIndexBudgetTest, "WorldDrive.Road.Surface.IndexBudget", RoadSurfaceTest::Flags)
+
+bool FRoadSurfaceIndexBudgetTest::RunTest(const FString& Parameters)
+{
+	const TArray<FString> Files = RoadSurfaceTest::SampleFiles();
+	FRoadSurfaceBundle Bundle;
+	ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+	FString Message;
+	if (!TestTrue(TEXT("표본 읽기"), Files.Num() > 0 && FRoadSurfaceBundle::Load(Files[0], Bundle, Code, Message)))
+	{
+		return false;
+	}
+	// 1) 정상 표본: 등록 수가 예산의 한참 아래다.
+	{
+		FRoadSurfaceIndex Index;
+		FString Error;
+		TestTrue(TEXT("정상 표본은 색인이 만들어진다"), Index.Build(Bundle, Error) && Index.IsBuilt());
+		RoadSurfaceTest::Note(*this, FString::Printf(TEXT("색인 등록 수 (%s): 삼각형 %d개 → %d칸 등록, 경계 변 → %d칸 등록, 칸 %.0f cm, 예산 %lld"),
+			*Bundle.Surface.CoverageName, Bundle.Surface.NumTriangles(), Index.GetTriangleCellItems(), Index.GetBoundaryCellItems(), Index.GetCellCm(), FRoadSurfaceIndex::MaxCellItems));
+		TestTrue(TEXT("등록 수가 삼각형 수의 100배 아래"), Index.GetTriangleCellItems() >= Bundle.Surface.NumTriangles() && Index.GetTriangleCellItems() < Bundle.Surface.NumTriangles() * 100);
+	}
+	// 2) 작은 예산: 같은 표본이라도 예산을 넘으면 실패하고 아무것도 만들지 않는다.
+	{
+		FRoadSurfaceIndex Index;
+		FString Error;
+		TestFalse(TEXT("예산 10 으로는 실패"), Index.Build(Bundle, Error, 10));
+		FRoadSurfaceLocation Where;
+		int32 Triangle = INDEX_NONE;
+		double Z = 0.0;
+		TestTrue(FString::Printf(TEXT("실패한 색인은 비어 있고 질의에 답하지 않는다 (%s)"), *Error), !Error.IsEmpty() && !Index.IsBuilt() && Index.GetTriangleCellItems() == 0 && Index.GetVertices().IsEmpty()
+			&& !Index.Locate(FVector::ZeroVector, Where) && !Index.FindTriangle(FVector2D::ZeroVector, Triangle, Z) && !Index.IsFootprintOnSurface(FVector::ZeroVector, FVector::ForwardVector, FVector2D(200.0, 100.0), true));
+		FRoadSurfaceRecoveryResult R;
+		TestFalse(TEXT("실패한 색인은 복귀 지점도 주지 않는다"), Index.FindRecoveryPoint(FVector::ZeroVector, FVector::ForwardVector, FRoadSurfaceRecoveryOptions(), R));
+		// 다시 넉넉한 예산으로 만들면 된다 (실패가 상태를 망가뜨리지 않는다).
+		TestTrue(TEXT("실패 뒤 다시 만들 수 있다"), Index.Build(Bundle, Error) && Index.IsBuilt());
+	}
+	// 3) 넓은 삼각형: 150 km 짜리 삼각형 셋 (로더는 변 500 m 상한으로 먼저 거부하지만, 색인만으로도 버텨야 한다).
+	//    칸 수 상한(400만)에 맞춰 칸을 키워도 삼각형마다 거의 모든 칸에 걸쳐 등록 수가 예산(800만)을 넘는다 → 반복·할당 전에 실패.
+	{
+		FRoadSurfaceBundle Wide;
+		Wide.Surface.VerticesMm = { FIntVector(0, 0, 0), FIntVector(150000000, 0, 0), FIntVector(150000000, 150000000, 0), FIntVector(0, 150000000, 0) };
+		Wide.Surface.Triangles = { 0, 1, 2, 0, 2, 3, 0, 1, 3 };
+		Wide.Surface.TriangleRegion = { 0, 0, 0 };
+		Wide.Surface.Regions.AddDefaulted();
+		Wide.Surface.Regions[0].Kind = ERoadSurfaceRegionKind::Junction;
+		Wide.RegionEdgeIndex = { INDEX_NONE };
+		FRoadSurfaceIndex Index;
+		FString Error;
+		const double Start = FPlatformTime::Seconds();
+		const bool bBuilt = Index.Build(Wide, Error);
+		const double Ms = (FPlatformTime::Seconds() - Start) * 1000.0;
+		RoadSurfaceTest::Note(*this, FString::Printf(TEXT("넓은 삼각형 색인: %s, %.2f ms — %s"), bBuilt ? TEXT("만들어짐") : TEXT("거부"), Ms, *Error));
+		TestTrue(TEXT("150 km 삼각형 셋은 예산을 넘어 거부된다"), !bBuilt && !Index.IsBuilt() && Error.Contains(TEXT("예산")) && Index.GetTriangleCellItems() == 0);
+		TestTrue(TEXT("거부가 빠르다 (칸을 돌지 않는다, 50 ms 안)"), Ms < 50.0);
+	}
+	// 4) 빈 데이터·이어지지 않은 묶음
+	{
+		FRoadSurfaceIndex Index;
+		FString Error;
+		TestFalse(TEXT("빈 묶음은 거부"), Index.Build(FRoadSurfaceBundle(), Error));
+		FRoadSurfaceBundle Unbound = Bundle;
+		Unbound.RegionEdgeIndex.Reset();
+		TestFalse(TEXT("이어지지 않은 묶음은 거부"), Index.Build(Unbound, Error));
+	}
+	return true;
+}
+
+/**
+ * 경계에서의 위치 판정 (CONSULT-041 3장): 정점 위, 공유 변의 중점, 격자선 위, 면의 경계 양쪽으로 0.5 mm.
+ * 무게중심만 보면 가려지는 곳들이다 — 변·정점·칸 경계에서 "면 안인데 못 찾음" 이 없어야 하고, 경계 바깥은 면 밖이어야 한다.
+ */
+/** 경계에서의 위치 판정 검사 (표본들, 또는 전체 도로망 파일 하나). */
+namespace RoadSurfaceTest
+{
+	static bool CheckIndexBoundaries(FAutomationTestBase& Test, const TArray<FString>& Files, bool bSamples)
+	{
+		Test.TestTrue(TEXT("고정 표본 7개 이상"), !bSamples || Files.Num() >= 7);
+		for (const FString& Path : Files)
+		{
+			const FString Name = FPaths::GetBaseFilename(Path);
+			FRoadSurfaceBundle Bundle;
+			ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+			FString Message;
+			FRoadSurfaceIndex Index;
+			if (!Test.TestTrue(FString::Printf(TEXT("%s: 읽기·색인 (%s)"), *Name, *Message), FRoadSurfaceBundle::Load(Path, Bundle, Code, Message) && Index.Build(Bundle, Message)))
+			{
+				continue;
+			}
+			const FRoadSurfaceData& S = Bundle.Surface;
+			const TArray<FVector>& V = Index.GetVertices();
+			auto Find = [&Index](const FVector& P, int32& OutTriangle, double& OutZ) { return Index.FindTriangle(FVector2D(P.X, P.Y), OutTriangle, OutZ); };
+			auto HasVertex = [&S](int32 Triangle, int32 Vertex) { return S.Triangles[Triangle * 3] == Vertex || S.Triangles[Triangle * 3 + 1] == Vertex || S.Triangles[Triangle * 3 + 2] == Vertex; };
+
+			// 1) 모든 정점 위: 찾아야 하고, 찾은 삼각형이 그 정점을 쓰며, 높이가 정점의 높이다.
+			int32 VertexMissed = 0, VertexWrong = 0;
+			for (int32 i = 0; i < V.Num(); ++i)
+			{
+				int32 Triangle = INDEX_NONE;
+				double Z = 0.0;
+				if (!Find(V[i], Triangle, Z))
+				{
+					++VertexMissed;
+				}
+				else if (!HasVertex(Triangle, i) || FMath::Abs(Z - V[i].Z) > 1.0e-4)
+				{
+					++VertexWrong;
+				}
+			}
+			Test.TestEqual(FString::Printf(TEXT("%s: 정점 위에서 못 찾은 곳 (정점 %d개)"), *Name, V.Num()), VertexMissed, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 정점 위에서 다른 삼각형·다른 높이"), *Name), VertexWrong, 0);
+
+			// 2) 모든 변의 중점. 공유 변: 그 변을 쓰는 두 삼각형 중 하나, 높이는 변의 보간. 경계 변: 변 위는 면 안으로 치고,
+			//    안쪽으로 0.5 mm 는 그 삼각형, 바깥으로 0.5 mm 는 면 밖.
+			TMap<uint64, TArray<int32>> EdgeTriangles;
+			for (int32 t = 0; t < S.NumTriangles(); ++t)
+			{
+				for (int32 k = 0; k < 3; ++k)
+				{
+					const int32 A = S.Triangles[t * 3 + k], B = S.Triangles[t * 3 + (k + 1) % 3];
+					EdgeTriangles.FindOrAdd((static_cast<uint64>(FMath::Min(A, B)) << 32) | static_cast<uint32>(FMath::Max(A, B))).Add(t);
+				}
+			}
+			int32 Shared = 0, SharedMissed = 0, SharedWrong = 0, Border = 0, BorderMissed = 0, InsideMissed = 0, OutsideFound = 0, RegionSeams = 0;
+			for (const TPair<uint64, TArray<int32>>& Edge : EdgeTriangles)
+			{
+				const int32 A = static_cast<int32>(Edge.Key >> 32), B = static_cast<int32>(Edge.Key & 0xffffffffu);
+				const FVector Mid = (V[A] + V[B]) * 0.5;
+				int32 Triangle = INDEX_NONE;
+				double Z = 0.0;
+				if (Edge.Value.Num() == 2)
+				{
+					++Shared;
+					RegionSeams += S.TriangleRegion[Edge.Value[0]] != S.TriangleRegion[Edge.Value[1]] ? 1 : 0;
+					if (!Find(Mid, Triangle, Z))
+					{
+						++SharedMissed;
+					}
+					else if (!Edge.Value.Contains(Triangle) || FMath::Abs(Z - Mid.Z) > 1.0e-4)
+					{
+						++SharedWrong;
+					}
+					// 변에서 양쪽으로 0.5 mm: 각각 그쪽 삼각형이어야 한다 (어느 쪽인지는 셋째 정점이 있는 쪽으로 가린다).
+					for (const int32 t : Edge.Value)
+					{
+						int32 Third = INDEX_NONE;
+						for (int32 k = 0; k < 3; ++k)
+						{
+							Third = S.Triangles[t * 3 + k] != A && S.Triangles[t * 3 + k] != B ? S.Triangles[t * 3 + k] : Third;
+						}
+						const FVector Toward = (V[Third] - Mid).GetSafeNormal2D();
+						SharedWrong += Find(Mid + Toward * 0.05, Triangle, Z) && Triangle == t ? 0 : 1;
+					}
+				}
+				else
+				{
+					++Border;
+					const int32 t = Edge.Value[0];
+					int32 Third = INDEX_NONE;
+					for (int32 k = 0; k < 3; ++k)
+					{
+						Third = S.Triangles[t * 3 + k] != A && S.Triangles[t * 3 + k] != B ? S.Triangles[t * 3 + k] : Third;
+					}
+					// 변에 수직인 안쪽 방향
+					const FVector Along = (V[B] - V[A]).GetSafeNormal2D();
+					FVector Inward(-Along.Y, Along.X, 0.0);
+					Inward = FVector::DotProduct(Inward, V[Third] - Mid) < 0.0 ? -Inward : Inward;
+					BorderMissed += Find(Mid, Triangle, Z) && Triangle == t ? 0 : 1;
+					InsideMissed += Find(Mid + Inward * 0.05, Triangle, Z) && Triangle == t ? 0 : 1;
+					OutsideFound += Find(Mid - Inward * 0.05, Triangle, Z) ? 1 : 0;
+					FRoadSurfaceLocation In, OutLoc;
+					InsideMissed += Index.Locate(Mid + Inward * 0.05, In) && In.bOnSurface && In.EdgeInsetCm >= 0.0 && In.EdgeInsetCm < 0.1 ? 0 : 1;
+					OutsideFound += Index.Locate(Mid - Inward * 0.05, OutLoc) && !OutLoc.bOnSurface && OutLoc.EdgeInsetCm <= 0.0 && OutLoc.EdgeInsetCm > -0.1 ? 0 : 1;
+				}
+			}
+			Test.TestEqual(FString::Printf(TEXT("%s: 공유 변의 중점에서 못 찾은 곳 (공유 변 %d개, 영역 경계 %d개)"), *Name, Shared, RegionSeams), SharedMissed, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 공유 변의 중점·양쪽 0.5 mm 에서 다른 삼각형·다른 높이"), *Name), SharedWrong, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 경계 변 위의 점은 면 안 (경계 변 %d개)"), *Name, Border), BorderMissed, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 경계에서 안쪽 0.5 mm 는 면 안"), *Name), InsideMissed, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 경계에서 바깥 0.5 mm 는 면 밖"), *Name), OutsideFound, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 경계 변의 수 = 파일의 경계 변 수"), *Name), Border, (S.BoundarySide.Num() + S.BoundaryEnd.Num() + S.BoundaryOpen.Num()) / 2);
+
+			// 3) 격자선 위: 삼각형마다 그 삼각형을 지나는 세로·가로 칸 경계선 위의 점(선이 삼각형을 자르는 구간의 가운데)에서 찾는다.
+			//    칸 경계에 놓인 점은 한쪽 칸으로만 분류되므로, 삼각형이 양쪽 칸에 다 등록돼 있어야 찾는다.
+			const double Cell = Index.GetCellCm();
+			int32 LinePoints = 0, LineMissed = 0, LineWrong = 0;
+			for (int32 t = 0; t < S.NumTriangles(); ++t)
+			{
+				const FVector T[3] = { V[S.Triangles[t * 3]], V[S.Triangles[t * 3 + 1]], V[S.Triangles[t * 3 + 2]] };
+				for (int32 Axis = 0; Axis < 2; ++Axis)
+				{
+					const double Origin = Axis == 0 ? Index.GetGridMin().X : Index.GetGridMin().Y;
+					const double Lo = FMath::Min3(T[0][Axis], T[1][Axis], T[2][Axis]), Hi = FMath::Max3(T[0][Axis], T[1][Axis], T[2][Axis]);
+					for (double Line = Origin + FMath::CeilToDouble((Lo - Origin) / Cell) * Cell; Line < Hi; Line += Cell)
+					{
+						if (Line <= Lo)
+						{
+							continue;
+						}
+						// 선이 삼각형의 변을 자르는 두 점
+						TArray<FVector, TInlineAllocator<3>> Cuts;
+						for (int32 k = 0; k < 3; ++k)
+						{
+							const FVector& P0 = T[k];
+							const FVector& P1 = T[(k + 1) % 3];
+							if ((P0[Axis] < Line) != (P1[Axis] < Line))
+							{
+								Cuts.Add(FMath::Lerp(P0, P1, (Line - P0[Axis]) / (P1[Axis] - P0[Axis])));
+							}
+						}
+						if (Cuts.Num() != 2 || FVector::Dist2D(Cuts[0], Cuts[1]) < 1.0)
+						{
+							continue;
+						}
+						FVector P = (Cuts[0] + Cuts[1]) * 0.5;
+						P[Axis] = Line; // 정확히 선 위
+						++LinePoints;
+						int32 Triangle = INDEX_NONE;
+						double Z = 0.0;
+						if (!Find(P, Triangle, Z))
+						{
+							++LineMissed;
+						}
+						else if (Triangle != t || FMath::Abs(Z - P.Z) > 1.0e-4)
+						{
+							++LineWrong;
+						}
+					}
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 격자선 위의 표본이 충분하다 (%d개, 칸 %.0f cm)"), *Name, LinePoints, Cell), LinePoints > 100);
+			Test.TestEqual(FString::Printf(TEXT("%s: 격자선 위에서 못 찾은 곳"), *Name), LineMissed, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 격자선 위에서 다른 삼각형·다른 높이"), *Name), LineWrong, 0);
+
+			// 4) 유한하지 않은 질의 좌표는 답하지 않는다 (넘침·미정의 동작 없이).
+			{
+				const double Inf = std::numeric_limits<double>::infinity(), NaN = std::numeric_limits<double>::quiet_NaN();
+				int32 Triangle = INDEX_NONE;
+				double Z = 0.0;
+				FRoadSurfaceLocation Where;
+				FRoadSurfaceRecoveryResult R;
+				Test.TestTrue(FString::Printf(TEXT("%s: 무한대·NaN 좌표는 면 밖"), *Name), !Index.FindTriangle(FVector2D(Inf, 0.0), Triangle, Z) && !Index.FindTriangle(FVector2D(0.0, NaN), Triangle, Z)
+					&& !Index.Locate(FVector(NaN, 0.0, 0.0), Where) && !Index.Locate(FVector(0.0, -Inf, 0.0), Where)
+					&& !Index.FindRecoveryPoint(FVector(Inf, NaN, 0.0), FVector::ForwardVector, FRoadSurfaceRecoveryOptions(), R)
+					&& Index.DistanceToBoundaryCm(FVector2D(NaN, Inf), 400.0) == 400.0);
+				// 아주 먼 유한 좌표 (정수로 바꿀 때 넘치던 값)
+				Test.TestTrue(FString::Printf(TEXT("%s: 1e300 좌표는 면 밖이고 경계 거리는 상한"), *Name), !Index.FindTriangle(FVector2D(1.0e300, -1.0e300), Triangle, Z) && Index.DistanceToBoundaryCm(FVector2D(1.0e300, 1.0e300), 400.0) == 400.0);
+			}
+			Note(Test, FString::Printf(TEXT("%s 경계 판정: 정점 %d, 공유 변 %d (영역 경계 %d), 경계 변 %d, 격자선 위 %d점 — 누락·오분류 0"), *Name, V.Num(), Shared, RegionSeams, Border, LinePoints));
+		}
+		return true;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceIndexBoundaryTest, "WorldDrive.Road.Surface.IndexBoundaries", RoadSurfaceTest::Flags)
+
+bool FRoadSurfaceIndexBoundaryTest::RunTest(const FString& Parameters)
+{
+	return RoadSurfaceTest::CheckIndexBoundaries(*this, RoadSurfaceTest::SampleFiles(), true);
+}
+
+/**
+ * 전체 도로망 주행면 파일(Content/WorldData/Roads/santa_monica_surface.json, WD-045)의 읽기·색인·경계·복귀 검사.
+ * 그 파일이 main 에 들어오기 전에 준비해 둔 시험이라 이름을 기본 실행(필터 "WorldDrive")에 걸리지 않게 했다.
+ * 파일이 들어오면 이름을 WorldDrive.Road.Surface.FullNetwork 로 바꾸고 Scripts/Dev/expected-tests.txt 에 넣는다.
+ * 파일이 없으면 실패한다 (건너뛰지 않는다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceFullNetworkPendingTest, "WDPending.RoadSurface.FullNetworkData", RoadSurfaceTest::Flags)
+
+bool FRoadSurfaceFullNetworkPendingTest::RunTest(const FString& Parameters)
+{
+	const FString Path = RoadSurfaceSelection::NetworkSurfacePath();
+	FRoadSurfaceBundle Bundle;
+	ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+	FString Message;
+	const double Start = FPlatformTime::Seconds();
+	const bool bLoaded = FRoadSurfaceBundle::Load(Path, Bundle, Code, Message);
+	const double LoadMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+	if (!TestTrue(FString::Printf(TEXT("전체 주행면 파일 읽기·검증 (%s) — %s"), *Path, *Message), bLoaded))
+	{
+		return false;
+	}
+	const FRoadSurfaceData& S = Bundle.Surface;
+	FRoadSurfaceIndex Index;
+	const double IndexStart = FPlatformTime::Seconds();
+	const bool bIndexed = Index.Build(Bundle, Message);
+	const double IndexMs = (FPlatformTime::Seconds() - IndexStart) * 1000.0;
+	TestTrue(FString::Printf(TEXT("전체 주행면 색인 (%s)"), *Message), bIndexed);
+	int32 Through = 0, Ends = 0;
+	for (const FRoadSurfaceJunctionGroup& Group : S.JunctionGroups)
+	{
+		Through += Group.bHasThrough ? 1 : 0;
+	}
+	for (const FRoadSurfaceChain& Chain : Index.GetChains())
+	{
+		Ends += (Chain.StartKind != ERoadSurfaceChainEnd::Connected ? 1 : 0) + (Chain.EndKind != ERoadSurfaceChainEnd::Connected ? 1 : 0);
+	}
+	RoadSurfaceTest::Note(*this, FString::Printf(TEXT("전체 주행면: 생성기 버전 %d, 정점 %d, 삼각형 %d (예산 50000), 영역 %d, 군집 %d (통과 도로를 따르는 군집 %d), 엣지 몸통 %d개·끝 %d곳, 경계 변 가장자리 %d·끝 %d·자른 곳 %d, 제외 엣지 %d. 읽기·검증 %.1f ms, 색인 %.1f ms (칸 %.0f cm, 등록 삼각형 %d·경계 %d)"),
+		S.GeneratorVersion, S.NumVertices(), S.NumTriangles(), S.Regions.Num(), S.JunctionGroups.Num(), Through, Index.GetChains().Num(), Ends,
+		S.BoundarySide.Num() / 2, S.BoundaryEnd.Num() / 2, S.BoundaryOpen.Num() / 2, S.ExcludedEdges.Num(), LoadMs, IndexMs, Index.GetCellCm(), Index.GetTriangleCellItems(), Index.GetBoundaryCellItems()));
+	TestEqual(TEXT("전체 파일의 coverage.kind"), S.CoverageKind, FString(TEXT("network")));
+	TestEqual(TEXT("전체 파일에는 자른 곳(open)이 없다"), S.BoundaryOpen.Num(), 0);
+	TestTrue(FString::Printf(TEXT("삼각형 %d개가 예산 5만 안"), S.NumTriangles()), S.NumTriangles() <= 50000);
+	TestTrue(FString::Printf(TEXT("읽기·검증 + 색인 %.1f ms 가 500 ms 안"), LoadMs + IndexMs), LoadMs + IndexMs <= 500.0);
+	// 만들지 않은 엣지: 그래프에 있고(Bind 가 확인), 그 엣지의 면(몸통)이 없다.
+	for (const FRoadSurfaceExcludedEdge& Excluded : S.ExcludedEdges)
+	{
+		TestTrue(FString::Printf(TEXT("제외 엣지 %s: 그래프에 있고 면이 없다"), *Excluded.Edge), Bundle.Graph.Edges.IsValidIndex(Excluded.EdgeIndex)
+			&& !Index.GetChains().ContainsByPredicate([&Excluded](const FRoadSurfaceChain& Chain) { return Chain.EdgeIndex == Excluded.EdgeIndex; }));
+	}
+	// 산타모니카 고정 데이터의 조건 (CONSULT-042 P1-3): 제외 엣지는 Seaside Terrace 하나다. 일반 로더에는 이 id 가 없다.
+	TestTrue(FString::Printf(TEXT("산타모니카: 제외 엣지는 e384961290_0_0 하나 (지금 %d개)"), S.ExcludedEdges.Num()), S.ExcludedEdges.Num() == 1 && S.ExcludedEdges[0].Edge == TEXT("e384961290_0_0"));
+	const TArray<FString> Files = { Path };
+	RoadSurfaceTest::CheckIndexAndRecovery(*this, Files, false);
+	RoadSurfaceTest::CheckIndexBoundaries(*this, Files, false);
 	return true;
 }
 

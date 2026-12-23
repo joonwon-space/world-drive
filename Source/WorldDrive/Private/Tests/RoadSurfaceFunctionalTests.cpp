@@ -128,6 +128,9 @@ namespace WorldDriveSurfaceTest
 		FVector StartDir = FVector::ForwardVector;
 		/** 이 번호의 웨이포인트에 닿으면 관통을 마친 것 (B 의 먼 끝 5 m 앞) */
 		int32 PassedIndex = 0;
+		/** 진입 몸통의 교차로 쪽 끝 (교차로에 들어가는 자리)의 웨이포인트 번호와, 교차로 한가운데(두 몸통 끝의 중점) */
+		int32 JunctionEntryIndex = 0;
+		FVector JunctionCenter = FVector::ZeroVector;
 		/** 그 뒤로 향하는 점: B 의 먼 끝에서 40 m 밖 (면이 없다) */
 		FVector Beyond = FVector::ZeroVector;
 		double LengthCm = 0.0;
@@ -226,6 +229,12 @@ namespace WorldDriveSurfaceTest
 		}
 		A.PointAlong(AlongA(LenA), P, D);
 		Out.Waypoints.Add(P + Offset);
+		Out.JunctionEntryIndex = Out.Waypoints.Num() - 1;
+		{
+			FVector PB, DB;
+			B.PointAlong(AlongB(0.0), PB, DB);
+			Out.JunctionCenter = (P + PB) * 0.5 + Offset;
+		}
 		for (double S = 0.0; S < LenB - 500.0; S += 400.0)
 		{
 			B.PointAlong(AlongB(S), P, D);
@@ -267,231 +276,317 @@ namespace WorldDriveSurfaceTest
 	}
 }
 
+namespace WorldDriveSurfaceTest
+{
+	/**
+	 * 충돌 검사 (표본들, 또는 전체 도로망 파일 하나): 삼각형 표본·격자·경계·바퀴선·복귀 지점을 실제 충돌면에 쏴서 파일과 대조한다.
+	 * GridStepCm: 안팎 격자의 간격 (표본 50 cm, 전체 도로망은 범위가 넓어 더 성기게).
+	 */
+	static bool CheckSurfaceCollision(FAutomationTestBase& Test, const TArray<FString>& Files, bool bSamples, double GridStepCm, int32& OutTriangles, double& OutCollisionMs)
+	{
+		UWorld* World = FindGameWorld();
+		if (!Test.TestNotNull(TEXT("게임 월드"), World))
+		{
+			return false;
+		}
+		if (!Test.TestTrue(FString::Printf(TEXT("고정 표본 7개 이상 (찾은 수 %d)"), Files.Num()), !bSamples || Files.Num() >= 7))
+		{
+			return false;
+		}
+		// 허용 오차 (자문 8.2): UE 트레이스와 파일의 삼각형 보간 높이 차 최대 5 mm.
+		const double HeightTolCm = 0.5;
+		double WorstHeight = 0.0, WorstNormal = 0.0, TotalCollisionMs = 0.0, MaxCollisionMs = 0.0;
+		int32 TotalTriangles = 0;
+		for (const FString& Path : Files)
+		{
+			const FString Name = FPaths::GetBaseFilename(Path);
+			FRoadSurfaceBundle Bundle;
+			FString Error;
+			if (!Test.TestTrue(FString::Printf(TEXT("%s: 읽기 (%s)"), *Name, *Error), AWorldDriveGameMode::LoadNetworkSurfaceBundle(Path, Bundle, Error)))
+			{
+				continue;
+			}
+			ARoadNetworkSurfaceActor* Actor = World->SpawnActor<ARoadNetworkSurfaceActor>(Lift, FRotator::ZeroRotator);
+			if (!Test.TestTrue(FString::Printf(TEXT("%s: 충돌 생성 (%s)"), *Name, *Error), Actor && Actor->Build(Bundle, Error) && Actor->IsReady()))
+			{
+				if (Actor) { Actor->Destroy(); }
+				continue;
+			}
+			const FRoadSurfaceData& S = Actor->GetBundle().Surface;
+			const FRoadSurfaceIndex& Index = Actor->GetIndex();
+			UProceduralMeshComponent* Surface = Actor->GetSurface();
+			TotalTriangles += S.NumTriangles();
+			TotalCollisionMs += Actor->GetCollisionBuildSeconds() * 1000.0;
+			MaxCollisionMs = FMath::Max(MaxCollisionMs, Actor->GetCollisionBuildSeconds() * 1000.0);
+
+			// 0) 설정: 보이지 않고, 메시 섹션 하나, v1 주행면과 같은 충돌 설정
+			Test.TestTrue(FString::Printf(TEXT("%s: 화면에 그리지 않는다"), *Name), !Surface->IsVisible() && Surface->bHiddenInGame);
+			Test.TestEqual(FString::Printf(TEXT("%s: 메시 섹션 1개"), *Name), Surface->GetNumSections(), 1);
+			Test.TestTrue(FString::Printf(TEXT("%s: 복합 충돌을 단순 충돌로, 동기 쿠킹, BlockAll"), *Name),
+				Surface->bUseComplexAsSimpleCollision && !Surface->bUseAsyncCooking && Surface->GetCollisionProfileName() == UCollisionProfile::BlockAll_ProfileName);
+
+			// 1) 모든 삼각형: 무게중심과 세 꼭짓점 쪽 점에서 수직 트레이스 → 맞아야 하고, 높이·법선이 파일의 삼각형과 같아야 한다.
+			int32 Missed = 0, Probes = 0;
+			double MaxHeightErr = 0.0, MaxNormalErr = 0.0;
+			for (int32 t = 0; t < S.NumTriangles(); ++t)
+			{
+				const FVector A = Actor->GetVertexWorld(S.Triangles[t * 3]), B = Actor->GetVertexWorld(S.Triangles[t * 3 + 1]), C = Actor->GetVertexWorld(S.Triangles[t * 3 + 2]);
+				const FVector Centroid = (A + B + C) / 3.0;
+				const FVector Normal = Index.TriangleNormal(t);
+				for (const FVector& P : { Centroid, FMath::Lerp(Centroid, A, 0.8), FMath::Lerp(Centroid, B, 0.8), FMath::Lerp(Centroid, C, 0.8) })
+				{
+					++Probes;
+					FHitResult Hit;
+					if (!TraceDown(Surface, P, Hit))
+					{
+						++Missed;
+						continue;
+					}
+					MaxHeightErr = FMath::Max(MaxHeightErr, FMath::Abs(Hit.ImpactPoint.Z - P.Z));
+					MaxNormalErr = FMath::Max(MaxNormalErr, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hit.ImpactNormal, Normal), -1.0, 1.0))));
+				}
+			}
+			Test.TestEqual(FString::Printf(TEXT("%s: 삼각형 안의 표본은 전부 적중 (%d개)"), *Name, Probes), Missed, 0);
+			Test.TestTrue(FString::Printf(TEXT("%s: 트레이스 높이 = 파일의 삼각형 보간 (최대 차 %.3f cm, 허용 %.1f cm)"), *Name, MaxHeightErr, HeightTolCm), MaxHeightErr <= HeightTolCm);
+			Test.TestTrue(FString::Printf(TEXT("%s: 충돌 법선 = 삼각형 법선, 위쪽 (최대 차 %.3f°)"), *Name, MaxNormalErr), MaxNormalErr <= 0.5);
+			WorstHeight = FMath::Max(WorstHeight, MaxHeightErr);
+			WorstNormal = FMath::Max(WorstNormal, MaxNormalErr);
+
+			// 2) 격자 (50 cm, 범위 상자 + 3 m): 면 안(경계에서 5 cm 넘게 안쪽)은 전부 맞고 높이가 같고, 면 밖(5 cm 넘게 바깥)은 전부 안 맞는다.
+			int32 Inside = 0, Outside = 0, InsideMissed = 0, OutsideHit = 0;
+			double GridHeightErr = 0.0;
+			const FBox Box = Index.GetBounds().ShiftBy(Lift);
+			for (double Y = Box.Min.Y - 300.0; Y <= Box.Max.Y + 300.0; Y += GridStepCm)
+			{
+				for (double X = Box.Min.X - 300.0; X <= Box.Max.X + 300.0; X += GridStepCm)
+				{
+					FRoadSurfaceLocation Where;
+					if (!Actor->Locate(FVector(X, Y, Lift.Z), Where) || FMath::Abs(Where.EdgeInsetCm) <= 5.0)
+					{
+						continue; // 경계 5 cm 안은 판정하지 않는다
+					}
+					FHitResult Hit;
+					// 면 밖의 높이는 가장 가까운 경계의 높이 근처에서 쏜다.
+					const bool bHit = TraceDown(Surface, FVector(X, Y, Where.SurfacePoint.Z), Hit);
+					if (Where.bOnSurface)
+					{
+						++Inside;
+						InsideMissed += bHit ? 0 : 1;
+						if (bHit)
+						{
+							GridHeightErr = FMath::Max(GridHeightErr, FMath::Abs(Hit.ImpactPoint.Z - Where.SurfacePoint.Z));
+						}
+					}
+					else
+					{
+						++Outside;
+						OutsideHit += bHit ? 1 : 0;
+					}
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 격자 표본이 안팎 모두 충분하다 (안 %d, 밖 %d)"), *Name, Inside, Outside), Inside > 500 && Outside > 500);
+			Test.TestEqual(FString::Printf(TEXT("%s: 면 안 격자 표본은 전부 적중"), *Name), InsideMissed, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 면 밖 격자 표본은 전부 빗나감"), *Name), OutsideHit, 0);
+			Test.TestTrue(FString::Printf(TEXT("%s: 격자 높이 = 위치 검색의 면 높이 (최대 차 %.3f cm)"), *Name, GridHeightErr), GridHeightErr <= HeightTolCm);
+			WorstHeight = FMath::Max(WorstHeight, GridHeightErr);
+
+			// 2-2) 경계에서의 충돌 (CONSULT-041 3장 — 위 격자는 경계 5 cm 안을 판정하지 않는다): 모든 안쪽 정점 위와 공유 변의 중점은 맞아야 하고
+			//      (이웃 삼각형 사이에 틈이 없다), 경계 변의 중점에서 안쪽 5 mm 는 맞고 바깥 5 mm 는 빗나가야 한다.
+			{
+				TMap<uint64, TArray<int32>> EdgeTriangles;
+				for (int32 t = 0; t < S.NumTriangles(); ++t)
+				{
+					for (int32 k = 0; k < 3; ++k)
+					{
+						const int32 Va = S.Triangles[t * 3 + k], Vb = S.Triangles[t * 3 + (k + 1) % 3];
+						EdgeTriangles.FindOrAdd((static_cast<uint64>(FMath::Min(Va, Vb)) << 32) | static_cast<uint32>(FMath::Max(Va, Vb))).Add(t);
+					}
+				}
+				TSet<int32> BorderVertices;
+				for (const TPair<uint64, TArray<int32>>& Edge : EdgeTriangles)
+				{
+					if (Edge.Value.Num() == 1)
+					{
+						BorderVertices.Add(static_cast<int32>(Edge.Key >> 32));
+						BorderVertices.Add(static_cast<int32>(Edge.Key & 0xffffffffu));
+					}
+				}
+				int32 InnerVertices = 0, InnerVertexMissed = 0, SharedEdges = 0, SharedMissed = 0, BorderEdges = 0, BorderInsideMissed = 0, BorderOutsideHit = 0;
+				double SeamHeightErr = 0.0;
+				for (int32 i = 0; i < S.NumVertices(); ++i)
+				{
+					if (!BorderVertices.Contains(i))
+					{
+						++InnerVertices;
+						FHitResult Hit;
+						const FVector P = Actor->GetVertexWorld(i);
+						if (TraceDown(Surface, P, Hit)) { SeamHeightErr = FMath::Max(SeamHeightErr, FMath::Abs(Hit.ImpactPoint.Z - P.Z)); } else { ++InnerVertexMissed; }
+					}
+				}
+				for (const TPair<uint64, TArray<int32>>& Edge : EdgeTriangles)
+				{
+					const int32 Va = static_cast<int32>(Edge.Key >> 32), Vb = static_cast<int32>(Edge.Key & 0xffffffffu);
+					const FVector Mid = (Actor->GetVertexWorld(Va) + Actor->GetVertexWorld(Vb)) * 0.5;
+					FHitResult Hit;
+					if (Edge.Value.Num() == 2)
+					{
+						++SharedEdges;
+						if (TraceDown(Surface, Mid, Hit)) { SeamHeightErr = FMath::Max(SeamHeightErr, FMath::Abs(Hit.ImpactPoint.Z - Mid.Z)); } else { ++SharedMissed; }
+						continue;
+					}
+					++BorderEdges;
+					int32 Third = INDEX_NONE;
+					for (int32 k = 0; k < 3; ++k)
+					{
+						const int32 Vc = S.Triangles[Edge.Value[0] * 3 + k];
+						Third = Vc != Va && Vc != Vb ? Vc : Third;
+					}
+					const FVector Along = (Actor->GetVertexWorld(Vb) - Actor->GetVertexWorld(Va)).GetSafeNormal2D();
+					FVector Inward(-Along.Y, Along.X, 0.0);
+					Inward = FVector::DotProduct(Inward, Actor->GetVertexWorld(Third) - Mid) < 0.0 ? -Inward : Inward;
+					BorderInsideMissed += TraceDown(Surface, Mid + Inward * 0.5, Hit) ? 0 : 1;
+					BorderOutsideHit += TraceDown(Surface, Mid - Inward * 0.5, Hit) ? 1 : 0;
+				}
+				Test.TestEqual(FString::Printf(TEXT("%s: 안쪽 정점 위에서 충돌면 누락 (정점 %d개)"), *Name, InnerVertices), InnerVertexMissed, 0);
+				Test.TestEqual(FString::Printf(TEXT("%s: 공유 변의 중점에서 충돌면 누락 (변 %d개 — 삼각형 사이 틈)"), *Name, SharedEdges), SharedMissed, 0);
+				Test.TestTrue(FString::Printf(TEXT("%s: 정점·공유 변 위의 충돌 높이 = 파일 (최대 차 %.3f cm)"), *Name, SeamHeightErr), SeamHeightErr <= HeightTolCm);
+				Test.TestEqual(FString::Printf(TEXT("%s: 경계에서 안쪽 5 mm 는 맞는다 (경계 변 %d개)"), *Name, BorderEdges), BorderInsideMissed, 0);
+				Test.TestEqual(FString::Printf(TEXT("%s: 경계에서 바깥 5 mm 는 빗나간다"), *Name), BorderOutsideHit, 0);
+				WorstHeight = FMath::Max(WorstHeight, SeamHeightErr);
+				Log(Test, FString::Printf(TEXT("새 주행면 경계 충돌 %s: 안쪽 정점 %d·공유 변 %d 전부 적중 (높이 차 최대 %.3f cm), 경계 변 %d 의 안쪽 5 mm 누락 %d·바깥 5 mm 적중 %d"),
+					*Name, InnerVertices, SharedEdges, SeamHeightErr, BorderEdges, BorderInsideMissed, BorderOutsideHit));
+			}
+
+			// 3) 바퀴선: 엣지 몸통의 가운데에서 좌우 80 cm 선, 그리고 교차로를 가로지르는 선(몸통의 교차로 쪽 끝끼리)을 5 cm 간격으로 쏜다.
+			//    이웃 표본 사이의 높이 차·법선 변화가 파일의 품질 요약(최대 경사, 인접 삼각형 법선 변화)과 모순되면 안 된다.
+			const double MaxSlope = S.Quality.MaxSlope;
+			const double MaxNormalChange = FMath::Max(S.Quality.MaxNormalChangeDeg, S.Quality.MaxNormalChangeStripInheritedDeg);
+			// 5 cm 안에서 변을 둘까지 넘을 수 있으므로(꼭짓점 근처) 법선 변화는 요약 값의 2배 + 0.1° 까지, 높이 차는 최대 경사 × 5 cm + 1 mm 까지.
+			const double StepLimitCm = MaxSlope * 5.0 + 0.1, NormalLimitDeg = MaxNormalChange * 2.0 + 0.1;
+			int32 LineSamples = 0, LineMissed = 0;
+			double MaxStep = 0.0, MaxTurn = 0.0;
+			auto WalkLine = [&](const FVector& From, const FVector& To)
+			{
+				const double Length = FVector::Dist2D(From, To);
+				bool bHavePrev = false;
+				FHitResult Prev;
+				for (double D = 0.0; D <= Length; D += 5.0)
+				{
+					const FVector P = FMath::Lerp(From, To, Length > 0.0 ? D / Length : 0.0);
+					FRoadSurfaceLocation Where;
+					if (!Actor->Locate(P, Where) || !Where.bOnSurface || Where.EdgeInsetCm < 1.0)
+					{
+						bHavePrev = false; // 면 밖(또는 경계 바로 위)으로 나간 선은 거기서 끊는다
+						continue;
+					}
+					++LineSamples;
+					FHitResult Hit;
+					if (!TraceDown(Surface, FVector(P.X, P.Y, Where.SurfacePoint.Z), Hit))
+					{
+						++LineMissed;
+						bHavePrev = false;
+						continue;
+					}
+					if (bHavePrev)
+					{
+						MaxStep = FMath::Max(MaxStep, FMath::Abs(Hit.ImpactPoint.Z - Prev.ImpactPoint.Z));
+						MaxTurn = FMath::Max(MaxTurn, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hit.ImpactNormal, Prev.ImpactNormal), -1.0, 1.0))));
+					}
+					Prev = Hit;
+					bHavePrev = true;
+				}
+			};
+			TArray<FVector> JunctionEnds;
+			TArray<int32> JunctionEndJoints;
+			for (const FRoadSurfaceChain& Chain : Index.GetChains())
+			{
+				for (const double Side : { -80.0, 80.0 })
+				{
+					for (int32 i = 0; i + 1 < Chain.Center.Num(); ++i)
+					{
+						const FVector Right = RoadLane::RightOf((Chain.Center[i + 1] - Chain.Center[i]).GetSafeNormal2D());
+						WalkLine(Chain.Center[i] + Right * Side + Lift, Chain.Center[i + 1] + Right * Side + Lift);
+					}
+				}
+				if (Chain.StartJoint != INDEX_NONE) { JunctionEnds.Add(Chain.Center[0] + Lift); JunctionEndJoints.Add(Chain.StartJoint); }
+				if (Chain.EndJoint != INDEX_NONE) { JunctionEnds.Add(Chain.Center.Last() + Lift); JunctionEndJoints.Add(Chain.EndJoint); }
+			}
+			int32 CrossLines = 0;
+			for (int32 a = 0; a < JunctionEnds.Num(); ++a)
+			{
+				for (int32 b = a + 1; b < JunctionEnds.Num(); ++b)
+				{
+					// 같은 이음 자리(교차로 군집·노드)에 닿은 몸통 끝끼리만 잇는다.
+					if (JunctionEndJoints[a] == JunctionEndJoints[b] && FVector::Dist2D(JunctionEnds[a], JunctionEnds[b]) <= 8000.0)
+					{
+						// 가운데 선과 좌우 바퀴 자리
+						const FVector Right = RoadLane::RightOf((JunctionEnds[b] - JunctionEnds[a]).GetSafeNormal2D());
+						for (const double Side : { 0.0, -80.0, 80.0 })
+						{
+							WalkLine(JunctionEnds[a] + Right * Side, JunctionEnds[b] + Right * Side);
+						}
+						++CrossLines;
+					}
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 바퀴선 표본이 충분하다 (%d개, 교차로 가로지르는 선 %d개)"), *Name, LineSamples, CrossLines), LineSamples > 2000 && CrossLines >= 1);
+			Test.TestEqual(FString::Printf(TEXT("%s: 바퀴선 위 접지 누락 없음"), *Name), LineMissed, 0);
+			Test.TestTrue(FString::Printf(TEXT("%s: 5 cm 간격 높이 차 %.3f cm ≤ 최대 경사 %.4f × 5 cm + 0.1 = %.3f cm"), *Name, MaxStep, MaxSlope, StepLimitCm), MaxStep <= StepLimitCm);
+			Test.TestTrue(FString::Printf(TEXT("%s: 5 cm 간격 높이 차 ≤ 2 cm (자문 8.2)"), *Name), MaxStep <= 2.0);
+			Test.TestTrue(FString::Printf(TEXT("%s: 5 cm 간격 법선 변화 %.3f° ≤ 요약 %.3f° × 2 + 0.1 = %.3f°"), *Name, MaxTurn, MaxNormalChange, NormalLimitDeg), MaxTurn <= NormalLimitDeg);
+
+			// 4) 복귀 지점: 실제 충돌면이 발자국 네 귀퉁이를 받치고, 교차로 밖이다.
+			int32 Recoveries = 0, Unsupported = 0, InJunction = 0;
+			for (const FRoadSurfaceChain& Chain : Index.GetChains())
+			{
+				for (const double Fraction : { 0.0, 0.5, 1.0 })
+				{
+					FVector P, D;
+					Chain.PointAlong(Chain.LengthCm() * Fraction, P, D);
+					for (const FVector& Preferred : { D, -D })
+					{
+						FTransform T;
+						FRoadSurfaceRecoveryResult Result;
+						bool bSupported = false;
+						// 수동 리셋과 같은 조건(끝을 피하지 않는다): 표본의 모든 몸통 위치에서 자리가 나와야 한다.
+						FRoadSurfaceRecoveryOptions Manual;
+						Manual.bAvoidEndAhead = false;
+						if (!Actor->FindRecoveryTransform(P + Lift, Preferred, Manual, T, &Result, &bSupported))
+						{
+							Test.AddError(FString::Printf(TEXT("%s: 복귀 지점 없음"), *Name));
+							continue;
+						}
+						++Recoveries;
+						Unsupported += bSupported ? 0 : 1;
+						FRoadSurfaceLocation Where;
+						InJunction += Actor->Locate(T.GetLocation(), Where) && Where.bOnSurface && Where.Kind != ERoadSurfaceRegionKind::Junction ? 0 : 1;
+					}
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 복귀 지점 %d곳 모두 충돌면이 받친다"), *Name, Recoveries), Recoveries > 0 && Unsupported == 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 복귀 지점은 교차로 밖"), *Name), InJunction, 0);
+
+			Log(Test, FString::Printf(TEXT("새 주행면 충돌 %s: 삼각형 %d, 충돌 등록 %.2f ms (전체 %.2f ms). 삼각형 표본 %d개 높이 차 최대 %.3f cm·법선 차 최대 %.3f°, 격자 안 %d·밖 %d (높이 차 최대 %.3f cm), 바퀴선 %d표본 5 cm 높이 차 최대 %.3f cm (한계 %.3f)·법선 변화 최대 %.3f° (요약 %.3f°), 복귀 지점 %d곳"),
+				*Name, S.NumTriangles(), Actor->GetCollisionBuildSeconds() * 1000.0, Actor->GetTotalBuildSeconds() * 1000.0, Probes, MaxHeightErr, MaxNormalErr,
+				Inside, Outside, GridHeightErr, LineSamples, MaxStep, StepLimitCm, MaxTurn, MaxNormalChange, Recoveries));
+			Actor->Destroy();
+		}
+		OutTriangles = TotalTriangles;
+		OutCollisionMs = TotalCollisionMs;
+		Log(Test, FString::Printf(TEXT("새 주행면 충돌 요약: 표본 %d개, 삼각형 합 %d, 충돌 등록 합 %.2f ms (최대 %.2f ms), 높이 차 최대 %.3f cm (허용 %.1f), 법선 차 최대 %.3f°"),
+			Files.Num(), TotalTriangles, TotalCollisionMs, MaxCollisionMs, WorstHeight, HeightTolCm, WorstNormal));
+		return true;
+	}
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceCollisionTest, "WorldDrive.Functional.Surface.Collision",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveSurfaceCollisionTest::RunTest(const FString& Parameters)
 {
-	using namespace WorldDriveSurfaceTest;
-	UWorld* World = FindGameWorld();
-	if (!TestNotNull(TEXT("게임 월드"), World))
-	{
-		return false;
-	}
-	const TArray<FString> Files = SamplePaths();
-	if (!TestTrue(FString::Printf(TEXT("고정 표본 7개 이상 (찾은 수 %d)"), Files.Num()), Files.Num() >= 7))
-	{
-		return false;
-	}
-	// 허용 오차 (자문 8.2): UE 트레이스와 파일의 삼각형 보간 높이 차 최대 5 mm.
-	const double HeightTolCm = 0.5;
-	double WorstHeight = 0.0, WorstNormal = 0.0, TotalCollisionMs = 0.0, MaxCollisionMs = 0.0;
-	int32 TotalTriangles = 0;
-	for (const FString& Path : Files)
-	{
-		const FString Name = FPaths::GetBaseFilename(Path);
-		FRoadSurfaceBundle Bundle;
-		FString Error;
-		if (!TestTrue(FString::Printf(TEXT("%s: 읽기 (%s)"), *Name, *Error), AWorldDriveGameMode::LoadNetworkSurfaceBundle(Path, Bundle, Error)))
-		{
-			continue;
-		}
-		ARoadNetworkSurfaceActor* Actor = World->SpawnActor<ARoadNetworkSurfaceActor>(Lift, FRotator::ZeroRotator);
-		if (!TestTrue(FString::Printf(TEXT("%s: 충돌 생성 (%s)"), *Name, *Error), Actor && Actor->Build(Bundle, Error) && Actor->IsReady()))
-		{
-			if (Actor) { Actor->Destroy(); }
-			continue;
-		}
-		const FRoadSurfaceData& S = Actor->GetBundle().Surface;
-		const FRoadSurfaceIndex& Index = Actor->GetIndex();
-		UProceduralMeshComponent* Surface = Actor->GetSurface();
-		TotalTriangles += S.NumTriangles();
-		TotalCollisionMs += Actor->GetCollisionBuildSeconds() * 1000.0;
-		MaxCollisionMs = FMath::Max(MaxCollisionMs, Actor->GetCollisionBuildSeconds() * 1000.0);
-
-		// 0) 설정: 보이지 않고, 메시 섹션 하나, v1 주행면과 같은 충돌 설정
-		TestTrue(FString::Printf(TEXT("%s: 화면에 그리지 않는다"), *Name), !Surface->IsVisible() && Surface->bHiddenInGame);
-		TestEqual(FString::Printf(TEXT("%s: 메시 섹션 1개"), *Name), Surface->GetNumSections(), 1);
-		TestTrue(FString::Printf(TEXT("%s: 복합 충돌을 단순 충돌로, 동기 쿠킹, BlockAll"), *Name),
-			Surface->bUseComplexAsSimpleCollision && !Surface->bUseAsyncCooking && Surface->GetCollisionProfileName() == UCollisionProfile::BlockAll_ProfileName);
-
-		// 1) 모든 삼각형: 무게중심과 세 꼭짓점 쪽 점에서 수직 트레이스 → 맞아야 하고, 높이·법선이 파일의 삼각형과 같아야 한다.
-		int32 Missed = 0, Probes = 0;
-		double MaxHeightErr = 0.0, MaxNormalErr = 0.0;
-		for (int32 t = 0; t < S.NumTriangles(); ++t)
-		{
-			const FVector A = Actor->GetVertexWorld(S.Triangles[t * 3]), B = Actor->GetVertexWorld(S.Triangles[t * 3 + 1]), C = Actor->GetVertexWorld(S.Triangles[t * 3 + 2]);
-			const FVector Centroid = (A + B + C) / 3.0;
-			const FVector Normal = Index.TriangleNormal(t);
-			for (const FVector& P : { Centroid, FMath::Lerp(Centroid, A, 0.8), FMath::Lerp(Centroid, B, 0.8), FMath::Lerp(Centroid, C, 0.8) })
-			{
-				++Probes;
-				FHitResult Hit;
-				if (!TraceDown(Surface, P, Hit))
-				{
-					++Missed;
-					continue;
-				}
-				MaxHeightErr = FMath::Max(MaxHeightErr, FMath::Abs(Hit.ImpactPoint.Z - P.Z));
-				MaxNormalErr = FMath::Max(MaxNormalErr, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hit.ImpactNormal, Normal), -1.0, 1.0))));
-			}
-		}
-		TestEqual(FString::Printf(TEXT("%s: 삼각형 안의 표본은 전부 적중 (%d개)"), *Name, Probes), Missed, 0);
-		TestTrue(FString::Printf(TEXT("%s: 트레이스 높이 = 파일의 삼각형 보간 (최대 차 %.3f cm, 허용 %.1f cm)"), *Name, MaxHeightErr, HeightTolCm), MaxHeightErr <= HeightTolCm);
-		TestTrue(FString::Printf(TEXT("%s: 충돌 법선 = 삼각형 법선, 위쪽 (최대 차 %.3f°)"), *Name, MaxNormalErr), MaxNormalErr <= 0.5);
-		WorstHeight = FMath::Max(WorstHeight, MaxHeightErr);
-		WorstNormal = FMath::Max(WorstNormal, MaxNormalErr);
-
-		// 2) 격자 (50 cm, 범위 상자 + 3 m): 면 안(경계에서 5 cm 넘게 안쪽)은 전부 맞고 높이가 같고, 면 밖(5 cm 넘게 바깥)은 전부 안 맞는다.
-		int32 Inside = 0, Outside = 0, InsideMissed = 0, OutsideHit = 0;
-		double GridHeightErr = 0.0;
-		const FBox Box = Index.GetBounds().ShiftBy(Lift);
-		for (double Y = Box.Min.Y - 300.0; Y <= Box.Max.Y + 300.0; Y += 50.0)
-		{
-			for (double X = Box.Min.X - 300.0; X <= Box.Max.X + 300.0; X += 50.0)
-			{
-				FRoadSurfaceLocation Where;
-				if (!Actor->Locate(FVector(X, Y, Lift.Z), Where) || FMath::Abs(Where.EdgeInsetCm) <= 5.0)
-				{
-					continue; // 경계 5 cm 안은 판정하지 않는다
-				}
-				FHitResult Hit;
-				// 면 밖의 높이는 가장 가까운 경계의 높이 근처에서 쏜다.
-				const bool bHit = TraceDown(Surface, FVector(X, Y, Where.SurfacePoint.Z), Hit);
-				if (Where.bOnSurface)
-				{
-					++Inside;
-					InsideMissed += bHit ? 0 : 1;
-					if (bHit)
-					{
-						GridHeightErr = FMath::Max(GridHeightErr, FMath::Abs(Hit.ImpactPoint.Z - Where.SurfacePoint.Z));
-					}
-				}
-				else
-				{
-					++Outside;
-					OutsideHit += bHit ? 1 : 0;
-				}
-			}
-		}
-		TestTrue(FString::Printf(TEXT("%s: 격자 표본이 안팎 모두 충분하다 (안 %d, 밖 %d)"), *Name, Inside, Outside), Inside > 500 && Outside > 500);
-		TestEqual(FString::Printf(TEXT("%s: 면 안 격자 표본은 전부 적중"), *Name), InsideMissed, 0);
-		TestEqual(FString::Printf(TEXT("%s: 면 밖 격자 표본은 전부 빗나감"), *Name), OutsideHit, 0);
-		TestTrue(FString::Printf(TEXT("%s: 격자 높이 = 위치 검색의 면 높이 (최대 차 %.3f cm)"), *Name, GridHeightErr), GridHeightErr <= HeightTolCm);
-		WorstHeight = FMath::Max(WorstHeight, GridHeightErr);
-
-		// 3) 바퀴선: 엣지 몸통의 가운데에서 좌우 80 cm 선, 그리고 교차로를 가로지르는 선(몸통의 교차로 쪽 끝끼리)을 5 cm 간격으로 쏜다.
-		//    이웃 표본 사이의 높이 차·법선 변화가 파일의 품질 요약(최대 경사, 인접 삼각형 법선 변화)과 모순되면 안 된다.
-		const double MaxSlope = S.Quality.MaxSlope;
-		const double MaxNormalChange = FMath::Max(S.Quality.MaxNormalChangeDeg, S.Quality.MaxNormalChangeStripInheritedDeg);
-		// 5 cm 안에서 변을 둘까지 넘을 수 있으므로(꼭짓점 근처) 법선 변화는 요약 값의 2배 + 0.1° 까지, 높이 차는 최대 경사 × 5 cm + 1 mm 까지.
-		const double StepLimitCm = MaxSlope * 5.0 + 0.1, NormalLimitDeg = MaxNormalChange * 2.0 + 0.1;
-		int32 LineSamples = 0, LineMissed = 0;
-		double MaxStep = 0.0, MaxTurn = 0.0;
-		auto WalkLine = [&](const FVector& From, const FVector& To)
-		{
-			const double Length = FVector::Dist2D(From, To);
-			bool bHavePrev = false;
-			FHitResult Prev;
-			for (double D = 0.0; D <= Length; D += 5.0)
-			{
-				const FVector P = FMath::Lerp(From, To, Length > 0.0 ? D / Length : 0.0);
-				FRoadSurfaceLocation Where;
-				if (!Actor->Locate(P, Where) || !Where.bOnSurface || Where.EdgeInsetCm < 1.0)
-				{
-					bHavePrev = false; // 면 밖(또는 경계 바로 위)으로 나간 선은 거기서 끊는다
-					continue;
-				}
-				++LineSamples;
-				FHitResult Hit;
-				if (!TraceDown(Surface, FVector(P.X, P.Y, Where.SurfacePoint.Z), Hit))
-				{
-					++LineMissed;
-					bHavePrev = false;
-					continue;
-				}
-				if (bHavePrev)
-				{
-					MaxStep = FMath::Max(MaxStep, FMath::Abs(Hit.ImpactPoint.Z - Prev.ImpactPoint.Z));
-					MaxTurn = FMath::Max(MaxTurn, FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Hit.ImpactNormal, Prev.ImpactNormal), -1.0, 1.0))));
-				}
-				Prev = Hit;
-				bHavePrev = true;
-			}
-		};
-		TArray<FVector> JunctionEnds;
-		for (const FRoadSurfaceChain& Chain : Index.GetChains())
-		{
-			for (const double Side : { -80.0, 80.0 })
-			{
-				for (int32 i = 0; i + 1 < Chain.Center.Num(); ++i)
-				{
-					const FVector Right = RoadLane::RightOf((Chain.Center[i + 1] - Chain.Center[i]).GetSafeNormal2D());
-					WalkLine(Chain.Center[i] + Right * Side + Lift, Chain.Center[i + 1] + Right * Side + Lift);
-				}
-			}
-			if (Chain.StartKind == ERoadSurfaceChainEnd::Connected) { JunctionEnds.Add(Chain.Center[0] + Lift); }
-			if (Chain.EndKind == ERoadSurfaceChainEnd::Connected) { JunctionEnds.Add(Chain.Center.Last() + Lift); }
-		}
-		int32 CrossLines = 0;
-		for (int32 a = 0; a < JunctionEnds.Num(); ++a)
-		{
-			for (int32 b = a + 1; b < JunctionEnds.Num(); ++b)
-			{
-				if (FVector::Dist2D(JunctionEnds[a], JunctionEnds[b]) <= 8000.0)
-				{
-					// 가운데 선과 좌우 바퀴 자리
-					const FVector Right = RoadLane::RightOf((JunctionEnds[b] - JunctionEnds[a]).GetSafeNormal2D());
-					for (const double Side : { 0.0, -80.0, 80.0 })
-					{
-						WalkLine(JunctionEnds[a] + Right * Side, JunctionEnds[b] + Right * Side);
-					}
-					++CrossLines;
-				}
-			}
-		}
-		TestTrue(FString::Printf(TEXT("%s: 바퀴선 표본이 충분하다 (%d개, 교차로 가로지르는 선 %d개)"), *Name, LineSamples, CrossLines), LineSamples > 2000 && CrossLines >= 1);
-		TestEqual(FString::Printf(TEXT("%s: 바퀴선 위 접지 누락 없음"), *Name), LineMissed, 0);
-		TestTrue(FString::Printf(TEXT("%s: 5 cm 간격 높이 차 %.3f cm ≤ 최대 경사 %.4f × 5 cm + 0.1 = %.3f cm"), *Name, MaxStep, MaxSlope, StepLimitCm), MaxStep <= StepLimitCm);
-		TestTrue(FString::Printf(TEXT("%s: 5 cm 간격 높이 차 ≤ 2 cm (자문 8.2)"), *Name), MaxStep <= 2.0);
-		TestTrue(FString::Printf(TEXT("%s: 5 cm 간격 법선 변화 %.3f° ≤ 요약 %.3f° × 2 + 0.1 = %.3f°"), *Name, MaxTurn, MaxNormalChange, NormalLimitDeg), MaxTurn <= NormalLimitDeg);
-
-		// 4) 복귀 지점: 실제 충돌면이 발자국 네 귀퉁이를 받치고, 교차로 밖이다.
-		int32 Recoveries = 0, Unsupported = 0, InJunction = 0;
-		for (const FRoadSurfaceChain& Chain : Index.GetChains())
-		{
-			for (const double Fraction : { 0.0, 0.5, 1.0 })
-			{
-				FVector P, D;
-				Chain.PointAlong(Chain.LengthCm() * Fraction, P, D);
-				for (const FVector& Preferred : { D, -D })
-				{
-					FTransform T;
-					FRoadSurfaceRecoveryResult Result;
-					bool bSupported = false;
-					if (!Actor->FindRecoveryTransform(P + Lift, Preferred, FRoadSurfaceRecoveryOptions(), T, &Result, &bSupported))
-					{
-						AddError(FString::Printf(TEXT("%s: 복귀 지점 없음"), *Name));
-						continue;
-					}
-					++Recoveries;
-					Unsupported += bSupported ? 0 : 1;
-					FRoadSurfaceLocation Where;
-					InJunction += Actor->Locate(T.GetLocation(), Where) && Where.bOnSurface && Where.Kind != ERoadSurfaceRegionKind::Junction ? 0 : 1;
-				}
-			}
-		}
-		TestTrue(FString::Printf(TEXT("%s: 복귀 지점 %d곳 모두 충돌면이 받친다"), *Name, Recoveries), Recoveries > 0 && Unsupported == 0);
-		TestEqual(FString::Printf(TEXT("%s: 복귀 지점은 교차로 밖"), *Name), InJunction, 0);
-
-		Log(*this, FString::Printf(TEXT("새 주행면 충돌 %s: 삼각형 %d, 충돌 등록 %.2f ms (전체 %.2f ms). 삼각형 표본 %d개 높이 차 최대 %.3f cm·법선 차 최대 %.3f°, 격자 안 %d·밖 %d (높이 차 최대 %.3f cm), 바퀴선 %d표본 5 cm 높이 차 최대 %.3f cm (한계 %.3f)·법선 변화 최대 %.3f° (요약 %.3f°), 복귀 지점 %d곳"),
-			*Name, S.NumTriangles(), Actor->GetCollisionBuildSeconds() * 1000.0, Actor->GetTotalBuildSeconds() * 1000.0, Probes, MaxHeightErr, MaxNormalErr,
-			Inside, Outside, GridHeightErr, LineSamples, MaxStep, StepLimitCm, MaxTurn, MaxNormalChange, Recoveries));
-		Actor->Destroy();
-	}
-	Log(*this, FString::Printf(TEXT("새 주행면 충돌 요약: 표본 %d개, 삼각형 합 %d, 충돌 등록 합 %.2f ms (최대 %.2f ms), 높이 차 최대 %.3f cm (허용 %.1f), 법선 차 최대 %.3f°"),
-		Files.Num(), TotalTriangles, TotalCollisionMs, MaxCollisionMs, WorstHeight, HeightTolCm, WorstNormal));
-	return true;
+	int32 Triangles = 0;
+	double CollisionMs = 0.0;
+	return WorldDriveSurfaceTest::CheckSurfaceCollision(*this, WorldDriveSurfaceTest::SamplePaths(), true, 50.0, Triangles, CollisionMs);
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceGameModeTest, "WorldDrive.Functional.Surface.GameModeIsolation",
@@ -517,6 +612,7 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 	AddExpectedMessage(TEXT("새 주행면 준비 실패"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
 	AddExpectedMessage(TEXT("새 주행면에서는 최고 기록을 남기지 않습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
 	AddExpectedMessage(TEXT("새 주행면이 켜져 있어 v1 주행면을 넣지 않습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("도로 복귀 실패: 새 주행면에서"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
 
 	// 1) 기본은 v1: 이 실행은 옵션·설정으로 새 주행면을 고르지 않았다.
 	TestFalse(TEXT("기본 선택은 v1 (동작 불변)"), Gm->GetRoadSurfaceSelection().bNetworkSurface);
@@ -525,38 +621,70 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 	const FString DrillBefore = Gm->GetCurrentDrill().Id;
 	const AWorldDriveGameMode::FRouteRecordsState RecordsBefore = Gm->CaptureRouteRecordsStateForTest();
 
-	// 2) 실패 경로: 없는 파일, 깨진 파일, 원점이 다른 파일 → false, 주행면 없음 (v1 도 만들지 않는다), 액터가 남지 않는다.
+	// 2) 실패 경로: 빈 이름, 없는 파일, 잘린 파일 → false, 주행면 없음 (v1 도 만들지 않는다), 액터가 남지 않는다.
 	FString Json;
 	TestTrue(TEXT("표본 글자 읽기"), FFileHelper::LoadFileToString(Json, *Sample));
 	const FString TempDir = FPaths::ProjectSavedDir() / TEXT("Automation/WD046");
-	const FString Truncated = TempDir / TEXT("truncated.json"), MovedOrigin = TempDir / TEXT("moved_origin.json");
-	const FString MovedJson = Json.Replace(TEXT("\"origin_llh\": [-118.495715430707"), TEXT("\"origin_llh\": [-118.4957"));
-	TestTrue(TEXT("원점을 옮긴 변형이 만들어졌다"), MovedJson != Json);
-	TestTrue(TEXT("임시 파일 쓰기"), FFileHelper::SaveStringToFile(Json.Left(Json.Len() / 2), *Truncated) && FFileHelper::SaveStringToFile(MovedJson, *MovedOrigin));
+	const FString Truncated = TempDir / TEXT("truncated.json");
+	TestTrue(TEXT("임시 파일 쓰기"), FFileHelper::SaveStringToFile(Json.Left(Json.Len() / 2), *Truncated));
 	int32 Failures = 0;
-	for (const FString& Bad : { FString(), TempDir / TEXT("no_such.json"), Truncated, MovedOrigin })
+	auto ExpectNoSurface = [&](const TCHAR* What, bool bStarted, const FString& Why)
+	{
+		TestFalse(FString::Printf(TEXT("잘못된 주행면은 시작하지 않는다: %s"), What), bStarted);
+		TestTrue(FString::Printf(TEXT("%s: 이유가 있다 (%s)"), What, *Why), !Why.IsEmpty());
+		FTransform NoStart;
+		TestTrue(FString::Printf(TEXT("%s: 새 주행면도 v1 주행면도 없고 액터·시작 자리가 남지 않는다"), What),
+			Gm->GetNetworkRoadSurface() == nullptr && Gm->GetRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0 && !Gm->GetNetworkStartTransform(NoStart));
+		TestEqual(FString::Printf(TEXT("%s: 연습 코스 과제 그대로"), What), Gm->GetCurrentDrill().Id, DrillBefore);
+		TestTrue(FString::Printf(TEXT("%s: 제자리 세우기는 그대로 된다 (주행면 없음)"), What), Gm->ShouldResetInPlaceAfterFailedRecovery());
+		Failures += bStarted ? 0 : 1;
+	};
+	for (const FString& Bad : { FString(), TempDir / TEXT("no_such.json"), Truncated })
 	{
 		FString Error;
 		const bool bStarted = Gm->StartNetworkRoadSurface(Bad, Lift, Error);
-		TestFalse(FString::Printf(TEXT("잘못된 주행면은 시작하지 않는다: %s"), *FPaths::GetCleanFilename(Bad)), bStarted);
-		TestTrue(FString::Printf(TEXT("이유가 있다: %s"), *Error), !Error.IsEmpty());
-		TestTrue(TEXT("실패 뒤: 새 주행면도 v1 주행면도 없고 액터가 남지 않는다"), Gm->GetNetworkRoadSurface() == nullptr && Gm->GetRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0);
-		TestEqual(TEXT("실패 뒤: 연습 코스 과제 그대로"), Gm->GetCurrentDrill().Id, DrillBefore);
-		Failures += bStarted ? 0 : 1;
-		if (Bad == MovedOrigin) { TestTrue(TEXT("원점 불일치를 알린다"), Error.Contains(TEXT("원점"))); }
+		ExpectNoSurface(Bad.IsEmpty() ? TEXT("빈 이름") : *FPaths::GetCleanFilename(Bad), bStarted, Error);
 	}
-	TestEqual(TEXT("실패 4가지"), Failures, 4);
 	IFileManager::Get().Delete(*Truncated);
-	IFileManager::Get().Delete(*MovedOrigin);
+	FRoadSurfaceBundle Good;
+	{
+		FString Error;
+		if (!TestTrue(TEXT("표본 읽기"), AWorldDriveGameMode::LoadNetworkSurfaceBundle(Sample, Good, Error)))
+		{
+			return false;
+		}
+	}
+	{
+		// 원점이 다른 주행면 (읽은 데이터의 필드를 직접 바꾼다)
+		FRoadSurfaceBundle Moved = Good;
+		Moved.Surface.OriginLonLatHeight.X += 0.001;
+		FString Error;
+		TestFalse(TEXT("원점 검사 (순수 함수)"), AWorldDriveGameMode::ValidateNetworkSurfaceOrigin(Moved, Error));
+		const bool bStarted = Gm->StartNetworkRoadSurface(Moved, Lift, Error);
+		ExpectNoSurface(TEXT("원점이 다른 주행면"), bStarted, Error);
+		TestTrue(TEXT("원점 불일치를 알린다"), Error.Contains(TEXT("원점")));
+	}
 	{
 		// 충돌 생성 단계의 실패: 그래프와 이어지지 않은 묶음
-		FRoadSurfaceBundle Bundle;
+		FRoadSurfaceBundle Unbound = Good;
+		Unbound.RegionEdgeIndex.Reset();
 		FString Error;
-		TestTrue(TEXT("표본 읽기"), AWorldDriveGameMode::LoadNetworkSurfaceBundle(Sample, Bundle, Error));
-		Bundle.RegionEdgeIndex.Reset();
-		TestFalse(TEXT("이어지지 않은 묶음은 충돌을 만들지 않는다"), Gm->StartNetworkRoadSurface(Bundle, Lift, Error));
-		TestTrue(TEXT("충돌 생성 실패 뒤 액터가 남지 않는다"), Gm->GetNetworkRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0);
+		const bool bStarted = Gm->StartNetworkRoadSurface(Unbound, Lift, Error);
+		ExpectNoSurface(TEXT("이어지지 않은 묶음"), bStarted, Error);
 	}
+	{
+		// 시작 자리가 없는 주행면 (CONSULT-041 CR-046-03): 충돌은 만들어지지만 놓을 수 있는 몸통이 없다 → 시작 실패.
+		// (교차로에서 떨어뜨리는 거리를 터무니없이 키워 모든 몸통을 "너무 짧은 몸통" 으로 만든다 — 교차로만 있는 면과 같은 상황.)
+		const FRoadSurfaceRecoveryOptions Saved = Gm->NetworkRecoveryOptions;
+		Gm->NetworkRecoveryOptions.ConnectedClearCm = 1.0e7;
+		Gm->NetworkRecoveryOptions.EndInsetCm = 1.0e7;
+		FString Error;
+		const bool bStarted = Gm->StartNetworkRoadSurface(Good, Lift, Error);
+		Gm->NetworkRecoveryOptions = Saved;
+		ExpectNoSurface(TEXT("시작 자리가 없는 주행면"), bStarted, Error);
+		TestTrue(FString::Printf(TEXT("시작 자리 없음을 알린다 (%s)"), *Error), Error.Contains(TEXT("시작 자리")));
+	}
+	TestEqual(TEXT("실패 6가지"), Failures, 6);
 
 	// 3) 정상 시작: 새 주행면이 켜지고, v1 의 루트·과제·기록과 섞이지 않는다.
 	FString Error;
@@ -566,6 +694,42 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 	}
 	ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
 	TestTrue(TEXT("새 주행면이 켜졌고 v1 주행면은 없다"), IsValid(Surface) && Surface->IsReady() && Gm->GetRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 1);
+	// 검증된 시작 자세 (CR-046-03): 띠·전이 위, 실제 충돌면이 받치고, 나중에 스폰되는 차도 이 자리를 쓴다.
+	FTransform StartPose;
+	if (TestTrue(TEXT("시작 자세가 있다"), Gm->GetNetworkStartTransform(StartPose)))
+	{
+		FRoadSurfaceLocation Where;
+		const FVector StartForward = StartPose.GetRotation().GetForwardVector().GetSafeNormal2D();
+		TestTrue(TEXT("시작 자세는 띠·전이 위 (교차로 밖)"), Surface->Locate(StartPose.GetLocation(), Where) && Where.bOnSurface && Where.Kind != ERoadSurfaceRegionKind::Junction
+			&& FMath::Abs(Where.SurfacePoint.Z - StartPose.GetLocation().Z) < 0.01);
+		TestTrue(TEXT("시작 자세의 발자국을 실제 충돌면이 받친다"), Surface->IsFootprintSupported(StartPose.GetLocation(), StartForward));
+		TestTrue(TEXT("시작 자세의 발자국이 한 엣지의 띠 위"), Surface->GetIndex().IsFootprintOnSurface(StartPose.GetLocation() - Lift, StartForward, FVector2D(200.0, 100.0), false, Where.EdgeIndex));
+		// 나중에 스폰되는 차: 게임 모드가 고르는 시작 지점이 원점이 아니라 이 자세 (+ 노면 위 80 cm)
+		AActor* Spot = static_cast<AGameModeBase*>(Gm)->ChoosePlayerStart(Ctx->Controller.Get());
+		TestTrue(TEXT("늦게 스폰되는 차의 시작 지점 = 검증된 시작 자세"), Spot && FVector::Dist2D(Spot->GetActorLocation(), StartPose.GetLocation()) < 1.0
+			&& FMath::IsNearlyEqual(Spot->GetActorLocation().Z - StartPose.GetLocation().Z, AWorldDriveGameMode::ResetHeightCm, 0.01)
+			&& FVector::DotProduct(Spot->GetActorForwardVector(), StartForward) > 0.999);
+		if (Spot && Spot != Ctx->Controller->StartSpot.Get()) { Spot->Destroy(); }
+	}
+	// 기하 후보는 있으나 충돌이 받치지 않을 때 (CR-046-03·04): 충돌을 꺼서 만든다.
+	{
+		AWorldDriveVehiclePawn* Vehicle = Ctx->Vehicle.Get();
+		Surface->GetSurface()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		FTransform T;
+		FRoadSurfaceRecoveryResult Result;
+		bool bSupported = true;
+		const bool bGeometric = Surface->FindRecoveryTransform(Lift, FVector::ForwardVector, FRoadSurfaceRecoveryOptions(), T, &Result, &bSupported);
+		TestTrue(TEXT("충돌이 없어도 기하 후보는 있고, 받쳐지지 않는다고 알린다"), bGeometric && !bSupported);
+		TestFalse(TEXT("지지 결과를 받지 않는 호출에는 받쳐지지 않는 자리를 주지 않는다"), Surface->FindRecoveryTransform(Lift, FVector::ForwardVector, FRoadSurfaceRecoveryOptions(), T));
+		TestFalse(TEXT("리셋 위치 질의도 받쳐지지 않는 자리를 주지 않는다"), Gm->FindRoadResetTransform(Lift, FVector::ForwardVector, T));
+		// 복귀: 받쳐지는 자리가 하나도 없으면(시작 자리도) 실패하고 차를 옮기지 않으며, 제자리 세우기로 대신하지도 않는다.
+		const FVector Before = Vehicle->GetActorLocation();
+		TestFalse(TEXT("받쳐지는 자리가 없으면 복귀 실패"), Gm->RecoverVehicleToRoad(Vehicle, false));
+		TestTrue(TEXT("복귀 실패 때 차를 옮기지 않는다"), FVector::Dist(Vehicle->GetActorLocation(), Before) < 1.0);
+		TestFalse(TEXT("새 주행면에서는 복귀 실패를 제자리 세우기로 대신하지 않는다"), Gm->ShouldResetInPlaceAfterFailedRecovery());
+		Surface->GetSurface()->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+		TestTrue(TEXT("충돌을 다시 켜면 받쳐진다"), Surface->FindRecoveryTransform(Lift, FVector::ForwardVector, FRoadSurfaceRecoveryOptions(), T));
+	}
 	TestTrue(TEXT("자유 주행: 루트·과제 없음"), !Gm->GetDriveRoute().IsValid() && !Gm->GetCurrentDrill().IsValid() && Gm->GetDrillCount() == 0);
 	TestFalse(TEXT("v1 의 Ocean Ave 루트를 만들지 않는다"), Gm->StartDriveRouteOnRoadSurface(FTransform(Lift)));
 	TestFalse(TEXT("다음 과제도 없다"), Gm->NextDrill(Ctx->Vehicle.Get()));
@@ -586,14 +750,15 @@ bool FWorldDriveSurfaceGameModeTest::RunTest(const FString& Parameters)
 	{
 		FTransform Reset;
 		FRoadSurfaceLocation Where;
-		TestTrue(TEXT("리셋 위치가 새 주행면 위"), Gm->FindRoadResetTransform(Lift, FVector::ForwardVector, Reset)
+		TestTrue(TEXT("리셋 위치가 새 주행면 위 (충돌 지지 확인 포함)"), Gm->FindRoadResetTransform(Lift, FVector::ForwardVector, Reset)
 			&& Surface->Locate(Reset.GetLocation(), Where) && Where.bOnSurface && Where.Kind != ERoadSurfaceRegionKind::Junction
 			&& FMath::IsNearlyEqual(Reset.GetLocation().Z - Where.SurfacePoint.Z, AWorldDriveGameMode::ResetHeightCm, 0.01));
 	}
 
 	// 4) 끄면 연습 코스로 돌아온다.
 	Gm->StopNetworkRoadSurface();
-	TestTrue(TEXT("끈 뒤: 주행면 없음, 액터 없음"), Gm->GetNetworkRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0);
+	FTransform Gone;
+	TestTrue(TEXT("끈 뒤: 주행면 없음, 액터 없음, 시작 자리 없음"), Gm->GetNetworkRoadSurface() == nullptr && CountNetworkSurfaceActors(World) == 0 && !Gm->GetNetworkStartTransform(Gone));
 	TestEqual(TEXT("끈 뒤: 연습 코스 과제로 돌아옴"), Gm->GetCurrentDrill().Id, DrillBefore);
 	Gm->RestoreRouteRecordsStateForTest(RecordsBefore);
 
@@ -750,7 +915,7 @@ bool FWorldDriveSurfaceTransformTest::RunTest(const FString& Parameters)
 
 namespace WorldDriveSurfaceTest
 {
-	enum class EDrivePhase : uint8 { BaselineSettle, BaselineDrive, SurfaceStart, SurfaceSettle, SurfaceDrive, WaitRecovery, AfterRecovery, Done };
+	enum class EDrivePhase : uint8 { BaselineSettle, BaselineDrive, SurfaceStart, SurfaceSettle, SurfaceDrive, WaitRecovery, AfterRecovery, JunctionMemory, Done };
 
 	struct FDriveCtx
 	{
@@ -770,6 +935,10 @@ namespace WorldDriveSurfaceTest
 		int32 RecoveriesBefore = 0;
 		bool bEverFlipped = false;
 		FVector RecoveredAt = FVector::ZeroVector;
+		/** 교차로에 들어갈 때의 속도 (km/h). 음수 = 아직 안 들어감 */
+		double JunctionEntryKmh = -1.0;
+		FRoadSurfaceRecoveryOptions SavedOptions;
+		bool bOptionsSaved = false;
 
 		void Enter(EDrivePhase Next)
 		{
@@ -845,6 +1014,7 @@ namespace WorldDriveSurfaceTest
 			auto Finish = [&]()
 			{
 				C->Drive->Keys.ReleaseAll();
+				if (C->bOptionsSaved) { Gm->NetworkRecoveryOptions = C->SavedOptions; }
 				Gm->StopNetworkRoadSurface();
 				if (C->Legacy.IsValid()) { C->Legacy->Destroy(); }
 				ReturnVehicleToTrack(V);
@@ -920,6 +1090,10 @@ namespace WorldDriveSurfaceTest
 				{
 					++C->Drive->WaypointIndex;
 				}
+				if (C->JunctionEntryKmh < 0.0 && C->Drive->WaypointIndex > C->Path.JunctionEntryIndex)
+				{
+					C->JunctionEntryKmh = V->GetForwardSpeedKmh();
+				}
 				const bool bPassed = C->Drive->WaypointIndex > C->Path.PassedIndex;
 				if (bPassed || C->Deadline.Expired(40.0))
 				{
@@ -934,6 +1108,9 @@ namespace WorldDriveSurfaceTest
 					Test.TestEqual(FString::Printf(TEXT("%s: 달리는 동안 차 밑에 항상 충돌면"), *C->Name), R.MissedTraces, 0);
 					Test.TestEqual(TEXT("기준선: 차 밑에 항상 충돌면"), B.MissedTraces, 0);
 					Test.TestTrue(FString::Printf(TEXT("%s: 계측 표본이 충분하다"), *C->Name), R.Samples > 100 && B.Samples > 100 && R.MaxSpeedKmh > 20.0);
+					// 교차로에 들어갈 때 실제로 달리고 있었는지 (목표 40 km/h. 기어가며 지나면 턱을 볼 수 없다).
+					Log(Test, FString::Printf(TEXT("%s 교차로 진입 속도: %.1f km/h"), *C->Name, C->JunctionEntryKmh));
+					Test.TestTrue(FString::Printf(TEXT("%s: 교차로 진입 속도 %.1f km/h 가 25 ~ 50 km/h"), *C->Name, C->JunctionEntryKmh), C->JunctionEntryKmh >= 25.0 && C->JunctionEntryKmh <= 50.0);
 					// 한계는 같은 계측으로 잰 v1 직선 기준선에서 정한다 (새 면이 v1 보다 눈에 띄게 거칠면 실패).
 					const double NormalSpeedLimit = FMath::Max(B.MaxNormalSpeed * 2.0, B.MaxNormalSpeed + 15.0);
 					const double BounceLimit = FMath::Max((B.MaxHeight - B.MinHeight) * 2.0, B.MaxHeight - B.MinHeight + 3.0);
@@ -994,6 +1171,46 @@ namespace WorldDriveSurfaceTest
 				Test.TestTrue(FString::Printf(TEXT("%s: 복귀 뒤 발자국을 충돌면이 받친다"), *C->Name),
 					bLocated && Surface->IsFootprintSupported(Where.SurfacePoint, V->GetActorForwardVector().GetSafeNormal2D()));
 				Test.TestTrue(FString::Printf(TEXT("%s: 복귀 뒤 제자리 (3초 동안 5 m 안)"), *C->Name), FVector::Dist2D(P, C->RecoveredAt) < 500.0);
+				// 이어서: 교차로 한가운데에 세워 "마지막으로 도로 위에 있던 자세" 가 교차로 안이 되게 한다 (CONSULT-041 CR-046-04).
+				PlaceVehicle(V, C->Path.JunctionCenter + FVector(0, 0, AWorldDriveGameMode::ResetHeightCm), C->Path.StartDir.Rotation().Yaw);
+				C->Enter(EDrivePhase::JunctionMemory);
+				return false;
+			}
+			case EDrivePhase::JunctionMemory:
+			{
+				if (Now - C->PhaseStart < 2.5)
+				{
+					return false;
+				}
+				ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
+				FRoadSurfaceLocation Remembered, After;
+				FTransform StartPose;
+				const bool bRememberedInJunction = Surface && Gm->GetOffRoadRecovery().HasLastOnRoad() && Surface->Locate(Gm->GetOffRoadRecovery().GetLastOnRoadLocation(), Remembered)
+					&& Remembered.bOnSurface && Remembered.Kind == ERoadSurfaceRegionKind::Junction;
+				if (!Test.TestTrue(FString::Printf(TEXT("%s: 교차로 안에 서 있으면 그 자세를 기억한다 (이탈 감지용)"), *C->Name), bRememberedInJunction)
+					|| !Test.TestTrue(FString::Printf(TEXT("%s: 검증된 시작 자세가 있다"), *C->Name), Gm->GetNetworkStartTransform(StartPose)))
+				{
+					return Finish();
+				}
+				// 일반 후보가 하나도 없게 만든 뒤(모든 몸통을 "너무 짧은 몸통" 으로) 면 아래로 떨어진 것처럼 놓고 복귀시킨다.
+				// 기억한 자세(교차로 안)에 그대로 놓으면 안 되고, 시작할 때 검증한 자리로 가야 한다.
+				C->SavedOptions = Gm->NetworkRecoveryOptions;
+				C->bOptionsSaved = true;
+				Gm->NetworkRecoveryOptions.ConnectedClearCm = 1.0e7;
+				Gm->NetworkRecoveryOptions.EndInsetCm = 1.0e7;
+				const int32 Before = Gm->GetOffRoadRecovery().GetRecoveryCount();
+				const FVector RememberedAt = Gm->GetOffRoadRecovery().GetLastOnRoadLocation();
+				PlaceVehicle(V, C->Path.JunctionCenter - FVector(0, 0, 2000.0), C->Path.StartDir.Rotation().Yaw);
+				const bool bRecovered = Gm->RecoverVehicleToRoad(V, true);
+				Gm->NetworkRecoveryOptions = C->SavedOptions;
+				C->bOptionsSaved = false;
+				const FVector Placed = V->GetActorLocation();
+				const bool bLocated = Surface->Locate(Placed, After);
+				Log(Test, FString::Printf(TEXT("%s 후보 없는 복귀: 기억한 자세는 교차로 안, 복귀 %d, 놓인 곳 영역 종류 %d, 시작 자세에서 %.1f m, 기억한 자세에서 %.1f m"), *C->Name, bRecovered ? 1 : 0,
+					bLocated ? static_cast<int32>(After.Kind) : -1, FVector::Dist2D(Placed, StartPose.GetLocation()) / 100.0, FVector::Dist2D(Placed, RememberedAt) / 100.0));
+				Test.TestTrue(FString::Printf(TEXT("%s: 후보가 없어도 복귀한다 (검증된 시작 자리로)"), *C->Name), bRecovered && Gm->GetOffRoadRecovery().GetRecoveryCount() == Before + 1);
+				Test.TestTrue(FString::Printf(TEXT("%s: 놓인 곳은 검증된 시작 자세 (교차로 안의 기억한 자세가 아니다)"), *C->Name),
+					FVector::Dist2D(Placed, StartPose.GetLocation()) < 1.0 && bLocated && After.bOnSurface && After.Kind != ERoadSurfaceRegionKind::Junction);
 				return Finish();
 			}
 			default:
@@ -1020,6 +1237,62 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceDriveSixwayTest, "WorldDrive.
 bool FWorldDriveSurfaceDriveSixwayTest::RunTest(const FString& Parameters)
 {
 	return WorldDriveSurfaceTest::RunThroughJunction(*this, TEXT("case3"));
+}
+
+/**
+ * 전체 도로망 주행면 파일(Content/WorldData/Roads/santa_monica_surface.json, WD-045)의 충돌과 게임 모드 시작.
+ * 그 파일이 main 에 들어오기 전에 준비해 둔 시험이라 이름을 기본 실행(필터 "WorldDrive")에 걸리지 않게 했다.
+ * 파일이 들어오면 이름을 WorldDrive.Functional.Surface.FullNetwork 로 바꾸고 Scripts/Dev/expected-tests.txt 에 넣는다.
+ * 파일이 없으면 실패한다 (건너뛰지 않는다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceFullNetworkPendingTest, "WDPending.RoadSurface.FullNetworkCollision",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceFullNetworkPendingTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceTest;
+	const FString Path = RoadSurfaceSelection::NetworkSurfacePath();
+	if (!TestTrue(FString::Printf(TEXT("전체 주행면 파일이 있다: %s"), *Path), FPaths::FileExists(Path)))
+	{
+		return false;
+	}
+	// 1) 표본과 같은 충돌 검사 (격자는 5 m 간격 — 범위가 수 km 다).
+	int32 Triangles = 0;
+	double CollisionMs = 0.0;
+	CheckSurfaceCollision(*this, { Path }, false, 500.0, Triangles, CollisionMs);
+
+	// 2) 게임 모드로 시작: 읽기·검증 → 색인·충돌 → 검증된 시작 자리까지의 시간 (예산 500 ms, 자문 8.5).
+	TSharedPtr<FContext> Ctx = Setup(*this);
+	AWorldDriveGameMode* Gm = Ctx ? Ctx->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임 모드"), Gm))
+	{
+		return false;
+	}
+	const AWorldDriveGameMode::FRouteRecordsState Records = Gm->CaptureRouteRecordsStateForTest();
+	FString Error;
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	const double Start = FPlatformTime::Seconds();
+	const bool bStarted = Gm->StartNetworkRoadSurface(Path, Lift, Error, SpawnForward);
+	const double StartMs = (FPlatformTime::Seconds() - Start) * 1000.0;
+	if (TestTrue(FString::Printf(TEXT("전체 주행면으로 시작 (%s)"), *Error), bStarted))
+	{
+		ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
+		FTransform StartPose;
+		FRoadSurfaceLocation Where;
+		const bool bPose = Gm->GetNetworkStartTransform(StartPose) && Surface->Locate(StartPose.GetLocation(), Where);
+		Log(*this, FString::Printf(TEXT("전체 주행면 시작: 삼각형 %d, 읽기부터 시작 자리 검증까지 %.1f ms (충돌 등록 %.1f ms, 예산 500 ms). 시작 자리: 엣지 %s, 원점에서 %.1f m, 진행 방향과 시작 방위의 일치 %.2f"),
+			Surface->GetBundle().Surface.NumTriangles(), StartMs, Surface->GetCollisionBuildSeconds() * 1000.0, bPose ? *Surface->GetEdgeId(Where.EdgeIndex) : TEXT("?"),
+			bPose ? FVector::Dist2D(StartPose.GetLocation(), Lift) / 100.0 : -1.0, bPose ? FVector::DotProduct(StartPose.GetRotation().GetForwardVector(), SpawnForward) : 0.0));
+		TestTrue(TEXT("시작 자리는 띠·전이 위이고 충돌면이 받친다"), bPose && Where.bOnSurface && Where.Kind != ERoadSurfaceRegionKind::Junction
+			&& Surface->IsFootprintSupported(StartPose.GetLocation(), StartPose.GetRotation().GetForwardVector().GetSafeNormal2D()));
+		// 원점은 1550 Ocean Ave 의 도로선 위다 — 시작 자리가 그 근처(100 m 안)여야 한다.
+		TestTrue(TEXT("시작 자리가 원점에서 100 m 안"), bPose && FVector::Dist2D(StartPose.GetLocation(), Lift) < 10000.0);
+		TestTrue(FString::Printf(TEXT("읽기부터 시작 자리까지 %.1f ms 가 500 ms 안"), StartMs), StartMs <= 500.0);
+		TestTrue(TEXT("자유 주행: 루트·과제 없음"), !Gm->GetDriveRoute().IsValid() && !Gm->GetCurrentDrill().IsValid());
+	}
+	Gm->StopNetworkRoadSurface();
+	Gm->RestoreRouteRecordsStateForTest(Records);
+	return true;
 }
 
 #endif

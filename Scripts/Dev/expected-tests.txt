@@ -65,6 +65,8 @@ WorldDrive.Road.OffRoadRecoveryLogic
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
 WorldDrive.Road.Surface.IndexAndRecovery
+WorldDrive.Road.Surface.IndexBoundaries
+WorldDrive.Road.Surface.IndexBudget
 WorldDrive.Road.Surface.LoadSamples
 WorldDrive.Road.Surface.RecoveryLogic
 WorldDrive.Road.Surface.RejectBroken

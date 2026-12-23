@@ -47,7 +47,8 @@ public:
 
 	/**
 	 * 차를 놓을 자세 (월드). FRoadSurfaceIndex::FindRecoveryPoint 로 고르고, 발자국 네 귀퉁이를 실제 충돌면에 쏴서 지지를 확인한다.
-	 * OutSupported: 충돌면이 받치는지 (충돌이 없는 환경이면 false). 자리를 찾지 못하면 false.
+	 * 지지 확인은 언제나 한다. OutSupported 를 주지 않으면 받쳐지지 않는 자리는 "못 찾음"(false) 이다.
+	 * OutSupported 를 주면 받쳐지지 않는 자리도 돌려주고 그 사실을 알린다 (호출자가 다른 자리를 더 찾아볼 때).
 	 */
 	bool FindRecoveryTransform(const FVector& WorldFrom, const FVector& PreferredForward, const FRoadSurfaceRecoveryOptions& Options,
 		FTransform& OutTransform, FRoadSurfaceRecoveryResult* OutResult = nullptr, bool* OutSupported = nullptr) const;

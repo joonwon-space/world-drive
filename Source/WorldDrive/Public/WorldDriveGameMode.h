@@ -7,6 +7,7 @@
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
 #include "RoadSurfaceData.h"
+#include "RoadSurfaceIndex.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveMapStatus.h"
 #include "WorldDriveGameMode.generated.h"
@@ -99,8 +100,23 @@ public:
 	 * 주행면 파일을 읽고(그래프 해시·원점 대조 포함) ActorLocation 에 충돌을 만들어 이 게임의 주행면으로 삼는다.
 	 * 실패하면 false 이고 만든 것을 지운다 — 주행면이 없는 상태로 남는다(v1 을 대신 만들지 않는다). 시험은 위로 띄운 위치를 준다.
 	 */
-	bool StartNetworkRoadSurface(const FString& SurfacePath, const FVector& ActorLocation, FString& OutError);
-	bool StartNetworkRoadSurface(const FRoadSurfaceBundle& Bundle, const FVector& ActorLocation, FString& OutError);
+	bool StartNetworkRoadSurface(const FString& SurfacePath, const FVector& ActorLocation, FString& OutError, const FVector& StartForward = FVector::ZeroVector);
+	bool StartNetworkRoadSurface(const FRoadSurfaceBundle& Bundle, const FVector& ActorLocation, FString& OutError, const FVector& StartForward = FVector::ZeroVector);
+	/**
+	 * 새 주행면의 검증된 시작 자세 (노면 위의 점, 높이를 더하지 않은 것). StartNetworkRoadSurface 가 성공하려면 이것이 있어야 한다:
+	 * 띠·전이 위(교차로 밖), 발자국을 실제 충돌면이 받치고, 앞으로 20 m 넘게 갈 수 있는 자리. 처음 놓는 차·나중에 스폰되는 차·
+	 * 복귀할 자리를 찾지 못했을 때의 마지막 대체가 모두 이 자세를 쓴다 (CONSULT-041 CR-046-03·04).
+	 */
+	bool GetNetworkStartTransform(FTransform& OutTransform) const;
+	/** 새 주행면의 복귀 지점 조건 (끝에서 들이는 거리 등). 기본값은 v1 과 같은 수치다. 시험이 "자리가 없는" 상황을 만들 때 바꾼다. */
+	FRoadSurfaceRecoveryOptions NetworkRecoveryOptions;
+	/**
+	 * 도로 복귀(RecoverVehicleToRoad)가 false 를 돌려줬을 때 제자리 세우기(ResetVehicle)로 대신해도 되는지.
+	 * 새 주행면에서는 안 된다 — 도로가 있는데 복귀할 자리를 찾지 못한 것이므로, 면 밖·추락 중인 차를 제자리에 세우면 안전 조건을 우회한다.
+	 */
+	bool ShouldResetInPlaceAfterFailedRecovery() const;
+	/** 주행면의 원점이 지오레퍼런스 원점과 같은지. 순수 함수. */
+	static bool ValidateNetworkSurfaceOrigin(const FRoadSurfaceBundle& Bundle, FString& OutError);
 	/** StartNetworkRoadSurface 로 만든 주행면을 지운다 (연습 코스가 보이면 그 루트로 돌아간다). */
 	void StopNetworkRoadSurface();
 	/** 주행면 파일 + 그래프를 읽고 원점이 지오레퍼런스 원점과 같은지 본다. 순수한 읽기 (액터를 만들지 않는다). */
@@ -304,6 +320,10 @@ private:
 	/** 새 주행면 준비 실패로 대체하는 중인지 (대체 사유를 가른다) */
 	bool bSurfaceStartFailed = false;
 	bool bNetworkRecoveryFailureLogged = false;
+	bool bHasNetworkStart = false;
+	FTransform NetworkStartTransform = FTransform::Identity;
+	/** 자동 복귀가 실패한 뒤 이 시간(월드 초)까지는 다시 시도하지 않는다 (틱마다 되풀이하지 않게). */
+	double NetworkRecoveryRetryAt = -1.0e9;
 	FString LastRecoveryEdgeId;
 	UPROPERTY() TObjectPtr<ADriveRouteMarkerActor> RouteMarkers;
 	UPROPERTY() TObjectPtr<AStopLineMarkerActor> StopLineMarkers;

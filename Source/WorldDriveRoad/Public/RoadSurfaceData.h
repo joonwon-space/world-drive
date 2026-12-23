@@ -51,6 +51,16 @@ enum class ERoadSurfaceLoadError : uint8
 	GraphHashMismatch,
 	/** 주행면의 엣지가 그래프에 없다 */
 	GraphEdgeMissing,
+	/** 파일이 크기 상한을 넘는다 (읽기 전에 거부한다) */
+	FileTooLarge,
+	/** 삼각형의 변이 허용 길이를 넘는다 (도로 면이 아니라 손상된 좌표) */
+	TriangleTooLarge,
+	/** 같은 방향의 변을 두 삼각형이 쓴다 (겹치거나 중복된 삼각형) */
+	DuplicateDirectedEdge,
+	/** 그래프 파일의 값이 틀렸다 (폭·차로 수·좌표·중복 id·없는 노드·oneway 누락) */
+	GraphInvalid,
+	/** excluded_edges 의 항목이 객체가 아니거나 edge 가 없거나, 겹치거나, 면을 만든 엣지·흡수 엣지와 같다 */
+	BadExcludedEdge,
 };
 
 enum class ERoadSurfaceRegionKind : uint8
@@ -104,13 +114,25 @@ struct WORLDDRIVEROAD_API FRoadSurfaceJunctionPlane
 	double XMm = 0.0, YMm = 0.0, H0Mm = 0.0;
 };
 
+/** 주행면을 만들지 않은 엣지 (그래프에는 남아 있다). 3단계의 경로 탐색은 이 엣지를 지나면 안 된다. */
+struct WORLDDRIVEROAD_API FRoadSurfaceExcludedEdge
+{
+	FString Edge;
+	FString Reason;
+	/** 그래프 엣지 번호 (FRoadSurfaceBundle::Bind 가 채운다) */
+	int32 EdgeIndex = INDEX_NONE;
+};
+
 struct WORLDDRIVEROAD_API FRoadSurfaceJunctionGroup
 {
 	FString Id;
 	TArray<FString> Nodes;
 	/** 교차로 면에 통째로 흡수된 엣지 */
 	TArray<FString> InternalEdges;
+	/** 군집의 분류 정보 (생성기 버전에 따라 뜻이 다르다). 런타임은 높이를 여기서 다시 만들지 않는다 — 면은 정점·삼각형이 전부다. */
 	FString HeightModel;
+	/** through 가 있는 군집인지 (generator_version 2): 면이 통과 도로의 종단을 따르는 곡면이고 Planes 는 접평면 참고값이다. */
+	bool bHasThrough = false;
 	TArray<FRoadSurfaceJunctionPlane> Planes;
 	TArray<FRoadSurfaceJunctionArm> Arms;
 };
@@ -135,6 +157,10 @@ struct WORLDDRIVEROAD_API FRoadSurfaceData
 	/** 배열 크기 상한 (손상·악의적 파일로 메모리를 다 쓰지 않게). */
 	static constexpr int32 MaxVertices = 2000000;
 	static constexpr int32 MaxTriangles = 4000000;
+	/** 파일 크기 상한 (바이트). 읽기 전에 본다 — JSON 전체를 메모리에 올린 뒤에야 개수 상한이 듣기 때문이다. */
+	static constexpr int64 MaxFileBytes = 256 * 1024 * 1024;
+	/** 삼각형 한 변의 최대 길이 (mm, 수평). 표본의 가장 긴 변은 13 m 안팎이다. 넘으면 손상된 좌표로 본다 (위치 색인의 칸 등록 수도 이것으로 묶인다). */
+	static constexpr int64 MaxTriangleEdgeMm = 500000;
 
 	int32 GeneratorVersion = 0;
 	TArray<FString> Attribution;
@@ -160,8 +186,9 @@ struct WORLDDRIVEROAD_API FRoadSurfaceData
 	TArray<int32> BoundarySide;
 	TArray<int32> BoundaryEnd;
 	TArray<int32> BoundaryOpen;
-	/** 만들지 않은 엣지 (전체 파일) */
-	TArray<FString> ExcludedEdges;
+	/** 만들지 않은 엣지 (전체 파일). 파일에서는 객체 배열이다 ({ "edge", "reason", … }). */
+	TArray<FRoadSurfaceExcludedEdge> ExcludedEdges;
+	bool IsEdgeExcluded(const FString& EdgeId) const { return ExcludedEdges.ContainsByPredicate([&EdgeId](const FRoadSurfaceExcludedEdge& E) { return E.Edge == EdgeId; }); }
 	FRoadSurfaceQuality Quality;
 
 	int32 NumVertices() const { return VerticesMm.Num(); }
@@ -209,6 +236,11 @@ struct WORLDDRIVEROAD_API FRoadGraphNode
 struct WORLDDRIVEROAD_API FRoadGraphInfo
 {
 	static constexpr const TCHAR* FormatName = TEXT("worlddrive-road-network-v2");
+	static constexpr int64 MaxFileBytes = 64 * 1024 * 1024;
+	/** 그래프 파일이 있어야 하는 폴더 (프로젝트 기준). 주행면의 network.file 은 이 폴더의 JSON 만 가리킬 수 있다. */
+	static constexpr const TCHAR* ApprovedDir = TEXT("Content/WorldData/Roads/");
+	/** network.file 이 승인된 폴더의 평범한 JSON 파일 이름인지. 순수 함수. */
+	static bool IsApprovedGraphFile(const FString& ProjectRelativeFile);
 
 	TArray<FRoadGraphEdge> Edges;
 	TArray<FRoadGraphNode> Nodes;
@@ -220,6 +252,11 @@ struct WORLDDRIVEROAD_API FRoadGraphInfo
 
 	/** ExpectedSha256 이 비어 있지 않으면 파일 해시와 대조한다. */
 	static bool LoadFromFile(const FString& Path, const FString& ExpectedSha256, FRoadGraphInfo& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage);
+	/** 그래프 JSON 글자를 읽고 검증한다 (폭·차로 수·노드 좌표·중복 id·없는 노드·oneway). KnownSha256 은 그대로 Sha256 에 적는다. */
+	static bool LoadFromString(const FString& Json, const FString& KnownSha256, FRoadGraphInfo& Out, ERoadSurfaceLoadError& OutError, FString& OutMessage);
+	/** 엣지 폭(m)과 차로 수의 상한. 넘으면 손상된 값으로 본다. */
+	static constexpr double MaxWidthM = 100.0;
+	static constexpr int32 MaxLanes = 64;
 
 private:
 	TMap<FString, int32> EdgeById;

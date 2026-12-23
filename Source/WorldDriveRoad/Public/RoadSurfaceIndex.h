@@ -29,6 +29,12 @@ struct WORLDDRIVEROAD_API FRoadSurfaceChain
 	TArray<double> AlongCm;
 	ERoadSurfaceChainEnd StartKind = ERoadSurfaceChainEnd::Connected;
 	ERoadSurfaceChainEnd EndKind = ERoadSurfaceChainEnd::Connected;
+	/**
+	 * 양 끝이 닿는 이음 자리의 번호 (같은 번호 = 같은 교차로 군집 또는 같은 그래프 노드로 이어진다). 시작은 엣지의 from 쪽, 끝은 to 쪽.
+	 * 끝(End·Open)이거나 몸통이 엣지 가운데에서 끊겨 있으면 INDEX_NONE.
+	 */
+	int32 StartJoint = INDEX_NONE;
+	int32 EndJoint = INDEX_NONE;
 
 	double LengthCm() const { return AlongCm.IsEmpty() ? 0.0 : AlongCm.Last(); }
 	/** AlongCm 지점의 가운데 점과 진행 방향(from → to, 수평 단위 벡터), 그 지점의 진행거리(mm). */
@@ -76,6 +82,9 @@ struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryOptions
 	double WrongWayPenaltyCm = 1000.0;
 	/** 차량 발자국 (중심에서 앞뒤·좌우, cm). v1 의 ResetFootprintHalfCm. */
 	FVector2D FootprintHalfCm = FVector2D(200.0, 100.0);
+	/** 이 점에서 AvoidRadiusCm 안의 자리는 고르지 않는다 (같은 자리로 복귀가 되풀이될 때 그 자리를 뺀다). 반경이 0 이하면 쓰지 않는다. */
+	FVector AvoidLocation = FVector::ZeroVector;
+	double AvoidRadiusCm = 0.0;
 };
 
 struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryResult
@@ -90,6 +99,10 @@ struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryResult
 	bool bBackward = false;
 	/** 앞의 끝을 피해 방향이나 위치를 바꿨는지 */
 	bool bRedirected = false;
+	/** 0 = From 에서 가장 가까운 몸통, 1 = 그 몸통의 상류 쪽에 이어진 몸통, 2 = 그 밖의 이어진 몸통, 3 = 이어지지 않은 몸통 */
+	int32 ConnectionTier = 0;
+	/** 진행 방향으로 주행면의 끝(end·open)까지 남은 몸통 길이 (cm). 앞이 교차로·다른 띠로 이어지면 아주 큰 값. */
+	double AheadToEndCm = 0.0;
 };
 
 /**
@@ -106,8 +119,21 @@ public:
 	/** EdgeInsetCm 을 재는 최대 거리 (cm). 이보다 안쪽이면 이 값. */
 	static constexpr double MaxInsetCm = 400.0;
 
-	void Build(const FRoadSurfaceBundle& Bundle);
-	bool IsBuilt() const { return !Vertices.IsEmpty(); }
+	/** 격자에 넣는 항목 수(삼각형·경계 변 각각, 걸치는 칸마다 한 번)의 상한. 넘으면 칸을 키워 보고, MaxCellCm 에서도 넘으면 Build 가 실패한다. */
+	static constexpr int64 MaxCellItems = 8000000;
+	static constexpr double MaxCellCm = 8000.0;
+
+	/**
+	 * 색인을 만든다. 격자 등록 수를 먼저 세어(할당·반복 전에) 예산을 넘으면 false 와 이유를 돌려주고 아무것도 만들지 않는다.
+	 * InMaxCellItems: 시험이 작은 예산으로 실패 경로를 볼 때 쓴다.
+	 */
+	bool Build(const FRoadSurfaceBundle& InBundle, FString& OutError, int64 InMaxCellItems = MaxCellItems);
+	bool IsBuilt() const { return bBuilt; }
+	double GetCellCm() const { return CellCm; }
+	const FVector2D& GetGridMin() const { return GridMin; }
+	/** 격자에 등록된 항목 수 (삼각형, 경계 변) */
+	int32 GetTriangleCellItems() const { return TriItems.Num(); }
+	int32 GetBoundaryCellItems() const { return SegItems.Num(); }
 
 	const TArray<FVector>& GetVertices() const { return Vertices; }
 	const TArray<FRoadSurfaceChain>& GetChains() const { return Chains; }
@@ -123,8 +149,13 @@ public:
 	/** 가장 가까운 경계까지의 수평 거리 (cm). MaxCm 안에 없으면 MaxCm. */
 	double DistanceToBoundaryCm(const FVector2D& Point, double MaxCm) const;
 
-	/** 발자국(네 귀퉁이 + 중심)이 모두 면 위인지. bAllowJunction=false 면 교차로 내부에 걸치지 않아야 한다. */
-	bool IsFootprintOnSurface(const FVector& SurfacePoint, const FVector& Forward2D, const FVector2D& HalfCm, bool bAllowJunction) const;
+	/**
+	 * 발자국(네 귀퉁이 + 중심)이 모두 면 위인지. bAllowJunction=false 면 교차로 내부에 걸치지 않아야 한다.
+	 * RequiredEdge 를 주면 다섯 점이 모두 그 엣지의 띠·전이 위여야 한다 (옆 엣지의 띠에 걸친 자리를 받지 않는다).
+	 */
+	bool IsFootprintOnSurface(const FVector& SurfacePoint, const FVector& Forward2D, const FVector2D& HalfCm, bool bAllowJunction, int32 RequiredEdge = INDEX_NONE) const;
+	/** 두 몸통이 같은 이음 자리(교차로 군집·노드)로 이어지는지. */
+	bool AreChainsConnected(int32 ChainA, int32 ChainB) const;
 
 	/**
 	 * 차를 놓을 지점: From 에서 가까운 엣지 몸통 위, 그 방향의 직진 가능한 가장 오른쪽 차로 (우측 통행).
@@ -132,8 +163,11 @@ public:
 	 *  - 일방통행은 엣지 방향만, 양방향은 PreferredForward 에 가까운 쪽 (0 이면 엣지 방향).
 	 *  - 끝(end·open)에서는 EndInsetCm 만큼 안쪽. 진행 방향 EndTurnAroundCm 안에 끝이 있으면 양방향은 반대로 돌리고,
 	 *    일방통행은 상류로 물린다(몸통이 짧아 못 물리면 다른 엣지가 가까울 때 그쪽이 뽑히게 점수를 깎는다).
-	 *  - 들어갈 자리가 없는 짧은 몸통(예: 3 m 엣지)은 건너뛴다 — 이어진 다른 엣지가 뽑힌다.
-	 * 검증된 자리가 하나도 없으면 false (호출자가 마지막 안전 자세나 시작점으로 간다).
+	 *  - 들어갈 자리가 없는 짧은 몸통(예: 3 m 엣지)은 건너뛴다.
+	 *  - bAvoidEndAhead 면 "앞으로 EndTurnAroundCm 넘게 갈 수 있는 자리" 만 받는다 (벌점이 아니라 탈락).
+	 *  - 가까운 순서가 아니라 이어진 순서로 고른다: From 에서 가장 가까운 몸통 → 그 몸통의 상류 쪽 이음 자리에 닿은 몸통 →
+	 *    그 밖의 이어진 몸통 → 이어지지 않은 몸통. 같은 단계 안에서만 거리로 고른다 (CONSULT-039 7.3, CONSULT-041 CR-046-05).
+	 * 검증된 자리가 하나도 없으면 false (호출자가 검증된 시작 자리로 간다).
 	 */
 	bool FindRecoveryPoint(const FVector& From, const FVector& PreferredForward, const FRoadSurfaceRecoveryOptions& Options, FRoadSurfaceRecoveryResult& Out) const;
 
@@ -145,13 +179,15 @@ private:
 		ERoadSurfaceBoundaryKind Kind = ERoadSurfaceBoundaryKind::Side;
 	};
 
-	int32 CellOf(double Value, double Min, int32 Count) const { return FMath::Clamp(static_cast<int32>(FMath::FloorToDouble((Value - Min) / CellCm)), 0, Count - 1); }
+	/** 값이 놓이는 칸 번호 (0 ~ Count-1 로 자른다). 정수로 바꾸기 전에 실수에서 자른다 — 먼 값·무한대가 넘치지 않게. */
+	int32 CellOf(double Value, double Min, int32 Count) const { return static_cast<int32>(FMath::Clamp(FMath::FloorToDouble((Value - Min) / CellCm), 0.0, static_cast<double>(Count - 1))); }
 	void BuildChains();
 
 	TSharedPtr<const FRoadSurfaceBundle> Bundle;
 	TArray<FVector> Vertices;
 	TArray<FBoundarySegment> Boundary;
 	TArray<FRoadSurfaceChain> Chains;
+	bool bBuilt = false;
 	FBox Bounds = FBox(ForceInit);
 	double CellCm = DefaultCellCm;
 	FVector2D GridMin = FVector2D::ZeroVector;
