@@ -7,6 +7,7 @@
 #include "DriveDrill.h"
 #include "DriveRouteMarkerActor.h"
 #include "DriveRouteRecords.h"
+#include "StopLineMarkerActor.h"
 #include "EngineUtils.h"
 #include "TestTrackActor.h"
 #include "Tests/AutomationCommon.h"
@@ -448,14 +449,15 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		const double Front = C->Gm->GetVehicleFrontCm();
 		Log(*this, FString::Printf(TEXT("차량 앞끝: 원점에서 %.1f cm"), Front));
 		TestTrue(*FString::Printf(TEXT("앞끝 거리가 승용차 반 길이로 말이 됨 (%.1f cm)"), Front), Front > 150.0 && Front < 350.0);
+		// WD-041: 정지선 과제는 체크포인트 기둥 대신 정지선 표식(흰 선·정지 표지)을 쓴다. 위치 세부는 Drill.StopLineMarkers 시험.
 		const ADriveRouteMarkerActor* M = C->Gm->GetDriveRouteMarkers();
-		const bool bMarkers = M && M->AreMarkersVisible();
-		TestTrue(TEXT("정지선 표식이 보임"), bMarkers);
-		if (bMarkers)
+		TestTrue(TEXT("정지선 과제에는 체크포인트 기둥 없음"), !M || !M->AreMarkersVisible());
+		const AStopLineMarkerActor* S = C->Gm->GetStopLineMarkers();
+		TestTrue(TEXT("정지선 표식이 보임"), S && S->IsShown() && S->GetLine() && S->GetLine()->IsVisible());
+		if (S && S->GetLine())
 		{
-			const double MarkAlong = C->Along((M->GetLeftPost()->GetComponentLocation() + M->GetRightPost()->GetComponentLocation()) * 0.5);
-			TestEqual(TEXT("표식은 정지선 위치"), MarkAlong, LineAlong, 5.0);
-			TestTrue(TEXT("표식 색은 결승색"), M->GetMarkerColor().Equals(ADriveRouteMarkerActor::FinishColor(), 0.001f));
+			const double LineNearAlong = C->Along(S->GetLine()->GetComponentLocation() - S->GetDirection() * (S->LineWidthCm * 0.5));
+			TestEqual(TEXT("흰 선의 앞 가장자리는 정지선 위치"), LineNearAlong, LineAlong, 5.0);
 		}
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
@@ -508,7 +510,9 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		double Disk = -1.0;
 		TestTrue(TEXT("기록: 시험의 임시 파일에 거리로 저장됨"), RecordOnDisk(*C, Key, Disk) && FMath::IsNearlyEqual(Disk, J.GetResultCm() / 100.0, 0.001));
 		const ADriveRouteMarkerActor* M = C->Gm->GetDriveRouteMarkers();
-		TestTrue(TEXT("결과가 나면 표식 없음"), M && !M->AreMarkersVisible());
+		TestTrue(TEXT("체크포인트 기둥 없음"), !M || !M->AreMarkersVisible());
+		// WD-041: 결과가 나도 정지선은 남는다 — 어디에 섰는지 보이게.
+		TestTrue(TEXT("결과가 나도 정지선 표식은 보임"), C->Gm->GetStopLineMarkers() && C->Gm->GetStopLineMarkers()->IsShown());
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
@@ -517,7 +521,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		if (!C->Alive()) { return true; }
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
-			TestTrue(TEXT("화면: 정지 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("정지\n정지선 정지\n정지선 앞 ")));
+			TestTrue(TEXT("화면: 정지 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("정지 성공\n정지선 정지\n선까지 남은 거리 ")));
 		}
 		// 다시 시작: Backspace
 		C->Drive->Keys.Set(C->Drive->Keys.Actions()->RestartRoute, true);
@@ -533,7 +537,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		if (!C->Alive()) { return true; }
 		TestTrue(TEXT("다시 시작: 판정 대기, 기록 줄 지움"), C->Gm->GetStopLineJudge().GetState() == EStopLineState::Waiting && C->Gm->GetRouteRecordLine().IsEmpty());
 		TestTrue(TEXT("다시 시작: 출발 자세"), FVector::Dist2D(C->Drive->Vehicle->GetActorLocation(), C->Start) < 50.0);
-		TestTrue(TEXT("다시 시작: 정지선 표식 다시 보임"), C->Gm->GetDriveRouteMarkers() && C->Gm->GetDriveRouteMarkers()->AreMarkersVisible());
+		TestTrue(TEXT("다시 시작: 정지선 표식 보임"), C->Gm->GetStopLineMarkers() && C->Gm->GetStopLineMarkers()->IsShown());
 		return true;
 	}));
 	// 2) 선을 넘긴다: 앞끝이 선 35 m 너머(안의 루트의 결승 180 m 를 지남)에 갈 때까지 달린 뒤 세운다
@@ -588,7 +592,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		if (!C->Alive()) { return true; }
 		if (const UWorldDriveHUDWidget* Hud = BuiltHud(*this, *C))
 		{
-			TestTrue(TEXT("화면: 실패 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("실패\n정지선 정지\n선 초과 ")));
+			TestTrue(TEXT("화면: 실패 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("실패 · 선을 넘음\n정지선 정지\n초과 ")));
 		}
 		C->Drive->Keys.Set(C->Drive->Keys.Actions()->RestartRoute, true);
 		C->bBraking = false;
@@ -771,6 +775,88 @@ bool FWorldDriveDrillRecordMigrationTest::RunTest(const FString& Parameters)
 
 	Gm->RestoreRouteRecordsStateForTest(Prev);
 	Fm.DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+/**
+ * 정지선 표식 (WD-041): 정지선 과제에서만 보이고, 모든 부품이 충돌 없음이며, 흰 선의 앞 가장자리가 판정선(출발 위치에서 150 m)과
+ * 수 cm 안에서 맞는다. 기대 위치는 트랙 치수와 출발 자세에서 직접 계산한다 (표식 코드의 값을 되읽지 않는다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveDrillStopLineMarkersTest, "WorldDrive.Functional.Drill.StopLineMarkers",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveDrillStopLineMarkersTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FDrillCtx> C = SetupDrill(*this);
+	if (!C)
+	{
+		return false;
+	}
+	auto Shown = [](const AWorldDriveGameMode* Gm) { return Gm->GetStopLineMarkers() && Gm->GetStopLineMarkers()->IsShown(); };
+	TestFalse(TEXT("직선 달리기: 정지선 표식 없음"), Shown(C->Gm.Get()));
+	if (!TestTrue(TEXT("정지선 과제 시작"), C->Gm->StartTestTrackDrill(TEXT("track.stopline"))))
+	{
+		RestoreNow(*C);
+		return false;
+	}
+	const AStopLineMarkerActor* S = C->Gm->GetStopLineMarkers();
+	if (TestTrue(TEXT("정지선 과제: 표식이 보임"), Shown(C->Gm.Get()) && S->GetLine() && S->GetLine()->IsVisible()))
+	{
+		const double LineAlong = AWorldDriveGameMode::StopLineDistanceCm;
+		const double GroundZ = C->TrackTransform.GetLocation().Z;
+		const FVector Center = C->Local(0.0, -C->R);
+		const FVector Side = FVector::CrossProduct(FVector::UpVector, C->Dir).GetSafeNormal();
+		TActorIterator<ATestTrackActor> Track(C->Gm->GetWorld());
+		const double HalfRoad = Track ? Track->TrackWidth * 0.5 : 700.0;
+		int32 Visible = 0;
+		bool bAllNoCollision = true;
+		for (const UStaticMeshComponent* Part : S->GetParts())
+		{
+			if (Part && Part->IsVisible())
+			{
+				++Visible;
+				bAllNoCollision &= Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Part->GetGenerateOverlapEvents();
+			}
+		}
+		Log(*this, FString::Printf(TEXT("정지선 표식 부품 %d개"), Visible));
+		TestTrue(TEXT("부품이 여럿 (선·표지·접근 표지)"), Visible >= 30);
+		TestTrue(TEXT("모든 부품이 충돌·겹침 없음"), bAllNoCollision);
+
+		const UStaticMeshComponent* Line = S->GetLine();
+		const FVector LineCenter = Line->GetComponentLocation();
+		const FVector LineScale = Line->GetComponentScale();
+		const double NearEdge = C->Along(LineCenter) - LineScale.X * 50.0;
+		Log(*this, FString::Printf(TEXT("흰 선: 앞 가장자리 %.2f m (판정선 %.2f m), 굵기 %.0f cm, 길이 %.1f m"), NearEdge / 100.0, LineAlong / 100.0, LineScale.X * 100.0, LineScale.Y));
+		TestEqual(TEXT("흰 선의 앞 가장자리 = 판정선 (±3 cm)"), NearEdge, LineAlong, 3.0);
+		TestTrue(TEXT("흰 선은 굵다 (30 cm 이상)"), LineScale.X * 100.0 >= 30.0);
+		TestTrue(TEXT("흰 선이 도로 폭을 거의 가로지른다 (12 m 이상)"), LineScale.Y * 100.0 >= 1200.0 && LineScale.Y * 100.0 <= HalfRoad * 2.0);
+		TestEqual(TEXT("흰 선은 중심선에 걸친다 (옆 ±5 cm)"), FVector::DotProduct(LineCenter - Center, Side), 0.0, 5.0);
+		TestEqual(TEXT("흰 선 밑면 = 노면 (±1 cm)"), LineCenter.Z - LineScale.Z * 50.0, GroundZ, 1.0);
+		TestTrue(TEXT("흰 선은 얇다 (5 cm 이하)"), LineScale.Z * 100.0 <= 5.0);
+		for (int32 Index = 0; Index < 2; ++Index)
+		{
+			const UStaticMeshComponent* Post = S->GetSignPost(Index);
+			if (!TestNotNull(TEXT("정지 표지 기둥"), Post))
+			{
+				continue;
+			}
+			const FVector P = Post->GetComponentLocation();
+			const double Bottom = P.Z - Post->GetComponentScale().Z * 50.0;
+			TestEqual(*FString::Printf(TEXT("표지 기둥 %d: 땅에 선다 (밑 %.1f cm)"), Index, Bottom - GroundZ), Bottom, GroundZ, 1.0);
+			TestEqual(*FString::Printf(TEXT("표지 기둥 %d: 판정선 옆 (±30 cm)"), Index), C->Along(P), LineAlong, 30.0);
+			TestTrue(*FString::Printf(TEXT("표지 기둥 %d: 도로 밖 (중심에서 %.0f cm)"), Index, FMath::Abs(FVector::DotProduct(P - Center, Side))),
+				FMath::Abs(FVector::DotProduct(P - Center, Side)) > HalfRoad + 20.0);
+		}
+		TestTrue(TEXT("체크포인트 기둥은 숨김"), !C->Gm->GetDriveRouteMarkers() || !C->Gm->GetDriveRouteMarkers()->AreMarkersVisible());
+	}
+	// 다른 과제로 바꾸면 사라진다.
+	TestTrue(TEXT("한 바퀴 과제 시작"), C->Gm->StartTestTrackDrill(TEXT("track.lap")));
+	TestFalse(TEXT("한 바퀴: 정지선 표식 없음"), Shown(C->Gm.Get()));
+	TestTrue(TEXT("한 바퀴: 체크포인트 기둥은 보임"), C->Gm->GetDriveRouteMarkers() && C->Gm->GetDriveRouteMarkers()->AreMarkersVisible());
+	TestTrue(TEXT("다시 정지선 과제"), C->Gm->StartTestTrackDrill(TEXT("track.stopline")) && Shown(C->Gm.Get()));
+	TestTrue(TEXT("직선 달리기 과제"), C->Gm->StartTestTrackDrill(TEXT("track.sprint")));
+	TestFalse(TEXT("직선 달리기: 정지선 표식 없음"), Shown(C->Gm.Get()));
+	AddCleanup(C);
 	return true;
 }
 
