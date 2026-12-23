@@ -191,7 +191,7 @@ def build(nw=None, an=None, doc=None):
         head = simplify(rt["pts"][:cut], SIMPLIFY_MM / 1000.0)
         tail = simplify(rt["pts"][cut - 1:], SIMPLIFY_MM / 1000.0)
         fork = (len(nw.inc[rt["node"]]) > 2 and rt["angle_deg"] < rs.P["simple_joint_min_angle_deg"]
-                and rs.lane_offset(e_out) < rs.lane_offset(e_in) - 1e-9)
+                and rs.keep_lane_offset(e_out, e_out.a == rt["node"]) < rs.keep_lane_offset(e_in, e_in.b == rt["node"]) - 1e-9)
         used.update((e_in.id, e_out.id))
         lane_keep.append(collections.OrderedDict([
             ("node", rt["node"]), ("edge_in", e_in.id), ("edge_out", e_out.id), ("kind", "fork" if fork else "through"),
