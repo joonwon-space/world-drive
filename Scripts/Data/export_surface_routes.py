@@ -16,6 +16,12 @@
                   그래프에서 뽑는다(주행면이 그 자리를 넓혔는지와 무관하게 같은 목록). reason 에 주행면이 한 일을 적는다:
                   차로 이음으로 넓혔으면(WD-050) 그 사실, 넓히지 못했으면 width_tapers.skipped 의 까닭.
                   (WD-050 전에는 넓히지 못한 10곳만 실었다 — 지금은 넓히지 못한 곳이 없다.)
+  - lane_keep / lane_keep_routes : 생성기의 차로 유지 검사(road_surface.check_lane_keep, WD-050)가 보는 경로 **전부**(지금 187개)와
+                  그 검사의 조건·수치 (WD-052). 경로는 차 중심의 꺾은선(노드 앞 접근 + 노드 뒤 lane_keep_after_m)을 그대로 싣는다 —
+                  런타임 시험은 이 선의 좌우 바퀴선과 바깥 여유를 **런타임의 위치 색인과 충돌면**에 쏜다(생성기의 면 조회를 쓰지 않는다).
+                  after_from = 노드를 지난 뒤가 시작하는 점의 번호. kind: "fork" = 갈림(넓은 길에서 갈라져 나가는 좁은 차도 —
+                  차수 3 이상 · 두 갈래 사이 각이 simple_joint_min_angle_deg 미만 · 나가는 길의 바깥 차로가 더 안쪽), 그 밖은 "through".
+                  갈림은 실제 차량으로도 달린다(차로를 지키며 — 미리 합류하지 않는다).
   - excluded_entrances : 주행면을 만들지 않은 엣지(Seaside Terrace)의 입구 — 노드, 그 엣지로 들어가는 방향, 그 노드로 오는 엣지.
   - groups      : 군집마다 노드와 통과 도로의 엣지 (시험이 통과 방향·교차 방향을 가리는 데 쓴다).
   - edges       : 위 경로들이 쓰는 엣지의 중심선 (1 mm 안에서 일직선인 점은 뺐다).
@@ -176,6 +182,28 @@ def build(nw=None, an=None, doc=None):
             ("node", nid), ("wide_edge", wide.id), ("wide_width_m", wide.width), ("narrow_edge", narrow.id), ("narrow_width_m", narrow.width),
             ("step_m", round(wide.width - narrow.width, 3)), ("reason", reason)]))
 
+    # 차로 유지 경로 (WD-052): 생성기의 검사가 보는 경로 전부. 접근과 노드 뒤를 따로 솎아 노드의 점을 남긴다
+    lk_check = rs.check_lane_keep(sf, nw)
+    lane_keep = []
+    for rt in rs.lane_keep_routes(nw):
+        e_in, e_out = nw.edges[rt["edge_in"]], nw.edges[rt["edge_out"]]
+        cut = rt["after_from"]
+        head = simplify(rt["pts"][:cut], SIMPLIFY_MM / 1000.0)
+        tail = simplify(rt["pts"][cut - 1:], SIMPLIFY_MM / 1000.0)
+        fork = (len(nw.inc[rt["node"]]) > 2 and rt["angle_deg"] < rs.P["simple_joint_min_angle_deg"]
+                and rs.lane_offset(e_out) < rs.lane_offset(e_in) - 1e-9)
+        used.update((e_in.id, e_out.id))
+        lane_keep.append(collections.OrderedDict([
+            ("node", rt["node"]), ("edge_in", e_in.id), ("edge_out", e_out.id), ("kind", "fork" if fork else "through"),
+            ("degree", len(nw.inc[rt["node"]])), ("angle_deg", rt["angle_deg"]), ("offset_m", rt["offset_m"]),
+            ("in_width_m", e_in.width), ("out_width_m", e_out.width),
+            ("after_from", len(head)), ("pts_mm", [c for q in head + tail[1:] for c in mm(q)])]))
+    lane_keep_doc = collections.OrderedDict([
+        ("track_m", rs.LIMITS["lane_keep_track_m"]), ("margin_m", rs.LIMITS["lane_keep_margin_m"]), ("step_m", rs.LIMITS["lane_keep_step_m"]),
+        ("after_m", rs.LIMITS["lane_keep_after_m"]), ("approach_m", rs.LIMITS["lane_keep_approach_m"]),
+        ("generator_check", collections.OrderedDict((k, lk_check[k]) for k in ("routes", "samples", "routes_off", "nodes_off"))),
+        ("forks", sum(1 for r in lane_keep if r["kind"] == "fork")), ("wedge_fills", len(doc["width_tapers"]["fills"]))])
+
     # 주행면을 만들지 않은 엣지의 입구 (화면에는 길이 있지만 면이 없는 곳): 노드에서 그 엣지로 들어가는 방향과, 그 노드로 오는 엣지들
     entrances = []
     raw_edges = {e["id"]: e for e in nw.doc["edges"]}
@@ -215,6 +243,8 @@ def build(nw=None, an=None, doc=None):
         ("wheel_paths", wheel),
         ("loops", loops),
         ("width_steps", steps),
+        ("lane_keep", lane_keep_doc),
+        ("lane_keep_routes", lane_keep),
         ("excluded_entrances", entrances),
         ("groups", collections.OrderedDict((g["id"], collections.OrderedDict([("nodes", g["nodes"]), ("through_edges", g.get("through", {}).get("edges", []))]))
                                            for g in doc["junction_groups"])),
@@ -229,7 +259,7 @@ def dumps(doc):
     for k in keys:
         v = doc[k]
         tail = "," if k != keys[-1] else ""
-        if k in ("wheel_paths", "loops", "width_steps", "excluded_entrances"):
+        if k in ("wheel_paths", "loops", "width_steps", "lane_keep_routes", "excluded_entrances"):
             out.append(' %s: [' % json.dumps(k))
             out += ["  %s%s" % (json.dumps(x, ensure_ascii=False, separators=(",", ":")), "," if i + 1 < len(v) else "") for i, x in enumerate(v)]
             out.append(" ]" + tail)
@@ -261,8 +291,9 @@ def main():
     with open(out, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     doc = json.loads(text)
-    print("씀 %s (%d 바이트): 바퀴선 경로 %d, 고리 %d, 폭 계단 %d, 엣지 %d" % (
-        os.path.relpath(out, rs.ROOT), len(text.encode("utf-8")), len(doc["wheel_paths"]), len(doc["loops"]), len(doc["width_steps"]), len(doc["edges"])))
+    print("씀 %s (%d 바이트): 바퀴선 경로 %d, 고리 %d, 폭 계단 %d, 차로 유지 경로 %d (갈림 %d), 엣지 %d" % (
+        os.path.relpath(out, rs.ROOT), len(text.encode("utf-8")), len(doc["wheel_paths"]), len(doc["loops"]), len(doc["width_steps"]),
+        len(doc["lane_keep_routes"]), doc["lane_keep"]["forks"], len(doc["edges"])))
     return 0
 
 

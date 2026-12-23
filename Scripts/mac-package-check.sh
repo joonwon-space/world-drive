@@ -6,8 +6,14 @@
 #   1. 비밀 파일: 사본의 Config/Secrets.ini 에 가짜 값(실제 토큰 아님)을 넣고 패키징한다. 스테이징 매니페스트, 낱개 파일,
 #      pak 목록, pak 에서 꺼낸 설정 파일의 글자 어디에도 없어야 한다 ([Staging] DisallowedConfigFiles).
 #   2. 도로 데이터: Content/WorldData/Roads/ocean_ave_roads.json 이 낱개 파일로 들어가야 한다.
+#      (WD-052, TD-40) 실제 지도의 기본 주행면과 그 짝도: santa_monica_surface.json · santa_monica_network.json ·
+#      santa_monica_drills.json · 고지(README.md — ODbL·OpenStreetMap) · 시험 표본(Data/Roads/SurfaceCases/*.json 과 Routes/santa_monica_routes.json).
+#      낱개 파일로 있고, 비어 있지 않고, 사본의 원본과 같은 바이트여야 한다 (Scripts/Dev/play_map.py check-staged — 단위 시험 test_play_map.py).
+#      설정의 기본 주행면([WorldDrive.World] RoadSurface=)이 가리키는 파일이 실렸는지, pak 에서 꺼낸 DefaultGame.ini 의 그 줄이 사본과 같은지도 본다.
 #   3. 게임 실행 파일이 만들어져야 한다.
 #   4. 패키지된 게임으로 기본 자동화 테스트 전체를 돌린다 (mac-test.sh 와 같은 인자·같은 판정). 렌더링 없는 실행이다.
+#      그 가운데 WorldDrive.World.DefaultRoadSurface (WD-052) 가 "옵션 없이 시작하면 패키지에 실린 설정·파일로 어느 주행면이 잡히는가" 를
+#      지도 요청 없이 본다 — 성공으로 끝났는지 따로 확인하고 그 줄을 보여 준다. 실제 지도를 여는 확인은 아니다 (그것은 사람이 한다).
 #   5. 차량 설정(WD-015)이 패키지에서도 읽히는지: 4의 실행이 설정을 거부하지 않아야 하고, 실행 인자(-ini:)로 토크를
 #      바꾼 실행은 그 값이 적용돼야 한다(양성 대조). 사용자 폴더의 Saved/Config 는 건드리지 않는다 — 그 경로의 확인은
 #      사람이 따로 한다 (docs/management/DEVELOPMENT_RESULTS.md WD-017).
@@ -125,6 +131,10 @@ APP="$PKG/WorldDrive.app"
 [ -d "$APP" ] && [ -x "$APP/Contents/MacOS/WorldDrive" ] || fail "게임 실행 파일이 없습니다: $APP"
 ROADS="$APP/Contents/UE/WorldDrive/Content/WorldData/Roads/ocean_ave_roads.json"
 [ -s "$ROADS" ] || fail "도로 데이터가 패키지에 없거나 비어 있습니다: $ROADS"
+# 새 주행면과 그 짝 (WD-052, TD-40): 낱개 파일로 있고 사본의 원본과 같은 바이트인지, 고지에 출처가 있는지, 설정의 기본 주행면이 실렸는지.
+STAGED_OUT="$(python3 -I "$ROOT/Scripts/Dev/play_map.py" check-staged --staged "$APP/Contents/UE/WorldDrive" --source "$ISO" 2>&1)"; STAGED_RC=$?
+echo "$STAGED_OUT" | sed 's/^/  스테이징 검사: /'
+[ "$STAGED_RC" = "0" ] && [ "${STAGED_OUT%%$'\n'*}" = "OK: staged road data" ] || fail "도로 데이터 스테이징 검사 실패 (위 줄 참고)"
 # 패키지에는 이번 실행의 빌드 표시가 그대로 들어 있어야 한다 (없거나 지난 실행의 값이면 실패).
 LABEL_IN_PKG="$APP/Contents/UE/WorldDrive/Content/WorldData/BuildInfo/build.txt"
 python3 "$ROOT/Scripts/Dev/build_label.py" verify --file "$LABEL_IN_PKG" --label "$WD_LABEL" > /dev/null || fail "패키지의 빌드 표시가 이번 실행의 것($WD_LABEL)이 아닙니다: $LABEL_IN_PKG"
@@ -205,6 +215,15 @@ if [ "$NEGATIVE" = "1" ]; then
 fi
 [ -z "$FOUND" ] || fail "비밀 파일이 패키지에 들어 있습니다 (발견:$FOUND). 이 패키지를 공유하지 마십시오: $PKG"
 echo "  비밀 파일: 매니페스트·낱개 파일·pak 목록·가짜 값 글자 어디에도 없음"
+# 기본 주행면 설정 (WD-052): pak 에서 꺼낸 DefaultGame.ini 의 [WorldDrive.World] RoadSurface= 가 사본의 것과 같아야 한다 (없으면 둘 다 없어야 한다).
+surface_default() { # surface_default <ini> → 주석이 아닌 RoadSurface= 줄의 값 (없으면 빈 값). 구역은 가리지 않는다 — 이 키는 한 구역에만 있다.
+  sed -n 's/^[[:space:]]*RoadSurface[[:space:]]*=[[:space:]]*//p' "$1" | tr -d '\r' | head -1
+}
+PKG_INI="$(find "$EXTRACT" -path '*/WorldDrive/Config/DefaultGame.ini' -type f | head -1)"
+[ -n "$PKG_INI" ] && [ -s "$PKG_INI" ] || fail "(미확인) pak 에서 꺼낸 DefaultGame.ini 를 찾지 못했습니다"
+SRC_SURFACE="$(surface_default "$ISO/Config/DefaultGame.ini")"; PKG_SURFACE="$(surface_default "$PKG_INI")"
+[ "$SRC_SURFACE" = "$PKG_SURFACE" ] || fail "패키지의 기본 주행면 설정(\"$PKG_SURFACE\")이 원본(\"$SRC_SURFACE\")과 다릅니다"
+echo "  기본 주행면 설정: \"${PKG_SURFACE:-(없음 = v1)}\" (pak 의 DefaultGame.ini 가 원본과 같음)"
 
 # ── 4. 패키지된 게임으로 자동화 테스트. 네트워크 권한 없는 앱 샌드박스로 다시 서명해 macOS 가 외부 통신을 막게 한다.
 ENT="$OUT/no-network-$STAMP.entitlements"
@@ -233,6 +252,10 @@ TUNE_SECTION="/Script/WorldDriveVehicle.WorldDriveVehicleTuning"
 count_lines() { # count_lines <고정 문자열> <파일> → 줄 수. 검색 실패는 빈 값(호출 쪽 비교가 실패한다).
   local N; N="$(grep -a -c -F -- "$1" "$2")"; [ $? -le 1 ] || return 2; echo "$N"
 }
+# 기본 주행면 (WD-052): 패키지 게임 안에서 "옵션 없이 시작하면 어느 주행면인가" 를 본 시험이 성공으로 끝났는지, 그리고 그 결정.
+[ "$(count_lines "Test Completed. Result={Success} Name={DefaultRoadSurface} Path={WorldDrive.World.DefaultRoadSurface}" "$GAMELOG")" = "1" ] \
+  || fail "패키지된 게임에서 기본 주행면 시험(WorldDrive.World.DefaultRoadSurface)이 성공으로 끝나지 않았습니다 (로그: $GAMELOG)"
+echo "  기본 주행면: $(grep -a -F -- "옵션 없이 시작했을 때: " "$GAMELOG" | grep -a -v -F "LogAutomationController" | sed 's/.*옵션 없이 시작했을 때: //' | cut -c1-200 | head -1)"
 [ "$(count_lines "차량 설정: 설정 파일 값이 틀려" "$GAMELOG")" = "0" ] || fail "패키지된 게임이 차량 설정을 거부했습니다(또는 로그를 읽지 못했습니다): $GAMELOG"
 [ "$(count_lines "LogWorldDrive: Display: 차량 설정: " "$GAMELOG")" = "1" ] || fail "패키지된 게임 로그에 \"차량 설정:\" 줄이 한 번 있어야 합니다: $GAMELOG"
 base_torque() { # 로그의 "차량 설정:" 줄에서 MaxTorque 값 (적힌 그대로). 못 읽으면 빈 값.

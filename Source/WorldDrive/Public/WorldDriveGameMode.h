@@ -111,13 +111,21 @@ public:
 	ARoadSurfaceActor* GetRoadSurface() const { return RoadSurface; }
 
 	/**
-	 * 새 주행면 (WD-046, worlddrive-road-surface-v1). 기본은 v1 이고, URL 옵션 ?RoadSurface=<이름·경로> 나
-	 * 설정 [WorldDrive.World] RoadSurface= 로 명시해야 켜진다 (실제 지도에서만 적용).
+	 * 새 주행면 (WD-046, worlddrive-road-surface-v1). **실제 지도의 기본 주행면이다 (WD-052)**: URL 옵션이 없으면
+	 * 설정 [WorldDrive.World] RoadSurface= 의 값(santa_monica_surface)으로 시작한다. 예전 한 길(v1)은 ?RoadSurface=v1 또는
+	 * 설정을 비워서 고른다. 실제 지도에서만 적용 — 연습 코스(오프라인)에서는 어느 주행면도 만들지 않는다.
 	 * 새 주행면에서는 v1 의 드라이브 루트·과제·최고 기록을 쓰지 않는다. 이 함수만으로는 자유 주행이고,
 	 * 새 주행면의 한 바퀴 과제는 StartNetworkDrill 이 따로 건다 (WD-048).
 	 * 두 주행면을 함께 켜지 않는다. 새 주행면 준비에 실패하면 v1 으로 떨어지지 않는다.
 	 */
 	const FRoadSurfaceSelection& GetRoadSurfaceSelection() const { return SurfaceSelection; }
+	/**
+	 * 맵 URL 옵션 → 주행면 선택 (InitGame 이 쓴다). 설정 파일의 기본값과 프로젝트 폴더의 파일을 읽는다 — 지도 요청·자격 읽기는 없다.
+	 * ?RoadSurface= 처럼 값이 빈 옵션은 v1 을 고른 것으로 본다. 패키지에서도 같은 함수가 돈다 (시험 WorldDrive.World.DefaultRoadSurface).
+	 */
+	static FRoadSurfaceSelection SelectRoadSurface(const FString& Options);
+	/** 설정 [WorldDrive.World] RoadSurface= 의 값 (없으면 빈 문자열). */
+	static FString ReadConfiguredRoadSurface();
 	ARoadNetworkSurfaceActor* GetNetworkRoadSurface() const { return NetworkSurface; }
 	/**
 	 * 주행면 파일을 읽고(그래프 해시·원점 대조 포함) ActorLocation 에 충돌을 만들어 이 게임의 주행면으로 삼는다.

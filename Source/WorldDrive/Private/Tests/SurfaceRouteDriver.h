@@ -152,6 +152,31 @@ namespace WorldDriveSurfaceIT
 		double WideM = 0.0, NarrowM = 0.0, StepM = 0.0;
 	};
 
+	/**
+	 * 생성기의 차로 유지 검사(road_surface.check_lane_keep)가 보는 경로 하나 (WD-052): 들어오는 엣지의 가장 바깥 차로를 달리다가
+	 * 노드를 지난 뒤에도 안쪽으로 옮기지 않고 가는 차 중심의 꺾은선. 생성기가 만든 선을 그대로 싣는다 — 면 위인지는 런타임이 따로 본다.
+	 */
+	struct FLaneKeepRoute
+	{
+		FString Node, EdgeIn, EdgeOut;
+		/** 갈림: 넓은 길에서 갈라져 나가는 좁은 차도 (생성기가 쐐기 삼각형으로 메운 곳) */
+		bool bFork = false;
+		int32 Degree = 0;
+		double AngleDeg = 0.0, OffsetM = 0.0, InWidthM = 0.0, OutWidthM = 0.0;
+		/** Pts 에서 노드를 지난 뒤가 시작하는 번호 (Pts[AfterFrom - 1] = 노드를 지나는 자리) */
+		int32 AfterFrom = 0;
+		TArray<FVector2D> Pts;
+		FString Tag() const { return FString::Printf(TEXT("%s %s→%s"), *Node, *EdgeIn, *EdgeOut); }
+	};
+
+	/** 차로 유지 검사의 조건과 생성기가 낸 수치. */
+	struct FLaneKeepCheck
+	{
+		double TrackCm = 190.0, MarginCm = 30.0, StepCm = 10.0, AfterCm = 3000.0;
+		int32 Routes = 0, RoutesOff = 0, Forks = 0, WedgeFills = 0;
+		int64 Samples = 0;
+	};
+
 	/** 주행면을 만들지 않은 엣지의 입구 (화면에는 길이 있지만 면이 없다). */
 	struct FEntranceSpec
 	{
@@ -187,6 +212,8 @@ namespace WorldDriveSurfaceIT
 		TArray<FWheelPathSpec> WheelPaths;
 		TArray<FLoopSpec> Loops;
 		TArray<FWidthStepSpec> WidthSteps;
+		FLaneKeepCheck LaneKeep;
+		TArray<FLaneKeepRoute> LaneKeepRoutes;
 		TArray<FEntranceSpec> Entrances;
 		TMap<FString, FGroupSpec> Groups;
 		TMap<FString, FRouteEdge> Edges;
@@ -278,6 +305,52 @@ namespace WorldDriveSurfaceIT
 				W.StepM = O->GetNumberField(TEXT("step_m"));
 				Out.WidthSteps.Add(MoveTemp(W));
 			}
+			// 차로 유지 경로 (WD-052)
+			{
+				const TSharedPtr<FJsonObject>* Lk = nullptr;
+				const TArray<TSharedPtr<FJsonValue>>* LkRoutes = nullptr;
+				if (!Root->TryGetObjectField(TEXT("lane_keep"), Lk) || !Root->TryGetArrayField(TEXT("lane_keep_routes"), LkRoutes))
+				{
+					OutError = TEXT("경로 목록에 차로 유지 경로(lane_keep · lane_keep_routes)가 없습니다 — export_surface_routes.py 를 다시 돌릴 것");
+					return false;
+				}
+				Out.LaneKeep.TrackCm = (*Lk)->GetNumberField(TEXT("track_m")) * 100.0;
+				Out.LaneKeep.MarginCm = (*Lk)->GetNumberField(TEXT("margin_m")) * 100.0;
+				Out.LaneKeep.StepCm = (*Lk)->GetNumberField(TEXT("step_m")) * 100.0;
+				Out.LaneKeep.AfterCm = (*Lk)->GetNumberField(TEXT("after_m")) * 100.0;
+				Out.LaneKeep.Forks = static_cast<int32>((*Lk)->GetNumberField(TEXT("forks")));
+				Out.LaneKeep.WedgeFills = static_cast<int32>((*Lk)->GetNumberField(TEXT("wedge_fills")));
+				const TSharedPtr<FJsonObject> LkGen = (*Lk)->GetObjectField(TEXT("generator_check"));
+				Out.LaneKeep.Routes = static_cast<int32>(LkGen->GetNumberField(TEXT("routes")));
+				Out.LaneKeep.RoutesOff = static_cast<int32>(LkGen->GetNumberField(TEXT("routes_off")));
+				Out.LaneKeep.Samples = static_cast<int64>(LkGen->GetNumberField(TEXT("samples")));
+				for (const TSharedPtr<FJsonValue>& V : *LkRoutes)
+				{
+					const TSharedPtr<FJsonObject> O = V->AsObject();
+					FLaneKeepRoute R;
+					R.Node = O->GetStringField(TEXT("node"));
+					R.EdgeIn = O->GetStringField(TEXT("edge_in"));
+					R.EdgeOut = O->GetStringField(TEXT("edge_out"));
+					R.bFork = O->GetStringField(TEXT("kind")) == TEXT("fork");
+					R.Degree = static_cast<int32>(O->GetNumberField(TEXT("degree")));
+					R.AngleDeg = O->GetNumberField(TEXT("angle_deg"));
+					R.OffsetM = O->GetNumberField(TEXT("offset_m"));
+					R.InWidthM = O->GetNumberField(TEXT("in_width_m"));
+					R.OutWidthM = O->GetNumberField(TEXT("out_width_m"));
+					R.AfterFrom = static_cast<int32>(O->GetNumberField(TEXT("after_from")));
+					const TArray<TSharedPtr<FJsonValue>>& Flat = O->GetArrayField(TEXT("pts_mm"));
+					for (int32 i = 0; i + 1 < Flat.Num(); i += 2)
+					{
+						R.Pts.Add(FVector2D(Flat[i]->AsNumber() * 0.1, -Flat[i + 1]->AsNumber() * 0.1));
+					}
+					if (R.AfterFrom < 1 || R.AfterFrom >= R.Pts.Num())
+					{
+						OutError = FString::Printf(TEXT("차로 유지 경로 %s 의 after_from 이 점 수와 맞지 않습니다"), *R.Tag());
+						return false;
+					}
+					Out.LaneKeepRoutes.Add(MoveTemp(R));
+				}
+			}
 			for (const TSharedPtr<FJsonValue>& V : Root->GetArrayField(TEXT("excluded_entrances")))
 			{
 				const TSharedPtr<FJsonObject> O = V->AsObject();
@@ -324,6 +397,10 @@ namespace WorldDriveSurfaceIT
 					if (!E) { OutError = FString::Printf(TEXT("고리의 엣지 %s 가 엣지 표에 없습니다"), *Leg.Edge); return false; }
 					(Leg.FromCm < 0.0 ? Leg.FromCm : Leg.ToCm) = E->LengthCm;
 				}
+			}
+			for (const FLaneKeepRoute& R : Out.LaneKeepRoutes)
+			{
+				if (!Out.Edges.Contains(R.EdgeIn) || !Out.Edges.Contains(R.EdgeOut)) { OutError = FString::Printf(TEXT("차로 유지 경로 %s 의 엣지가 엣지 표에 없습니다"), *R.Tag()); return false; }
 			}
 			for (const FWheelPathSpec& W : Out.WheelPaths)
 			{
