@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <memory>
 
 /** 요청 폭주 차단기의 상태 (WD-038, TD-31). */
 enum class EMapRequestStormState : uint8
@@ -21,7 +22,8 @@ enum class EMapRequestStormRule : uint8
 	None,
 	/** 짧은 창(WindowSeconds) 안의 로드 시작이 MaxLoadStartsInWindow 에 이르렀다 — WD-034 처럼 매 프레임 되풀이하는 반복 */
 	BurstInWindow,
-	/** 이 세션의 로드 시작 합계가 MaxTotalLoadStarts 에 이르렀다 — 창 하나에는 걸리지 않는 느린 반복 */
+	/** 합계가 MaxTotalLoadStarts 에 이르렀다 — 창 하나에는 걸리지 않는 느린 반복. 합계는 Arm 의 PriorLoadStarts 부터 센다
+	 *  (실제 지도는 프로세스 전체 합계를 넘긴다 — 대체 뒤 다시 열어도 0 에서 시작하지 않게). */
 	TotalInSession,
 };
 
@@ -30,13 +32,14 @@ struct WORLDDRIVEWORLD_API FMapRequestStormSettings
 {
 	/**
 	 * 창 안의 로드 시작이 이 수에 이르면 차단한다. 기본 5.
-	 * 근거: 정상 실행의 로드 시작은 1회였다(Windows 에디터 실제 지도 100% 도달 실행, 수정 뒤 패키지 실행 — WD-034 로그).
-	 * 사고 실행은 매 프레임 1회(51초 7,362회)였다. 5 면 정상의 다섯 배 여유를 두고, 사고 때는 다섯 프레임 안에 끊는다.
+	 * 근거: 정상 실행의 로드 시작은 1회였다(OnConstruction 1회. 루트가 실제로 도착한 근거는 Windows 에디터 실행 1회뿐).
+	 * 사고 실행(WD-034, 51초 7,362회)은 FinishSpawning 안에서 2회(OnConstruction + BeginPlay 의 재해석·재로드), 그 뒤 매 틱 1회였다
+	 * — 5 면 세 번째 틱에서 끊는다. 정상의 다섯 배 여유.
 	 */
 	int32 MaxLoadStartsInWindow = 5;
 	/** 창의 길이(초, 실제 시간). 기본 60. */
 	double WindowSeconds = 60.0;
-	/** 세션 전체의 로드 시작 상한. 기본 20 (정상 1회의 스무 배). */
+	/** 합계 상한. 기본 20 (정상 1회의 스무 배). 실제 지도에서는 프로세스 전체의 합계다 (AWorldDriveCesiumWorld). */
 	int32 MaxTotalLoadStarts = 20;
 
 	/** 쓸 수 있는 값으로: 횟수는 2~1000 (끄는 값은 없다 — 이 장치는 항상 켜져 있어야 한다), 창은 1~600초, NaN·음수는 기본값. */
@@ -61,8 +64,11 @@ struct WORLDDRIVEWORLD_API FMapRequestStormSettings
 class WORLDDRIVEWORLD_API FMapRequestStormBreaker
 {
 public:
-	/** 감시를 시작한다. 이미 시작했으면 처음부터 다시 센다. */
-	void Arm(const FMapRequestStormSettings& InSettings);
+	/**
+	 * 감시를 시작한다. 이미 시작했으면 처음부터 다시 센다. PriorLoadStarts: 이전에 이미 센 합계(프로세스 전체 합계를 이어 세려고).
+	 * 이전 합계가 이미 상한 이상이면 곧바로 Tripped(합계 규칙)가 된다 — 호출자는 IsTripped 를 보고 타일셋을 만들지 않는다.
+	 */
+	void Arm(const FMapRequestStormSettings& InSettings, int32 PriorLoadStarts = 0);
 
 	/** 로드 시작 1회를 기록한다. 이 호출에서 차단으로 바뀌었으면 true (호출자는 그때 한 번 요청을 멈춘다). */
 	bool RecordLoadStart(double NowSeconds);
@@ -91,4 +97,25 @@ private:
 	int32 TotalLoadStarts = 0;
 	double LastNowSeconds = 0.0;
 	bool bHasLastNow = false;
+};
+
+/**
+ * 로그와 무관한 두 번째 신호 (WD-038, CONSULT-035 P1-2): 네이티브 타일셋이 새로 만들어졌는가.
+ * Cesium 플러그인은 LoadTileset 마다 렌더 준비 객체(UnrealPrepareRendererResources)를 std::make_shared 로 새로 만들어
+ * TilesetExternals::pPrepareRendererResources 에 넣는다 (Cesium3DTileset.cpp LoadTileset). 그 객체를 weak_ptr 로 잡아 두고
+ * 다음에 본 것과 비교한다. weak_ptr 이 제어 블록(make_shared 면 객체 메모리째)을 붙잡으므로 주소 재사용으로 놓치지 않는다.
+ * 한계: 우리가 보는 시점(틱당 한 번) 사이의 여러 번은 1회로 센다 — 로그 신호와 함께 쓸 때는 큰 쪽을 쓴다.
+ * Shipping(로그 없음)에서도 동작한다. 순수 클래스: shared_ptr 만 받는다.
+ */
+class WORLDDRIVEWORLD_API FTilesetGenerationObserver
+{
+public:
+	/** 이번에 본 렌더 준비 객체. 처음 보거나 지난번과 다른 객체면 true(새 세대). 빈 포인터는 false (본 것 없음, 기록 유지). */
+	bool Observe(const std::shared_ptr<const void>& Current);
+	int32 GetGenerations() const { return Generations; }
+	void Reset() { Last.reset(); Generations = 0; }
+
+private:
+	std::weak_ptr<const void> Last;
+	int32 Generations = 0;
 };

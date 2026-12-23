@@ -13,6 +13,8 @@
 #if WITH_CESIUM
 #include "Cesium3DTileset.h"
 #include "Cesium3DTilesetLoadFailureDetails.h"
+#include "CesiumCreditSystem.h"
+#include "Cesium3DTilesSelection/TilesetExternals.h"
 #include "CesiumGeoreference.h"
 #include "Cesium3DTilesSelection/Tileset.h"
 #endif
@@ -58,6 +60,12 @@ public:
 private:
 	std::atomic<int32> Pending{ 0 };
 };
+
+namespace
+{
+	/** 이 프로세스에서 실제 지도 타일셋이 시작한 로드의 합계 (게임 스레드에서만 읽고 쓴다). 레벨을 다시 열어도 이어서 센다. */
+	int32 GProcessTileLoadStarts = 0;
+}
 
 AWorldDriveCesiumWorld::AWorldDriveCesiumWorld()
 {
@@ -110,6 +118,7 @@ const TCHAR* AWorldDriveCesiumWorld::ToString(EWorldDriveLoadFailureKind Kind)
 	case EWorldDriveLoadFailureKind::ConnectionFailed: return TEXT("ConnectionFailed");
 	case EWorldDriveLoadFailureKind::StartupTimeout: return TEXT("StartupTimeout");
 	case EWorldDriveLoadFailureKind::RequestStorm: return TEXT("RequestStorm");
+	case EWorldDriveLoadFailureKind::PreparationFailed: return TEXT("PreparationFailed");
 	default: return TEXT("Other");
 	}
 }
@@ -172,14 +181,115 @@ void AWorldDriveCesiumWorld::RemoveLoadLogHook()
 	}
 }
 
-void AWorldDriveCesiumWorld::ArmRequestStormBreaker(const FMapRequestStormSettings& Settings)
+int32 AWorldDriveCesiumWorld::GetProcessTileLoadStarts()
+{
+	return GProcessTileLoadStarts;
+}
+
+bool AWorldDriveCesiumWorld::ReportPreparationFailure(const FString& Message)
+{
+	if (bLoadFailed)
+	{
+		return false;
+	}
+	bPreparationFailed = true;   // 종류를 먼저 확정한 뒤 방송한다
+	if (!ReportLoadFailure(0, Message))
+	{
+		bPreparationFailed = false;
+		return false;
+	}
+	return true;
+}
+
+bool AWorldDriveCesiumWorld::RunTilesetPreflight(FString& OutError, AActor*& OutCreditSystem)
+{
+	OutCreditSystem = nullptr;
+	// 1) 프로세스 합계: 이미 상한이면 새 타일셋(=새 루트 요청)을 만들지 않는다.
+	const FMapRequestStormSettings Settings = ReadRequestStormSettings();
+	if (GProcessTileLoadStarts >= Settings.MaxTotalLoadStarts)
+	{
+		OutError = FString::Printf(TEXT("지도 표시 준비 실패: 이 실행에서 타일셋 로드가 이미 %d회 시작돼 상한(%d회)에 이르렀습니다. 게임을 다시 시작하기 전에는 실제 지도를 열지 않습니다."),
+			GProcessTileLoadStarts, Settings.MaxTotalLoadStarts);
+		ReportPreparationFailure(OutError);
+		return false;
+	}
+	// 2) 출처 표시 시스템. GetDefaultCreditSystem 은 월드의 기존 액터를 찾거나 플러그인 블루프린트를 불러 스폰한다 —
+	//    네트워크를 쓰지 않는다 (CesiumCreditSystem.cpp: 액터 탐색, LoadSynchronous, SpawnActor, 화면 위젯 생성뿐).
+	bool bCreditSystemReady = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (CreditSystemCheckForTest)
+	{
+		bCreditSystemReady = CreditSystemCheckForTest();
+	}
+	else
+#endif
+	{
+#if WITH_CESIUM
+		ACesiumCreditSystem* Credits = ACesiumCreditSystem::GetDefaultCreditSystem(this);
+		bCreditSystemReady = IsValid(Credits);
+		OutCreditSystem = bCreditSystemReady ? Credits : nullptr;
+#endif
+	}
+	if (!bCreditSystemReady)
+	{
+		UE_LOG(LogWorldDrive, Error, TEXT("Cesium 출처 표시 시스템을 만들 수 없음 — 패키지에 /CesiumForUnreal 콘텐츠가 쿡됐는지 확인하세요 (DirectoriesToAlwaysCook, WD-034). 타일셋을 만들지 않습니다(요청 0회)."));
+		OutError = TEXT("지도 표시 준비 실패: Cesium 출처 표시 시스템을 만들 수 없어 실제 지도를 열지 않았습니다 (요청 없음).");
+		ReportPreparationFailure(OutError);
+		return false;
+	}
+	return true;
+}
+
+int32 AWorldDriveCesiumWorld::ObserveTilesetGeneration()
+{
+#if WITH_CESIUM
+	if (ACesium3DTileset* Tiles = Cast<ACesium3DTileset>(Tileset); Tiles && IsValid(Tiles))
+	{
+		if (Cesium3DTilesSelection::Tileset* Native = Tiles->GetTileset())
+		{
+			// 매번 새로 읽는다 (네이티브 포인터를 프레임 사이에 보관하지 않는다). 렌더 준비 객체만 weak_ptr 로 기억한다.
+			return TilesetObserver.Observe(Native->getExternals().pPrepareRendererResources) ? 1 : 0;
+		}
+	}
+#endif
+	return 0;
+}
+
+bool AWorldDriveCesiumWorld::CheckRequestStormSignalsOnce()
+{
+	bool bHasTileset = Tileset != nullptr;
+#if WITH_DEV_AUTOMATION_TESTS
+	bHasTileset |= bExpectTilesetSignalForTest;
+#endif
+	if (bLoadSignalChecked || !bHasTileset || !StormBreaker.IsArmed())
+	{
+		return false;
+	}
+	// 타일셋은 FinishSpawning 안에서, 늦어도 자기 첫 틱(이 틱보다 먼저 — 선행 조건)에서 한 번은 로드를 시작한다.
+	bLoadSignalChecked = true;
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 요청 폭주 차단기 신호 확인: 로그 줄 %d, 타일셋 세대 %d"), LogSignalCount, TilesetObserver.GetGenerations());
+	if (StormBreaker.GetTotalLoadStarts() > 0)
+	{
+		return false;
+	}
+	// 두 신호 모두 0: 보호 없이 요청을 이어 가지 않는다 (CONSULT-035 P1-2).
+	UE_LOG(LogWorldDrive, Warning, TEXT("지도 요청 폭주 차단기: 타일셋 로드 신호를 하나도 받지 못했습니다(로그 줄·타일셋 세대 모두 0). 보호 없이 요청을 이어 가지 않도록 타일셋을 멈춥니다."));
+	StopTileRequests(TEXT("요청 폭주 차단기 신호 없음"));
+	ReportPreparationFailure(TEXT("지도 표시 준비 실패: 지도 요청 보호 장치를 켤 수 없어 실제 지도를 멈췄습니다. 원인은 로그를 확인하세요."));
+	return true;
+}
+
+void AWorldDriveCesiumWorld::ArmRequestStormBreaker(const FMapRequestStormSettings& Settings, bool bCountTowardProcess)
 {
 	if (bTileRequestsStopped)
 	{
 		return;   // 이미 멈춘 뒤에는 다시 셀 것이 없다
 	}
-	StormBreaker.Arm(Settings);
+	bCountsTowardProcess = bCountTowardProcess;
+	StormBreaker.Arm(Settings, bCountTowardProcess ? GProcessTileLoadStarts : 0);
 	bLoadSignalChecked = false;
+	LogSignalCount = 0;
+	TilesetObserver.Reset();
 	if (!LoadLogHook.IsValid() && GLog)
 	{
 		LoadLogHook = MakeShared<FWorldDriveCesiumLoadLogHook>();
@@ -187,13 +297,18 @@ void AWorldDriveCesiumWorld::ArmRequestStormBreaker(const FMapRequestStormSettin
 	}
 	UpdateTickEnabled();
 	const FMapRequestStormSettings& S = StormBreaker.GetSettings();
-	UE_LOG(LogWorldDrive, Display, TEXT("지도 요청 폭주 차단기: 켜짐 (타일셋 로드 시작이 %.0f초 안에 %d회, 또는 합계 %d회에 이르면 타일셋을 멈추고 연습 코스로 바꿉니다)"),
-		S.WindowSeconds, S.MaxLoadStartsInWindow, S.MaxTotalLoadStarts);
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 요청 폭주 차단기: 켜짐 (타일셋 로드 시작이 %.0f초 안에 %d회, 또는 %s 합계 %d회에 이르면 타일셋을 멈추고 연습 코스로 바꿉니다. 지금까지 %d회)"),
+		S.WindowSeconds, S.MaxLoadStartsInWindow, bCountTowardProcess ? TEXT("프로세스") : TEXT("이 액터"), S.MaxTotalLoadStarts, StormBreaker.GetTotalLoadStarts());
 }
 
 bool AWorldDriveCesiumWorld::NotifyTilesetLoadStart(double NowSeconds)
 {
-	if (!StormBreaker.RecordLoadStart(NowSeconds))
+	const bool bTripped = StormBreaker.RecordLoadStart(NowSeconds);
+	if (bCountsTowardProcess)
+	{
+		GProcessTileLoadStarts = FMath::Max(GProcessTileLoadStarts, StormBreaker.GetTotalLoadStarts());
+	}
+	if (!bTripped)
 	{
 		return false;
 	}
@@ -208,13 +323,16 @@ bool AWorldDriveCesiumWorld::NotifyTilesetLoadStart(double NowSeconds)
 	return true;
 }
 
-bool AWorldDriveCesiumWorld::PumpRequestStormSignals(double NowSeconds)
+bool AWorldDriveCesiumWorld::PumpRequestStormSignals(double NowSeconds, int32 ObservedNewTilesets)
 {
-	if (!LoadLogHook.IsValid())
+	const int32 LogStarts = LoadLogHook.IsValid() ? LoadLogHook->Drain() : 0;
+	if (!StormBreaker.IsArmed())
 	{
 		return false;
 	}
-	const int32 Starts = LoadLogHook->Drain();
+	LogSignalCount += LogStarts;
+	// 같은 사건을 두 신호가 함께 보므로 더하지 않고 큰 쪽을 쓴다 (세대 신호는 틱당 최대 1).
+	const int32 Starts = FMath::Max(LogStarts, FMath::Max(ObservedNewTilesets, 0));
 	for (int32 i = 0; i < Starts; ++i)
 	{
 		if (NotifyTilesetLoadStart(NowSeconds))
@@ -376,17 +494,9 @@ void AWorldDriveCesiumWorld::Tick(float DeltaSeconds)
 	const double Now = FPlatformTime::Seconds();
 
 	// 요청 폭주 차단기(WD-038): 일시정지와 무관하게 센다 — 멈춘 동안에도 플러그인이 되풀이하면 끊어야 한다.
-	PumpRequestStormSignals(Now);
-	if (StormBreaker.IsArmed() && Tileset && !bLoadSignalChecked)
-	{
-		// 타일셋은 FinishSpawning 안에서, 늦어도 자기 첫 틱(이 틱보다 먼저 — 선행 조건)에서 한 번은 로드를 시작한다.
-		// 그런데도 신호가 0 이면 로그 장치가 눈멀었다 (Shipping, LogCesium 꺼짐) — 반복을 못 막는다는 것을 알린다.
-		bLoadSignalChecked = true;
-		if (StormBreaker.GetTotalLoadStarts() == 0)
-		{
-			UE_LOG(LogWorldDrive, Warning, TEXT("지도 요청 폭주 차단기: 타일셋 로드 시작 신호(LogCesium 로그)를 보지 못했습니다. 로그가 꺼진 빌드에서는 반복을 막지 못합니다."));
-		}
-	}
+	// 두 신호: 로그 줄(로그 장치) + 네이티브 타일셋 세대(로그와 무관, Shipping 에서도 동작).
+	PumpRequestStormSignals(Now, ObserveTilesetGeneration());
+	CheckRequestStormSignalsOnce();
 	if (!ConnectWatchdog.IsWaiting())
 	{
 		LastWatchRealSeconds = Now;
@@ -474,6 +584,12 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 		OutError = TEXT("지도 서비스 접근 정책이 타일 요청을 막았습니다 (격리 자동화 또는 승인 구간 밖).");
 		return false;
 	}
+	// 요청 전 점검 (CONSULT-035 P1-1): 출처 표시 시스템이 없으면 타일셋이 매 틱 다시 만들어진다 — 만들지 않는다.
+	AActor* CreditSystem = nullptr;
+	if (!RunTilesetPreflight(OutError, CreditSystem))
+	{
+		return false;
+	}
 
 	FActorSpawnParameters Params;
 	Params.Name = MakeUniqueObjectName(GetWorld(), ACesium3DTileset::StaticClass(), TEXT("GooglePhotorealistic3DTiles"));
@@ -490,6 +606,9 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 	Tiles->SetIonAccessToken(IonAccessToken.TrimStartAndEnd());
 	// 화면 표시 전용: Google 타일로 충돌 메시를 만들지 않는다.
 	Tiles->SetCreatePhysicsMeshes(false);
+	// 출처 표시 액터는 넘기지 않는다: 점검이 만든 액터에는 기본 표식이 붙어 타일셋의 ResolveCreditSystem 이 같은 액터를 찾는다
+	// (CesiumCreditSystem.cpp GetDefaultCreditSystem). 생성 전 SetCreditSystem 의 동작은 실제 실행으로 확인하지 못해 피한다.
+	(void)CreditSystem;
 	Tileset = Tiles;
 
 	TWeakObjectPtr<ACesium3DTileset> WeakTiles(Tiles);
@@ -505,8 +624,16 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 			Self->ReportLoadFailure(Details.HttpStatusCode, Details.Message);
 		});
 
-	// 차단기는 첫 로드(FinishSpawning 안) 전에 켠다 — 첫 로드부터 센다 (WD-038).
-	ArmRequestStormBreaker(ReadRequestStormSettings());
+	// 차단기는 첫 로드(FinishSpawning 안 — 정상 1회, WD-034 형태 2회) 전에 켠다. 합계는 프로세스 전체로 이어 센다 (WD-038).
+	ArmRequestStormBreaker(ReadRequestStormSettings(), true);
+	if (StormBreaker.IsTripped())
+	{
+		// 점검(RunTilesetPreflight) 뒤라 오지 않아야 하지만, 상한이면 첫 로드 전에 멈춘다.
+		StopTileRequests(TEXT("프로세스 합계 상한"));   // Tileset(=Tiles) 파괴, 실패 델리게이트 해제
+		ReportPreparationFailure(TEXT("지도 표시 준비 실패: 이 실행의 타일셋 로드 합계가 상한에 이르렀습니다."));
+		OutError = TEXT("타일셋 로드 합계 상한");
+		return false;
+	}
 	Tiles->FinishSpawning(FTransform::Identity);
 	// 감시는 타일셋이 그 프레임의 일을 마친 뒤에 본다 (같은 틱 그룹이어도 순서를 보장하려면 선행 조건이 필요하다).
 	AddTickPrerequisiteActor(Tiles);

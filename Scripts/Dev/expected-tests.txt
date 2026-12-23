@@ -99,6 +99,7 @@ WorldDrive.World.Cesium.LoadFailureHandling
 WorldDrive.World.Cesium.PluginRegistration
 WorldDrive.World.Cesium.RequestStormTrip
 WorldDrive.World.Cesium.TileRequestGate
+WorldDrive.World.Cesium.TilesetPreflight
 WorldDrive.World.Cesium.VerdictWithExpectedLogs
 WorldDrive.World.ChooseSource
 WorldDrive.World.Credentials

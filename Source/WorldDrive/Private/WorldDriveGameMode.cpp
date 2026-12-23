@@ -43,10 +43,10 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	const FWorldDriveFallbackOptions Fallback = ParseFallbackOptions(Options);
 	if (bForceOffline && !Fallback.Http.IsEmpty())
 	{
-		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm);
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed);
 		StartupFallbackReason = Decision.Reason;
 	}
-	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm);
+	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -861,7 +861,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
-	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm)
+	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed)
 {
 	if (bForcedOffline)
 	{
@@ -869,6 +869,10 @@ EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffl
 		if (!bHasFallbackHttp)
 		{
 			return EWorldDriveMapFallback::Requested;
+		}
+		if (bPrepareFailed)
+		{
+			return EWorldDriveMapFallback::MapPrepareFailed;
 		}
 		if (bRequestStorm)
 		{
@@ -931,22 +935,25 @@ FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FStri
 	Out.Http = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
 	Out.bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
+	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
 	return Out;
 }
 
-FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm)
+FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed)
 {
-	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s"), OfflineOption, HttpStatus,
+	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s"), OfflineOption, HttpStatus,
 		bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""),
-		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""));
+		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""),
+		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""));
 }
 
 void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind Kind, int32 HttpStatus, const FString& Message, FString& OutReason, FString& OutOptions)
 {
 	const bool bTimeout = Kind == EWorldDriveLoadFailureKind::StartupTimeout;
 	const bool bStorm = Kind == EWorldDriveLoadFailureKind::RequestStorm;
-	OutReason = (bTimeout || bStorm) ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus);
-	OutOptions = ComposeFallbackOptions(HttpStatus, bTimeout, bStorm);
+	const bool bPrepare = Kind == EWorldDriveLoadFailureKind::PreparationFailed;
+	OutReason = (bTimeout || bStorm || bPrepare) ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus);
+	OutOptions = ComposeFallbackOptions(HttpStatus, bTimeout, bStorm, bPrepare);
 }
 
 void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm)

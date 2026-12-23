@@ -11,15 +11,20 @@ FMapRequestStormSettings FMapRequestStormSettings::Sanitize(int32 MaxInWindow, d
 	return Out;
 }
 
-void FMapRequestStormBreaker::Arm(const FMapRequestStormSettings& InSettings)
+void FMapRequestStormBreaker::Arm(const FMapRequestStormSettings& InSettings, int32 PriorLoadStarts)
 {
 	Settings = FMapRequestStormSettings::Sanitize(InSettings.MaxLoadStartsInWindow, InSettings.WindowSeconds, InSettings.MaxTotalLoadStarts);
 	State = EMapRequestStormState::Armed;
 	TrippedRule = EMapRequestStormRule::None;
 	RecentStarts.Reset();
-	TotalLoadStarts = 0;
+	TotalLoadStarts = FMath::Max(PriorLoadStarts, 0);
 	LastNowSeconds = 0.0;
 	bHasLastNow = false;
+	if (TotalLoadStarts >= Settings.MaxTotalLoadStarts)
+	{
+		State = EMapRequestStormState::Tripped;
+		TrippedRule = EMapRequestStormRule::TotalInSession;
+	}
 }
 
 bool FMapRequestStormBreaker::RecordLoadStart(double NowSeconds)
@@ -74,6 +79,21 @@ const TCHAR* FMapRequestStormBreaker::ToString(EMapRequestStormRule Rule)
 	case EMapRequestStormRule::TotalInSession: return TEXT("TotalInSession");
 	default: return TEXT("None");
 	}
+}
+
+bool FTilesetGenerationObserver::Observe(const std::shared_ptr<const void>& Current)
+{
+	if (!Current)
+	{
+		return false;
+	}
+	if (Last.expired() || Last.lock() != Current)
+	{
+		Last = Current;
+		++Generations;
+		return true;
+	}
+	return false;
 }
 
 FString FMapRequestStormBreaker::Describe() const

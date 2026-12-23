@@ -156,9 +156,9 @@ namespace WorldSourceSelection
 	 * 시간 초과(우리가 기다리다 포기)와 서버가 알려 온 실패(HTTP 코드)를 구분한다. 순수 함수.
 	 * HttpStatus 는 맵 URL 옵션의 글자다: 세 자리 상태 코드(100~599)가 아니면 그 글자를 버리고 일반 문구를 쓴다
 	 * (임의 문자열이 화면·로그에 나가지 않게. 코드 0 = 서버 응답 없는 실패도 일반 문구).
-	 * bRequestStorm: 요청 폭주 차단(WD-038)으로 우리가 멈춘 것 — 다른 사유보다 먼저 본다.
+	 * bRequestStorm: 요청 폭주 차단(WD-038)으로 우리가 멈춘 것, bPrepareFailed: 지도 표시 준비 실패(WD-038) — 다른 사유보다 먼저 본다.
 	 */
-	WORLDDRIVEWORLD_API FString DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm = false);
+	WORLDDRIVEWORLD_API FString DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm = false, bool bPrepareFailed = false);
 
 	/**
 	 * 어떤 월드 소스를 쓸지 결정한다. 순수 함수 (테스트 가능).

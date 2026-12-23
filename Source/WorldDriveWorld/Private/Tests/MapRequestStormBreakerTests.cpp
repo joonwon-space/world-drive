@@ -67,21 +67,23 @@ bool FMapRequestStormBreakerTest::RunTest(const FString&)
 		TestTrue(TEXT("여전히 Armed"), B.IsArmed());
 		TestEqual(TEXT("합계 1"), B.GetTotalLoadStarts(), 1);
 	}
-	// WD-034 재현: 약 130 fps, 매 프레임 1회 → 다섯 번째에서 끊는다
+	// WD-034 재현: FinishSpawning 안에서 2회(OnConstruction + BeginPlay), 그 뒤 약 130 fps 로 틱마다 1회 → 세 번째 틱(합계 5)에서 끊는다
 	{
 		FMapRequestStormBreaker B;
 		B.Arm(FMapRequestStormSettings());
-		int32 Frames = 0;
 		double Now = 1000.0;
+		TestFalse(TEXT("스폰 중 1회"), B.RecordLoadStart(Now));
+		TestFalse(TEXT("스폰 중 2회"), B.RecordLoadStart(Now));
+		int32 Ticks = 0;
 		bool bTripped = false;
-		while (!bTripped && Frames < 10000)
+		while (!bTripped && Ticks < 10000)
 		{
-			++Frames;
+			++Ticks;
 			Now += 1.0 / 130.0;
 			bTripped = B.RecordLoadStart(Now);
 		}
-		TestTrue(TEXT("매 프레임 반복은 차단"), bTripped);
-		TestEqual(TEXT("다섯 번째 로드에서 차단"), Frames, 5);
+		TestTrue(TEXT("매 틱 반복은 차단"), bTripped);
+		TestEqual(TEXT("세 번째 틱에서 차단"), Ticks, 3);
 		TestTrue(TEXT("규칙 = 짧은 창"), B.GetTrippedRule() == ERule::BurstInWindow);
 		TestTrue(TEXT("Tripped"), B.IsTripped());
 		TestFalse(TEXT("차단은 한 번만 알림"), B.RecordLoadStart(Now + 0.01));
@@ -133,6 +135,41 @@ bool FMapRequestStormBreakerTest::RunTest(const FString&)
 		TestFalse(TEXT("첫 시각이 NaN 이어도 센다"), First.RecordLoadStart(NaN));
 		TestEqual(TEXT("합계 1"), First.GetTotalLoadStarts(), 1);
 		TestTrue(TEXT("그다음 t=5 → 차단 (NaN 은 0 으로 봄)"), First.RecordLoadStart(5.0));
+	}
+	// 이전 합계를 이어 센다 (프로세스 전체 합계 — 대체 뒤 다시 열어도 0 에서 시작하지 않는다)
+	{
+		FMapRequestStormBreaker B;
+		B.Arm(Make(5, 60.0, 20), 18);
+		TestEqual(TEXT("이전 합계에서 시작"), B.GetTotalLoadStarts(), 18);
+		TestFalse(TEXT("19회"), B.RecordLoadStart(0.0));
+		TestTrue(TEXT("20회 → 합계 차단"), B.RecordLoadStart(100.0));
+		TestTrue(TEXT("규칙 = 합계"), B.GetTrippedRule() == ERule::TotalInSession);
+		FMapRequestStormBreaker Full;
+		Full.Arm(Make(5, 60.0, 20), 20);
+		TestTrue(TEXT("이전 합계가 상한이면 Arm 즉시 차단 상태"), Full.IsTripped());
+		TestFalse(TEXT("그 뒤 기록은 알리지 않음"), Full.RecordLoadStart(0.0));
+		FMapRequestStormBreaker Neg;
+		Neg.Arm(Make(5, 60.0, 20), -7);
+		TestEqual(TEXT("음수 이전 합계는 0"), Neg.GetTotalLoadStarts(), 0);
+	}
+	// 두 번째 신호: 네이티브 타일셋 세대 (렌더 준비 객체의 weak_ptr 비교)
+	{
+		FTilesetGenerationObserver O;
+		TestFalse(TEXT("빈 포인터는 세대 아님"), O.Observe(nullptr));
+		std::shared_ptr<int> A = std::make_shared<int>(1);
+		TestTrue(TEXT("처음 본 객체 → 새 세대"), O.Observe(A));
+		TestFalse(TEXT("같은 객체 → 아님"), O.Observe(A));
+		TestFalse(TEXT("빈 포인터는 기록을 지우지 않음"), O.Observe(nullptr));
+		TestFalse(TEXT("여전히 같은 객체"), O.Observe(A));
+		std::shared_ptr<int> B = std::make_shared<int>(2);
+		TestTrue(TEXT("다른 객체 → 새 세대"), O.Observe(B));
+		B.reset();   // 타일셋이 파괴되어 객체가 사라짐
+		std::shared_ptr<int> C = std::make_shared<int>(3);   // 같은 크기 재할당 — weak_ptr 이 메모리 블록을 붙잡아 주소가 겹치지 않는다
+		TestTrue(TEXT("사라진 뒤 새 객체 → 새 세대"), O.Observe(C));
+		TestEqual(TEXT("세대 3"), O.GetGenerations(), 3);
+		O.Reset();
+		TestEqual(TEXT("Reset → 0"), O.GetGenerations(), 0);
+		TestTrue(TEXT("Reset 뒤 같은 객체도 첫 세대"), O.Observe(C));
 	}
 	// Disarm 과 다시 Arm
 	{
@@ -192,8 +229,8 @@ bool FCesiumRequestStormTripTest::RunTest(const FString&)
 		return false;
 	}
 	// 차단 경고(1)·실패 경고(1)는 1) 에서, 2) 의 합계 차단에서 한 번씩 더. 패턴은 정규식이라 괄호를 넣지 않는다.
-	AddExpectedMessage(TEXT("HTTP 0, RequestStorm"), EAutomationExpectedMessageFlags::Contains, 2);
-	AddExpectedMessage(TEXT("지도 요청 폭주 차단: 규칙"), EAutomationExpectedMessageFlags::Contains, 3);
+	AddExpectedMessage(TEXT("HTTP 0, RequestStorm"), EAutomationExpectedMessageFlags::Contains, 3);
+	AddExpectedMessage(TEXT("지도 요청 폭주 차단: 규칙"), EAutomationExpectedMessageFlags::Contains, 4);
 
 	const FMapRequestStormSettings Settings = FMapRequestStormSettings::Sanitize(5, 60.0, 20);
 
@@ -279,6 +316,31 @@ bool FCesiumRequestStormTripTest::RunTest(const FString&)
 		Cw->OnLoadFailed.Clear();
 		Cw->Destroy();
 	}
+	// 5) 로그가 없는 실행(Shipping 등): 세대 신호만으로 틱마다 1회 → 합계 5에서 차단. 두 신호는 더하지 않고 큰 쪽
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 5"), Cw)) { return false; }
+		int32 Broadcasts = 0, SeenStatus = -1;
+		Cw->OnLoadFailed.AddLambda([&](int32 Status, const FString&) { ++Broadcasts; SeenStatus = Status; });
+		Cw->ArmRequestStormBreaker(Settings);
+		EmitFakeCesiumLoadLine(TEXT("Loading tileset for asset ID 2275207"));
+		TestFalse(TEXT("로그 1 + 세대 1 → 1회"), Cw->PumpRequestStormSignals(0.0, 1));
+		TestEqual(TEXT("같은 사건을 두 번 세지 않음"), Cw->GetRequestStormBreaker().GetTotalLoadStarts(), 1);
+		bool bTripped = false;
+		int32 Ticks = 0;
+		while (!bTripped && Ticks < 100)
+		{
+			++Ticks;
+			bTripped = Cw->PumpRequestStormSignals(Ticks / 130.0, 1);
+		}
+		TestTrue(TEXT("세대 신호만으로 차단"), bTripped);
+		TestEqual(TEXT("그 뒤 네 번째 틱(합계 5)에서 차단"), Ticks, 4);
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestTrue(TEXT("종류 = 요청 폭주"), Cw->GetLastFailureKind() == EKind::RequestStorm);
+		TestEqual(TEXT("시험 액터는 프로세스 합계에 넣지 않음"), AWorldDriveCesiumWorld::GetProcessTileLoadStarts(), 0);
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
 	// 4) 정리되면 로그 장치도 빠진다 (가짜 줄이 와도 죽지 않고, 알리지 않는다)
 	{
 		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
@@ -297,4 +359,98 @@ bool FCesiumRequestStormTripTest::RunTest(const FString&)
 	return true;
 }
 
+#endif
+
+#if WITH_DEV_AUTOMATION_TESTS
+/**
+ * 요청 전 점검과 신호 없음 처리 (WD-038, CONSULT-035 P1-1·P1-2). 네트워크 없음 — 출처 표시 점검과 "타일셋 있음" 은 주입한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumTilesetPreflightTest, "WorldDrive.World.Cesium.TilesetPreflight",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumTilesetPreflightTest::RunTest(const FString&)
+{
+	using EKind = EWorldDriveLoadFailureKind;
+	UWorld* World = FindGameWorldForStormBreakerTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	AddExpectedMessage(TEXT("Cesium 출처 표시 시스템을 만들 수 없음"), EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("HTTP 0, PreparationFailed"), EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessage(TEXT("신호를 하나도 받지 못했습니다"), EAutomationExpectedMessageFlags::Contains, 1);
+	const int32 ProcessBefore = AWorldDriveCesiumWorld::GetProcessTileLoadStarts();
+
+	// 1) 출처 표시 시스템을 만들 수 없으면: 실패(준비 실패) 한 번, 타일셋 없음
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 1"), Cw)) { return false; }
+		int32 Broadcasts = 0, SeenStatus = -1;
+		FString SeenMessage;
+		Cw->OnLoadFailed.AddLambda([&](int32 Status, const FString& Message) { ++Broadcasts; SeenStatus = Status; SeenMessage = Message; });
+		Cw->SetCreditSystemCheckForTest([]() { return false; });
+		FString Error;
+		AActor* Credits = nullptr;
+		TestFalse(TEXT("점검 실패"), Cw->RunTilesetPreflight(Error, Credits));
+		TestTrue(TEXT("사유: 출처 표시"), Error.Contains(TEXT("출처 표시")));
+		TestTrue(TEXT("사유: 요청 없음"), Error.Contains(TEXT("요청 없음")));
+		TestNull(TEXT("출처 표시 액터 없음"), Credits);
+		TestNull(TEXT("타일셋 없음"), Cw->GetTilesetActor());
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestEqual(TEXT("상태 코드 0"), SeenStatus, 0);
+		TestTrue(TEXT("종류 = 준비 실패"), Cw->GetLastFailureKind() == EKind::PreparationFailed);
+		TestFalse(TEXT("토큰 탓으로 단정하지 않음"), SeenMessage.Contains(TEXT("토큰")));
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 2) 만들 수 있으면 통과, 실패 없음
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 2"), Cw)) { return false; }
+		int32 Broadcasts = 0;
+		Cw->OnLoadFailed.AddLambda([&](int32, const FString&) { ++Broadcasts; });
+		Cw->SetCreditSystemCheckForTest([]() { return true; });
+		FString Error;
+		AActor* Credits = nullptr;
+		TestTrue(TEXT("점검 통과"), Cw->RunTilesetPreflight(Error, Credits));
+		TestEqual(TEXT("방송 0"), Broadcasts, 0);
+		TestFalse(TEXT("실패 아님"), Cw->HasLoadFailed());
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 3) 타일셋이 있는데 두 신호가 모두 0 → 멈추고 준비 실패 (진행하지 않는다)
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 3"), Cw)) { return false; }
+		int32 Broadcasts = 0;
+		Cw->OnLoadFailed.AddLambda([&](int32, const FString&) { ++Broadcasts; });
+		Cw->ArmRequestStormBreaker(FMapRequestStormSettings());
+		TestFalse(TEXT("타일셋이 없으면 점검하지 않음"), Cw->CheckRequestStormSignalsOnce());
+		Cw->SetExpectTilesetSignalForTest(true);
+		TestFalse(TEXT("신호 0 펌프"), Cw->PumpRequestStormSignals(0.0, 0));
+		TestTrue(TEXT("신호 없음 → 멈춤"), Cw->CheckRequestStormSignalsOnce());
+		TestEqual(TEXT("방송 1회"), Broadcasts, 1);
+		TestTrue(TEXT("종류 = 준비 실패"), Cw->GetLastFailureKind() == EKind::PreparationFailed);
+		TestFalse(TEXT("차단기는 더 세지 않음"), Cw->GetRequestStormBreaker().IsArmed());
+		TestFalse(TEXT("두 번째 점검은 아무것도 안 함"), Cw->CheckRequestStormSignalsOnce());
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	// 4) 신호가 하나라도 있으면 통과 (세대 신호만 — 로그 없는 실행)
+	{
+		AWorldDriveCesiumWorld* Cw = World->SpawnActor<AWorldDriveCesiumWorld>();
+		if (!TestNotNull(TEXT("Cesium 월드 액터 4"), Cw)) { return false; }
+		int32 Broadcasts = 0;
+		Cw->OnLoadFailed.AddLambda([&](int32, const FString&) { ++Broadcasts; });
+		Cw->ArmRequestStormBreaker(FMapRequestStormSettings());
+		Cw->SetExpectTilesetSignalForTest(true);
+		Cw->PumpRequestStormSignals(0.0, 1);
+		TestFalse(TEXT("신호 있음 → 진행"), Cw->CheckRequestStormSignalsOnce());
+		TestEqual(TEXT("방송 0"), Broadcasts, 0);
+		TestTrue(TEXT("차단기 계속 Armed"), Cw->GetRequestStormBreaker().IsArmed());
+		Cw->OnLoadFailed.Clear();
+		Cw->Destroy();
+	}
+	TestEqual(TEXT("시험은 프로세스 합계를 바꾸지 않음"), AWorldDriveCesiumWorld::GetProcessTileLoadStarts(), ProcessBefore);
+	return true;
+}
 #endif

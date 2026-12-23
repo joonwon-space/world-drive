@@ -106,6 +106,20 @@ bool FWorldDriveRequestStormFallbackTest::RunTest(const FString&)
 		TestEqual(TEXT("인증 거부: 상태 코드 설명"), R, AWorldDriveCesiumWorld::DescribeLoadFailure(401));
 		TestEqual(TEXT("인증 거부: 코드 401"), Q.Http, FString(TEXT("401")));
 		TestFalse(TEXT("인증 거부: 다른 표시 없음"), Q.bTimeout || Q.bRequestStorm);
+		// 지도 표시 준비 실패 (요청 전 점검·보호 장치 신호 없음, CONSULT-035 P1)
+		AWorldDriveGameMode::PlanCesiumFailureFallback(EKind::PreparationFailed, 0, TEXT("준비 실패 메시지"), R, O);
+		const FWorldDriveFallbackOptions Prep = AWorldDriveGameMode::ParseFallbackOptions(TEXT("?") + O);
+		TestEqual(TEXT("준비 실패: 메시지 그대로"), R, FString(TEXT("준비 실패 메시지")));
+		TestTrue(TEXT("준비 실패: 표시"), Prep.bPrepareFailed && !Prep.bRequestStorm && !Prep.bTimeout);
+		const EFallback PrepFallback = AWorldDriveGameMode::ClassifyMapFallback(Prep.bForcedOffline, !Prep.Http.IsEmpty(), Prep.bTimeout,
+			EWorldSource::OfflineTestTrack, true, Prep.bRequestStorm, Prep.bPrepareFailed);
+		TestTrue(TEXT("준비 실패: 맵 표시 사유"), PrepFallback == EFallback::MapPrepareFailed);
+		const FString PrepNotice = WorldSourceSelection::DescribeFallbackReason(Prep.Http, Prep.bTimeout, Prep.bRequestStorm, Prep.bPrepareFailed);
+		TestTrue(TEXT("준비 실패: 시작 안내"), PrepNotice.Contains(TEXT("준비")));
+		TestFalse(TEXT("준비 실패: 토큰·네트워크 탓 아님"), PrepNotice.Contains(TEXT("토큰")) || PrepNotice.Contains(TEXT("네트워크")));
+		FString PrepLine, PrepDetail;
+		UWorldDriveHUDWidget::FormatMapLabel(PrepFallback, TEXT("산타모니카 Ocean Ave"), PrepLine, PrepDetail);
+		TestTrue(TEXT("준비 실패: HUD 사유"), PrepDetail.Contains(TEXT("지도 표시 준비 실패")));
 		TestEqual(TEXT("옛 옵션 모양 유지"), AWorldDriveGameMode::ComposeFallbackOptions(401, false, false),
 			FString::Printf(TEXT("%s?WorldSourceFallbackHttp=401"), AWorldDriveGameMode::OfflineOption));
 	}

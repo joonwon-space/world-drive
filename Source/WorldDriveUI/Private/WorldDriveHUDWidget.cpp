@@ -331,6 +331,7 @@ void UWorldDriveHUDWidget::FormatMapLabel(EWorldDriveMapFallback Fallback, const
 	case EWorldDriveMapFallback::LoadFailed: Why = TEXT("실제 지도를 불러오지 못함"); break; // 서버 실패뿐 아니라 도로 데이터·주행면 준비 실패(HTTP 0)도 여기로 온다 — 원인을 단정하지 않는다
 	case EWorldDriveMapFallback::LoadTimeout: Why = TEXT("지도 불러오기 시간 초과"); break;
 	case EWorldDriveMapFallback::RequestStorm: Why = TEXT("지도 요청이 되풀이되어 멈춤"); break; // WD-038: 원인을 단정하지 않는다
+	case EWorldDriveMapFallback::MapPrepareFailed: Why = TEXT("지도 표시 준비 실패"); break; // WD-038
 	case EWorldDriveMapFallback::Requested:
 	case EWorldDriveMapFallback::None:
 	default: break;
