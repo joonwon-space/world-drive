@@ -52,6 +52,8 @@ WorldDrive.SteeringWheel.Calibration.Invalid
 WorldDrive.SteeringWheel.DirectionSelect
 WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
+WorldDrive.Track.MaterialAssets
+WorldDrive.Track.SceneryHasNoCollision
 WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
 WorldDrive.UI.HUD.InfoLine
