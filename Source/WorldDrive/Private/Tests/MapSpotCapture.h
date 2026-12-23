@@ -7,18 +7,22 @@
 #include "Camera/CameraComponent.h"
 #include "HAL/FileManager.h"
 #include "RoadGuide.h"
+#include "RoadLaneModel.h"
+#include "RoadNetwork.h"
 #include "WorldDriveGameMode.h"
 
 /**
- * 실제 지도 전용 자리 지정 캡처 (WD-053) 의 시험 전용 도구.
+ * 실제 지도 전용 자리 지정 캡처 (WD-053, 자리는 WD-054 에서 차로 모델의 차로로) 의 시험 전용 도구.
  *
  * 무엇을 위한 것인가: 주행면은 화면(Google 3D Tiles)과 별개의 보이지 않는 충돌이고 그 위에 그리지 않는다(규칙). WD-050 이 넓힌 구간과 갈림 입구에서
  * 차가 화면의 보도·건물 쪽으로 얼마나 들어가 보이는지는 **차를 그 자리에 세워 찍어야** 보인다. 이 파일은 그 자리의 목록을 만들고, 차를 놓고,
  * 추적 시점과 위에서 내려다본 시점을 한 장씩 찍는 진행기를 둔다.
  *
  * 규칙:
- *  - 자리의 좌표를 코드에 적지 않는다. 주행면 파일(width_tapers) · 경로 목록(차로 유지 경로) · 한 바퀴 과제의 경로에서 런타임에 뽑는다.
- *    코드에 있는 것은 고르는 규칙(거리·개수)과 엣지 이름 하나뿐이다 (FSpotRules).
+ *  - 자리의 좌표를 코드에 적지 않는다. 경로 목록(차로 유지 경로) · 한 바퀴 과제의 경로 · 차로 모델(RoadLaneModel)에서 런타임에 낸다.
+ *    코드에 있는 것은 WD-053 이 뽑았던 자리의 **노드·엣지 id 와 노드 뒤 거리**(SpotSeeds — 전·후 비교를 위해 같은 25곳을 찍는다)와 재는 규칙(FSpotRules)이다.
+ *  - 차를 세우는 옆 자리는 "운전자가 실제로 설 자리" 다 (WD-054): 받는 엣지의, 차로 모델이 정한 기본 차로. WD-053 은 들어온 엣지의 바깥 차로를
+ *    그대로 지킨 선(충돌면이 약속한 30 m 의 가장자리 쪽)에 세웠다 — 그 자리는 로그에 "WD-053 의 자리" 로 남긴다.
  *  - Google 타일이 켜진 화면에 도로 데이터를 그리지 않는다 — 가장자리 선·차로 선·자리 표식 어느 것도 그리지 않는다.
  *    대신 차의 자리와 "면의 가장자리까지 남은 거리" 를 로그에 숫자로 남긴다.
  *  - 타일의 기하·텍스처를 읽지 않는다. 타일셋에서 읽는 것은 로드 진행률뿐이다.
@@ -32,15 +36,15 @@ namespace WorldDriveMapSpots
 
 	enum class ESpotKind : uint8
 	{
-		/** ① 갈림: 넓은 길의 바깥 차로를 지키며 갈라진 차도로 들어간 자리 */
+		/** ① 갈림: 넓은 길에서 갈라진 차도로 들어간 자리 */
 		Fork,
-		/** ② 넓힘이 큰 이음: 넓힌 가장자리 쪽 바깥 차로 */
+		/** ② 넓힘이 큰 이음 (WD-053 때 넓힘이 가장 컸던 세 곳) */
 		Taper,
 		/** ③ 이름으로 고른 넓힌 엣지 */
 		NamedEdge,
 		/** ④ 한 바퀴 과제의 회전 교차로에 들어가기 전 */
 		LoopTurn,
-		/** ⑤ 약속한 30 m 를 지나 바깥 바퀴가 면 밖으로 나가는 자리 (일부러 면 밖) */
+		/** ⑤ 약속한 30 m 를 지난 자리 (WD-053 에서는 바깥 바퀴가 면 밖이던 곳 — 차로 모델의 차로에서는 면 위다) */
 		RunOff,
 	};
 
@@ -52,34 +56,76 @@ namespace WorldDriveMapSpots
 		case ESpotKind::Taper: return TEXT("넓힌 이음");
 		case ESpotKind::NamedEdge: return TEXT("넓힌 엣지");
 		case ESpotKind::LoopTurn: return TEXT("회전 전");
-		default: return TEXT("바깥 바퀴 이탈");
+		default: return TEXT("넓힘이 끝난 뒤");
 		}
 	}
 
-	/** 자리를 고르는 규칙 (좌표가 아니다). */
+	/** 자리를 재는 규칙 (좌표가 아니다). */
 	struct FSpotRules
 	{
-		/** ① 갈림: 노드를 지난 뒤의 거리 (m) */
-		TArray<double> ForkAfterM = { 5.0, 15.0, 28.0 };
-		/** ② 넓힘(max_extra_half_m)이 큰 순서로 몇 곳, 노드 뒤 몇 m */
-		int32 TaperCount = 3;
-		TArray<double> TaperAfterM = { 10.0, 25.0 };
-		/** ③ 이 엣지를 넓힌 이음 (4th St / Colorado Ave — 계획 문서 13.8 의 "넓힌 만큼 거친" 갈래) */
-		FString NamedEdge = TEXT("e256206049_0_0");
-		TArray<double> NamedAfterM = { 10.0, 25.0 };
 		/** ④ 회전 교차로에 들어가기 전 (앞 몸통의 끝에서 뒤로, m) */
 		double TurnBeforeM = 20.0;
-		/** ⑤ 몇 곳, 노드 뒤 이 범위에서 바깥 바퀴가 처음 나가는 곳을 찾고, 거기서 이만큼 더 간 자리 */
-		int32 RunOffCount = 2;
-		double RunOffFromM = 30.0;
-		double RunOffToM = 60.0;
-		double RunOffPastM = 1.0;
 		/** 경로 끝에서 이만큼은 남긴다 (m) — 거리가 경로보다 길면 끝에서 이만큼 안쪽에 놓는다 */
 		double RouteEndInsetM = 0.5;
 		/** 가장자리 거리를 재는 걸음과 상한 (cm) */
 		double SideStepCm = 5.0;
 		double SideMaxCm = 4000.0;
+		/** 교차로 면 위의 자리: 진행 방향으로 이만큼(cm)까지 가며 받는 엣지의 몸통을 찾는다 */
+		double ReceivingProbeCm = 4500.0;
+		/** 차로 모델의 차로 폭 (cm). 게임의 설정값을 넣는다 — 차로 폭 비교 장면은 이 값만 바꿔 다시 만든다 */
+		double LaneWidthCm = RoadLaneModel::DefaultLaneWidthCm;
 	};
+
+	/**
+	 * WD-053 이 찍은 자리 (① ② ③ ⑤ — ④ 회전 전 20 ~ 23 은 한 바퀴 과제의 경로에서 뽑는다). **전·후 비교를 위해 번호·이름·기준 노드·경로·거리를 고정한다** (WD-054).
+	 * WD-053 은 이 자리들을 규칙(갈림 전부 · 넓힘이 큰 순서 세 곳 · 바깥 바퀴가 나가는 곳)으로 뽑았다 — 주행면이 바뀌면 순서가 달라져 다른 곳이 뽑히므로,
+	 * 그때 뽑힌 것을 적어 둔다. 적은 것은 그래프의 노드·엣지 id 와 노드 뒤 거리뿐이다 (좌표는 적지 않는다 — 경로 목록·주행면·차로 모델에서 런타임에 낸다).
+	 */
+	struct FSpotSeed
+	{
+		int32 Number;
+		const TCHAR* Name;
+		ESpotKind Kind;
+		const TCHAR* Node;
+		const TCHAR* EdgeIn;
+		const TCHAR* EdgeOut;
+		double AfterM;
+	};
+
+	inline TArrayView<const FSpotSeed> SpotSeeds()
+	{
+		static const FSpotSeed Seeds[] = {
+			{ 1, TEXT("fork1_p05"), ESpotKind::Fork, TEXT("122563590"), TEXT("e384964939_0_0"), TEXT("e382736102_0_0"), 5.0 },
+			{ 2, TEXT("fork1_p15"), ESpotKind::Fork, TEXT("122563590"), TEXT("e384964939_0_0"), TEXT("e382736102_0_0"), 15.0 },
+			{ 3, TEXT("fork1_p28"), ESpotKind::Fork, TEXT("122563590"), TEXT("e384964939_0_0"), TEXT("e382736102_0_0"), 28.0 },
+			{ 4, TEXT("fork2_p15"), ESpotKind::Fork, TEXT("122563590"), TEXT("e384964939_0_0"), TEXT("e13384988_0_0"), 15.0 },
+			{ 5, TEXT("fork2_p28"), ESpotKind::Fork, TEXT("122563590"), TEXT("e384964939_0_0"), TEXT("e13384988_0_0"), 28.0 },
+			{ 6, TEXT("fork3_p05"), ESpotKind::Fork, TEXT("122666334"), TEXT("e384964939_0_0"), TEXT("e397524148_0_0"), 5.0 },
+			{ 7, TEXT("fork3_p15"), ESpotKind::Fork, TEXT("122666334"), TEXT("e384964939_0_0"), TEXT("e397524148_0_0"), 15.0 },
+			{ 8, TEXT("fork3_p28"), ESpotKind::Fork, TEXT("122666334"), TEXT("e384964939_0_0"), TEXT("e397524148_0_0"), 28.0 },
+			{ 9, TEXT("fork4_p05"), ESpotKind::Fork, TEXT("5997087198"), TEXT("e397524140_0_0"), TEXT("e397524147_0_0"), 5.0 },
+			{ 10, TEXT("fork4_p15"), ESpotKind::Fork, TEXT("5997087198"), TEXT("e397524140_0_0"), TEXT("e397524147_0_0"), 15.0 },
+			{ 11, TEXT("fork4_p28"), ESpotKind::Fork, TEXT("5997087198"), TEXT("e397524140_0_0"), TEXT("e397524147_0_0"), 28.0 },
+			{ 12, TEXT("taper1_p10"), ESpotKind::Taper, TEXT("249535474"), TEXT("e384964552_0_0"), TEXT("e168953783_0_0"), 10.0 },
+			{ 13, TEXT("taper1_p25"), ESpotKind::Taper, TEXT("249535474"), TEXT("e384964552_0_0"), TEXT("e168953783_0_0"), 25.0 },
+			{ 14, TEXT("taper2_p10"), ESpotKind::Taper, TEXT("122922097"), TEXT("e197409446_0_0"), TEXT("e168953783_0_0"), 10.0 },
+			{ 15, TEXT("taper2_p25"), ESpotKind::Taper, TEXT("122922097"), TEXT("e197409446_0_0"), TEXT("e168953783_0_0"), 25.0 },
+			{ 16, TEXT("taper3_p10"), ESpotKind::Taper, TEXT("122563590"), TEXT("e43992033_0_0"), TEXT("e1272526717_0_0"), 10.0 },
+			{ 17, TEXT("taper3_p25"), ESpotKind::Taper, TEXT("122563590"), TEXT("e43992033_0_0"), TEXT("e1272526717_0_0"), 25.0 },
+			{ 18, TEXT("edge256206049_p10"), ESpotKind::NamedEdge, TEXT("122898689"), TEXT("e42562004_0_0"), TEXT("e256206049_0_0"), 10.0 },
+			{ 19, TEXT("edge256206049_p25"), ESpotKind::NamedEdge, TEXT("122898689"), TEXT("e42562004_0_0"), TEXT("e256206049_0_0"), 25.0 },
+			// 20 ~ 23: 한 바퀴 과제의 회전 전 (turn1_m20 ~ turn4_m20)
+			{ 24, TEXT("runoff1_p43"), ESpotKind::RunOff, TEXT("122563590"), TEXT("e43992033_0_0"), TEXT("e1272526717_0_0"), 43.4 },
+			{ 25, TEXT("runoff2_p45"), ESpotKind::RunOff, TEXT("123138346"), TEXT("e404024417_0_0"), TEXT("e197410040_0_7"), 45.5 },
+		};
+		return MakeArrayView(Seeds);
+	}
+	/** ④ 회전 전 자리의 첫 번호 (WD-053 의 20 ~ 23) */
+	static constexpr int32 FirstTurnSpotNumber = 20;
+
+	/** 차로 폭 비교 (WD-054): 이 자리들을, 차로 모델의 차로 폭만 바꿔 위에서 한 장씩 더 찍는다. 대표 다섯 곳(어긋났던 13·15·19·21·25)과 비교용 20(맞았던 곳). */
+	inline TArray<int32> LaneWidthSpotNumbers() { return { 13, 15, 19, 20, 21, 25 }; }
+	inline TArray<double> LaneWidthsM() { return { 3.5, 3.2, 3.0 }; }
 
 	/** 주행면 파일의 width_tapers.applied 한 줄. */
 	struct FTaper
@@ -103,17 +149,25 @@ namespace WorldDriveMapSpots
 		/** 그 자리가 실제로 놓인 곳: 엣지 id 와 진행거리 (교차로 면이면 군집 id, 진행거리 음수) */
 		FString AtEdge;
 		double AtStationM = -1.0;
-		/** 차로: 길의 중심선에서 진행 방향 오른쪽으로의 거리 (m) */
+		/** 차로를 정한 엣지 (받는 엣지 — 교차로 면 위의 자리는 진행 방향 앞의 몸통) */
+		FString LaneEdge;
+		/** 차로: LaneEdge 의 가운데 선에서 진행 방향 오른쪽으로의 거리 (m) — 차로 모델이 정한 "운전자가 실제로 설 자리" */
 		double LaneOffsetM = 0.0;
-		/** 넓힘 (② ③ ⑤: 그 이음의 max_extra_half_m) */
+		/** WD-053 이 차를 세웠던 자리 (같은 가운데 선에서, m): 들어온 엣지의 바깥 차로를 그대로 지킨 선. 회전 전 자리는 WD-054 전의 식 */
+		double HeldOffsetM = 0.0;
+		/** 이 자리를 낸 차로 폭 (m) */
+		double LaneWidthM = 3.5;
+		/** 넓힘 (지금 주행면에서 그 이음의 max_extra_half_m. 넓히지 않았으면 0) */
 		double ExtraHalfM = 0.0;
 		/** 차 중심과 진행 방향 */
 		FVector2D At = FVector2D::ZeroVector;
 		FVector2D Dir = FVector2D(1.0, 0.0);
-		/** 일부러 바깥 바퀴가 면 밖인 자리 (⑤) */
+		/** 일부러 바깥 바퀴가 면 밖인 자리 (WD-054 뒤로는 없다 — 차로 모델의 차로는 면 위다. 자리 24 는 주행면의 끝에 걸쳐 앞바퀴가 면 밖일 수 있다 — 진행기가 붙들어 둔다) */
 		bool bExpectOff = false;
 		/** 요청한 거리가 경로보다 길어 끝에서 물렸는가 */
 		bool bClamped = false;
+		/** 차로 폭 비교 장면: 위에서 본 한 장만 찍는다 (cesium_lanew_<번호>_<차로 폭>_top.png) */
+		bool bTopOnly = false;
 
 		// ---- 잰 값 (MeasureSpot) ----
 		bool bCenterOn = false;
@@ -128,7 +182,7 @@ namespace WorldDriveMapSpots
 		double YawDeg() const { return FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)); }
 		FString FileStem() const { return FString::Printf(TEXT("cesium_spot_%02d_%s"), Number, *ShortName); }
 		FString ChaseFile() const { return FileStem() + TEXT("_chase.png"); }
-		FString TopFile() const { return FileStem() + TEXT("_top.png"); }
+		FString TopFile() const { return bTopOnly ? FString::Printf(TEXT("cesium_lanew_%02d_%.1f_top.png"), Number, LaneWidthM) : FileStem() + TEXT("_top.png"); }
 	};
 
 	/** 주행면 파일에서 넓힌 이음 목록을 읽는다 (런타임의 주행면 읽기는 이 항목을 쓰지 않으므로 시험이 따로 읽는다). */
@@ -231,185 +285,190 @@ namespace WorldDriveMapSpots
 		}
 	}
 
-	/** 차로 유지 경로에서 노드를 지난 뒤 AfterCm 의 자리. 경로가 짧으면 끝에서 물린다. */
-	inline bool SpotOnRoute(const FLaneKeepRoute& R, double AfterCm, const FSpotRules& Rules, FMapSpot& Out)
+	/**
+	 * 차로 유지 경로(들어온 엣지의 바깥 차로를 그대로 지키는 선 — WD-053 이 차를 세웠던 선)에서 노드를 지난 뒤 AfterCm 의 자리.
+	 * 경로(노드 뒤 약 30 m)보다 멀면 나가는 엣지의 가운데 선을 같은 거리로 계속 따라간다 (그 엣지의 끝에서 0.3 m 는 남긴다 — 넘으면 물린다).
+	 */
+	inline bool HeldPointOnRoute(const FSurfaceRoutes& Routes, const FLaneKeepRoute& R, double AfterCm, const FSpotRules& Rules, FVector2D& OutAt, FVector2D& OutDir, double& OutAfterCm, bool& bOutClamped)
 	{
 		FPolyline Line;
 		Line.Set(R.Pts);
 		if (R.Pts.Num() < 2 || !R.Pts.IsValidIndex(R.AfterFrom - 1)) { return false; }
 		const double NodeS = Line.Cum[R.AfterFrom - 1];
-		const double MaxAfter = Line.Length() - NodeS - Rules.RouteEndInsetM * 100.0;
-		if (MaxAfter <= 0.0) { return false; }
-		Out.bClamped = AfterCm > MaxAfter;
-		const double Use = FMath::Min(AfterCm, MaxAfter);
-		Out.At = Line.At(NodeS + Use, &Out.Dir);
-		Out.AfterNodeM = Use / 100.0;
-		Out.Node = R.Node;
-		Out.EdgeIn = R.EdgeIn;
-		Out.EdgeOut = R.EdgeOut;
-		Out.LaneOffsetM = R.OffsetM;
+		const double OnRoute = Line.Length() - NodeS;
+		const double MaxOnRoute = OnRoute - Rules.RouteEndInsetM * 100.0;
+		if (MaxOnRoute <= 0.0) { return false; }
+		bOutClamped = false;
+		if (AfterCm <= MaxOnRoute)
+		{
+			OutAt = Line.At(NodeS + AfterCm, &OutDir);
+			OutAfterCm = AfterCm;
+			return true;
+		}
+		// 경로의 끝을 지나: 나가는 엣지의 가운데 선에서 같은 옆 거리로
+		const FRouteEdge* Edge = Routes.Edges.Find(R.EdgeOut);
+		FVector2D LastDir;
+		const FVector2D Last = Line.At(Line.Length(), &LastDir);
+		double Room = 0.0, EdgeS = 0.0, Sign = 1.0, Offset = 0.0;
+		if (Edge && Edge->Line.Pts.Num() >= 2)
+		{
+			const double EdgeLen = Edge->Line.Length();
+			EdgeS = Edge->Line.Nearest(Last, 0.0, EdgeLen);
+			FVector2D EdgeDir;
+			const FVector2D OnEdge = Edge->Line.At(EdgeS, &EdgeDir);
+			Sign = FVector2D::DotProduct(EdgeDir, LastDir) >= 0.0 ? 1.0 : -1.0;
+			Offset = FVector2D::DotProduct(Last - OnEdge, RightOf(EdgeDir * Sign));
+			Room = (Sign > 0.0 ? EdgeLen - EdgeS : EdgeS) - 30.0;
+		}
+		const double Ahead = AfterCm - OnRoute;
+		if (Room <= 0.0)
+		{
+			// 나가는 엣지가 경로의 끝에서 끝난다: 경로의 끝에서 물린다
+			bOutClamped = true;
+			OutAt = Line.At(NodeS + MaxOnRoute, &OutDir);
+			OutAfterCm = MaxOnRoute;
+			return true;
+		}
+		bOutClamped = Ahead > Room;
+		const double Use = FMath::Clamp(Ahead, 0.0, Room);
+		FVector2D Dir;
+		const FVector2D C = Edge->Line.At(EdgeS + Sign * Use, &Dir);
+		OutDir = Dir * Sign;
+		OutAt = C + RightOf(OutDir) * Offset;
+		OutAfterCm = OnRoute + Use;
 		return true;
 	}
 
 	/**
-	 * 차로 유지 경로의 끝(노드 뒤 약 30 m)을 지나 같은 차로 거리로 나가는 엣지를 계속 따라갈 때, 바깥 바퀴(차 폭의 절반)가
-	 * 처음 면 밖으로 나가는 곳의 노드 뒤 거리 (cm). 그 엣지 안에서만 본다 — 끝까지 나가지 않으면 음수.
-	 * OutAt·OutDir: 거기서 PastCm 더 간 자리 (엣지 끝에서 30 cm 는 남긴다).
+	 * 받는 엣지: 차 중심 At 이 어느 엣지의 띠·전이 위면 그 엣지, 교차로 면 위(또는 면 밖)면 진행 방향으로 ReceivingProbeCm 까지 1 m 씩 가며
+	 * 처음 만나는 몸통의 엣지. 못 찾으면 INDEX_NONE (호출자가 경로의 나가는 엣지를 쓴다).
 	 */
-	inline double FindRunOff(const FSurfaceRoutes& Routes, const FRoadSurfaceIndex& Index, const FLaneKeepRoute& R, double PastCm, FVector2D& OutAt, FVector2D& OutDir, double& OutAfterCm)
+	inline int32 FindReceivingEdge(const FRoadSurfaceIndex& Index, const FVector2D& At, const FVector2D& Dir, const FSpotRules& Rules)
 	{
-		const FRouteEdge* Edge = Routes.Edges.Find(R.EdgeOut);
-		if (!Edge || Edge->Line.Pts.Num() < 2 || R.Pts.Num() < 2) { return -1.0; }
-		FPolyline Line;
-		Line.Set(R.Pts);
-		FVector2D LastDir;
-		const FVector2D Last = Line.At(Line.Length(), &LastDir);
-		const double EdgeLen = Edge->Line.Length();
-		const double EdgeS = Edge->Line.Nearest(Last, 0.0, EdgeLen);
-		FVector2D EdgeDir;
-		const FVector2D OnEdge = Edge->Line.At(EdgeS, &EdgeDir);
-		const double Sign = FVector2D::DotProduct(EdgeDir, LastDir) >= 0.0 ? 1.0 : -1.0;
-		const double Offset = FVector2D::DotProduct(Last - OnEdge, RightOf(EdgeDir * Sign));
-		const double AfterAtEnd = Line.Length() - Line.Cum[R.AfterFrom - 1];
-		const double Half = Routes.LaneKeep.TrackCm * 0.5;
-		auto PointAt = [&](double Ahead, FVector2D& P, FVector2D& D)
+		for (double Ahead = 0.0; Ahead <= Rules.ReceivingProbeCm; Ahead += 100.0)
 		{
-			FVector2D Dir;
-			const FVector2D C = Edge->Line.At(EdgeS + Sign * Ahead, &Dir);
-			D = Dir * Sign;
-			P = C + RightOf(D) * Offset;
-		};
-		const double Room = Sign > 0.0 ? EdgeLen - EdgeS : EdgeS;
-		for (double Ahead = 10.0; Ahead <= Room; Ahead += 10.0)
-		{
-			FVector2D P, D;
-			PointAt(Ahead, P, D);
+			const FVector2D P = At + Dir * Ahead;
 			int32 Triangle = INDEX_NONE;
 			double Z = 0.0;
-			if (!Index.FindTriangle(P + RightOf(D) * Half, Triangle, Z))
+			FRoadSurfaceLocation Where;
+			if (Index.FindTriangle(P, Triangle, Z) && Index.Locate(FVector(P.X, P.Y, Z), Where) && Where.bOnSurface && Where.EdgeIndex != INDEX_NONE)
 			{
-				const double Use = FMath::Min(Ahead + PastCm, FMath::Max(Ahead, Room - 30.0));
-				PointAt(Use, OutAt, OutDir);
-				OutAfterCm = AfterAtEnd + Use;
-				return AfterAtEnd + Ahead;
+				return Where.EdgeIndex;
 			}
 		}
-		return -1.0;
-	}
-
-	inline const FLaneKeepRoute* RouteForTaper(const FSurfaceRoutes& Routes, const FTaper& T)
-	{
-		const FLaneKeepRoute* Any = nullptr;
-		for (const FLaneKeepRoute& R : Routes.LaneKeepRoutes)
-		{
-			if (R.Node == T.Node && R.EdgeOut == T.Edge)
-			{
-				if (R.EdgeIn == T.FromEdge) { return &R; }
-				if (!Any) { Any = &R; }
-			}
-		}
-		return Any;
+		return INDEX_NONE;
 	}
 
 	/**
-	 * 자리 목록을 만든다. Plan 은 한 바퀴 과제의 경로(월드 좌표 — 게임 모드의 것 그대로), 없으면 ④ 를 건너뛰고 OutNotes 에 적는다.
-	 * 번호는 만든 순서다: ① 갈림 → ② 넓힌 이음 → ③ 이름으로 고른 엣지 → ④ 회전 전 → ⑤ 바깥 바퀴 이탈. 같은 자리(1 m 안)는 한 번만 넣는다.
+	 * **운전자가 실제로 설 자리** (WD-054, D-20): 지키던 선 위의 자리(Spot.At — 들어온 엣지의 바깥 차로를 그대로 지킨 선)를, 같은 진행거리에서
+	 * 차로 모델(RoadLaneModel)이 정한 차로로 옆으로 옮긴다. 가운데 선은 받는 엣지의 것 (경로 목록의 엣지 중심선 = OSM 선).
+	 *  - 들어온 차로를 차로 모델의 것으로 바꾼다: 지키던 선은 "두 가정의 바깥쪽" 이다(생성기의 keep_lane_offset) — 그 차이만큼 안쪽.
+	 *  - 넓힌 이음 · 넓힌 엣지 · 넓힘이 끝난 뒤: **받는 엣지의 기본 차로**로 (그보다 안쪽에서 왔으면 그대로 — 바깥으로 옮기지는 않는다).
+	 *  - 갈림: 갈라진 차도의 가운데 선은 넓은 길의 가운데에서 시작한다 — 차는 제 차로에서 곧게 가다 그 차도의 차로에 든다. 그래서 받는 엣지의
+	 *    차로보다 안쪽으로는 옮기지 않는다 (아직 곧게 가는 중인 자리는 들어온 차로의 차이만큼만 옮긴다).
+	 * 충돌면의 폭·넓힘은 보지 않는다. LaneWidthCm 만 바꾸면 같은 진행거리에서 옆 자리만 달라진다 (차로 폭 비교).
+	 */
+	inline void ApplyLaneModel(const ARoadNetworkSurfaceActor* Surface, const FSurfaceRoutes& Routes, const FLaneKeepRoute& R, const FSpotRules& Rules, FMapSpot& Spot)
+	{
+		const FRoadGraphInfo& Graph = Surface->GetBundle().Graph;
+		int32 Receiving = FindReceivingEdge(Surface->GetIndex(), Spot.At, Spot.Dir, Rules);
+		if (Spot.Kind == ESpotKind::Fork || Receiving == INDEX_NONE || !Routes.Edges.Contains(Graph.Edges[Receiving].Id))
+		{
+			// 갈림은 그 갈림의 차도가 받는 엣지다 (곧게 앞을 보면 옆 갈래의 몸통이 먼저 걸릴 수 있다)
+			const int32 Out = Graph.FindEdge(R.EdgeOut);
+			Receiving = Spot.Kind == ESpotKind::Fork || Receiving == INDEX_NONE ? Out : Receiving;
+		}
+		const int32 In = Graph.FindEdge(R.EdgeIn);
+		const FRouteEdge* Line = Graph.Edges.IsValidIndex(Receiving) ? Routes.Edges.Find(Graph.Edges[Receiving].Id) : nullptr;
+		const FRouteEdge* InLine = Routes.Edges.Find(R.EdgeIn);
+		Spot.LaneWidthM = Rules.LaneWidthCm / 100.0;
+		if (!Line || Line->Line.Pts.Num() < 2 || !Graph.Edges.IsValidIndex(In) || !InLine)
+		{
+			Spot.LaneOffsetM = Spot.HeldOffsetM = R.OffsetM;
+			return;
+		}
+		const FRoadGraphEdge& Edge = Graph.Edges[Receiving];
+		// 가운데 선에서의 옆 거리 (진행 방향 오른쪽이 +): 가장 가까운 점에서 잰다
+		auto Measure = [Line, &Spot](const FVector2D& P, bool& bOutForward, FVector2D& OutRight)
+		{
+			FVector2D EdgeDir;
+			const FVector2D Center = Line->Line.At(Line->Line.Nearest(P, 0.0, Line->Line.Length()), &EdgeDir);
+			bOutForward = FVector2D::DotProduct(EdgeDir, Spot.Dir) >= 0.0;
+			OutRight = RightOf(bOutForward ? EdgeDir : -EdgeDir);
+			return FVector2D::DotProduct(P - Center, OutRight);
+		};
+		bool bForward = true;
+		FVector2D Right;
+		const double Held = Measure(Spot.At, bForward, Right);
+		const double Target = RoadLaneModel::OffsetCm(Edge, bForward, ERoadLanePick::Default, Rules.LaneWidthCm);
+		// 들어온 엣지: 노드로 가는 방향 (노드가 to 쪽이면 정방향)
+		const double ModelIn = RoadLaneModel::OffsetCm(Graph.Edges[In], InLine->To == R.Node, ERoadLanePick::Default, Rules.LaneWidthCm);
+		const double Carried = Held - FMath::Max(0.0, R.OffsetM * 100.0 - ModelIn);
+		const double Lane = Spot.Kind == ESpotKind::Fork ? FMath::Max(Target, Carried) : FMath::Min(Target, Carried);
+		// 옆으로 옮긴다. 가운데 선이 굽었거나 그 선의 끝(노드) 너머에서 재는 자리(갈림의 입구)는 옮긴 뒤의 옆 거리가 조금 다르다 — 몇 번 되풀이해 맞춘다
+		double Current = Held;
+		for (int32 Try = 0; Try < 6 && FMath::Abs(Lane - Current) > 0.1; ++Try)
+		{
+			Spot.At += Right * (Lane - Current);
+			Current = Measure(Spot.At, bForward, Right);
+		}
+		Spot.LaneEdge = Edge.Id;
+		Spot.LaneOffsetM = Lane / 100.0;
+		Spot.HeldOffsetM = Held / 100.0;
+	}
+
+	/**
+	 * 자리 목록을 만든다 — WD-053 과 같은 25곳(번호·이름 그대로)을, 차로 모델이 고른 "운전자가 실제로 설 자리" 로 (WD-054).
+	 * ① ② ③ ⑤ 는 SpotSeeds() 의 (노드, 경로, 거리), ④ 는 Plan(한 바퀴 과제의 경로, 월드 좌표 — 게임 모드의 것 그대로)의 회전 전이다.
+	 * Plan 이 없으면 ④ 를 건너뛰고 OutNotes 에 적는다. 경로 목록에 그 경로가 없는 자리도 건너뛰고 적는다 (번호는 비워 둔다).
+	 * Rules.LaneWidthCm 이 차로 모델의 차로 폭이다 — 값만 바꿔 다시 부르면 같은 번호의 자리가 옆으로만 옮겨진다.
 	 */
 	inline void BuildSpots(const FSurfaceRoutes& Routes, const TArray<FTaper>& Tapers, const ARoadNetworkSurfaceActor* Surface, const FRoadLoopPlan* Plan, const FSpotRules& Rules,
 		TArray<FMapSpot>& Out, TArray<FString>& OutNotes)
 	{
 		Out.Reset();
-		const FRoadSurfaceIndex& Index = Surface->GetIndex();
 		const double TrackCm = Routes.LaneKeep.TrackCm;
-		auto Add = [&](FMapSpot Spot, ESpotKind Kind, const FString& Name)
+		const FRoadGraphInfo& Graph = Surface->GetBundle().Graph;
+		auto Add = [&](FMapSpot Spot, ESpotKind Kind, const FString& Name, int32 Number)
 		{
-			for (const FMapSpot& Have : Out)
-			{
-				if (FVector2D::Distance(Have.At, Spot.At) < 100.0)
-				{
-					OutNotes.Add(FString::Printf(TEXT("%s: 자리 %02d (%s) 와 1 m 안이라 넣지 않았다"), *Name, Have.Number, *Have.ShortName));
-					return;
-				}
-			}
 			Spot.Kind = Kind;
 			Spot.ShortName = Name;
-			Spot.Number = Out.Num() + 1;
+			Spot.Number = Number;
 			MeasureSpot(Surface, Rules, TrackCm, Spot);
 			Out.Add(MoveTemp(Spot));
 		};
-		auto DistanceTag = [](double M) { return FString::Printf(TEXT("%s%02d"), M < 0.0 ? TEXT("m") : TEXT("p"), FMath::RoundToInt32(FMath::Abs(M))); };
-
-		// ① 갈림: 경로 목록의 차로 유지 경로 가운데 kind = fork (생성기가 쐐기로 메운 곳)
-		TSet<FString> ForkKeys;
-		int32 ForkNumber = 0;
-		for (const FLaneKeepRoute& R : Routes.LaneKeepRoutes)
+		auto AddSeed = [&](const FSpotSeed& Seed)
 		{
-			if (!R.bFork) { continue; }
-			ForkKeys.Add(R.Node + TEXT("|") + R.EdgeOut);
-			++ForkNumber;
-			for (const double After : Rules.ForkAfterM)
+			const FLaneKeepRoute* R = Routes.LaneKeepRoutes.FindByPredicate([&Seed](const FLaneKeepRoute& It) { return It.Node == Seed.Node && It.EdgeIn == Seed.EdgeIn && It.EdgeOut == Seed.EdgeOut; });
+			FMapSpot Spot;
+			double AfterCm = 0.0;
+			if (!R || !HeldPointOnRoute(Routes, *R, Seed.AfterM * 100.0, Rules, Spot.At, Spot.Dir, AfterCm, Spot.bClamped))
 			{
-				FMapSpot Spot;
-				if (SpotOnRoute(R, After * 100.0, Rules, Spot)) { Add(Spot, ESpotKind::Fork, FString::Printf(TEXT("fork%d_%s"), ForkNumber, *DistanceTag(After))); }
+				OutNotes.Add(FString::Printf(TEXT("자리 %02d (%s): 경로 %s %s → %s 가 경로 목록에 없다 — 건너뜀"), Seed.Number, Seed.Name, Seed.Node, Seed.EdgeIn, Seed.EdgeOut));
+				return;
 			}
-		}
-
-		// ② 넓힘이 큰 이음 (갈림은 ① 에서 봤으므로 뺀다). 같은 넓힘이면 그 노드에서 바로 넓힌 것 먼저, 그다음 노드 id 의 수 순서.
-		TArray<const FTaper*> Sorted;
-		for (const FTaper& T : Tapers)
-		{
-			if (!ForkKeys.Contains(T.Node + TEXT("|") + T.Edge) && RouteForTaper(Routes, T)) { Sorted.Add(&T); }
-		}
-		Sorted.StableSort([](const FTaper& A, const FTaper& B)
-		{
-			if (!FMath::IsNearlyEqual(A.MaxExtraHalfM, B.MaxExtraHalfM, 1.0e-6)) { return A.MaxExtraHalfM > B.MaxExtraHalfM; }
-			const bool bDirectA = A.FromNode == A.Node, bDirectB = B.FromNode == B.Node;
-			if (bDirectA != bDirectB) { return bDirectA; }
-			if (A.Node.Len() != B.Node.Len()) { return A.Node.Len() < B.Node.Len(); }
-			if (A.Node != B.Node) { return A.Node < B.Node; }
-			return A.Edge < B.Edge;
-		});
-		for (int32 i = 0; i < Sorted.Num() && i < Rules.TaperCount; ++i)
-		{
-			const FLaneKeepRoute* R = RouteForTaper(Routes, *Sorted[i]);
-			for (const double After : Rules.TaperAfterM)
-			{
-				FMapSpot Spot;
-				Spot.ExtraHalfM = Sorted[i]->MaxExtraHalfM;
-				if (SpotOnRoute(*R, After * 100.0, Rules, Spot)) { Add(Spot, ESpotKind::Taper, FString::Printf(TEXT("taper%d_%s"), i + 1, *DistanceTag(After))); }
-			}
-		}
-
-		// ③ 이름으로 고른 넓힌 엣지
-		if (!Rules.NamedEdge.IsEmpty())
-		{
-			const FTaper* Named = nullptr;
+			Spot.Kind = Seed.Kind;
+			Spot.Node = R->Node;
+			Spot.EdgeIn = R->EdgeIn;
+			Spot.EdgeOut = R->EdgeOut;
+			Spot.AfterNodeM = AfterCm / 100.0;
+			// 지금 주행면에서 그 이음을 넓힌 양 (넓히지 않았으면 0)
 			for (const FTaper& T : Tapers)
 			{
-				if (T.Edge == Rules.NamedEdge && RouteForTaper(Routes, T) && (!Named || T.MaxExtraHalfM > Named->MaxExtraHalfM)) { Named = &T; }
+				if (T.FromNode == R->Node && T.FromEdge == R->EdgeIn) { Spot.ExtraHalfM = FMath::Max(Spot.ExtraHalfM, T.MaxExtraHalfM); }
 			}
-			if (!Named)
-			{
-				OutNotes.Add(FString::Printf(TEXT("③ 엣지 %s 를 넓힌 이음이 주행면 파일에 없다 — 건너뜀"), *Rules.NamedEdge));
-			}
-			else
-			{
-				// 파일 이름에는 엣지 id 의 숫자 부분만 (e256206049_0_0 → 256206049)
-				FString Digits = Rules.NamedEdge;
-				Digits.RemoveFromStart(TEXT("e"));
-				int32 Underscore = INDEX_NONE;
-				if (Digits.FindChar(TEXT('_'), Underscore)) { Digits.LeftInline(Underscore); }
-				const FLaneKeepRoute* R = RouteForTaper(Routes, *Named);
-				for (const double After : Rules.NamedAfterM)
-				{
-					FMapSpot Spot;
-					Spot.ExtraHalfM = Named->MaxExtraHalfM;
-					if (SpotOnRoute(*R, After * 100.0, Rules, Spot)) { Add(Spot, ESpotKind::NamedEdge, FString::Printf(TEXT("edge%s_%s"), *Digits, *DistanceTag(After))); }
-				}
-			}
+			ApplyLaneModel(Surface, Routes, *R, Rules, Spot);
+			Add(Spot, Seed.Kind, Seed.Name, Seed.Number);
+		};
+		auto DistanceTag = [](double M) { return FString::Printf(TEXT("%s%02d"), M < 0.0 ? TEXT("m") : TEXT("p"), FMath::RoundToInt32(FMath::Abs(M))); };
+
+		// ① ② ③: WD-053 이 뽑은 자리 (번호 20 앞)
+		for (const FSpotSeed& Seed : SpotSeeds())
+		{
+			if (Seed.Number < FirstTurnSpotNumber) { AddSeed(Seed); }
 		}
 
-		// ④ 한 바퀴 과제의 회전(좌·우)마다: 앞 몸통의 끝(교차로 면에 들어서는 곳)에서 뒤로 TurnBeforeM, 그 방향의 가장 바깥 차로
+		// ④ 한 바퀴 과제의 회전(좌·우)마다: 앞 몸통의 끝(교차로 면에 들어서는 곳)에서 뒤로 TurnBeforeM, 그 엣지·그 방향의 기본 차로 (차로 모델)
 		if (!Plan || Plan->Path.Points.Num() < 2)
 		{
 			OutNotes.Add(TEXT("④ 한 바퀴 과제의 경로가 없다 (자유 주행) — 회전 전 자리를 건너뜀"));
@@ -453,48 +512,66 @@ namespace WorldDriveMapSpots
 				if (S < 0.0) { S += Plan->LengthCm; }
 				const FRoadLoopLeg* On = Plan->LegAt(S);
 				if (!On) { On = Before; }
-				const FRoadSurfaceBundle& Bundle = Surface->GetBundle();
 				FMapSpot Spot;
 				FVector2D Dir;
 				const FVector2D Center = PathAt(S, Dir);
 				double OffsetCm = 0.0;
-				if (Bundle.Graph.Edges.IsValidIndex(On->EdgeIndex))
+				if (Graph.Edges.IsValidIndex(On->EdgeIndex))
 				{
-					bool bLegal = true;
-					OffsetCm = LaneOffsetCm(Bundle.Graph.Edges[On->EdgeIndex], !On->bBackward, ELaneChoice::Rightmost, bLegal);
-					Spot.EdgeIn = Spot.EdgeOut = Bundle.Graph.Edges[On->EdgeIndex].Id;
+					const FRoadGraphEdge& Edge = Graph.Edges[On->EdgeIndex];
+					OffsetCm = RoadLaneModel::OffsetCm(Edge, !On->bBackward, ERoadLanePick::Default, Rules.LaneWidthCm);
+					Spot.EdgeIn = Spot.EdgeOut = Spot.LaneEdge = Edge.Id;
+					// WD-053 이 세웠던 자리: 폭 / 차로 수로 나눈 차로를 도로 폭의 오른쪽 끝에서 센 가장 바깥 차로
+					Spot.HeldOffsetM = RoadLane::RightmostLaneOffsetCm(Edge.WidthM * 100.0f, Edge.Lanes) / 100.0;
 				}
 				Spot.At = Center + RightOf(Dir) * OffsetCm;
 				Spot.Dir = Dir;
 				Spot.Node = Turn.Node;
 				Spot.AfterNodeM = -Rules.TurnBeforeM;
 				Spot.LaneOffsetM = OffsetCm / 100.0;
-				Add(Spot, ESpotKind::LoopTurn, FString::Printf(TEXT("turn%d_%s"), TurnNumber, *DistanceTag(-Rules.TurnBeforeM)));
+				Spot.LaneWidthM = Rules.LaneWidthCm / 100.0;
+				Add(Spot, ESpotKind::LoopTurn, FString::Printf(TEXT("turn%d_%s"), TurnNumber, *DistanceTag(-Rules.TurnBeforeM)), FirstTurnSpotNumber + TurnNumber - 1);
 			}
 		}
 
-		// ⑤ 약속한 30 m 를 지나 바깥 바퀴가 나가는 자리: ② 와 같은 순서로 보며, 나가는 엣지 안에서 나가는 곳이 있는 이음만
-		int32 RunOffs = 0;
-		for (int32 i = 0; i < Sorted.Num() && RunOffs < Rules.RunOffCount; ++i)
+		// ⑤: 약속한 30 m 를 지난 자리 (번호 24 ·25)
+		for (const FSpotSeed& Seed : SpotSeeds())
 		{
-			const FLaneKeepRoute* R = RouteForTaper(Routes, *Sorted[i]);
-			FMapSpot Spot;
-			double AfterCm = 0.0;
-			const double OffAt = FindRunOff(Routes, Index, *R, Rules.RunOffPastM * 100.0, Spot.At, Spot.Dir, AfterCm);
-			if (OffAt <= Rules.RunOffFromM * 100.0 || OffAt > Rules.RunOffToM * 100.0) { continue; }
-			++RunOffs;
-			Spot.Node = R->Node;
-			Spot.EdgeIn = R->EdgeIn;
-			Spot.EdgeOut = R->EdgeOut;
-			Spot.AfterNodeM = AfterCm / 100.0;
-			Spot.LaneOffsetM = R->OffsetM;
-			Spot.ExtraHalfM = Sorted[i]->MaxExtraHalfM;
-			Spot.bExpectOff = true;
-			Add(Spot, ESpotKind::RunOff, FString::Printf(TEXT("runoff%d_%s"), RunOffs, *DistanceTag(Spot.AfterNodeM)));
+			if (Seed.Number >= FirstTurnSpotNumber) { AddSeed(Seed); }
 		}
-		if (RunOffs < Rules.RunOffCount)
+	}
+
+	/**
+	 * 찍는 순서의 목록: 자리마다 [추적 + 위], 그리고 차로 폭 비교 자리(LaneWidthSpotNumbers)는 바로 뒤에 차로 폭 3.5 / 3.2 / 3.0 m 로 낸 자리를
+	 * 위에서만 한 장씩 (같은 곳이라 타일을 다시 기다리지 않는다). 면은 다시 만들지 않는다 — 차를 놓는 옆 자리만 달라진다.
+	 */
+	inline void BuildShotList(const FSurfaceRoutes& Routes, const TArray<FTaper>& Tapers, const ARoadNetworkSurfaceActor* Surface, const FRoadLoopPlan* Plan, const FSpotRules& Rules,
+		TArray<FMapSpot>& Out, TArray<FString>& OutNotes)
+	{
+		TArray<FMapSpot> Base;
+		BuildSpots(Routes, Tapers, Surface, Plan, Rules, Base, OutNotes);
+		TArray<TArray<FMapSpot>> ByWidth;
+		for (const double WidthM : LaneWidthsM())
 		{
-			OutNotes.Add(FString::Printf(TEXT("⑤ 노드 뒤 %.0f ~ %.0f m 에서 바깥 바퀴가 나가는 이음을 %d곳만 찾았다 (원한 수 %d)"), Rules.RunOffFromM, Rules.RunOffToM, RunOffs, Rules.RunOffCount));
+			FSpotRules WidthRules = Rules;
+			WidthRules.LaneWidthCm = WidthM * 100.0;
+			TArray<FString> Ignored;
+			BuildSpots(Routes, Tapers, Surface, Plan, WidthRules, ByWidth.AddDefaulted_GetRef(), Ignored);
+		}
+		const TArray<int32> Compare = LaneWidthSpotNumbers();
+		Out.Reset();
+		for (const FMapSpot& Spot : Base)
+		{
+			Out.Add(Spot);
+			if (!Compare.Contains(Spot.Number)) { continue; }
+			for (const TArray<FMapSpot>& Variants : ByWidth)
+			{
+				if (const FMapSpot* Variant = Variants.FindByPredicate([&Spot](const FMapSpot& It) { return It.Number == Spot.Number; }))
+				{
+					FMapSpot& Added = Out.Add_GetRef(*Variant);
+					Added.bTopOnly = true;
+				}
+			}
 		}
 	}
 
@@ -502,10 +579,11 @@ namespace WorldDriveMapSpots
 	inline FString DescribeSpot(const FMapSpot& S)
 	{
 		auto Side = [](double Cm, bool bCapped) { return FString::Printf(TEXT("%s%.2f m"), bCapped ? TEXT("≥ ") : TEXT(""), Cm / 100.0); };
-		return FString::Printf(TEXT("자리 %02d %s | %s | 노드 %s %s %.1f m | 엣지 %s%s (경로 %s → %s) | 차로 중심선에서 오른쪽 %.2f m%s | 차 (%.0f, %.0f) cm, 방위 %.0f° | 가장자리까지 좌 %s · 우 %s | 바깥 바퀴 밖 %.2f m | %s%s"),
-			S.Number, *S.ShortName, KindLabel(S.Kind), *S.Node, S.AfterNodeM < 0.0 ? TEXT("앞") : TEXT("뒤"), FMath::Abs(S.AfterNodeM),
+		const FString Head = S.bTopOnly ? FString::Printf(TEXT("차로 폭 %02d %s %.1f m"), S.Number, *S.ShortName, S.LaneWidthM) : FString::Printf(TEXT("자리 %02d %s"), S.Number, *S.ShortName);
+		return FString::Printf(TEXT("%s | %s | 노드 %s %s %.1f m | 엣지 %s%s (경로 %s → %s) | 차로 %s 의 가운데 선에서 오른쪽 %.2f m (차로 폭 %.1f m. WD-053 의 자리 %.2f m)%s | 차 (%.0f, %.0f) cm, 방위 %.0f° | 가장자리까지 좌 %s · 우 %s | 바깥 바퀴 밖 %.2f m | %s%s"),
+			*Head, KindLabel(S.Kind), *S.Node, S.AfterNodeM < 0.0 ? TEXT("앞") : TEXT("뒤"), FMath::Abs(S.AfterNodeM),
 			*S.AtEdge, S.AtStationM >= 0.0 ? *FString::Printf(TEXT(" 진행거리 %.1f m"), S.AtStationM) : TEXT(""), *S.EdgeIn, *S.EdgeOut,
-			S.LaneOffsetM, S.ExtraHalfM > 0.0 ? *FString::Printf(TEXT(" (넓힘 최대 +%.2f m)"), S.ExtraHalfM) : TEXT(""),
+			*S.LaneEdge, S.LaneOffsetM, S.LaneWidthM, S.HeldOffsetM, S.ExtraHalfM > 0.0 ? *FString::Printf(TEXT(" (넓힘 최대 +%.2f m)"), S.ExtraHalfM) : TEXT(""),
 			S.At.X, S.At.Y, FRotator::ClampAxis(90.0 + S.YawDeg()), *Side(S.LeftCm, S.bLeftCapped), *Side(S.RightCm, S.bRightCapped), S.OuterWheelMarginCm / 100.0,
 			S.bCenterOn ? TEXT("차 중심 면 위") : TEXT("차 중심 면 밖"), S.bClamped ? TEXT(" | 경로가 짧아 끝에서 물림") : TEXT(""));
 	}
@@ -593,9 +671,11 @@ namespace WorldDriveMapSpots
 		/** 처음: 타일 로드 100% 가 InitialHold 초 유지 (최소 InitialMin 초 뒤), 못 하면 InitialMax 초에서 실패 */
 		double InitialMinSeconds = 10.0, InitialHoldSeconds = 3.0, InitialMaxSeconds = 120.0;
 		/** 자리마다: 100% 가 SpotHold 초 유지되거나 SpotMax 초 (넘으면 그 사실을 적고 찍는다) */
-		double SpotHoldSeconds = 2.0, SpotMaxSeconds = 15.0;
+		double SpotHoldSeconds = 1.5, SpotMaxSeconds = 15.0;
 		/** 위에서 보는 시점으로 바꾼 뒤 */
-		double TopHoldSeconds = 1.5, TopMaxSeconds = 6.0;
+		double TopHoldSeconds = 1.0, TopMaxSeconds = 6.0;
+		/** 차로 폭 비교 장면(위에서만 — 바로 앞 자리에서 옆으로만 옮긴 곳이라 타일이 이미 있다): 100% 가 이만큼 유지되거나 LaneWidthMax 초 */
+		double LaneWidthHoldSeconds = 1.0, LaneWidthMaxSeconds = 6.0;
 		/** 덧붙이는 장면을 바꾼 뒤 */
 		double ExtraHoldSeconds = 2.0;
 		/** 찍은 뒤 다음 동작까지 기다리는 프레임 */
@@ -622,6 +702,7 @@ namespace WorldDriveMapSpots
 	/**
 	 * 자리 캡처 진행기. 프레임마다 Tick() 을 부른다 (끝나면 true).
 	 * 순서: 처음 타일 대기 → (덧붙이는 장면) → 자리마다 [놓기 → 안정 → 타일 대기 → 추적 시점 → 위 시점] → 되돌리기 → 파일 확인.
+	 * 차로 폭 비교 장면(FMapSpot::bTopOnly)은 [놓기 → 안정 → 위 시점] 만이다.
 	 * 멈춰야 하는 이유가 생기면 그 자리에서 실패로 끝내고 되돌린다.
 	 */
 	class FSpotSession
@@ -666,7 +747,7 @@ namespace WorldDriveMapSpots
 			}
 			for (const FMapSpot& Spot : InSpots)
 			{
-				Files.Add(Spot.ChaseFile());
+				if (!Spot.bTopOnly) { Files.Add(Spot.ChaseFile()); }
 				Files.Add(Spot.TopFile());
 			}
 			return Files;
@@ -743,7 +824,19 @@ namespace WorldDriveMapSpots
 			case EPhase::SpotSettle:
 				if (Settled())
 				{
-					Enter(EPhase::SpotTilesChase, Now);
+					if (Spots[SpotIndex].bTopOnly)
+					{
+						// 차로 폭 비교 장면: 추적 시점은 찍지 않고 바로 위에서 본다
+						if (!AimCamera(ComputeTopView(Vehicle->GetActorLocation(), Vehicle->GetActorForwardVector())))
+						{
+							return Abort(TEXT("캡처용 카메라를 띄우지 못했습니다."));
+						}
+						Enter(EPhase::SpotTilesTop, Now);
+					}
+					else
+					{
+						Enter(EPhase::SpotTilesChase, Now);
+					}
 				}
 				return false;
 			case EPhase::SpotTilesChase:
@@ -779,12 +872,19 @@ namespace WorldDriveMapSpots
 				return false;
 			case EPhase::SpotTilesTop:
 			{
-				const bool bHeld = TilesHeld(Now, Options.TopHoldSeconds);
-				if (bHeld || Now - PhaseStart >= Options.TopMaxSeconds)
+				const bool bTopOnly = Spots[SpotIndex].bTopOnly;
+				const bool bHeld = TilesHeld(Now, bTopOnly ? Options.LaneWidthHoldSeconds : Options.TopHoldSeconds);
+				if (bHeld || Now - PhaseStart >= (bTopOnly ? Options.LaneWidthMaxSeconds : Options.TopMaxSeconds))
 				{
 					FSpotOutcome& O = Outcomes[SpotIndex];
 					O.TopWaitSeconds = Now - PhaseStart;
 					O.TopProgressAtShot = Progress();
+					if (bTopOnly)
+					{
+						O.VehicleAt = Vehicle->GetActorLocation();
+						O.WheelsInContact = Vehicle->GetWheelsInContactCount();
+						O.bUpright = WorldDriveTest::IsUpright(Vehicle.Get());
+					}
 					O.bTopViewOk = Camera.IsValid() && Controller->GetViewTarget() == Camera.Get();
 					if (!O.bTopViewOk)
 					{
@@ -822,8 +922,10 @@ namespace WorldDriveMapSpots
 				LastTotalBytes = Total;
 				if (Written == ShotFiles.Num() && bStable)
 				{
-					UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 파일 %d개 저장 확인 (자리 %d곳 × 2장 + 덧붙인 장면 %d장). 걸린 시간 %.0f초"), Written, Spots.Num(),
-						Options.ExtraSteps.Num(), Now - SessionStart);
+					int32 TopOnly = 0;
+					for (const FMapSpot& Spot : Spots) { TopOnly += Spot.bTopOnly ? 1 : 0; }
+					UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 파일 %d개 저장 확인 (자리 %d곳 × 2장 + 차로 폭 비교 %d장 + 덧붙인 장면 %d장). 걸린 시간 %.0f초"), Written, Spots.Num() - TopOnly,
+						TopOnly, Options.ExtraSteps.Num(), Now - SessionStart);
 					Phase = EPhase::Done;
 					return true;
 				}
@@ -1002,6 +1104,14 @@ namespace WorldDriveMapSpots
 			const FVector Origin = Surface->GetActorLocation();
 			Actual.At = FVector2D(O.VehicleAt.X - Origin.X, O.VehicleAt.Y - Origin.Y);
 			MeasureSpot(Surface.Get(), FSpotRules(), TrackForLogCm, Actual);
+			if (Spot.bTopOnly)
+			{
+				// 차로 폭 비교 장면: 위에서 본 한 장 ("[캡처] 차로 폭 NN 이름 3.2 m | … | 파일 cesium_lanew_NN_3.2_top.png")
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s | 놓기 %s (닿은 바퀴 %d) | 위 시점 %.1f초 (%.0f%%%s) | 파일 %s"), *DescribeSpot(Actual),
+					O.bPinned ? TEXT("붙들어 둠(바퀴가 면 밖)") : O.bSettled ? TEXT("물리 안정") : TEXT("물리 미안정"), O.WheelsInContact,
+					O.TopWaitSeconds, O.TopProgressAtShot, O.TopProgressAtShot < 100.0f ? TEXT(" — 상한까지 다 들어오지 않음") : TEXT(""), *Spot.TopFile());
+				return;
+			}
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s | 놓기 %s (닿은 바퀴 %d) | 타일 대기 %.1f초 (%.0f%%%s), 위 시점 %.1f초 (%.0f%%%s) | 파일 %s, %s"), *DescribeSpot(Actual),
 				O.bPinned ? TEXT("붙들어 둠(바퀴가 면 밖)") : O.bSettled ? TEXT("물리 안정") : TEXT("물리 미안정"), O.WheelsInContact,
 				O.TileWaitSeconds, O.TileProgressAtShot, O.TileProgressAtShot < 100.0f ? TEXT(" — 상한까지 다 들어오지 않음") : TEXT(""),

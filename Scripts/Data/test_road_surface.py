@@ -59,18 +59,19 @@ V1_EDGE_POSITION_P50_MM = 1.0
 DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 390.5,
                        "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 95.5}}
 # 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
-NETWORK_COUNTS = {"vertices": 6202, "triangles": 7175, "junction_groups": 77}   # WD-050 전: 6212 / 7228
+NETWORK_COUNTS = {"vertices": 6202, "triangles": 7175, "junction_groups": 77}   # WD-050 전: 6212 / 7228. WD-054: 정점·삼각형이 WD-054 전과 같다 (좌표까지 — 달라진 것은 lane_model · width_tapers 의 기록뿐)
 # 차로 유지 검사(WD-050)가 차로 이음을 끄고 만든 면에서 잡아야 하는 곳: UE 통합 검증(WD-047)에서 바깥 차로를 그대로 가다가
 # 면 밖으로 나간 폭 계단과 갈림. (노드, 넓은 엣지, 좁은 엣지). 5767398106 은 없다 — 그 좁은 엣지는 통째로 교차로 면 안이라
 # 차로를 지키면 면 위에 남는다(UE 의 낙하는 노드에서 40 m 를 곧게 간 선이 굽은 길 밖으로 나간 것이다).
-UE_LANE_KEEP_FALLS = [("122906008", "e13463299_0_0", "e30603708_0_0"), ("4003135357", "e397524146_0_0", "e397524145_0_0"),
-                      ("4003135362", "e997222832_0_0", "e397524142_0_0"), ("4003221625", "e397532381_0_0", "e1005900909_0_0"),
+# 122906008 (Ocean Ave e13463299 through|right → Ocean Way): 차수 2 노드라 우회전할 곳이 없다 — 오른쪽 차로의 차도 Ocean Way 로 간다.
+# WD-054 의 첫 구현은 그 차로를 '회전 전용' 이라고 지키는 차로에서 뺐다가(넓힘이 사라졌다) CONSULT-050 에서 되돌렸다.
+UE_LANE_KEEP_FALLS = [("122906008", "e13463299_0_0", "e30603708_0_0"), ("4003135362", "e997222832_0_0", "e397524142_0_0"), ("4003221625", "e397532381_0_0", "e1005900909_0_0"),
                       ("4011057261", "e398340941_0_0", "e398340939_0_0"), ("4063040874", "e404024417_0_0", "e397489021_0_0"),
-                      ("6338433125", "e397470298_0_0", "e1227466205_0_0"),
+                      ("6338433125", "e397470298_0_0", "e1227466205_0_0"), ("4003135357", "e397524146_0_0", "e397524145_0_0"),
                       ("122666334", "e384964939_0_0", "e397524148_0_0"),     # 갈림: Ocean Ave → 분리 차도
                       ("122563590", "e384964939_0_0", "e13384988_0_0")]      # 갈림: Ocean Ave → 31° 로 갈라지는 좁은 길
 LANE_KEEP_ROUTES = 187       # 합법적인 직진(들어오는 엣지 → 거의 직선으로 이어지는 나가는 엣지)의 수
-LANE_KEEP_OFF_WITHOUT_RULE = 45   # 차로 이음 없이 만든 면에서 면 밖으로 나가는 직진의 수 (기록)
+LANE_KEEP_OFF_WITHOUT_RULE = 44   # 차로 이음 없이 만든 면에서 면 밖으로 나가는 직진의 수 (기록). WD-054 전 45: 차로 수를 물려받은 조각으로 들어가는 직진 1
 
 
 class Shared:
@@ -511,6 +512,150 @@ class NetworkSurfaceTest(unittest.TestCase):
             self.assertGreater(len(r["pts_mm"]) // 2, r["after_from"], r["node"])
             self.assertIn(r["edge_in"], doc["edges"])
             self.assertIn(r["edge_out"], doc["edges"])
+
+    def test_lane_model_offsets(self):
+        # 차로 모델 (WD-054, D-20): 방향별 차로 수와 회전 전용 차로로 낸 차로 자리. 기대값은 손으로 계산한 것이다 (차로 폭 3.5 m).
+        # 게임의 RoadLaneModel 시험(WorldDrive.Road.LaneModel.*)이 같은 엣지·같은 값을 본다.
+        E = self.s.nw.edges
+        cases = [
+            # (엣지, forward, pick, 기대 m, 까닭)
+            ("e384964552_0_0", True, "default", 5.25, "6차로 f2/b4: 그 방향 2차로의 바깥 = 3.5 × 1.5"),
+            ("e384964552_0_0", False, "default", 5.25, "b4 left|||right: 우회전 전용을 건너뛴 셋째 — 경계 가정 8.75, 한가운데 가정 (3 − 1.5) × 3.5 = 5.25 → 안쪽"),
+            ("e384964552_0_0", False, "rightmost", 8.75, "넷째(12.25)는 충돌면의 차도(±10.5) 밖 → 10.5 − 1.75 로 자른다"),
+            ("e404024417_0_0", True, "default", 8.75, "6차로 f3/b3 left||: 셋째 = 3.5 × 2.5"),
+            ("e404024417_0_0", False, "default", 8.75, "b3, 회전 태그 없음"),
+            ("e42562004_0_0", True, "default", 1.75, "4차로 f1/b3: 한 차로 = 3.5 × 0.5"),
+            ("e42562004_0_0", False, "default", 5.25, "b3 의 셋째(8.75)는 차도(±7) 밖 → 7 − 1.75"),
+            ("e256206049_0_0", True, "default", 1.75, "2차로, 방향 태그 없음: 대칭"),
+            ("e256206049_0_0", False, "default", 1.75, "대칭"),
+            ("e197410040_0_7", True, "default", 5.25, "4차로, 방향 태그 없음: 대칭 2/2 의 바깥"),
+            ("e13463299_0_0", True, "default", -1.75, "일방 2차로 through|right: 왼쪽 직진 차로"),
+            ("e13463299_0_0", True, "rightmost", 1.75, "일방 2차로의 오른쪽 차로"),
+            ("e168953783_0_0", True, "default", 7.0, "물려받은 5차로 f3/b2: 셋째(8.75)는 차도(±8.75) 밖 → 8.75 − 1.75"),
+            ("e168953783_0_0", False, "default", 5.25, "물려받은 b2 의 바깥"),
+        ]
+        for eid, fwd, pick, want, why in cases:
+            self.assertAlmostEqual(rs.lane_offset(E[eid], fwd, pick), want, places=9, msg="%s %s %s: %s" % (eid, fwd, pick, why))
+        # 차로 폭만 바꾼 값 (충돌면의 폭은 그대로): 3.0 m
+        self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], True, lane_w=3.0), 4.5)
+        self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], False, lane_w=3.0), 4.5)   # 두 가정의 안쪽: (3 − 1.5) × 3.0
+        # 기본 차로는 어느 방향에서도 WD-054 전의 식(한가운데 가정)보다 바깥이 아니다 — 근거 없이 바깥으로 옮기지 않는다
+        for e in E.values():
+            for fwd in (True, False):
+                if e.oneway and not fwd:
+                    continue
+                n, _, turns = rs.lane_layout(e, fwd)
+                k = next((len(turns) - 1 - i for i in range(len(turns) - 1, -1, -1) if rs.lane_allows_through(turns[i])), 0) if turns else 0
+                old = 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * (k + 0.5)
+                self.assertLessEqual(rs.lane_offset(e, fwd), old + 1e-9, e.id)
+        self.assertAlmostEqual(rs.lane_offset(E["e404024417_0_0"], True, lane_w=3.2), 8.0)
+        # 방향별 태그가 없는 엣지는 WD-054 전의 식(폭/2 − 차로 반 개)과 같다. 일방통행도 같다(회전 전용 차로가 없으면)
+        for e in E.values():
+            if e.lanes_f is None or e.oneway:
+                old = 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * 0.5
+                self.assertAlmostEqual(rs.lane_offset(e, True, "rightmost"), old, places=9, msg=e.id)
+        # 차를 놓는 자리는 충돌면의 차도 안이고, 지키는 차로(차로 이음·검사)보다 바깥이 아니다
+        for e in E.values():
+            for fwd in (True, False):
+                o = rs.lane_offset(e, fwd)
+                self.assertLessEqual(abs(o), max(0.0, e.width * 0.5 - 1.75) + 1e-9, e.id)
+                self.assertLessEqual(o, rs.keep_lane_offset(self.s.nw, e, fwd) + 1e-9, e.id)
+                self.assertLessEqual(rs.lane_right_edge(self.s.nw, e, fwd), e.width * 0.5 + 1e-9, e.id)
+
+    def test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists(self):
+        # 차로 이음의 유지 폭은 직진 가능한 차로만으로 (WD-054) — 다만 회전 전용 차로를 빼는 것은 **그 노드에 그 회전의 출구가 있을 때만** (CONSULT-050).
+        nw, E = self.s.nw, self.s.nw.edges
+        # e13463299 (일방 2차로 through|right) 가 닿는 노드 122906008 은 차수 2 다: 우회전할 곳이 없으므로 오른쪽 차로를 지킨다
+        ocean = E["e13463299_0_0"]
+        self.assertEqual(len(nw.inc[ocean.b]), 2)
+        self.assertEqual(rs.turn_exit_sides(nw, ocean, True), set())
+        self.assertEqual(rs.keep_lane_index(nw, ocean, True), 0)
+        self.assertAlmostEqual(rs.keep_lane_offset(nw, ocean, True), 1.75)
+        self.assertAlmostEqual(rs.lane_right_edge(nw, ocean, True), 3.5)
+        self.assertAlmostEqual(rs.lane_offset(ocean, True), -1.75)                # 차를 놓는 자리는 왼쪽의 직진 차로 그대로
+        # 그 이음(Ocean Ave → Ocean Way)의 넓힘이 있다 (+0.75 m — WD-050 과 같다)
+        ways = [t for t in self.doc["width_tapers"]["applied"] if t["from_edge"] == "e13463299_0_0"]
+        self.assertEqual([(t["edge"], t["max_extra_half_m"]) for t in ways], [("e30603708_0_0", 0.75)])
+        # 우회전 출구가 있는 교차로의 right 전용 차로는 건너뛴다: e397470298 정방향 (4차로 f3 left|through|right, 닿는 노드의 차수 4)
+        cross = E["e397470298_0_0"]
+        self.assertIn(-1, rs.turn_exit_sides(nw, cross, True))
+        self.assertEqual(rs.keep_lane_index(nw, cross, True), 1)
+        self.assertAlmostEqual(rs.keep_lane_offset(nw, cross, True), 5.25)     # 경계 가정의 둘째 차로 5.25, 한가운데 가정 1.75 → 바깥쪽
+        # e384964552 역방향 (b4 left|||right) 이 닿는 249535474 에는 나가는 우회전 길이 없다(램프는 들어오는 일방통행) — 오른쪽 차로를 지킨다
+        colo = E["e384964552_0_0"]
+        self.assertNotIn(-1, rs.turn_exit_sides(nw, colo, False))
+        self.assertEqual(rs.keep_lane_index(nw, colo, False), 0)
+        self.assertAlmostEqual(rs.keep_lane_offset(nw, colo, True), 8.75)       # f2: 경계 가정 5.25, 한가운데 가정 8.75
+        self.assertAlmostEqual(rs.keep_lane_offset(nw, colo, False), 8.75)      # b4 의 넷째: 경계 가정 12.25 → 차도 안으로 8.75, 한가운데 가정 8.75
+        # 지금 데이터에서는 지키는 차로의 자리가 어디서나 WD-050 의 식(폭/2 − 차로 반 개)과 같다 — 충돌면의 약속이 줄어든 곳이 없다
+        changed = [(e.id, fwd) for e in E.values() for fwd in (True, False) if not (e.oneway and not fwd)
+                   and abs(rs.keep_lane_offset(nw, e, fwd) - rs.rightmost_lane_offset(e)) > 1e-9]
+        self.assertEqual(changed, [])
+        # 건너뛴 곳은 모두 그 회전의 출구가 있는 교차로다 (지금 5개 방향)
+        skipped = [(e.id, fwd) for e in E.values() for fwd in (True, False) if not (e.oneway and not fwd) and rs.keep_lane_index(nw, e, fwd) > 0]
+        for eid, fwd in skipped:
+            self.assertTrue(rs.turn_exit_sides(nw, E[eid], fwd), eid)
+            self.assertGreater(len(nw.inc[E[eid].b if fwd else E[eid].a]), 2, eid)
+        self.assertEqual(len(skipped), 5)
+
+    def test_lane_keep_check_uses_the_rightmost_lane_at_degree_two_nodes(self):
+        # 검사의 출발 차로는 차수 2 노드에서 생성기의 정의와 무관한 식(폭/2 − 차로 반 개)이다 (CONSULT-050):
+        # 생성기가 지키는 차로를 안쪽으로 바꿔 넓힘을 줄이면 이 검사가 잡는다
+        nw = self.s.nw
+        routes = rs.lane_keep_routes(nw)
+        two = [rt for rt in routes if len(nw.inc[rt["node"]]) == 2]
+        self.assertGreater(len(two), 40)
+        for rt in two:
+            self.assertAlmostEqual(rt["offset_m"], rs.rightmost_lane_offset(nw.edges[rt["edge_in"]]), places=3, msg=rt["node"])
+        way = next(rt for rt in routes if (rt["node"], rt["edge_in"], rt["edge_out"]) == ("122906008", "e13463299_0_0", "e30603708_0_0"))
+        self.assertAlmostEqual(way["offset_m"], 1.75)
+        # 실제로 잡는가: 지키는 차로에서 회전 전용 차로를 무조건 빼던 첫 구현으로 면을 만들면 그 이음이 면 밖으로 나온다
+        saved = rs.keep_lane_index
+        try:
+            rs.keep_lane_index = lambda nw_, e, fwd: next((len(t) - 1 - i for t in [rs.lane_layout(e, fwd)[2]] for i in range(len(t) - 1, -1, -1)
+                                                           if rs.lane_allows_through(t[i])), 0)
+            nw1 = rs.Network()
+            doc1 = rs.build_network(rs.Analysis(nw1))
+            self.assertFalse([t for t in doc1["width_tapers"]["applied"] if t["from_edge"] == "e13463299_0_0"])
+        finally:
+            rs.keep_lane_index = saved
+        off = {(o["node"], o["edge_in"], o["edge_out"]) for o in rs.check_lane_keep(rs.Surface(doc1), nw1)["off"]}
+        self.assertIn(("122906008", "e13463299_0_0", "e30603708_0_0"), off)
+
+    def test_lane_table_exported(self):
+        # 경로 목록의 lane_table: (엣지, 방향) 전부의 놓는 차로·지키는 차로 — 게임 시험이 RoadLaneModel 과 전부 대조한다
+        table = rs.lane_table(self.s.nw)
+        self.assertEqual(len(table), 238)
+        self.assertEqual(len({(r["edge"], r["forward"]) for r in table}), 238)
+        with open(esr.OUT, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["lane_table"], [dict(r) for r in table])
+        for r in table:
+            self.assertLessEqual(r["default_m"], r["keep_m"] + 1e-9, r["edge"])
+
+    def test_lanes_inherited_by_untagged_short_edges(self):
+        # 차로 수 물려받기 (WD-054): lanes 태그가 없는 짧은 조각이 같은 이름의 태그 있는 이웃 사이에 있으면 그 차로 수를 쓴다.
+        # 그래프 파일은 바꾸지 않고(SHA 는 test_network_unchanged 가 본다) 주행면 파일의 lane_model.overrides 에 적는다
+        nw = self.s.nw
+        self.assertEqual([dict(o) for o in nw.lane_overrides], [{
+            "edge": "e168953783_0_0", "lanes": 5, "width_m": 17.5, "lanes_forward": 3, "lanes_backward": 2,
+            "from_edge": "e197409446_0_0", "was_lanes": 2, "was_width_m": 7.0}])
+        self.assertEqual(self.doc["lane_model"], {"lane_width_m": 3.5, "overrides": [dict(o) for o in nw.lane_overrides]})
+        raw = {e["id"]: e for e in nw.doc["edges"]}
+        for o in nw.lane_overrides:
+            e, src = nw.edges[o["edge"]], raw[o["edge"]]
+            self.assertEqual(src["lanes_source"], "estimate:highway")
+            self.assertLess(src["length_m"], rs.P["lane_inherit_max_m"])
+            self.assertEqual((e.lanes, e.width, e.half), (o["lanes"], o["width_m"], o["width_m"] * 0.5 + rs.P["shoulder_m"]))
+            self.assertGreater(o["lanes"], o["was_lanes"], "물려받기는 줄이지 않는다")
+            self.assertEqual(raw[o["from_edge"]]["name"], src["name"])
+            self.assertEqual(raw[o["from_edge"]]["lanes_source"], "osm:lanes")
+        # 그 밖의 엣지는 그래프의 값 그대로
+        for e in nw.edges.values():
+            if e.id not in {o["edge"] for o in nw.lane_overrides}:
+                self.assertEqual((e.lanes, e.width), (raw[e.id]["lanes"], raw[e.id]["width_m"]), e.id)
+        # 형태 파일에도 같은 항목이 있다 (런타임이 형태 표본을 읽을 때도 같은 차로 수를 쓴다)
+        for name, _, doc, _ in self.s.built:
+            self.assertEqual(doc["lane_model"], self.doc["lane_model"], name)
 
     def test_lane_keep_check_catches_the_width_steps(self):
         # 검사가 결함을 실제로 잡는가: 차로 이음을 끄고 만든 면(폭이 계단으로 바뀐다)에서는 UE 실측(WD-047)의 낙하 지점이 모두 나온다

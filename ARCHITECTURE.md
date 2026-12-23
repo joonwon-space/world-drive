@@ -88,6 +88,7 @@ graph TD
 | `ARoadSurfaceActor` | `WorldDriveRoad/` | 보이지 않는 충돌면, 가장 가까운 도로·오른쪽 차로 찾기 |
 | `FRoadSurfaceData`, `FRoadGraphInfo`, `FRoadSurfaceBundle` | `WorldDriveRoad/` | 새 주행면 파일(`worlddrive-road-surface-v1`)과 그래프의 로더·검증 (WD-046). v1 과 별개 경로 |
 | `FRoadSurfaceIndex` | `WorldDriveRoad/` | 새 주행면의 위치 검색(삼각형 → 영역 → 엣지·진행거리 / 군집)과 복귀 지점 선택. 순수 기하 |
+| `RoadLaneModel` | `WorldDriveRoad/` | 차로 모델 (WD-054, D-20): 새 주행면에서 차를 놓는 차로의 자리 — 방향별 차로 수(`lanes:forward/backward`)·회전 전용 차로(`turn:lanes`)·차로 폭(설정 `[WorldDrive.Guidance] LaneWidthM`). **충돌면의 폭과 별개**다. 시작·복귀 자리(`FRoadSurfaceIndex::FindRecoveryPoint`)와 시험 운전자·자리 캡처가 쓴다. v1 은 `RoadLane::ResetLaneOffsetCm` 그대로. 순수 함수 (docs/ROAD_NETWORK_PLAN.md 15장) |
 | `ARoadNetworkSurfaceActor` | `WorldDriveRoad/` | 새 주행면의 보이지 않는 충돌 (메시 섹션 1개, 받은 삼각망 그대로) |
 | `UWorldDriveHUDWidget` | `WorldDriveUI/` | 속도·기어·입력 표시 |
 

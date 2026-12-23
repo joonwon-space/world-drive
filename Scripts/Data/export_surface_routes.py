@@ -191,7 +191,7 @@ def build(nw=None, an=None, doc=None):
         head = simplify(rt["pts"][:cut], SIMPLIFY_MM / 1000.0)
         tail = simplify(rt["pts"][cut - 1:], SIMPLIFY_MM / 1000.0)
         fork = (len(nw.inc[rt["node"]]) > 2 and rt["angle_deg"] < rs.P["simple_joint_min_angle_deg"]
-                and rs.lane_offset(e_out) < rs.lane_offset(e_in) - 1e-9)
+                and rs.keep_lane_offset(nw, e_out, e_out.a == rt["node"]) < rs.keep_lane_offset(nw, e_in, e_in.b == rt["node"]) - 1e-9)
         used.update((e_in.id, e_out.id))
         lane_keep.append(collections.OrderedDict([
             ("node", rt["node"]), ("edge_in", e_in.id), ("edge_out", e_out.id), ("kind", "fork" if fork else "through"),
@@ -245,6 +245,8 @@ def build(nw=None, an=None, doc=None):
         ("width_steps", steps),
         ("lane_keep", lane_keep_doc),
         ("lane_keep_routes", lane_keep),
+        # +CONSULT-050: (엣지, 방향)마다 놓는 차로(default_m)와 지키는 차로(keep_m) — 게임의 차로 모델(RoadLaneModel)과 전부 대조한다
+        ("lane_table", rs.lane_table(nw)),
         ("excluded_entrances", entrances),
         ("groups", collections.OrderedDict((g["id"], collections.OrderedDict([("nodes", g["nodes"]), ("through_edges", g.get("through", {}).get("edges", []))]))
                                            for g in doc["junction_groups"])),
@@ -259,7 +261,7 @@ def dumps(doc):
     for k in keys:
         v = doc[k]
         tail = "," if k != keys[-1] else ""
-        if k in ("wheel_paths", "loops", "width_steps", "lane_keep_routes", "excluded_entrances"):
+        if k in ("wheel_paths", "loops", "width_steps", "lane_keep_routes", "lane_table", "excluded_entrances"):
             out.append(' %s: [' % json.dumps(k))
             out += ["  %s%s" % (json.dumps(x, ensure_ascii=False, separators=(",", ":")), "," if i + 1 < len(v) else "") for i, x in enumerate(v)]
             out.append(" ]" + tail)

@@ -87,6 +87,10 @@ WorldDrive.Road.Guide.EndWarning
 WorldDrive.Road.Guide.NameAndHeading
 WorldDrive.Road.Guide.Text
 WorldDrive.Road.InvalidData
+WorldDrive.Road.LaneModel.GeneratorTable
+WorldDrive.Road.LaneModel.RealEdges
+WorldDrive.Road.LaneModel.RecoveryUsesReceivingEdge
+WorldDrive.Road.LaneModel.Rules
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
 WorldDrive.Road.RibbonGeometry

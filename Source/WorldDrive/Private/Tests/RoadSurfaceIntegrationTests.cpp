@@ -179,15 +179,20 @@ namespace WorldDriveSurfaceIT
 	 *   loops 1·0·0 그대로 / junctions 3·4·4 → 5·5·5 / width-steps 0·1·1 → 0·0·0 / junctions-all 8·8·8 → 11·11·10.
 	 *   늘어난 것은 4th St 의 엣지 e256206049 의 전이(넓힌 갈래 — 18.4 ~ 20.6 cm/s, 두 방향)와 Moomat Ahiko 직진(30 · 60 fps 에서도 17.6 ~ 17.8).
 	 *   줄어든 것은 ⑥ 을 지나는 폭 계단 경로. 계획 문서 13.9.
+	 * WD-054 (차로 모델 — 시험 운전자가 달리는 기본 차로가 37개 (엣지, 방향)에서 안쪽으로 옮겨졌다. 주행면의 정점·삼각형은 그대로다. 2026-12-24 실측, 30 · 60 · 120 fps):
+	 *   loops 1·0·0 → 0·1·0 / junctions 5·5·5 → 5·6·6 / width-steps 0·0·0 그대로 / junctions-all 11·11·10 → 8·10·9 / fork-lane-keep 0·0·0 그대로.
+	 *   실측 최대는 직선 20.6 · 회전 21.1 cm/s 로 전과 같다(상한 22.5 안). 늘어난 것: ⑤-b 군집(g3260392217)의 좌회전 e185735909 → e384961127 이
+	 *   목표 15.1 을 조금 넘는다 (60 · 120 fps 15.3 ~ 15.9), 60 fps 의 고리 3 은 17.1 → 17.6 (목표 17.4). 줄어든 것은 junctions-all 과 30 fps 의 고리 하나.
+	 *   (첫 구현은 폭 계단을 '지키는 차로' 로 달려 width-steps 가 1·3·3 이 됐었다 — CONSULT-050 뒤 가장 오른쪽 차로로 되돌려 0·0·0.) 계획 문서 15.9.
 	 */
 	static int32 PinnedTargetMisses(const FString& CsvName, const FString& Fps)
 	{
 		struct FPin { const TCHAR* Csv; int32 At30, At60, At120; };
 		static const FPin Pins[] = {
-			{ TEXT("loops"), 1, 0, 0 },
-			{ TEXT("junctions"), 5, 5, 5 },
+			{ TEXT("loops"), 0, 1, 0 },
+			{ TEXT("junctions"), 5, 6, 6 },
 			{ TEXT("width-steps"), 0, 0, 0 },
-			{ TEXT("junctions-all"), 11, 11, 10 },
+			{ TEXT("junctions-all"), 8, 10, 9 },
 			{ TEXT("fork-lane-keep"), 0, 0, 0 }, // WD-052: 갈림 4곳의 차로 유지 (실측 최대 14.3 / 14.0 / 13.9 cm/s — 목표 17.3 아래)
 		};
 		for (const FPin& Pin : Pins)
@@ -399,6 +404,91 @@ namespace WorldDriveSurfaceIT
 // ---------------------------------------------------------------------------------------------------------------------------
 // 1) 교차로 전부: 생성기의 바퀴선 검사가 보는 진입·진출 쌍(198 경로)을 실제 충돌면에 쏜다.
 // ---------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * 생성기의 차로 표와 게임의 차로 모델을 **전부** 대조한다 (CONSULT-050). 경로 목록의 lane_table 은 생성기(road_surface.py 의 lane_offset ·
+ * keep_lane_offset)가 (엣지, 방향)마다 낸 값이다 — 한쪽 구현만 고치면 여기서 갈린다. 차량·월드 없이 도는 순수 대조.
+ *  - 놓는 차로(default_m) = RoadLaneModel::OffsetCm(Default, 차로 폭 3.5 m)
+ *  - 지키는 차로(keep_m) = 어느 한 차로(가장 오른쪽 k = 0, 또는 직진 가능한 가장 오른쪽 k)의 자리를 두 가정으로 낸 것의 바깥쪽.
+ *    차수 2 이하의 노드로 가는 방향은 반드시 k = 0 이다 (회전 전용 차로도 지킨다). 놓는 차로보다 안쪽이 아니다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveLaneModelGeneratorTableTest, "WorldDrive.Road.LaneModel.GeneratorTable",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveLaneModelGeneratorTableTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	FSurfaceRoutes Routes;
+	FRoadSurfaceBundle Bundle;
+	FString Error;
+	if (!LoadRoutesChecked(*this, Routes) || !TestTrue(FString::Printf(TEXT("전체 주행면 읽기 (%s)"), *Error), AWorldDriveGameMode::LoadNetworkSurfaceBundle(RoadSurfaceSelection::NetworkSurfacePath(), Bundle, Error)))
+	{
+		return false;
+	}
+	const FRoadGraphInfo& Graph = Bundle.Graph;
+	// 표가 덮어야 하는 것: 주행면을 만든 엣지 전부의 합법적인 방향 (제외 엣지는 없다)
+	int32 Wanted = 0;
+	TMap<FString, int32> Degree;
+	for (const FRoadGraphEdge& Edge : Graph.Edges)
+	{
+		if (Bundle.Surface.IsEdgeExcluded(Edge.Id)) { continue; }
+		Wanted += Edge.bOneway ? 1 : 2;
+		Degree.FindOrAdd(Edge.From)++;
+		Degree.FindOrAdd(Edge.To)++;
+	}
+	TSet<FString> Seen;
+	int32 DefaultDiff = 0, KeepDiff = 0, DegreeDiff = 0, Inside = 0, KeepsTurnLane = 0, SkipsTurnLane = 0;
+	FString First;
+	for (const FSurfaceRoutes::FLaneRow& Row : Routes.LaneTable)
+	{
+		const int32 Index = Graph.FindEdge(Row.Edge);
+		bool bAlready = false;
+		Seen.Add(Row.Edge + (Row.bForward ? TEXT("|f") : TEXT("|b")), &bAlready);
+		if (!TestTrue(FString::Printf(TEXT("차로 표의 %s %s: 그래프에 있고 한 번만 나온다"), *Row.Edge, Row.bForward ? TEXT("정방향") : TEXT("역방향")), Index != INDEX_NONE && !bAlready))
+		{
+			continue;
+		}
+		const FRoadGraphEdge& Edge = Graph.Edges[Index];
+		const double Model = RoadLaneModel::OffsetCm(Edge, Row.bForward, ERoadLanePick::Default, 350.0);
+		const FRoadLaneLayout Layout = RoadLaneModel::Layout(Edge, Row.bForward);
+		const double WidthCm = Edge.WidthM * 100.0;
+		const double Limit = FMath::Max(0.0, WidthCm * 0.5 - 175.0);
+		auto KeepAt = [&](int32 FromRight)
+		{
+			if (Edge.Lanes <= 1) { return 0.0; }
+			const double Boundary = FMath::Clamp((Layout.Inner + Layout.Count - FromRight - 0.5) * 350.0, -Limit, Limit);
+			const double Centered = WidthCm * 0.5 - WidthCm / Edge.Lanes * (FromRight + 0.5);
+			return FMath::Max(Boundary, Centered);
+		};
+		const double KeepCm = Row.KeepM * 100.0;
+		const bool bRightmost = FMath::IsNearlyEqual(KeepCm, KeepAt(0), 0.01);
+		const bool bThrough = FMath::IsNearlyEqual(KeepCm, KeepAt(Layout.ThroughFromRight), 0.01);
+		const int32 EndDegree = Degree.FindRef(Row.bForward ? Edge.To : Edge.From);
+		const bool bDefaultOk = FMath::IsNearlyEqual(Row.DefaultM * 100.0, Model, 0.01);
+		const bool bKeepOk = (bRightmost || bThrough) && (EndDegree > 2 || bRightmost) && KeepCm >= Model - 0.01;
+		DefaultDiff += bDefaultOk ? 0 : 1;
+		KeepDiff += bKeepOk ? 0 : 1;
+		DegreeDiff += EndDegree == Row.EndDegree ? 0 : 1;
+		Inside += KeepCm > Model + 1.0 ? 1 : 0;
+		if (Layout.ThroughFromRight > 0) { (bRightmost && !bThrough ? KeepsTurnLane : SkipsTurnLane) += 1; }
+		if ((!bDefaultOk || !bKeepOk) && First.IsEmpty())
+		{
+			First = FString::Printf(TEXT("%s %s: 표 default %.3f · keep %.3f m, 게임 default %.3f m, keep 후보 %.3f(가장 오른쪽) · %.3f(직진) m, 닿는 노드의 차수 %d"), *Row.Edge, Row.bForward ? TEXT("정방향") : TEXT("역방향"),
+				Row.DefaultM, Row.KeepM, Model / 100.0, KeepAt(0) / 100.0, KeepAt(Layout.ThroughFromRight) / 100.0, EndDegree);
+		}
+	}
+	Log(*this, FString::Printf(TEXT("차로 표 %d줄 (그래프의 합법 방향 %d): 놓는 차로가 다른 줄 %d, 지키는 차로가 규칙 밖인 줄 %d, 노드 차수가 다른 줄 %d. 지키는 차로가 놓는 차로보다 바깥인 줄 %d, 회전 전용 차로를 지키는 줄 %d · 건너뛰는 줄 %d%s"),
+		Routes.LaneTable.Num(), Wanted, DefaultDiff, KeepDiff, DegreeDiff, Inside, KeepsTurnLane, SkipsTurnLane, First.IsEmpty() ? TEXT("") : *(TEXT(" — 첫 건: ") + First)));
+	TestEqual(TEXT("차로 표가 그래프의 합법 방향을 모두 덮는다"), Seen.Num(), Wanted);
+	TestEqual(TEXT("(엣지, 방향) 238개"), Routes.LaneTable.Num(), 238);
+	TestEqual(FString::Printf(TEXT("놓는 차로: 생성기와 게임이 다른 줄 (%s)"), *First), DefaultDiff, 0);
+	TestEqual(FString::Printf(TEXT("지키는 차로: 규칙 밖인 줄 (%s)"), *First), KeepDiff, 0);
+	TestEqual(TEXT("닿는 노드의 차수가 그래프와 같다"), DegreeDiff, 0);
+	// Ocean Ave e13463299 (through|right) → 차수 2 노드: 오른쪽의 '회전 전용' 차로를 지킨다 (+1.75 m). 놓는 차로는 왼쪽 직진 차로 (−1.75 m)
+	const FSurfaceRoutes::FLaneRow* Ocean = Routes.LaneTable.FindByPredicate([](const FSurfaceRoutes::FLaneRow& Row) { return Row.Edge == TEXT("e13463299_0_0") && Row.bForward; });
+	TestTrue(TEXT("e13463299 정방향: 지키는 차로 +1.75 m · 놓는 차로 −1.75 m · 닿는 노드의 차수 2"), Ocean && FMath::IsNearlyEqual(Ocean->KeepM, 1.75, 1.0e-4) && FMath::IsNearlyEqual(Ocean->DefaultM, -1.75, 1.0e-4) && Ocean->EndDegree == 2);
+	return true;
+}
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITJunctionTracesTest, "WorldDrive.Functional.Surface.Integration.JunctionTraces",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -801,7 +891,9 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 				FRouteBuildOptions Options;
 				Options.bStopAtEnd = false;
 				Options.bForceLane = true;
-				Options.ForcedLane = ELaneChoice::Rightmost;
+				// 바깥 차로 = 가장 오른쪽 차로, 차로 태그의 해석 없이 (폭/2 − 차로 반 개 — WD-050 과 같은 식). 폭 계단은 모두 차수 2 노드다:
+				// 어느 차로의 차든 그 길로 가므로, 회전 전용이라고 적힌 차로로도 면 위여야 한다 (CONSULT-050 — 122906008 의 Ocean Way)
+				Options.ForcedLane = ELaneChoice::OuterRightmost;
 				const FString Direction = FString::Printf(TEXT("%s(%.1f m)→%s(%.1f m)"), *First.Id, bWideToNarrow ? Step.WideM : Step.NarrowM, *Second.Id, bWideToNarrow ? Step.NarrowM : Step.WideM);
 				// (가) 미리 합류
 				{
@@ -1081,7 +1173,8 @@ bool FWorldDriveSurfaceITForkLaneKeepTest::RunTest(const FString& Parameters)
 			ExtendLegs(In.Routes, Graph, Legs, FMath::Max(0.0, 5000.0 - Take), true);
 			FRouteBuildOptions Options;
 			Options.bForceLane = true;
-			Options.ForcedLane = ELaneChoice::Rightmost;
+			// 접근은 가장 오른쪽 차로 (태그의 해석 없이). 생성기의 경로(지키는 차로)와 어긋나면 아래의 "이어진다" 판정이 잡는다
+			Options.ForcedLane = ELaneChoice::OuterRightmost;
 			Options.bMergeEarly = false;
 			Options.bStopAtEnd = false;
 			const FRefPath Approach = BuildRefPath(In.Routes, Legs, Graph, In.Dims, nullptr, Options);

@@ -707,6 +707,70 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 		}
 	}
 
+	// 차로 모델의 덮어쓰기 (WD-054, 없어도 된다): { "lane_model": { "overrides": [ { "edge", "lanes", "width_m", "lanes_forward", "lanes_backward" } ] } }.
+	// 값의 범위는 그래프 읽기와 같다. 엣지가 그래프에 있는지, 폭을 줄이지 않는지는 Bind 가 본다.
+	if (Root->HasField(TEXT("lane_model")))
+	{
+		const TSharedPtr<FJsonObject>* LaneModel = nullptr;
+		const FJsonArray* Overrides = nullptr;
+		if (!Root->TryGetObjectField(TEXT("lane_model"), LaneModel) || !LaneModel
+			|| ((*LaneModel)->HasField(TEXT("overrides")) && (!(*LaneModel)->TryGetArrayField(TEXT("overrides"), Overrides) || !Overrides)))
+		{
+			return Fail(ERoadSurfaceLoadError::BadLaneModel, TEXT("lane_model 이 객체가 아니거나 overrides 가 배열이 아닙니다."), OutError, OutMessage);
+		}
+		if (Overrides && Overrides->Num() > MaxLaneOverrides)
+		{
+			return Fail(ERoadSurfaceLoadError::BadLaneModel, FString::Printf(TEXT("lane_model.overrides 가 너무 많습니다 (%d개, 상한 %d)."), Overrides->Num(), MaxLaneOverrides), OutError, OutMessage);
+		}
+		double GeneratorLaneWidth = 0.0;
+		if ((*LaneModel)->TryGetNumberField(TEXT("lane_width_m"), GeneratorLaneWidth) && FMath::IsFinite(GeneratorLaneWidth) && GeneratorLaneWidth > 0.0)
+		{
+			R.LaneModelWidthM = GeneratorLaneWidth;
+		}
+		TSet<FString> SeenOverride;
+		for (int32 i = 0; Overrides && i < Overrides->Num(); ++i)
+		{
+			const TSharedPtr<FJsonObject>* OObj = nullptr;
+			FRoadSurfaceLaneOverride Entry;
+			int64 Lanes = 0;
+			double Width = 0.0;
+			if (!(*Overrides)[i].IsValid() || !(*Overrides)[i]->TryGetObject(OObj) || !OObj || !(*OObj)->TryGetStringField(TEXT("edge"), Entry.Edge) || Entry.Edge.IsEmpty()
+				|| !ReadInt((*OObj)->TryGetField(TEXT("lanes")), 1, FRoadGraphInfo::MaxLanes, Lanes)
+				|| !(*OObj)->TryGetNumberField(TEXT("width_m"), Width) || !FMath::IsFinite(Width) || Width <= 0.0 || Width > FRoadGraphInfo::MaxWidthM)
+			{
+				return Fail(ERoadSurfaceLoadError::BadLaneModel,
+					FString::Printf(TEXT("lane_model.overrides[%d] 가 { \"edge\": id, \"lanes\": 1 ~ %d, \"width_m\": 0 초과 %.0f 이하 } 꼴이 아닙니다."), i, FRoadGraphInfo::MaxLanes, FRoadGraphInfo::MaxWidthM), OutError, OutMessage);
+			}
+			bool bDuplicate = false;
+			SeenOverride.Add(Entry.Edge, &bDuplicate);
+			if (bDuplicate)
+			{
+				return Fail(ERoadSurfaceLoadError::BadLaneModel, FString::Printf(TEXT("lane_model.overrides 에 %s 가 두 번 있습니다."), *Entry.Edge.Left(64)), OutError, OutMessage);
+			}
+			Entry.Lanes = static_cast<int32>(Lanes);
+			Entry.WidthM = static_cast<float>(Width);
+			for (const TPair<const TCHAR*, int32*>& Directional : { TPair<const TCHAR*, int32*>(TEXT("lanes_forward"), &Entry.LanesForward), TPair<const TCHAR*, int32*>(TEXT("lanes_backward"), &Entry.LanesBackward) })
+			{
+				const TSharedPtr<FJsonValue> Value = (*OObj)->TryGetField(Directional.Key);
+				if (Value.IsValid() && !Value->IsNull())
+				{
+					int64 Count = 0;
+					if (!ReadInt(Value, 0, FRoadGraphInfo::MaxLanes, Count))
+					{
+						return Fail(ERoadSurfaceLoadError::BadLaneModel,
+							FString::Printf(TEXT("lane_model.overrides[%d] 의 %s 가 0 ~ %d 의 정수가 아닙니다."), i, Directional.Key, FRoadGraphInfo::MaxLanes), OutError, OutMessage);
+					}
+					*Directional.Value = static_cast<int32>(Count);
+				}
+			}
+			if (Entry.LanesForward >= 0 && Entry.LanesBackward >= 0 && Entry.LanesForward + Entry.LanesBackward > Entry.Lanes)
+			{
+				return Fail(ERoadSurfaceLoadError::BadLaneModel, FString::Printf(TEXT("lane_model.overrides[%d] 의 방향별 차로 합이 lanes 보다 큽니다."), i), OutError, OutMessage);
+			}
+			R.LaneOverrides.Add(MoveTemp(Entry));
+		}
+	}
+
 	// 품질 요약: 개수는 실제와 같아야 한다. 나머지는 시험이 충돌 결과와 대조한다.
 	{
 		const TSharedPtr<FJsonObject>* QualityObj = nullptr;
@@ -1010,12 +1074,44 @@ bool FRoadSurfaceBundle::Bind(const FRoadSurfaceData& InSurface, const FRoadGrap
 			}
 		}
 	}
+	// 차로 모델의 덮어쓰기 (WD-054): 그래프에 있는 엣지여야 하고, 폭을 줄이지 않는다 (충돌면은 그 폭으로 이미 만들어져 있다 — 줄이면 차로가 면 밖을 가리킨다).
+	TArray<int32> OverrideIndex;
+	for (const FRoadSurfaceLaneOverride& Override : InSurface.LaneOverrides)
+	{
+		const int32 EdgeIndex = InGraph.FindEdge(Override.Edge);
+		if (EdgeIndex == INDEX_NONE)
+		{
+			return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::GraphEdgeMissing,
+				FString::Printf(TEXT("lane_model.overrides 의 엣지 \"%s\" 가 그래프에 없습니다."), *Override.Edge.Left(64)), OutError, OutMessage);
+		}
+		const FRoadGraphEdge& Edge = InGraph.Edges[EdgeIndex];
+		// 방향별 값이 생략되면 그래프의 값이 남는다 — 그 값과 새 차로 수가 어긋나지 않아야 한다
+		const int32 Forward = Override.LanesForward >= 0 ? Override.LanesForward : Edge.LanesForward;
+		const int32 Backward = Override.LanesBackward >= 0 ? Override.LanesBackward : Edge.LanesBackward;
+		if (Override.WidthM < Edge.WidthM - 1.0e-3f || Override.Lanes < Edge.Lanes || (Edge.bOneway && Override.LanesBackward > 0)
+			|| (Forward >= 0 && Backward >= 0 && Forward + Backward > Override.Lanes))
+		{
+			return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::BadLaneModel,
+				FString::Printf(TEXT("lane_model.overrides 의 엣지 \"%s\": 그래프의 폭·차로 수보다 작거나 일방통행에 반대 방향 차로가 있습니다."), *Override.Edge.Left(64)), OutError, OutMessage);
+		}
+		OverrideIndex.Add(EdgeIndex);
+	}
 	Out.Surface = InSurface;
 	for (int32 i = 0; i < ExcludedIndex.Num(); ++i)
 	{
 		Out.Surface.ExcludedEdges[i].EdgeIndex = ExcludedIndex[i];
 	}
 	Out.Graph = InGraph;
+	for (int32 i = 0; i < OverrideIndex.Num(); ++i)
+	{
+		const FRoadSurfaceLaneOverride& Override = InSurface.LaneOverrides[i];
+		FRoadGraphEdge& Edge = Out.Graph.Edges[OverrideIndex[i]];
+		Edge.Lanes = Override.Lanes;
+		Edge.WidthM = Override.WidthM;
+		// 생략된 방향별 값은 그래프의 것을 그대로 둔다 (−1 로 지우지 않는다 — CONSULT-050)
+		if (Override.LanesForward >= 0) { Edge.LanesForward = Override.LanesForward; }
+		if (Override.LanesBackward >= 0) { Edge.LanesBackward = Override.LanesBackward; }
+	}
 	Out.RegionEdgeIndex = MoveTemp(RegionEdge);
 	return true;
 }

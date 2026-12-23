@@ -94,6 +94,11 @@ struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryOptions
 	/** 이 점에서 AvoidRadiusCm 안의 자리는 고르지 않는다 (같은 자리로 복귀가 되풀이될 때 그 자리를 뺀다). 반경이 0 이하면 쓰지 않는다. */
 	FVector AvoidLocation = FVector::ZeroVector;
 	double AvoidRadiusCm = 0.0;
+	/**
+	 * 차로 모델의 차로 폭 (cm, WD-054) — 차를 놓는 차로의 자리를 정한다. 충돌면의 폭과 별개다 (RoadLaneModel).
+	 * 게임은 설정 [WorldDrive.Guidance] LaneWidthM 의 값을 넣는다. 쓸 수 없는 값이면 기본값으로 계산한다.
+	 */
+	double LaneWidthCm = 350.0;
 };
 
 struct WORLDDRIVEROAD_API FRoadSurfaceRecoveryResult
@@ -178,6 +183,8 @@ public:
 
 	/**
 	 * 차를 놓을 지점: From 에서 가까운 엣지 몸통 위, 그 방향의 직진 가능한 가장 오른쪽 차로 (우측 통행).
+	 *  - 차로의 자리는 차로 모델(RoadLaneModel — 방향별 차로 수 · 회전 전용 차로 · Options.LaneWidthCm)이 정한다. 놓이는 몸통의 엣지 것을 쓴다:
+	 *    넓힌 구간(차로 이음)에서도 앞 엣지의 바깥 차로가 아니라 **받는 엣지의 차로**다. 충돌면의 폭·넓힘은 보지 않는다 (WD-054).
 	 *  - 교차로 내부에는 놓지 않는다 (발자국이 띠·전이 위에 다 들어가야 한다).
 	 *  - 일방통행은 엣지 방향만, 양방향은 PreferredForward 에 가까운 쪽 (0 이면 엣지 방향).
 	 *  - 끝(end·open)에서는 EndInsetCm 만큼 안쪽. 진행 방향 EndTurnAroundCm 안에 끝이 있으면 양방향은 반대로 돌리고,

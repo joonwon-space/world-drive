@@ -1,6 +1,6 @@
 {
  "format": "worlddrive-road-surface-v1",
- "generator_version": 3,
+ "generator_version": 4,
  "attribution": ["Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright","Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain"],
  "license": "ODbL-1.0 (OpenStreetMap 파생 데이터베이스). 고도는 USGS 3DEP (퍼블릭 도메인).",
  "network": {
@@ -35,6 +35,8 @@
   "cut_margin_width_ratio": 0.1,
   "exclude_max_grade": 0.2,
   "idw_power": 2.0,
+  "lane_inherit_max_m": 30.0,
+  "lane_model_width_m": 3.5,
   "min_body_m": 2.0,
   "min_link_m": 8.0,
   "min_station_gap_m": 0.5,
@@ -78,10 +80,14 @@
   {"kind":"transition","edge":"e13445478_0_0","stations_mm":[94750,96002,97253,98505,99516,100526,101537,102547,103557,104568,105578,106589,107599,108621,109642,110664,111685,112707,113728,114750],"right":[114,116,118,120,122,124,126,128,130,132,134,136,138,140,142,144,146,148,150,43],"left":[113,115,117,119,121,123,125,127,129,131,133,135,137,139,141,143,145,147,149,60],"tri_first":159,"tri_count":38}
  ],
  "junction_groups": [
-  {"id":"g122922097","nodes":["122922097","249535474","5767398106","clip:23113706:75.7"],"internal_edges":["e168953783_0_0","e23113706_75_0","e709254971_0_0"],"height_model":"blend","planes":[{"node":"122922097","x_mm":73199,"y_mm":-64651,"h0_mm":-1122,"grade_east":-0.009348,"grade_north":-0.004251,"weight":44.213,"role":"through_tangent"},{"node":"249535474","x_mm":80126,"y_mm":-71473,"h0_mm":-1148,"grade_east":0.001729,"grade_north":0.011718,"weight":49.8654,"role":"through_tangent"}],"arms":[{"edge":"e13445478_0_0","node":"5767398106","cut_station_mm":114750,"left_vertex":60,"right_vertex":43},{"edge":"e197409446_0_0","node":"122922097","cut_station_mm":135893,"left_vertex":19,"right_vertex":2},{"edge":"e384964552_0_0","node":"249535474","cut_station_mm":5050,"left_vertex":47,"right_vertex":39}],"outline_vertices":23,"through":{"edges":["e197409446_0_0","e168953783_0_0","e384964552_0_0"],"nodes":["122922097","249535474"],"cross_grade":[-0.01,0.01],"other_edges":["e13445478_0_0","e23113706_75_0","e709254971_0_0"]}}
+  {"id":"g122922097","nodes":["122922097","249535474","5767398106","clip:23113706:75.7"],"internal_edges":["e168953783_0_0","e23113706_75_0","e709254971_0_0"],"height_model":"blend","planes":[{"node":"122922097","x_mm":73199,"y_mm":-64651,"h0_mm":-1122,"grade_east":-0.009348,"grade_north":-0.004251,"weight":54.4218,"role":"through_tangent"},{"node":"249535474","x_mm":80126,"y_mm":-71473,"h0_mm":-1148,"grade_east":0.001729,"grade_north":0.011718,"weight":60.0743,"role":"through_tangent"}],"arms":[{"edge":"e13445478_0_0","node":"5767398106","cut_station_mm":114750,"left_vertex":60,"right_vertex":43},{"edge":"e197409446_0_0","node":"122922097","cut_station_mm":135893,"left_vertex":19,"right_vertex":2},{"edge":"e384964552_0_0","node":"249535474","cut_station_mm":5050,"left_vertex":47,"right_vertex":39}],"outline_vertices":23,"through":{"edges":["e197409446_0_0","e168953783_0_0","e384964552_0_0"],"nodes":["122922097","249535474"],"cross_grade":[-0.01,0.01],"other_edges":["e13445478_0_0","e23113706_75_0","e709254971_0_0"]}}
  ],
  "boundary_edges": {"side":[2,0,0,3,3,7,7,12,12,17,25,26,17,24,26,39,43,42,42,19,55,59,59,61,61,60,65,55,66,65,68,66,69,70,70,68,47,69,72,74,73,71,74,76,75,73,76,78,77,75,78,80,79,77,80,82,81,79,82,84,83,81,84,86,85,83,86,88,87,85,88,90,89,87,90,92,91,89,92,2,19,91,39,94,93,47,94,96,95,93,96,98,97,95,98,100,99,97,100,102,101,99,102,104,103,101,104,106,105,103,106,108,107,105,110,112,111,109,112,114,113,111,114,116,115,113,116,118,117,115,118,120,119,117,120,122,121,119,122,124,123,121,124,126,125,123,126,128,127,125,128,130,129,127,130,132,131,129,132,134,133,131,134,136,135,133,136,138,137,135,138,140,139,137,140,142,141,139,142,144,143,141,144,146,145,143,146,148,147,145,148,150,149,147,150,43,60,149],"end":[24,25],"open":[71,72,108,107,109,110]},
  "excluded_edges": [],
+ "lane_model": {
+  "lane_width_m": 3.5,
+  "overrides": [{"edge":"e168953783_0_0","lanes":5,"width_m":17.5,"lanes_forward":3,"lanes_backward":2,"from_edge":"e197409446_0_0","was_lanes":2,"was_width_m":7.0}]
+ },
  "quality_summary": {
   "triangles": 197,
   "vertices": 151,

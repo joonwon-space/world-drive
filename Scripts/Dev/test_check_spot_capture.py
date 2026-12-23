@@ -88,6 +88,31 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual(csc.main([run, "--require", "extra_a.png", "extra_b.png"]), 1)
         self.assertTrue(csc.check(run, log, required=("../capture.log",))[0])   # 폴더 밖을 가리키는 이름은 받지 않는다
 
+    def test_lane_width_shots(self):
+        # WD-054: 차로 폭 비교 장면 — "[캡처] 차로 폭 NN 이름 3.2 m | … | 파일 cesium_lanew_NN_3.2_top.png" 줄마다 파일이 있어야 하고, 수가 모자라면 실패
+        def lane_line(number, width, prefix="LogWorldDrive: Display: "):
+            return ("[2026.12.24-01.00.00:000][100]%s[캡처] 차로 폭 %02d taper1_p25 %s m | 넓힌 이음 | 노드 1 뒤 25.0 m | 엣지 e1_0_0 진행거리 5.0 m (경로 e0 → e1) | "
+                    "차로 e1_0_0 의 가운데 선에서 오른쪽 4.80 m (차로 폭 %s m. WD-053 의 자리 8.75 m) | 차 (1, 2) cm, 방위 140° | 가장자리까지 좌 16.00 m · 우 4.70 m | 바깥 바퀴 밖 3.75 m | "
+                    "차 중심 면 위 | 놓기 물리 안정 (닿은 바퀴 4) | 위 시점 1.0초 (100%%) | 파일 cesium_lanew_%02d_%s_top.png" % (prefix, number, width, width, number, width))
+        widths = ("3.5", "3.2", "3.0")
+        lines = [lane_line(13, w) for w in widths] + [lane_line(13, w, prefix="LogAutomationController: Display: ") for w in widths]
+        files = tuple("cesium_lanew_13_%s_top.png" % w for w in widths)
+        run, log = self.make(extra_files=files, extra_lines=lines)
+        lanes = []
+        self.assertEqual(csc.check(run, log, lane_width_shots=3, lane_out=lanes)[0], [])
+        self.assertEqual([(s["number"], s["width"], s["top"]) for s in lanes], [(13, w, "cesium_lanew_13_%s_top.png" % w) for w in widths])   # 제어기가 되적은 줄은 세지 않는다
+        self.assertEqual(csc.main([run, "--lane-width-shots", "3"]), 0)
+        problems, _ = csc.check(run, log, lane_width_shots=18)
+        self.assertTrue(any("only 3 lane-width shots" in p for p in problems))
+        self.assertEqual(csc.main([run, "--lane-width-shots", "18"]), 1)
+        # 줄은 있는데 파일이 없으면 실패
+        run, log = self.make(extra_files=files[:2], extra_lines=lines)
+        problems, _ = csc.check(run, log)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("cesium_lanew_13_3.0_top.png", problems[0])
+        # 차로 폭 줄은 자리 줄로 세지 않는다
+        self.assertEqual(len(csc.check(run, log)[1]), 22)
+
     def test_tileset_reload_is_a_failure(self):
         run, log = self.make(end=(2, 1))
         self.assertTrue(any("tileset load starts changed" in p for p in csc.check(run, log)[0]))

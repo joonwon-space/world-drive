@@ -1,4 +1,5 @@
 #include "RoadSurfaceIndex.h"
+#include "RoadLaneModel.h"
 #include "RoadNetwork.h"
 
 namespace RoadSurfaceIndexDetail
@@ -801,10 +802,9 @@ bool FRoadSurfaceIndex::FindRecoveryPoint(const FVector& From, const FVector& Pr
 			}
 		}
 
-		// 그 방향의 직진 가능한 가장 오른쪽 차로. 방향별 차로 합이 전체보다 크면 어긋난 데이터 → 가장 오른쪽 차로.
-		const bool bConsistent = Edge.LanesForward < 0 || Edge.LanesBackward < 0 || static_cast<int64>(Edge.LanesForward) + Edge.LanesBackward <= Edge.Lanes;
-		const float OffsetCm = RoadLane::ResetLaneOffsetCm(Edge.WidthM * 100.0f, Edge.Lanes,
-			bConsistent ? (bBackward ? Edge.LanesBackward : Edge.LanesForward) : -1, bBackward ? Edge.TurnLanesBackward : Edge.TurnLanesForward);
+		// 그 방향의 직진 가능한 가장 오른쪽 차로 — 차로 모델 (WD-054: 방향별 차로 수와 회전 전용 차로, 충돌면의 폭과 별개인 차로 폭).
+		// 이 몸통의 엣지 것을 쓴다 (넓힌 구간에서도 받는 엣지의 차로).
+		const double OffsetCm = RoadLaneModel::OffsetCm(Edge, !bBackward, ERoadLanePick::Default, Options.LaneWidthCm);
 
 		// 발자국이 이 엣지의 띠·전이 위에 다 들어가는 자리를 찾는다. 안 되면 범위의 가운데 쪽으로 2 m 씩 옮겨 본다
 		// (끝을 피하는 중이면 앞이 모자라지는 쪽으로는 옮기지 않는다).

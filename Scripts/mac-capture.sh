@@ -11,12 +11,14 @@
 #     같은 이름(cesium_01~05)으로 새 폴더(…-cesium-v1)에 남는다. v1 이 아닌 면으로 열렸으면 실패한다. Google 루트 요청을 1회 더 쓴다.
 #   (WD-052 의 cesium · cesium-v1 변경은 실제 지도로 돌려 보지 않았다 — 지도 요청이 필요하다.)
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-spots   # 자리 지정 캡처 (WD-053): 넓힌 구간·갈림 입구·회전 전 등 약 25곳에 차를 세워
-#     추적 시점 + 위에서 내려다본 시점을 한 장씩 (cesium_spot_<번호>_<이름>_chase|top.png), 출발 자리에서 접지 그림자 진단 세 장 (cesium_shadow_a|b|c.png — KI-50).
+#     추적 시점 + 위에서 내려다본 시점을 한 장씩 (cesium_spot_<번호>_<이름>_chase|top.png). 차는 차로 모델이 고른 "운전자가 실제로 설 자리" 에 선다 (WD-054 —
+#     WD-053 과 같은 25곳, 번호·이름 그대로). 대표 6곳(13·15·19·20·21·25)은 차로 모델의 차로 폭만 3.5 / 3.2 / 3.0 m 로 바꾼 자리를 위에서 한 장씩 더
+#     (cesium_lanew_<번호>_<차로 폭>_top.png, 18장 — 면은 그대로). 접지 그림자 진단 세 장(WD-053)은 뺐다. 합쳐 68장.
 #     시험 WorldDrive.Capture.MapSpots 만 돌린다 (-WDCaptureSpots — 이 인자가 없으면 그 시험은 아무것도 찍지 않으므로 cesium 모드는 길어지지 않는다).
-#     약 3분(자리마다 타일을 기다린다). Google 루트 요청을 1회 쓰고, 차를 옮기는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
+#     실측 207초(Windows, 2026-12-24 — 자리마다 타일을 기다린다). Google 루트 요청을 1회 쓰고, 차를 옮기는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 판정: Scripts/Dev/check_spot_capture.py (Windows 도 같은 것).
 #     화면 위에 도로 데이터를 그리지 않는다 — 가장자리까지의 거리는 capture.log 의 "[캡처] 자리 NN" 줄에 숫자로 남는다.
-#     (실제 지도로 돌려 보지 않았다 — 지도 요청이 필요하다. 화면 없는 연습 실행 WorldDrive.Functional.MapSpots.DryRun 과 가짜 로그로만 확인했다.)
+#     (실제 지도로는 Windows 에서 에디터 명령으로 돌렸다 — docs/management/SCREEN_REVIEW.md 7.1. 이 스크립트의 cesium-spots 모드 자체는 Mac 에서 실제 지도로 돌려 보지 않았다.)
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -44,7 +46,7 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|접지 그림자 진단|cesium_shadow)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
 grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성공으로 끝나지 않았습니다."
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
@@ -70,7 +72,7 @@ fi
 if [ "$MODE" = "cesium-spots" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --require cesium_shadow_a.png cesium_shadow_b.png cesium_shadow_c.png || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "자리 지정 캡처: $RUN"
   exit 0
 fi
