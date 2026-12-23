@@ -152,15 +152,20 @@ namespace WorldDriveSurfaceIT
 	 *   실측 최대는 직선 20.6 · 회전 21.1 cm/s 로 전과 같다(상한 22.5 안). 늘어난 것: ⑤-b 군집(g3260392217)의 좌회전 e185735909 → e384961127 이
 	 *   목표 15.1 을 조금 넘는다 (60 · 120 fps 15.3 ~ 15.9), 60 fps 의 고리 3 은 17.1 → 17.6 (목표 17.4). 줄어든 것은 junctions-all 과 30 fps 의 고리 하나.
 	 *   (첫 구현은 폭 계단을 '지키는 차로' 로 달려 width-steps 가 1·3·3 이 됐었다 — CONSULT-050 뒤 가장 오른쪽 차로로 되돌려 0·0·0.) 계획 문서 15.9.
+	 * WD-056 (D-20 보충 2 — 기본 차로가 20개 (엣지, 방향)에서 WD-054 전의 자리로 돌아갔다. 주행면은 바이트까지 그대로다. 2026-12-24 실측, 30 · 60 · 120 fps):
+	 *   loops 0·1·0 → 1·0·0 (WD-052 의 값과 같다) / junctions 5·6·6 그대로 / width-steps 0·0·0 그대로 / junctions-all 8·10·9 → 9·10·9 / fork-lane-keep 0·0·0 그대로.
+	 *   실측 최대는 직선 20.6 · 회전 21.1 cm/s 로 같다(상한 22.5 안). 달라진 것: 고리 3 의 직선 최대(교차로 g243635636 안 — 4th St)가 30 fps 17.1 → 19.5,
+	 *   60 fps 17.6 → 16.3 (목표 17.3 · 17.4 의 양쪽을 오간다), junctions-all 30 fps 에서 California Incline 의 좌회전 e1290364468 → e508404958 이
+	 *   14.6 → 15.9 (목표 15.3. 그 엣지의 1차로 방향이 1.75 → 3.5 m 로 옮겨졌다). 계획 문서 15.12.
 	 */
 	static int32 PinnedTargetMisses(const FString& CsvName, const FString& Fps)
 	{
 		struct FPin { const TCHAR* Csv; int32 At30, At60, At120; };
 		static const FPin Pins[] = {
-			{ TEXT("loops"), 0, 1, 0 },
+			{ TEXT("loops"), 1, 0, 0 },
 			{ TEXT("junctions"), 5, 6, 6 },
 			{ TEXT("width-steps"), 0, 0, 0 },
-			{ TEXT("junctions-all"), 8, 10, 9 },
+			{ TEXT("junctions-all"), 9, 10, 9 },
 			{ TEXT("fork-lane-keep"), 0, 0, 0 }, // WD-052: 갈림 4곳의 차로 유지 (실측 최대 14.3 / 14.0 / 13.9 cm/s — 목표 17.3 아래)
 		};
 		for (const FPin& Pin : Pins)
