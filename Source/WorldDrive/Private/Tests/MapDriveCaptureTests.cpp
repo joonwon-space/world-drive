@@ -401,6 +401,7 @@ bool FWorldDriveMapDrivePlanTest::RunTest(const FString& Parameters)
  * 진행기의 연습 실행: 실제 지도 캡처와 같은 진행기를, 타일 진행률 100% · 스크린샷 없음 · 타일 대기 0 초로 돌린다.
  * 조향 보정(출발 자리 위 100 m 의 평지 패드) → 한 바퀴 완주(운전자는 입력만 준다) → 달리는 중에 지점 12곳을 순서대로 지나며 찍는 이름을 모으는지 →
  * 구간별 프레임 통계와 CSV → 복귀 자리 3곳(차를 놓고 위·추적) → 끝난 뒤 차·카메라·자동 복귀·기록이 시작 상태인지 본다.
+ * 이어서 실패하는 두 길: 조향 보정 도중에 멈출 이유가 생기는 것(차단기 발동을 흉내), 상한 시간 안에 완주하지 못하는 것.
  * 화면 없는 고정 스텝 실행이라 여기서 나온 프레임 시간은 게임의 성능과 무관하다 — 세는 것과 나누는 것만 본다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDriveDryRunTest, "WorldDrive.Functional.MapDrive.DryRun",
@@ -608,6 +609,62 @@ bool FWorldDriveMapDriveDryRunTest::RunTest(const FString& Parameters)
 				TestTrue(TEXT("멈춘 뒤: 시점은 차량, 차는 출발선 위"), Pc && Pc->GetViewTarget() == Vehicle.Get() && FVector::Dist2D(Vehicle->GetActorLocation(), Start.GetLocation()) < 100.0);
 				TestTrue(TEXT("멈춘 뒤: 기록이 시작 때 그대로"), Gm->GetRouteRecords().Num() == RecordsBefore && Gm->GetRouteRecordsPath() == RecordsPathBefore);
 			}
+		}
+		return true;
+	}));
+
+	// 운전자가 완주하지 못하는 길: 상한 시간을 예상의 0.03배(약 5초)로 줄여 다시 달린다 — 출발한 지 얼마 안 돼 "완주하지 못했습니다" 로 끝나야 하고,
+	// 그때까지 모은 프레임의 통계가 남고, 차·카메라·기록이 되돌려져야 한다. 조향 보정은 앞 실행의 표를 넘겨받는다 (다시 재지 않는다).
+	TSharedRef<TSharedPtr<FDriveCaptureSession>> Failing = MakeShared<TSharedPtr<FDriveCaptureSession>>();
+	TSharedRef<TSharedPtr<FDriveSession>> FailingDrive = MakeShared<TSharedPtr<FDriveSession>>();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Failing, FailingDrive, S, Options]()
+	{
+		if (!Failing->IsValid())
+		{
+			AddExpectedError(TEXT("운전자가 완주하지 못했습니다"), EAutomationExpectedErrorFlags::Contains, 1);
+			*FailingDrive = MakeSession(*this);
+			if (!FailingDrive->IsValid())
+			{
+				return true;
+			}
+			(*FailingDrive)->Routes = S->Routes;
+			(*FailingDrive)->Driver.CalInput = S->Driver.CalInput;
+			(*FailingDrive)->Driver.CalKappa = S->Driver.CalKappa;
+			(*FailingDrive)->Driver.CalHighRatio = S->Driver.CalHighRatio;
+			FDriveCaptureOptions FailOptions = Options;
+			FailOptions.CsvPath = FString();
+			FailOptions.bCalibrate = false;
+			FailOptions.bLaneSpots = false;
+			FailOptions.RunCapFactor = 0.03;
+			*Failing = MakeShared<FDriveCaptureSession>(*this, *FailingDrive, FailOptions);
+		}
+		return (*Failing)->Tick();
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Failing, Gm, Vehicle, Records, bAutoRecoveryBefore, RecordsBefore, RecordsPathBefore]()
+	{
+		if (!Gm.IsValid() || !Vehicle.IsValid())
+		{
+			AddError(TEXT("연습 실행 뒤 게임 모드·차량이 없습니다."));
+			return true;
+		}
+		if (TestTrue(TEXT("완주하지 못하는 실행의 준비"), Failing->IsValid()))
+		{
+			const FDriveCaptureSession& F = *Failing->Get();
+			const double Cap = F.GetExpectedSeconds() * 0.03;
+			WorldDriveTest::Log(*this, FString::Printf(TEXT("완주하지 못하는 실행: 상한 %.1f초(월드)에서 멈춤 — 월드 %.1f초, 프레임 %d개, 찍은 장면 %d장"), Cap, F.GetRunWorldSeconds(), F.GetFrames().Num(), F.GetShotFiles().Num()));
+			TestTrue(TEXT("완주하지 못했다: 실패로 남고(멈춤이 아니라 주행 실패), 끝까지 가서 되돌렸다"), F.IsDone() && F.HasDriveFailed() && F.HasFailed() && !F.HasAborted() && !F.WasCompleted() && F.WasRestored());
+			TestTrue(FString::Printf(TEXT("상한 시간(%.1f초)을 막 넘겨 멈췄다 (월드 %.1f초)"), Cap, F.GetRunWorldSeconds()), F.GetRunWorldSeconds() > Cap && F.GetRunWorldSeconds() < Cap + 1.0);
+			TestTrue(FString::Printf(TEXT("그때까지의 프레임이 남는다 (%d개 — 60 fps × 상한 시간), 장면은 아직 없다"), F.GetFrames().Num()), F.GetFrames().Num() > 200 && F.GetFrames().Num() < 400 && F.GetShotFiles().Num() == 0);
+			TestTrue(TEXT("모은 프레임의 통계 줄이 남는다 (전체 · 직선 · 회전 넷 — 회전은 표본 0)"), F.GetStatLines().Num() == 6 && F.GetStatLines()[0].Contains(FString::Printf(TEXT("| 표본 %d |"), F.GetFrames().Num()))
+				&& F.GetStatLines()[2].Contains(TEXT("| 표본 0 |")));
+			TestTrue(TEXT("복귀 자리 장면은 끈 대로 찍지 않았다"), F.GetSpotSession() == nullptr && F.GetLaneShotFiles().Num() == 0);
+			const APlayerController* Pc = Cast<APlayerController>(Vehicle->GetController());
+			const FTransform Start = Gm->GetDriveRouteStartTransform();
+			TestTrue(TEXT("실패한 뒤: 시점은 차량의 추적 카메라, 차는 출발선, 과제는 대기"), Pc && Pc->GetViewTarget() == Vehicle.Get() && Vehicle->GetCameraMode() == EWorldDriveCameraMode::Chase
+				&& FVector::Dist2D(Vehicle->GetActorLocation(), Start.GetLocation()) < 100.0 && Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting);
+			TestEqual(TEXT("실패한 뒤: 자동 복귀 설정이 그대로"), Gm->bAutoRecoveryEnabled, bAutoRecoveryBefore);
+			TestTrue(TEXT("실패한 뒤: 기록이 시작 때 그대로"), Gm->GetRouteRecords().Num() == RecordsBefore && Gm->GetRouteRecordsPath() == RecordsPathBefore);
 		}
 		SpotBackToTrack(Gm.Get(), Vehicle.Get());
 		Gm->RestoreRouteRecordsStateForTest(Records);

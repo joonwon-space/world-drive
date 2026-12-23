@@ -403,6 +403,8 @@ namespace WorldDriveMapDrive
 		double InitialMinSeconds = 10.0, InitialHoldSeconds = 3.0, InitialMaxSeconds = 120.0;
 		/** 조향 보정을 하는 평지 패드: 출발 자리 위 이만큼 (cm) */
 		double PadHeightCm = 10000.0;
+		/** 조향 보정을 한다. false 는 운전자가 이미 보정 표를 갖고 있을 때만 (시험이 앞 실행의 표를 넘겨줄 때) */
+		bool bCalibrate = true;
 		/** 출발선에서: 차가 내려앉는 시간(월드 초), 그리고 타일 100% 가 StartHold 초(실제) 유지되거나 StartMaxWorld 초(월드) — 넘으면 그 사실을 적고 출발한다 */
 		double StartSettleWorldSeconds = 2.0, StartHoldSeconds = 2.0, StartMaxWorldSeconds = 20.0;
 		/** 주행의 상한 시간 = 예상 시간 × 이 값 (월드 초). 넘으면 실패 */
@@ -588,6 +590,8 @@ namespace WorldDriveMapDrive
 					RunWorldStart = WorldDriveTest::WorldNow();
 					RunRealStart = Now;
 					RunDeadline = WorldDriveTest::FDeadline();
+					// 프레임 기록의 자리를 미리 잡는다 (달리는 중에 배열을 다시 잡아 프레임 시간을 흐리지 않게): 상한 시간 × 240 fps 까지
+					Frames.Reserve(FMath::Clamp(FMath::CeilToInt32(RunCapSeconds * 240.0), 1024, 200000));
 					Drive->Driver.Begin();
 					Enter(EPhase::Run, Now);
 				}
@@ -689,6 +693,12 @@ namespace WorldDriveMapDrive
 			if (!Gm->GetNetworkStartTransform(Start))
 			{
 				Abort(TEXT("새 주행면의 시작 자세가 없습니다."));
+				return;
+			}
+			if (!Options.bCalibrate)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처: 조향 보정을 건너뜀 — 운전자가 이미 가진 표를 쓴다 (끝까지 꺾은 반경 %.1f m)"), Drive->Driver.MinRadiusCm() / 100.0);
+				Enter(EPhase::Prepare, Now);
 				return;
 			}
 			// 패드 위의 차는 주행면보다 한참 위다 — 자동 복귀가 끼어들지 않게 보정하는 동안만 끈다 (끝나면 되돌린다)
@@ -793,9 +803,13 @@ namespace WorldDriveMapDrive
 			FRoadSurfaceLocation Where;
 			const bool bLocated = Surface->Locate(V->GetActorLocation(), Where);
 			if (bLocated) { MinCenterInsetCm = FMath::Min(MinCenterInsetCm, Where.EdgeInsetCm); }
-			const FString WhereText = !bLocated ? FString(TEXT("위치 검색 실패")) : !Where.bOnSurface ? FString::Printf(TEXT("면 밖 (가장자리에서 %.0f cm)"), -Where.EdgeInsetCm)
-				: Where.EdgeIndex != INDEX_NONE ? FString::Printf(TEXT("엣지 %s 진행거리 %.1f m"), *Surface->GetEdgeId(Where.EdgeIndex), Where.StationMm / 1000.0)
-				: Surface->GetBundle().Surface.JunctionGroups.IsValidIndex(Where.Group) ? TEXT("교차로 ") + Surface->GetBundle().Surface.JunctionGroups[Where.Group].Id : FString(TEXT("교차로"));
+			// 차가 있는 곳을 글로 (찍을 때와 멈출 때만 만든다 — 프레임마다 글자를 만들어 재는 값을 흐리지 않는다)
+			auto DescribeWhere = [this, bLocated, &Where]()
+			{
+				return !bLocated ? FString(TEXT("위치 검색 실패")) : !Where.bOnSurface ? FString::Printf(TEXT("면 밖 (가장자리에서 %.0f cm)"), -Where.EdgeInsetCm)
+					: Where.EdgeIndex != INDEX_NONE ? FString::Printf(TEXT("엣지 %s 진행거리 %.1f m"), *Surface->GetEdgeId(Where.EdgeIndex), Where.StationMm / 1000.0)
+					: Surface->GetBundle().Surface.JunctionGroups.IsValidIndex(Where.Group) ? TEXT("교차로 ") + Surface->GetBundle().Surface.JunctionGroups[Where.Group].Id : FString(TEXT("교차로"));
+			};
 			const float Tile = Progress();
 			MinTileProgress = FMath::Min(MinTileProgress, Tile);
 			TileIncompleteFrames += Tile < 100.0f ? 1 : 0;
@@ -838,21 +852,24 @@ namespace WorldDriveMapDrive
 				const FTurnSpan* Span = Spans.FindByPredicate([&Point](const FTurnSpan& Each) { return Each.Turn == Point.Turn; });
 				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 장면 %02d %s | 회전 %d (%s → %s) %s | 과제 진행거리 %.0f m · 운전자 경로 %.0f m | %s | 속도 %.0f km/h | 기준 경로에서 옆으로 %.0f cm · 차 중심에서 가장자리까지 %.0f cm | 타일 %.0f%%%s | 파일 %s"),
 					Point.Number, *Point.Name, Point.Turn, Span ? *Span->Node : TEXT("?"), Span ? *Span->ToName : TEXT("?"), *Point.Where(), Route.GetProgressS() / 100.0, Driver.Progress / 100.0,
-					*WhereText, Kmh, Driver.CrossTrackCm, bLocated ? Where.EdgeInsetCm : 0.0, Tile, Tile < 100.0f ? TEXT(" — 다 들어오지 않음") : TEXT(""), *Point.File());
+					*DescribeWhere(), Kmh, Driver.CrossTrackCm, bLocated ? Where.EdgeInsetCm : 0.0, Tile, Tile < 100.0f ? TEXT(" — 다 들어오지 않음") : TEXT(""), *Point.File());
 				++NextPoint;
 			}
 			Frames.Add(MoveTemp(Frame));
 
 			// 끝내는 조건. 완주가 아니면 어디서 멈췄는지 적고 실패로 남긴다 (조용히 통과시키지 않는다)
-			const FString Stuck = FString::Printf(TEXT("%s, 운전자 경로 %.0f / %.0f m, 과제 진행거리 %.0f / %.0f m, 속도 %.1f km/h, 복귀 %d회, 기준 경로에서 옆으로 %.0f cm (최대 %.0f cm), 월드 %.1f초, 찍은 장면 %d/%d, 타일 %.0f%%"),
-				*WhereText, Driver.Progress / 100.0, Path.Length() / 100.0, Route.GetProgressS() / 100.0, RouteLengthCm / 100.0, Kmh, Recoveries, Driver.CrossTrackCm, MaxCrossTrackCm, RunWorldSeconds, NextPoint, Points.Num(), Tile);
+			auto DescribeStuck = [this, &DescribeWhere, &Driver, &Route, Kmh, Tile]()
+			{
+				return FString::Printf(TEXT("%s, 운전자 경로 %.0f / %.0f m, 과제 진행거리 %.0f / %.0f m, 속도 %.1f km/h, 복귀 %d회, 기준 경로에서 옆으로 %.0f cm (최대 %.0f cm), 월드 %.1f초, 찍은 장면 %d/%d, 타일 %.0f%%"),
+					*DescribeWhere(), Driver.Progress / 100.0, Path.Length() / 100.0, Route.GetProgressS() / 100.0, RouteLengthCm / 100.0, Kmh, Recoveries, Driver.CrossTrackCm, MaxCrossTrackCm, RunWorldSeconds, NextPoint, Points.Num(), Tile);
+			};
 			if (Recoveries > 0)
 			{
-				return FailDrive(Now, FString::Printf(TEXT("달리는 중에 자동 복귀가 일어났습니다 (복귀한 엣지 %s) — %s"), *Gm->GetLastRecoveryEdgeId(), *Stuck));
+				return FailDrive(Now, FString::Printf(TEXT("달리는 중에 자동 복귀가 일어났습니다 (복귀한 엣지 %s) — %s"), *Gm->GetLastRecoveryEdgeId(), *DescribeStuck()));
 			}
 			if (bFlipped)
 			{
-				return FailDrive(Now, FString::Printf(TEXT("차가 뒤집혔습니다 (롤 %.0f° · 피치 %.0f°) — %s"), V->GetActorRotation().Roll, V->GetActorRotation().Pitch, *Stuck));
+				return FailDrive(Now, FString::Printf(TEXT("차가 뒤집혔습니다 (롤 %.0f° · 피치 %.0f°) — %s"), V->GetActorRotation().Roll, V->GetActorRotation().Pitch, *DescribeStuck()));
 			}
 			if (Driver.Progress >= Path.Length() - 150.0)
 			{
@@ -863,7 +880,7 @@ namespace WorldDriveMapDrive
 			}
 			if (RunDeadline.Expired(RunCapSeconds))
 			{
-				return FailDrive(Now, FString::Printf(TEXT("상한 시간(예상 %.0f초 × %.1f = %.0f초)을 넘었습니다 — %s"), ExpectedSeconds, Options.RunCapFactor, RunCapSeconds, *Stuck));
+				return FailDrive(Now, FString::Printf(TEXT("상한 시간(예상 %.0f초 × %.1f = %.0f초)을 넘었습니다 — %s"), ExpectedSeconds, Options.RunCapFactor, RunCapSeconds, *DescribeStuck()));
 			}
 			return false;
 		}
