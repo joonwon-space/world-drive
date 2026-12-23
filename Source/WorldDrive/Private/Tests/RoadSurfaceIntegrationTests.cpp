@@ -1,0 +1,1322 @@
+#include "Misc/AutomationTest.h"
+
+#if WITH_DEV_AUTOMATION_TESTS
+
+#include "SurfaceDriveSession.h"
+#include "HAL/PlatformMemory.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+
+using namespace WorldDriveTest;
+
+/**
+ * 새 주행면의 UE 통합 검증 (WD-047, 계획 문서 11장): 전체 도로망 주행면(Content/WorldData/Roads/santa_monica_surface.json)을
+ * 연습 코스 맵 위 500 m 에 띄우고 — ① 생성기의 바퀴선 검사와 같은 진입·진출 쌍 전부를 실제 충돌면에 쏘고 ② 시험 전용 운전자가
+ * 실제 차량으로 고리·교차로·폭 계단·끝을 달린다. 네트워크·토큰·Cesium 이 필요 없다. 차량·물리·입력 값은 바꾸지 않는다.
+ * 경로 목록은 Data/Roads/SurfaceCases/Routes/santa_monica_routes.json (Scripts/Data/export_surface_routes.py 가 생성기에서 뽑는다).
+ * 프레임 속도는 실행 인자로 바꾼다: WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" ./Scripts/mac-isolated-test.sh WorldDrive.Functional.Surface.Integration
+ */
+namespace WorldDriveSurfaceIT
+{
+	static bool LoadRoutesChecked(FAutomationTestBase& Test, FSurfaceRoutes& Out)
+	{
+		FString Error;
+		if (!Test.TestTrue(FString::Printf(TEXT("경로 목록 읽기 (%s)"), *Error), FSurfaceRoutes::Load(FSurfaceRoutes::DefaultPath(), Out, Error)))
+		{
+			return false;
+		}
+		// 경로 목록은 지금의 주행면 파일에서 뽑은 것이어야 한다 (주행면을 다시 만들면 export_surface_routes.py 도 다시 돌린다).
+		TArray<uint8> Bytes;
+		const FString SurfacePath = RoadSurfaceSelection::NetworkSurfacePath();
+		if (!Test.TestTrue(TEXT("전체 주행면 파일 읽기"), FFileHelper::LoadFileToArray(Bytes, *SurfacePath)))
+		{
+			return false;
+		}
+		FString Sha = RoadSurfaceHash::Sha256Hex(Bytes.GetData(), Bytes.Num());
+		if (Sha != Out.SurfaceSha256)
+		{
+			// 줄바꿈이 CRLF 로 바뀐 체크아웃 (Windows): LF 로 되돌린 내용의 해시로 다시 본다
+			TArray<uint8> Lf;
+			Lf.Reserve(Bytes.Num());
+			for (int32 i = 0; i < Bytes.Num(); ++i)
+			{
+				if (!(Bytes[i] == '\r' && i + 1 < Bytes.Num() && Bytes[i + 1] == '\n')) { Lf.Add(Bytes[i]); }
+			}
+			Sha = RoadSurfaceHash::Sha256Hex(Lf.GetData(), Lf.Num());
+		}
+		return Test.TestEqual(TEXT("경로 목록이 지금의 주행면 파일에서 뽑은 것이다 (SHA-256)"), Sha, Out.SurfaceSha256);
+	}
+
+	static TArray<FLeg> DirectedLegs(const FWheelPathSpec& Spec, bool bReverse)
+	{
+		if (!bReverse) { return Spec.Legs; }
+		TArray<FLeg> Out;
+		for (int32 i = Spec.Legs.Num() - 1; i >= 0; --i) { Out.Add({ Spec.Legs[i].Edge, Spec.Legs[i].ToCm, Spec.Legs[i].FromCm }); }
+		return Out;
+	}
+
+	/** 다리 목록의 끝에서 가장 곧게 이어지는 엣지를 따라 WantCm 만큼 더 간다 (일방통행을 지킨다). bAtStart 면 앞쪽으로 거슬러 붙인다. */
+	static void ExtendLegs(const FSurfaceRoutes& Routes, const FRoadGraphInfo& Graph, TArray<FLeg>& Legs, double WantCm, bool bAtStart)
+	{
+		double Added = 0.0;
+		for (int32 Guard = 0; Guard < 12 && Added < WantCm && Legs.Num() > 0; ++Guard)
+		{
+			const FLeg& EndLeg = bAtStart ? Legs[0] : Legs.Last();
+			const FRouteEdge& EndEdge = Routes.Edges[EndLeg.Edge];
+			// 이어 붙일 노드와 그 자리의 진행 방향
+			const bool bLegForward = EndLeg.IsForward();
+			const FString& Node = bAtStart ? (bLegForward ? EndEdge.From : EndEdge.To) : (bLegForward ? EndEdge.To : EndEdge.From);
+			FVector2D Dir;
+			EndEdge.At(bAtStart ? EndLeg.FromCm : EndLeg.ToCm, &Dir);
+			Dir *= bLegForward ? 1.0 : -1.0;
+			const FRouteEdge* Best = nullptr;
+			bool bBestForward = true;
+			double BestDot = FMath::Cos(FMath::DegreesToRadians(40.0));
+			for (const auto& Pair : Routes.Edges)
+			{
+				const FRouteEdge& E = Pair.Value;
+				if (E.Id == EndLeg.Edge || (E.From != Node && E.To != Node)) { continue; }
+				// bAtStart: 이 엣지를 타고 Node 로 들어온다 / 아니면 Node 에서 나간다
+				const bool bForward = bAtStart ? E.To == Node : E.From == Node;
+				const int32 G = Graph.FindEdge(E.Id);
+				if (G == INDEX_NONE || (Graph.Edges[G].bOneway && !bForward)) { continue; }
+				FVector2D D;
+				E.At(E.From == Node ? 0.0 : E.LengthCm, &D);
+				D *= bForward ? 1.0 : -1.0;
+				const double Dot = FVector2D::DotProduct(D, Dir);
+				if (Dot > BestDot) { BestDot = Dot; Best = &E; bBestForward = bForward; }
+			}
+			if (!Best) { break; }
+			const double Take = FMath::Min(Best->LengthCm, WantCm - Added);
+			FLeg Leg;
+			Leg.Edge = Best->Id;
+			if (bAtStart)
+			{
+				// Node 쪽 끝에서 Take 만큼 앞에서 시작해 Node 까지
+				Leg.ToCm = bBestForward ? Best->LengthCm : 0.0;
+				Leg.FromCm = bBestForward ? Best->LengthCm - Take : Take;
+				Legs.Insert(Leg, 0);
+			}
+			else
+			{
+				Leg.FromCm = bBestForward ? 0.0 : Best->LengthCm;
+				Leg.ToCm = bBestForward ? Take : Best->LengthCm - Take;
+				Legs.Add(Leg);
+			}
+			Added += Take;
+			if (Take < Best->LengthCm - 1.0) { break; }
+		}
+	}
+
+	/**
+	 * 기준 경로를 만든다. 네 바퀴 자리가 면 위에 있는(여유 5 cm 이상) 첫 번째 방법을 쓴다:
+	 *  ① 기본 (반경 7.5 m, 좌회전은 미리 깎고 우회전은 늦게 꺾는다) ② 우회전 뒤 안쪽 차로로 넓게 ③ 우회전도 미리 깎는다 ④ 어느 모서리도 깎지 않는다
+	 *  ⑤ 차의 한계에 가까운 반경 6.2 m (①의 규칙) ⑥ 반경 6.2 m + 우회전 뒤 안쪽 차로. 모두 안 되면 면 밖 표본이 가장 적은 것을 돌려준다 (달리지 않는다).
+	 */
+	static FRefPath BuildDrivable(const FDriveSession& S, const ARoadNetworkSurfaceActor* Net, const TArray<FLeg>& Legs, const FRouteBuildOptions& Base, bool bLoop, FString& OutHow)
+	{
+		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
+		auto Bad = [](const FRefPath& P) { return !P.IsValid() || P.WheelsOffSurface > 0 || P.MinWheelInsetCm < 5.0; };
+		FRefPath Best;
+		const TCHAR* Names[] = { TEXT("기본"), TEXT("우회전 뒤 안쪽 차로"), TEXT("우회전도 미리 깎음"), TEXT("모서리를 깎지 않음"), TEXT("반경 6.2 m"), TEXT("반경 6.2 m + 우회전 뒤 안쪽 차로") };
+		for (int32 Try = 0; Try < (Base.bForceLane ? 1 : 6); ++Try)
+		{
+			FRouteBuildOptions O = Base;
+			if (Try == 1 || Try == 5) { O.AfterRightTurn = ELaneChoice::Leftmost; }
+			if (Try == 2) { O.bFilletRightTurns = true; }
+			if (Try == 3) { O.bFilletLeftTurns = false; }
+			if (Try >= 4) { O.MinRadiusCm = 620.0; O.LookaheadCm = 420.0; O.FilletRadiusCm = 680.0; }
+			FRefPath Path = BuildRefPath(S.Routes, Legs, Graph, S.Dims, Net, O, bLoop);
+			const bool bBetter = Try == 0 || (Path.IsValid() && (!Best.IsValid() || Path.WheelsOffSurface < Best.WheelsOffSurface
+				|| (Path.WheelsOffSurface == Best.WheelsOffSurface && Path.MinWheelInsetCm > Best.MinWheelInsetCm)));
+			if (!Bad(Path) || bBetter)
+			{
+				const bool bGood = !Bad(Path);
+				Best = MoveTemp(Path);
+				OutHow = Names[Try];
+				if (bGood) { break; }
+			}
+		}
+		return Best;
+	}
+
+	static bool IsDrivable(const FRefPath& Path) { return Path.IsValid() && Path.bLegal && Path.WheelsOffSurface == 0 && Path.MinWheelInsetCm >= 5.0; }
+
+	/**
+	 * 판정 기준 (근거는 계획 문서 11.3).
+	 * 노면 법선 속도는 두 단으로 본다:
+	 *  - 목표: WD-046 의 식 그대로. 같은 실행에서 잰 기준선(직선 구간은 v1 Ocean Ave 직선, 회전 구간은 평지 90° 회전)의 2배 또는 +15 cm/s 가운데 큰 값.
+	 *          지금의 주행면에는 이것을 넘는 과제가 몇 개 있다(교차로 내부의 거칠기 — 11.4). 그 **개수를 고정**해 둔다(PinnedTargetMisses):
+	 *          늘면 실패(면이나 런타임이 나빠졌다), 줄면 통과하되 로그로 알린다(고정값을 낮춘다).
+	 *  - 상한: 22.5 cm/s (직선·회전 같음). 넘으면 실패. WD-046 의 주행 시험이 D-18 판단 때 쓰던 한계(그때의 기준선 7.5 + 15)다 —
+	 *          목표를 넘은 과제 하나하나가 그 한계는 넘지 않게 하는 뒷받침이다. 같은 조건(이 시험의 경로·40 km/h)에서 잰 횡단 기울기 2% · 3% 표본은
+	 *          26.7 ~ 28.2 · 35.1 ~ 43.6 cm/s 이므로 그만큼 거친 면은 여기서 걸린다. 지금의 실측 최대는 직선 19.9 · 회전 21.1 cm/s.
+	 * 그 밖은 절대 기준이다 (CONSULT-039 8.3): 네 바퀴 다 뜸 0, 바퀴 하나의 연속 미접지 50 ms 이하, 노면 법선 가속(100 ms 평균) 0.5 g 이하.
+	 * 운전자가 기준 경로에서 1 m 넘게 벗어나면 그 과제는 면이 아니라 운전자를 잰 것이므로 실패로 본다 (실측 최대 24 cm).
+	 */
+	struct FRideLimits
+	{
+		double NormalSpeedCap = 22.5;
+		double TurnNormalSpeedCap = 22.5;
+		/** 기준 경로에서 벗어난 거리의 상한 (cm) */
+		double CrossTrackAbsCm = 100.0;
+		/** 직선 구간 높이 범위: 기준선의 2배 또는 +3 cm (WD-046 과 같다) */
+		double HeightRangeExtraCm = 3.0;
+		/** 노면 법선 가속 100 ms 평균의 상한 (cm/s²) — 0.5 g */
+		double Accel100Abs = 490.0;
+		/** 바퀴 하나의 연속 미접지 상한 (s) */
+		double SingleWheelOffAbs = 0.05;
+		/** 회전 구간: 노면에 대한 롤 — 평지 회전 기준선 + 1.5° (횡단 경사 검토 기준 5% = 2.9° 의 절반) */
+		double TurnRollExtraDeg = 1.5;
+	};
+
+	/**
+	 * 노면 법선 속도의 목표를 넘는 과제 수의 고정값 (시험·프레임 속도별, Mac 실측 2026-12-23). 모르는 조합이면 음수(판정하지 않는다).
+	 * 주행면·복귀·차량 값을 바꿔 이 수가 달라지면 11.4 의 표와 함께 고친다.
+	 */
+	static int32 PinnedTargetMisses(const FString& CsvName, const FString& Fps)
+	{
+		struct FPin { const TCHAR* Csv; int32 At30, At60, At120; };
+		static const FPin Pins[] = {
+			{ TEXT("loops"), 1, 0, 0 },
+			{ TEXT("junctions"), 3, 4, 4 },
+			{ TEXT("width-steps"), 0, 1, 1 },
+			{ TEXT("junctions-all"), 8, 8, 8 },
+		};
+		for (const FPin& Pin : Pins)
+		{
+			if (CsvName == Pin.Csv)
+			{
+				return Fps == TEXT("30fps") ? Pin.At30 : (Fps == TEXT("60fps") ? Pin.At60 : (Fps == TEXT("120fps") ? Pin.At120 : -1));
+			}
+		}
+		return -1;
+	}
+
+	/** 과제 표를 로그와 CSV 로 남기고, 새 주행면 과제를 판정한다. bCheckRide = false 면 완주·복귀만 본다. */
+	static void JudgeDriveJobs(FAutomationTestBase& Test, FDriveSession& S, const FString& Title, const FString& CsvName, bool bCheckRide = true)
+	{
+		const FString Fps = FpsLabel(S.Drive.IsValid() && S.Drive->Vehicle.IsValid() ? S.Drive->Vehicle->GetWorld() : nullptr);
+		TArray<FString> Lines = { JobCsvHeader() };
+		FBaseline Base = FBaseline::From(S.Jobs);
+		const FRideLimits Limits;
+		const double NormalTarget = FMath::Max(Base.NormalSpeed * 2.0, Base.NormalSpeed + 15.0);
+		const double HeightLimit = FMath::Max(Base.HeightRange * 2.0, Base.HeightRange + Limits.HeightRangeExtraCm);
+		const double TurnNormalTarget = FMath::Max(Base.TurnNormalSpeed * 2.0, Base.TurnNormalSpeed + 15.0);
+		const double TurnRollLimit = Base.TurnRoll + Limits.TurnRollExtraDeg;
+		int32 TargetMisses = 0;
+		FString TargetMissList;
+		Log(Test, FString::Printf(TEXT("[%s %s] 운전자: 끝까지 꺾은 시간 %.1f s. v1 직선 기준선 %d회: 법선 속도 최대 %.1f(최소 %.1f) cm/s, 높이 범위 %.2f cm, 롤 %.2f°, 피치 %.2f°, 법선 가속 100ms %.0f cm/s², 한 바퀴 미접지 %.3f s, 서스펜션 %.2f~%.2f → 직선 구간: 법선 속도 목표 %.1f cm/s (상한 %.1f), 높이 범위 한계 %.2f cm"),
+			*Title, *Fps, S.Driver.SaturatedSeconds, Base.Runs, Base.NormalSpeed, Base.NormalSpeedMin > 1.0e8 ? 0.0 : Base.NormalSpeedMin, Base.HeightRange, Base.Roll, Base.Pitch, Base.Accel100,
+			Base.SingleWheelOff, Base.MinSuspension > 1.0e8 ? 0.0 : Base.MinSuspension, Base.MaxSuspension, NormalTarget, Limits.NormalSpeedCap, HeightLimit));
+		Log(Test, FString::Printf(TEXT("[%s %s] 평지 90° 회전 기준선 %d회 (회전 구간): 법선 속도 최대 %.1f cm/s, 높이 범위 %.2f cm, 롤 %.2f°, 법선 가속 100ms %.0f cm/s², 한 바퀴 미접지 %.3f s → 회전 구간: 법선 속도 목표 %.1f cm/s (상한 %.1f), 롤 한계 %.2f°"),
+			*Title, *Fps, Base.TurnRuns, Base.TurnNormalSpeed, Base.TurnHeightRange, Base.TurnRoll, Base.TurnAccel100, Base.TurnSingleWheelOff, TurnNormalTarget, Limits.TurnNormalSpeedCap, TurnRollLimit));
+		int32 Driven = 0, Completed = 0;
+		double WorstNormal = 0.0, WorstHeight = 0.0, WorstAccel = 0.0, WorstTurnNormal = 0.0, WorstRoll = 0.0, WorstSingle = 0.0, WorstCross = 0.0;
+		for (FDriveJob& Job : S.Jobs)
+		{
+			AppendJobCsv(Lines, Fps, Job);
+			Log(Test, FString::Printf(TEXT("%s [%s] %.0f m, 완주 %d, 복귀 %d회, %.1f s, 경로 이탈 최대 %.0f cm, 가장자리 여유 최소 %.0f cm | 전체: %s%s%s%s"), *Job.Name, *Job.Kind, Job.Path.Length() / 100.0,
+				Job.bCompleted ? 1 : 0, Job.Recoveries, Job.WorldSeconds, Job.MaxCrossTrackCm, Job.MinCenterInsetCm > 1.0e8 ? -1.0 : Job.MinCenterInsetCm, *Job.All.Describe(),
+				Job.Turn.Samples > 0 ? *(TEXT(" | 회전 구간: ") + Job.Turn.Describe()) : TEXT(""), Job.Straight.Samples > 0 && Job.Turn.Samples > 0 ? *(TEXT(" | 직선 구간: ") + Job.Straight.Describe()) : TEXT(""),
+				Job.Note.IsEmpty() ? TEXT("") : *(TEXT(" | ") + Job.Note)));
+			if (!Job.WorstStraightWhere.IsEmpty() || !Job.WorstTurnWhere.IsEmpty())
+			{
+				Log(Test, FString::Printf(TEXT("    법선 속도 최대의 자리 — 직선 구간: %s / 회전 구간: %s"), Job.WorstStraightWhere.IsEmpty() ? TEXT("-") : *Job.WorstStraightWhere, Job.WorstTurnWhere.IsEmpty() ? TEXT("-") : *Job.WorstTurnWhere));
+			}
+			if (Job.bExpectRecovery)
+			{
+				continue; // 면 밖으로 나가는 과제는 JudgeRecoveryJobs 가 본다
+			}
+			if (Job.bLegacy || Job.bPad)
+			{
+				Test.TestTrue(FString::Printf(TEXT("%s: 완주"), *Job.Name), Job.bCompleted);
+				continue;
+			}
+			++Driven;
+			Completed += Job.bCompleted ? 1 : 0;
+			Test.TestTrue(FString::Printf(TEXT("%s: 완주 (진행 %.0f / %.0f m)%s"), *Job.Name, Job.EndProgressCm / 100.0, Job.Path.Length() / 100.0, *Job.Note), Job.bCompleted);
+			Test.TestEqual(FString::Printf(TEXT("%s: 정상 주행 중 자동 복귀 0회"), *Job.Name), Job.Recoveries, 0);
+			Test.TestFalse(FString::Printf(TEXT("%s: 전복 없음"), *Job.Name), Job.bFlipped);
+			Test.TestEqual(FString::Printf(TEXT("%s: 차 밑에 항상 충돌면"), *Job.Name), Job.All.MissedTraces, 0);
+			Test.TestEqual(FString::Printf(TEXT("%s: 네 바퀴가 다 뜬 틱 0"), *Job.Name), Job.All.AirborneTicks, 0);
+			if (!bCheckRide || !Job.bCompleted) { continue; }
+			FRideStats& Straight = Job.Straight.Samples > 0 ? Job.Straight : Job.All;
+			WorstNormal = FMath::Max(WorstNormal, Straight.MaxNormalSpeed);
+			WorstHeight = FMath::Max(WorstHeight, Job.All.HeightRange());
+			WorstAccel = FMath::Max(WorstAccel, Job.All.MaxNormalAccel100);
+			WorstTurnNormal = FMath::Max(WorstTurnNormal, Job.Turn.MaxNormalSpeed);
+			WorstRoll = FMath::Max(WorstRoll, Job.All.MaxRoll);
+			WorstSingle = FMath::Max(WorstSingle, Job.All.LongestSingleWheelOff);
+			WorstCross = FMath::Max(WorstCross, Job.MaxCrossTrackCm);
+			Test.TestTrue(FString::Printf(TEXT("%s: 직선 구간 노면 법선 속도 %.1f cm/s ≤ 상한 %.1f [%s]"), *Job.Name, Straight.MaxNormalSpeed, Limits.NormalSpeedCap, *Job.WorstStraightWhere), Straight.MaxNormalSpeed <= Limits.NormalSpeedCap);
+			Test.TestTrue(FString::Printf(TEXT("%s: 회전 구간 노면 법선 속도 %.1f cm/s ≤ 상한 %.1f [%s]"), *Job.Name, Job.Turn.MaxNormalSpeed, Limits.TurnNormalSpeedCap, *Job.WorstTurnWhere), Job.Turn.MaxNormalSpeed <= Limits.TurnNormalSpeedCap);
+			if (Base.Runs > 0)
+			{
+				if (Straight.MaxNormalSpeed > NormalTarget)
+				{
+					++TargetMisses;
+					TargetMissList += FString::Printf(TEXT("\n    직선 %s — %s"), *Job.WorstStraightWhere, *Job.Name);
+				}
+				Test.TestTrue(FString::Printf(TEXT("%s: 직선 구간 높이 범위 %.2f cm ≤ %.2f (기준선 %.2f 의 2배 또는 +3)"), *Job.Name, Straight.HeightRange(), HeightLimit, Base.HeightRange), Straight.HeightRange() <= HeightLimit);
+			}
+			if (Base.TurnRuns > 0 && Job.Turn.Samples > 0)
+			{
+				if (Job.Turn.MaxNormalSpeed > TurnNormalTarget)
+				{
+					++TargetMisses;
+					TargetMissList += FString::Printf(TEXT("\n    회전 %s — %s"), *Job.WorstTurnWhere, *Job.Name);
+				}
+				Test.TestTrue(FString::Printf(TEXT("%s: 회전 구간의 노면에 대한 롤 %.2f° ≤ %.2f° (평지 회전 기준선 %.2f° + %.1f°)"), *Job.Name, Job.Turn.MaxRoll, TurnRollLimit, Base.TurnRoll, Limits.TurnRollExtraDeg), Job.Turn.MaxRoll <= TurnRollLimit);
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 기준 경로에서 벗어난 거리 %.0f cm ≤ %.0f"), *Job.Name, Job.MaxCrossTrackCm, Limits.CrossTrackAbsCm), Job.MaxCrossTrackCm <= Limits.CrossTrackAbsCm);
+			Test.TestTrue(FString::Printf(TEXT("%s: 노면 법선 가속 100 ms 평균 %.0f cm/s² ≤ %.0f (0.5 g)"), *Job.Name, Job.All.MaxNormalAccel100, Limits.Accel100Abs), Job.All.MaxNormalAccel100 <= Limits.Accel100Abs);
+			Test.TestTrue(FString::Printf(TEXT("%s: 바퀴 하나의 연속 미접지 %.3f s ≤ %.3f"), *Job.Name, Job.All.LongestSingleWheelOff, Limits.SingleWheelOffAbs), Job.All.LongestSingleWheelOff <= Limits.SingleWheelOffAbs);
+		}
+		Log(Test, FString::Printf(TEXT("[%s %s] 노면 법선 속도의 목표(직선 %.1f·회전 %.1f cm/s)를 넘는 과제 %d개 (상한 %.1f·%.1f 안)%s"), *Title, *Fps, NormalTarget, TurnNormalTarget, TargetMisses, Limits.NormalSpeedCap, Limits.TurnNormalSpeedCap, *TargetMissList));
+		const int32 Pinned = PinnedTargetMisses(CsvName, Fps);
+		if (Pinned >= 0)
+		{
+			Test.TestTrue(FString::Printf(TEXT("[%s %s] 노면 법선 속도의 목표를 넘는 과제 %d개 ≤ 고정값 %d (늘었다 = 면·복귀·차량이 거칠어졌다)%s"), *Title, *Fps, TargetMisses, Pinned, *TargetMissList), TargetMisses <= Pinned);
+			if (TargetMisses < Pinned)
+			{
+				Log(Test, FString::Printf(TEXT("[%s %s] 알림: 목표를 넘는 과제가 고정값 %d 보다 적다 (%d) — PinnedTargetMisses 의 값을 낮출 것"), *Title, *Fps, Pinned, TargetMisses));
+			}
+		}
+		else
+		{
+			Log(Test, FString::Printf(TEXT("[%s %s] 목표를 넘는 과제 수의 고정값이 없는 조합이다 — 개수는 판정하지 않는다"), *Title, *Fps));
+		}
+		Lines.Add(FString::Printf(TEXT("# normal_speed_target_misses=%d,straight_target=%.1f,turn_target=%.1f,straight_cap=%.1f,turn_cap=%.1f"), TargetMisses, NormalTarget, TurnNormalTarget, Limits.NormalSpeedCap, Limits.TurnNormalSpeedCap));
+		Log(Test, FString::Printf(TEXT("[%s %s] 새 주행면 과제 %d개 가운데 완주 %d. 최댓값 — 직선 법선 속도 %.1f cm/s, 회전 구간 법선 속도 %.1f cm/s, 높이 범위 %.2f cm, 법선 가속 100ms %.0f cm/s², 롤 %.2f°, 한 바퀴 미접지 %.3f s, 경로 이탈 %.0f cm"),
+			*Title, *Fps, Driven, Completed, WorstNormal, WorstTurnNormal, WorstHeight, WorstAccel, WorstRoll, WorstSingle, WorstCross));
+		if (S.LocateMicros.Num() > 0)
+		{
+			const int32 Count = S.LocateMicros.Num();
+			const double P50 = Percentile(S.LocateMicros, 0.50), P95 = Percentile(S.LocateMicros, 0.95), P99 = Percentile(S.LocateMicros, 0.99), Max = S.LocateMicros.Last();
+			Log(Test, FString::Printf(TEXT("[%s %s] 주행 중 위치 검색(틱마다 한 번, 복귀 판정의 질의) %d회: 중앙 %.2f µs, P95 %.2f µs, P99 %.2f µs, 최대 %.2f µs (예산 P95 200 µs, -nullrhi)"), *Title, *Fps, Count, P50, P95, P99, Max));
+			Lines.Add(FString::Printf(TEXT("# locate_us,count=%d,p50=%.3f,p95=%.3f,p99=%.3f,max=%.3f"), Count, P50, P95, P99, Max));
+			Test.TestTrue(FString::Printf(TEXT("주행 중 위치 검색 P95 %.2f µs ≤ 200 µs"), P95), P95 <= 200.0);
+		}
+		SaveLines(FString::Printf(TEXT("%s-%s.csv"), *CsvName, *Fps), Lines);
+		if (S.Passes.Num() > 0)
+		{
+			TArray<FString> PassLines = { TEXT("fps,job,group,enter_kmh,min_kmh,max_kmh,seconds") };
+			double MinEnter = 1.0e9, MaxEnter = 0.0, MaxSeconds = 0.0;
+			for (const FJunctionPass& P : S.Passes)
+			{
+				PassLines.Add(FString::Printf(TEXT("%s,\"%s\",%s,%.1f,%.1f,%.1f,%.2f"), *Fps, *P.Job, *P.GroupId, P.EnterKmh, P.MinKmh, P.MaxKmh, P.Seconds));
+				MinEnter = FMath::Min(MinEnter, P.EnterKmh);
+				MaxEnter = FMath::Max(MaxEnter, P.EnterKmh);
+				MaxSeconds = FMath::Max(MaxSeconds, P.Seconds);
+			}
+			SaveLines(FString::Printf(TEXT("%s-passes-%s.csv"), *CsvName, *Fps), PassLines);
+			Log(Test, FString::Printf(TEXT("[%s %s] 교차로 면 통과 %d번: 진입 속도 %.0f ~ %.0f km/h, 가장 오래 걸린 통과 %.1f s (목록: %s-passes-%s.csv)"), *Title, *Fps, S.Passes.Num(), MinEnter, MaxEnter, MaxSeconds, *CsvName, *Fps));
+		}
+	}
+
+	/** 면 밖으로 나가는 과제(끝·제외 입구·폭 계단 직진)의 복귀 판정. 돌려주는 것: 판정한 과제 수. */
+	static int32 JudgeRecoveryJobs(FAutomationTestBase& Test, FDriveSession& S, const FString& Title, const FString& CsvName, const TArray<FString>& Extra)
+	{
+		const FString Fps = FpsLabel(S.Drive.IsValid() && S.Drive->Vehicle.IsValid() ? S.Drive->Vehicle->GetWorld() : nullptr);
+		TArray<FString> Lines = { TEXT("fps,kind,name,recoveries,ok,on_strip,supported,all_wheels,upright,legal_direction,stayed,ahead_m,from_end_m,edge_inset_cm,recovered_edge,world_s,note") };
+		int32 Judged = 0, Ok = 0;
+		double MinAhead = 1.0e9, MinFromEnd = 1.0e9;
+		TMap<FString, int32> ByKind;
+		for (FDriveJob& Job : S.Jobs)
+		{
+			if (!Job.bExpectRecovery) { continue; }
+			++Judged;
+			++ByKind.FindOrAdd(Job.Kind);
+			const FRecoveryOutcome& O = Job.Outcome;
+			Lines.Add(FString::Printf(TEXT("%s,%s,\"%s\",%d,%d,%d,%d,%d,%d,%d,%d,%.1f,%.1f,%.0f,%s,%.1f,\"%s\""), *Fps, *Job.Kind, *Job.Name, O.Count, O.Ok() ? 1 : 0, O.bOnStrip ? 1 : 0, O.bSupported ? 1 : 0, O.bAllWheels ? 1 : 0, O.bUpright ? 1 : 0,
+				O.bLegalDirection ? 1 : 0, O.bStayed ? 1 : 0, O.AheadCm / 100.0, O.FromEndCm > 1.0e8 ? -1.0 : O.FromEndCm / 100.0, O.EdgeInsetCm, *O.Edge, Job.WorldSeconds, *Job.Note.TrimStartAndEnd()));
+			Ok += O.Ok() ? 1 : 0;
+			if (O.Count > 0) { MinAhead = FMath::Min(MinAhead, O.AheadCm); MinFromEnd = FMath::Min(MinFromEnd, O.FromEndCm); }
+			Log(Test, FString::Printf(TEXT("%s: 복귀 %d회 → 엣지 %s, 띠 위 %d, 지지 %d, 네 바퀴 %d, 바로 섬 %d, 합법 방향 %d, 제자리 %d (%.1f m 움직임), 앞으로 %.0f m, 끝에서 %.1f m 안쪽, 가장자리 여유 %.0f cm%s"), *Job.Name, O.Count, *O.Edge,
+				O.bOnStrip ? 1 : 0, O.bSupported ? 1 : 0, O.bAllWheels ? 1 : 0, O.bUpright ? 1 : 0, O.bLegalDirection ? 1 : 0, O.bStayed ? 1 : 0, O.MovedCm / 100.0, O.AheadCm / 100.0, O.FromEndCm > 1.0e8 ? -1.0 : O.FromEndCm / 100.0, O.EdgeInsetCm,
+				Job.Note.IsEmpty() ? TEXT("") : *(TEXT(" | ") + Job.Note)));
+			Test.TestTrue(FString::Printf(TEXT("%s: 면 밖으로 나간 뒤 자동 복귀 한 번 (%d회)%s"), *Job.Name, O.Count, *Job.Note), O.Count == 1);
+			Test.TestTrue(FString::Printf(TEXT("%s: 복귀한 자리는 띠·전이 위, 충돌면이 받침, 네 바퀴 접지, 바로 섬, 3초 동안 제자리"), *Job.Name), O.bOnStrip && O.bSupported && O.bAllWheels && O.bUpright && O.bStayed);
+			Test.TestTrue(FString::Printf(TEXT("%s: 복귀한 방향으로 20 m 넘게 갈 수 있고 (%.1f m) 일방통행을 거스르지 않는다"), *Job.Name, O.AheadCm / 100.0), O.AheadCm >= FRecoveryOutcome::MinAheadCm && O.bLegalDirection);
+			Test.TestFalse(FString::Printf(TEXT("%s: 면 위를 달리는 동안 전복 없음"), *Job.Name), Job.bFlipped);
+		}
+		FString Kinds;
+		for (const auto& Pair : ByKind) { Kinds += FString::Printf(TEXT("%s%s %d"), Kinds.IsEmpty() ? TEXT("") : TEXT(", "), *Pair.Key, Pair.Value); }
+		Log(Test, FString::Printf(TEXT("[%s %s] 면 밖으로 나가는 과제 %d개 (%s), 판정 통과 %d개. 복귀 뒤 앞으로 갈 수 있는 길이 최소 %.1f m, 끝에서 안쪽으로 최소 %.1f m"), *Title, *Fps, Judged, *Kinds, Ok,
+			MinAhead > 1.0e8 ? 0.0 : MinAhead / 100.0, MinFromEnd > 1.0e8 ? -1.0 : MinFromEnd / 100.0));
+		Lines.Append(Extra);
+		SaveLines(FString::Printf(TEXT("%s-%s.csv"), *CsvName, *Fps), Lines);
+		return Judged;
+	}
+
+	/** 다리 목록의 차로 중심선을 따라간 뒤, 그 끝의 방향으로 40 m 더 곧게 나아가는 경로 (면 밖으로 나간다). bMergeEarly = false 로 제 차로를 지킨다. */
+	static FRefPath LegsThenBeyond(const FDriveSession& S, const FRoadGraphInfo& Graph, const TArray<FLeg>& Legs, FRouteBuildOptions Options, const ARoadNetworkSurfaceActor* CheckOn = nullptr)
+	{
+		Options.bStopAtEnd = false;
+		const FRefPath Approach = BuildRefPath(S.Routes, Legs, Graph, S.Dims, nullptr, Options);
+		TArray<FVector2D> Pts = Approach.Raw.Pts;
+		if (Pts.Num() < 2) { return FRefPath(); }
+		const FVector2D Dir = LastDir(Pts), End = Pts.Last();
+		for (double D = 100.0; D <= 4000.0; D += 100.0) { Pts.Add(End + Dir * D); }
+		FRefPath Out = RefFromPolyline(Pts, S.Dims, CheckOn, Options);
+		Out.bLegal = Approach.bLegal;
+		return Out;
+	}
+
+	/** 바퀴선 경로 가운데 Port 로 나가는(= Port 의 엣지가 마지막 다리인) 가장 곧은 것의 다리 목록. 없으면 빈 목록. */
+	static TArray<FLeg> LegsEndingAt(const FSurfaceRoutes& Routes, const FString& Edge, const TCHAR* Kind, double EndStationCm)
+	{
+		const FWheelPathSpec* Best = nullptr;
+		bool bBestReverse = false;
+		for (const FWheelPathSpec& Spec : Routes.WheelPaths)
+		{
+			for (const bool bReverse : { false, true })
+			{
+				const FPortSpec& Exit = bReverse ? Spec.A : Spec.B;
+				const FLeg& Last = bReverse ? Spec.Legs[0] : Spec.Legs.Last();
+				const double LastTo = bReverse ? Last.FromCm : Last.ToCm;
+				if (Exit.Edge != Edge || Exit.Kind != Kind || FMath::Abs(LastTo - EndStationCm) > 5.0) { continue; }
+				if (!Best || FMath::Abs(Spec.TurnDeg) < FMath::Abs(Best->TurnDeg)) { Best = &Spec; bBestReverse = bReverse; }
+			}
+		}
+		return Best ? DirectedLegs(*Best, bBestReverse) : TArray<FLeg>();
+	}
+
+	static void AddLatentSession(FAutomationTestBase& Test, TSharedPtr<FDriveSession> S)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([&Test, S]() { return TickSession(Test, *S); }));
+	}
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 1) 교차로 전부: 생성기의 바퀴선 검사가 보는 진입·진출 쌍(198 경로)을 실제 충돌면에 쏜다.
+// ---------------------------------------------------------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITJunctionTracesTest, "WorldDrive.Functional.Surface.Integration.JunctionTraces",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceITJunctionTracesTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	FSurfaceRoutes Routes;
+	if (!LoadRoutesChecked(*this, Routes))
+	{
+		return false;
+	}
+	UWorld* World = FindGameWorld();
+	FRoadSurfaceBundle Bundle;
+	FString Error;
+	if (!TestNotNull(TEXT("게임 월드"), World) || !TestTrue(FString::Printf(TEXT("전체 주행면 읽기 (%s)"), *Error), AWorldDriveGameMode::LoadNetworkSurfaceBundle(RoadSurfaceSelection::NetworkSurfacePath(), Bundle, Error)))
+	{
+		return false;
+	}
+	ARoadNetworkSurfaceActor* Actor = World->SpawnActor<ARoadNetworkSurfaceActor>(SurfaceLift(), FRotator::ZeroRotator);
+	if (!TestTrue(FString::Printf(TEXT("충돌 생성 (%s)"), *Error), Actor && Actor->Build(Bundle, Error)))
+	{
+		if (Actor) { Actor->Destroy(); }
+		return false;
+	}
+	UProceduralMeshComponent* Mesh = Actor->GetSurface();
+	const FRoadSurfaceIndex& Index = Actor->GetIndex();
+	const double Half = Routes.WheelTrackCm * 0.5;
+	int64 Samples = 0, Misses = 0, IndexMisses = 0;
+	double MaxStepCm = 0.0, MaxGradeChange = 0.0, MaxNormalDeg = 0.0, MaxHeightDiffCm = 0.0, MaxLengthDiffCm = 0.0;
+	FString StepAt, GradeAt, NormalAt, FirstMiss;
+	TArray<FString> Lines = { TEXT("group,a,b,legs,turn_deg,length_m,samples,misses,max_step_mm_per_5cm,max_grade_change_per_1m,max_normal_change_deg") };
+	TMap<FString, int32> PathsPerGroup;
+	for (const FWheelPathSpec& Spec : Routes.WheelPaths)
+	{
+		++PathsPerGroup.FindOrAdd(Spec.Group);
+		const TArray<FVector2D> Pts = BuildFilletPath(Routes, Spec);
+		MaxLengthDiffCm = FMath::Max(MaxLengthDiffCm, FMath::Abs(PolyLength(Pts) - Spec.FilletLengthCm));
+		// 생성기(_trace_wheels)와 같은 표본: 경로를 5 cm 로 나누고 좌우 0.8 m 의 바퀴선
+		TArray<FVector2D> Dense = { Pts[0] };
+		double Carry = 0.0;
+		for (int32 i = 1; i < Pts.Num(); ++i)
+		{
+			const double Seg = FVector2D::Distance(Pts[i - 1], Pts[i]);
+			if (Seg <= 0.0) { continue; }
+			for (double Pos = 5.0 - Carry; Pos <= Seg; Pos += 5.0) { Dense.Add(Pts[i - 1] + (Pts[i] - Pts[i - 1]) * (Pos / Seg)); }
+			Carry = FMath::Fmod(Carry + Seg, 5.0);
+		}
+		int64 PathSamples = 0, PathMisses = 0;
+		double PathStep = 0.0, PathGrade = 0.0, PathNormal = 0.0;
+		for (const double Sign : { 1.0, -1.0 })
+		{
+			TArray<double> Z;
+			TArray<FVector> Normals;
+			TArray<bool> bHit;
+			TArray<FVector2D> At;
+			for (int32 k = 1; k + 1 < Dense.Num(); ++k)
+			{
+				const FVector2D Tangent = (Dense[k + 1] - Dense[k - 1]).GetSafeNormal();
+				const FVector2D W = Dense[k] + RightOf(Tangent) * (Half * Sign);
+				const FVector World3 = FVector(W.X, W.Y, 0.0) + SurfaceLift();
+				int32 Triangle = INDEX_NONE;
+				double IndexZ = 0.0;
+				const bool bIndex = Index.FindTriangle(W, Triangle, IndexZ);
+				FHitResult Hit;
+				const bool bTrace = bIndex && Mesh->LineTraceComponent(Hit, FVector(World3.X, World3.Y, SurfaceLift().Z + IndexZ + 300.0), FVector(World3.X, World3.Y, SurfaceLift().Z + IndexZ - 500.0), FCollisionQueryParams(NAME_None, true));
+				++PathSamples;
+				IndexMisses += bIndex ? 0 : 1;
+				if (!bTrace)
+				{
+					++PathMisses;
+					if (FirstMiss.IsEmpty()) { FirstMiss = FString::Printf(TEXT("%s %s→%s (%.0f, %.0f) cm, 위치 검색 %d"), *Spec.Group, *Spec.A.Tag(), *Spec.B.Tag(), W.X, W.Y, bIndex ? 1 : 0); }
+				}
+				else
+				{
+					MaxHeightDiffCm = FMath::Max(MaxHeightDiffCm, FMath::Abs(Hit.ImpactPoint.Z - SurfaceLift().Z - IndexZ));
+				}
+				Z.Add(bTrace ? Hit.ImpactPoint.Z : 0.0);
+				Normals.Add(bTrace ? FVector(Hit.ImpactNormal) : FVector::UpVector);
+				bHit.Add(bTrace);
+				At.Add(W);
+			}
+			for (int32 k = 1; k < Z.Num(); ++k)
+			{
+				if (!bHit[k] || !bHit[k - 1]) { continue; }
+				const double Step = FMath::Abs(Z[k] - Z[k - 1]);
+				if (Step > PathStep) { PathStep = Step; }
+				if (Step > MaxStepCm) { MaxStepCm = Step; StepAt = FString::Printf(TEXT("%s (%.0f, %.0f)"), *Spec.Group, At[k].X, At[k].Y); }
+				const double Deg = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Normals[k], Normals[k - 1]), -1.0, 1.0)));
+				PathNormal = FMath::Max(PathNormal, Deg);
+				if (Deg > MaxNormalDeg) { MaxNormalDeg = Deg; NormalAt = FString::Printf(TEXT("%s (%.0f, %.0f)"), *Spec.Group, At[k].X, At[k].Y); }
+			}
+			for (int32 k = 0; k + 40 < Z.Num(); ++k)
+			{
+				if (!bHit[k] || !bHit[k + 20] || !bHit[k + 40]) { continue; }
+				// 1 m 구간 경사의 차 (구간 길이 1 m = 100 cm)
+				const double Change = FMath::Abs((Z[k + 40] - Z[k + 20]) - (Z[k + 20] - Z[k])) / 100.0;
+				PathGrade = FMath::Max(PathGrade, Change);
+				if (Change > MaxGradeChange) { MaxGradeChange = Change; GradeAt = FString::Printf(TEXT("%s (%.0f, %.0f)"), *Spec.Group, At[k + 20].X, At[k + 20].Y); }
+			}
+		}
+		Samples += PathSamples;
+		Misses += PathMisses;
+		Lines.Add(FString::Printf(TEXT("%s,%s,%s,%d,%.1f,%.1f,%lld,%lld,%.2f,%.4f,%.3f"), *Spec.Group, *Spec.A.Tag(), *Spec.B.Tag(), Spec.Legs.Num(), Spec.TurnDeg, PolyLength(Pts) / 100.0, PathSamples, PathMisses,
+			PathStep * 10.0, PathGrade, PathNormal));
+	}
+	const FRoadSurfaceQuality& Quality = Bundle.Surface.Quality;
+	const double NormalAllowed = FMath::Max(Quality.MaxNormalChangeDeg, Quality.MaxNormalChangeStripInheritedDeg);
+	Log(*this, FString::Printf(TEXT("교차로 전부의 바퀴선 트레이스: 군집 %d개, 경로 %d개 (생성기 %d개, 진입부 %d개, 제외 — 135° 넘게 꺾음 %d·군집 안 미연결 %d), 표본 %lld (생성기 %lld), 누락 %lld (생성기 %lld), 위치 검색 누락 %lld"),
+		PathsPerGroup.Num(), Routes.WheelPaths.Num(), Routes.Check.Paths, Routes.Check.Ports, Routes.Check.SkippedSharp, Routes.Check.SkippedUnconnected, Samples, Routes.Check.Samples, Misses, Routes.Check.Misses, IndexMisses));
+	Log(*this, FString::Printf(TEXT("  5 cm 높이 차 최대 %.2f mm (생성기 %.2f) @ %s · 1 m 경사 변화 최대 %.4f (생성기 %.4f) @ %s · 표본 사이 법선 변화 최대 %.3f° (품질 요약: 인접 삼각형 %.3f°, 일반 띠가 물려받은 것 %.3f°) @ %s · 트레이스와 삼각망 보간의 높이 차 최대 %.3f mm · 다시 만든 경로와 생성기 경로의 길이 차 최대 %.2f mm"),
+		MaxStepCm * 10.0, Routes.Check.MaxStepMm, *StepAt, MaxGradeChange, Routes.Check.MaxGradeChange, *GradeAt, MaxNormalDeg, Quality.MaxNormalChangeDeg, Quality.MaxNormalChangeStripInheritedDeg, *NormalAt, MaxHeightDiffCm * 10.0, MaxLengthDiffCm * 10.0));
+	TestEqual(TEXT("경로 수가 생성기의 바퀴선 검사와 같다"), Routes.WheelPaths.Num(), Routes.Check.Paths);
+	TestEqual(TEXT("경로 수 198 (계획 문서 9.6)"), Routes.WheelPaths.Num(), 198);
+	TestEqual(TEXT("경로가 있는 군집 수 = 주행면의 군집 수"), PathsPerGroup.Num(), Bundle.Surface.JunctionGroups.Num());
+	TestTrue(FString::Printf(TEXT("다시 만든 경로의 길이가 생성기와 같다 (차 %.2f mm ≤ 20)"), MaxLengthDiffCm * 10.0), MaxLengthDiffCm <= 2.0);
+	// 표본 수: 엣지 중심선에서 1 mm 안의 점을 뺀 것이라 5 cm 표본의 자리가 조금 밀린다 — 0.1% 안에서 같아야 한다.
+	TestTrue(FString::Printf(TEXT("표본 수가 생성기와 같다 (%lld / %lld, 0.1%% 안)"), Samples, Routes.Check.Samples), FMath::Abs(static_cast<double>(Samples - Routes.Check.Samples)) <= Routes.Check.Samples * 0.001);
+	TestTrue(FString::Printf(TEXT("트레이스 누락 0 (%lld, 첫 누락 %s)"), Misses, *FirstMiss), Misses == 0);
+	TestTrue(TEXT("위치 검색 누락 0"), IndexMisses == 0);
+	TestTrue(FString::Printf(TEXT("5 cm 높이 차 %.2f mm 가 생성기 값 %.2f + 1 mm 안, 기준 20 mm 안"), MaxStepCm * 10.0, Routes.Check.MaxStepMm), MaxStepCm * 10.0 <= Routes.Check.MaxStepMm + 1.0 && MaxStepCm * 10.0 <= 20.0);
+	TestTrue(FString::Printf(TEXT("1 m 경사 변화 %.4f 가 생성기 값 %.4f + 0.002 안, 기준 0.05 안"), MaxGradeChange, Routes.Check.MaxGradeChange), MaxGradeChange <= Routes.Check.MaxGradeChange + 0.002 && MaxGradeChange <= 0.05);
+	// 5 cm 사이에 삼각형 변을 둘 건널 수 있다 (정점 근처) — 인접 삼각형 법선 변화의 2배가 상한이다.
+	TestTrue(FString::Printf(TEXT("표본 사이 법선 변화 %.3f° ≤ 품질 요약 %.3f° 의 2배"), MaxNormalDeg, NormalAllowed), MaxNormalDeg <= NormalAllowed * 2.0 + 0.05);
+	TestTrue(FString::Printf(TEXT("트레이스 높이 = 삼각망 보간 (차 %.3f mm ≤ 5)"), MaxHeightDiffCm * 10.0), MaxHeightDiffCm <= 0.5);
+	SaveLines(TEXT("junction-traces.csv"), Lines);
+	Actor->Destroy();
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 2) 고리 주행
+// ---------------------------------------------------------------------------------------------------------------------------
+
+namespace WorldDriveSurfaceIT
+{
+	/** 고리 과제를 더한다. Only < 0 이면 전부. */
+	static void AddLoopJobs(FAutomationTestBase& Test, FDriveSession& S, int32 Only, double CruiseKmh)
+	{
+		const ARoadNetworkSurfaceActor* Net = S.Gm->GetNetworkRoadSurface();
+		for (int32 i = 0; i < S.Routes.Loops.Num(); ++i)
+		{
+			if (Only >= 0 && i != Only) { continue; }
+			const FLoopSpec& Loop = S.Routes.Loops[i];
+			FRouteBuildOptions Options;
+			Options.CruiseKmh = CruiseKmh;
+			Options.bStopAtEnd = false;
+			FDriveJob Job;
+			Job.Kind = TEXT("loop");
+			Job.Name = FString::Printf(TEXT("고리 %d %s"), i + 1, *Loop.Name);
+			FString How;
+			Job.Path = BuildDrivable(S, Net, Loop.Legs, Options, true, How);
+			Job.Detail = How;
+			Log(Test, FString::Printf(TEXT("%s: 그래프 길이 %.0f m, 다리 %d개(일방통행 %d), 회전 %d번, 기준 경로 %.0f m (%s), 최대 곡률 반경 %.1f m, 바퀴 자리 표본 %d 가운데 면 밖 %d, 가장자리 여유 최소 %.0f cm, 일방통행 준수 %d"),
+				*Job.Name, Loop.LengthM, Loop.Legs.Num(), Loop.OnewayEdges, Job.Path.Turns, Job.Path.Length() / 100.0, *How, Job.Path.MaxKappa > 0.0 ? 0.01 / Job.Path.MaxKappa : 0.0,
+				Job.Path.WheelSamples, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm, Job.Path.bLegal ? 1 : 0));
+			if (!IsDrivable(Job.Path))
+			{
+				// 어디서 벗어나는지: 차로 중심선 위의 길이 → 다리
+				double Acc = 0.0;
+				for (const FLeg& Leg : Loop.Legs)
+				{
+					Acc += FMath::Abs(Leg.ToCm - Leg.FromCm);
+					if (Acc >= Job.Path.WorstWheelRawS) { Log(Test, FString::Printf(TEXT("  면 밖으로 나가는 곳: 엣지 %s 부근 (차로 중심선 %.0f m 지점)"), *Leg.Edge, Job.Path.WorstWheelRawS / 100.0)); break; }
+				}
+			}
+			Test.TestTrue(FString::Printf(TEXT("%s: 일방통행을 지키는 경로"), *Job.Name), Job.Path.bLegal);
+			Test.TestTrue(FString::Printf(TEXT("%s: 기준 경로의 네 바퀴 자리가 모두 면 위 (면 밖 %d, 여유 최소 %.0f cm @ %.0f, %.0f)"), *Job.Name, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm, Job.Path.WorstWheelAt.X, Job.Path.WorstWheelAt.Y),
+				IsDrivable(Job.Path));
+			S.Jobs.Add(MoveTemp(Job));
+		}
+	}
+
+	static bool RunLoops(FAutomationTestBase& Test, int32 Only, const TCHAR* CsvName)
+	{
+		TSharedPtr<FDriveSession> S = MakeSession(Test);
+		if (!S || !LoadRoutesChecked(Test, S->Routes) || !AddBaselineJobs(Test, *S, 3, 40.0))
+		{
+			if (S) { FinishSession(*S); }
+			return false;
+		}
+		S->SurfacePath = RoadSurfaceSelection::NetworkSurfacePath();
+		S->BuildJobs = [&Test, Only](FDriveSession& In) { AddLoopJobs(Test, In, Only, 40.0); };
+		const FString Csv = CsvName;
+		S->Judge = [&Test, Csv](FDriveSession& In) { JudgeDriveJobs(Test, In, TEXT("고리 주행"), Csv); };
+		AddLatentSession(Test, S);
+		return true;
+	}
+}
+
+/**
+ * 한 바퀴 고리 여덟 개(계획 문서 2.1·9.6 — 일방통행 방향 준수)를 실제 차량으로 완주한다. 목표 40 km/h, 회전은 곡률에 맞춰 줄인다.
+ * 판정: 완주, 자동 복귀 0회, 전복·네 바퀴 뜸 0, 직선 구간의 법선 속도·높이 범위가 같은 실행의 v1 직선 기준선(3회) 한계 안, 법선 가속·바퀴 미접지 절대 상한.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITLoopsTest, "WorldDrive.Functional.Surface.Integration.Loops",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceITLoopsTest::RunTest(const FString& Parameters)
+{
+	return WorldDriveSurfaceIT::RunLoops(*this, -1, TEXT("loops"));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 3) 교차로의 실제 차량 관통
+// ---------------------------------------------------------------------------------------------------------------------------
+
+namespace WorldDriveSurfaceIT
+{
+	/** 대표 집합에 드는 군집인지: 난제 형태 ①~⑥, WD-045 1차 검사에서 진입 방향이 빠졌던 곳, 남쪽 분리 차도의 짧은 연결. */
+	static const TCHAR* HardCaseOf(const FSurfaceRoutes& Routes, const FWheelPathSpec& Spec)
+	{
+		static const TPair<const TCHAR*, const TCHAR*> Nodes[] = {
+			{ TEXT("123244025"), TEXT("① 십자") }, { TEXT("122923739"), TEXT("② 폭이 다른 T") }, { TEXT("122563590"), TEXT("③ 6갈래·Pico") },
+			{ TEXT("122666334"), TEXT("④ 비스듬한 분기") }, { TEXT("122922097"), TEXT("⑤-a 근접 군집") }, { TEXT("249535474"), TEXT("⑤-a 근접 군집") },
+			{ TEXT("3260392217"), TEXT("⑤-b 근접 군집") }, { TEXT("5997087198"), TEXT("⑤-b 근접 군집") }, { TEXT("9956492667"), TEXT("⑤-b 근접 군집") },
+			{ TEXT("1963997420"), TEXT("⑥ 급한 이음") }, { TEXT("13418555783"), TEXT("Moomat Ahiko") }, { TEXT("122898689"), TEXT("4th/Colorado") },
+			{ TEXT("4003135357"), TEXT("남쪽 갈림") },
+		};
+		for (const FLeg& Leg : Spec.Legs)
+		{
+			if (Leg.Edge == TEXT("e397524145_0_0") || Leg.Edge == TEXT("e397524148_0_0")) { return TEXT("분리 차도 짧은 연결"); }
+		}
+		if (const FGroupSpec* Group = Routes.Groups.Find(Spec.Group))
+		{
+			for (const auto& Pair : Nodes)
+			{
+				if (Group->Nodes.Contains(Pair.Key)) { return Pair.Value; }
+			}
+		}
+		if (Spec.A.Kind == TEXT("surface_end") || Spec.B.Kind == TEXT("surface_end")) { return TEXT("군집 안의 주행면 끝"); }
+		return nullptr;
+	}
+
+	struct FJunctionSelection
+	{
+		int32 Directed = 0, Illegal = 0, TooSharp = 0, NotDrivable = 0, NotSelected = 0, Added = 0;
+		int32 Straight = 0, Left = 0, Right = 0;
+		TArray<FString> NotDrivableList;
+	};
+
+	/** 교차로 관통 과제를 더한다. bAll = false 면 대표 집합만. */
+	static FJunctionSelection AddJunctionJobs(FAutomationTestBase& Test, FDriveSession& S, bool bAll, double CruiseKmh)
+	{
+		FJunctionSelection Sel;
+		const ARoadNetworkSurfaceActor* Net = S.Gm->GetNetworkRoadSurface();
+		for (const FWheelPathSpec& Spec : S.Routes.WheelPaths)
+		{
+			const TCHAR* Hard = HardCaseOf(S.Routes, Spec);
+			for (const bool bReverse : { false, true })
+			{
+				++Sel.Directed;
+				// 오른쪽 + (경로 목록의 turn_deg 는 A → B 로 갈 때 왼쪽 +)
+				const double Turn = bReverse ? Spec.TurnDeg : -Spec.TurnDeg;
+				if (FMath::Abs(Turn) > 120.0) { ++Sel.TooSharp; continue; }
+				if (!bAll && !Hard) { ++Sel.NotSelected; continue; }
+				FRouteBuildOptions Options;
+				Options.CruiseKmh = CruiseKmh;
+				Options.bStopAtEnd = false;
+				FString How;
+				FDriveJob Job;
+				Job.Path = BuildDrivable(S, Net, DirectedLegs(Spec, bReverse), Options, false, How);
+				if (!Job.Path.bLegal) { ++Sel.Illegal; continue; }
+				const FPortSpec& From = bReverse ? Spec.B : Spec.A;
+				const FPortSpec& To = bReverse ? Spec.A : Spec.B;
+				Job.Kind = TEXT("junction");
+				Job.Group = Spec.Group;
+				Job.TurnDeg = Turn;
+				Job.Name = FString::Printf(TEXT("%s %s→%s (%s %.0f°%s%s)"), *Spec.Group, *From.Edge, *To.Edge, FMath::Abs(Turn) < 25.0 ? TEXT("직진") : (Turn > 0.0 ? TEXT("우회전") : TEXT("좌회전")), Turn,
+					Hard ? TEXT(", ") : TEXT(""), Hard ? Hard : TEXT(""));
+				Job.Detail = How;
+				if (!IsDrivable(Job.Path))
+				{
+					++Sel.NotDrivable;
+					if (FParse::Param(FCommandLine::Get(), TEXT("WDSurfaceDumpPaths")))
+					{
+						// 살펴볼 수 있게 차로 중심선과 기준 경로를 남긴다 (ENU m)
+						TArray<FString> Dump = { TEXT("kind,east_m,north_m") };
+						for (const FVector2D& P : Job.Path.Raw.Pts) { Dump.Add(FString::Printf(TEXT("raw,%.3f,%.3f"), P.X / 100.0, -P.Y / 100.0)); }
+						for (const FVector2D& P : Job.Path.Line.Pts) { Dump.Add(FString::Printf(TEXT("ref,%.3f,%.3f"), P.X / 100.0, -P.Y / 100.0)); }
+						Dump.Add(FString::Printf(TEXT("worst,%.3f,%.3f"), Job.Path.WorstWheelAt.X / 100.0, -Job.Path.WorstWheelAt.Y / 100.0));
+						SaveLines(FString::Printf(TEXT("debug-junction-%d.csv"), Sel.NotDrivable), Dump);
+					}
+					Sel.NotDrivableList.Add(FString::Printf(TEXT("%s — 바퀴 자리 면 밖 %d, 여유 최소 %.0f cm, 길이 %.0f m"), *Job.Name, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm > 1.0e8 ? -1.0 : Job.Path.MinWheelInsetCm, Job.Path.Length() / 100.0));
+					continue;
+				}
+				++Sel.Added;
+				++(FMath::Abs(Turn) < 25.0 ? Sel.Straight : (Turn > 0.0 ? Sel.Right : Sel.Left));
+				S.Jobs.Add(MoveTemp(Job));
+			}
+		}
+		Log(Test, FString::Printf(TEXT("교차로 관통 과제: 방향 있는 경로 %d개 (198 쌍 × 2) 가운데 — 달린다 %d (직진 %d·좌회전 %d·우회전 %d), 120° 넘게 꺾음 %d, 일방통행 역방향 %d, 차로를 지키며 돌 수 없음 %d, 대표 집합 밖 %d"),
+			Sel.Directed, Sel.Added, Sel.Straight, Sel.Left, Sel.Right, Sel.TooSharp, Sel.Illegal, Sel.NotDrivable, Sel.NotSelected));
+		for (const FString& Line : Sel.NotDrivableList) { Log(Test, TEXT("  돌 수 없음: ") + Line); }
+		return Sel;
+	}
+
+	static bool RunJunctions(FAutomationTestBase& Test, bool bAll, const TCHAR* CsvName)
+	{
+		TSharedPtr<FDriveSession> S = MakeSession(Test);
+		if (!S || !LoadRoutesChecked(Test, S->Routes) || !AddBaselineJobs(Test, *S, 3, 40.0))
+		{
+			if (S) { FinishSession(*S); }
+			return false;
+		}
+		S->SurfacePath = RoadSurfaceSelection::NetworkSurfacePath();
+		TSharedRef<FJunctionSelection> Sel = MakeShared<FJunctionSelection>();
+		S->BuildJobs = [&Test, bAll, Sel](FDriveSession& In) { *Sel = AddJunctionJobs(Test, In, bAll, 40.0); };
+		const FString Csv = CsvName;
+		S->Judge = [&Test, Csv, Sel, bAll](FDriveSession& In)
+		{
+			JudgeDriveJobs(Test, In, bAll ? TEXT("교차로 관통(전부)") : TEXT("교차로 관통(대표)"), Csv);
+			// 개수를 고정한다 (Mac 실측): 달린 과제 수와 "차로를 지키며 돌 수 없음" — 달라지면 주행면이나 경로 만들기가 바뀐 것이다
+			Test.TestEqual(TEXT("달린 교차로 관통 과제 수"), Sel->Added, bAll ? 324 : 79);
+			Test.TestEqual(TEXT("차로를 지키며 돌 수 없는 방향 수 (115° 이상 꺾는 좁은 이음)"), Sel->NotDrivable, bAll ? 4 : 2);
+			Test.TestTrue(FString::Printf(TEXT("교차로 관통 과제가 충분하다 (%d개, 직진 %d·좌 %d·우 %d)"), Sel->Added, Sel->Straight, Sel->Left, Sel->Right), Sel->Added >= 20 && Sel->Straight > 0 && Sel->Left > 0 && Sel->Right > 0);
+			TArray<FString> Lines = Sel->NotDrivableList;
+			Lines.Insert(FString::Printf(TEXT("# 방향 있는 경로 %d, 달림 %d, 120도 넘게 꺾음 %d, 일방통행 역방향 %d, 차로를 지키며 돌 수 없음 %d, 대표 집합 밖 %d"), Sel->Directed, Sel->Added, Sel->TooSharp, Sel->Illegal, Sel->NotDrivable, Sel->NotSelected), 0);
+			SaveLines(FString::Printf(TEXT("%s-not-driven.txt"), *Csv), Lines);
+		};
+		AddLatentSession(Test, S);
+		return true;
+	}
+}
+
+/**
+ * 교차로를 실제 차량으로 지난다 — 대표 집합: 난제 형태 ①~⑥, Moomat Ahiko, Pico 의 Neilson Way 쪽 끝(군집 안의 주행면 끝), 4th/Colorado,
+ * 남쪽 갈림과 분리 차도의 짧은 연결(e397524145·e397524148). 그 군집들의 합법적인 방향 전부(직진·좌·우), 120° 넘게 꺾는 것은 뺀다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITJunctionsTest, "WorldDrive.Functional.Surface.Integration.Junctions",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceITJunctionsTest::RunTest(const FString& Parameters)
+{
+	return WorldDriveSurfaceIT::RunJunctions(*this, false, TEXT("junctions"));
+}
+
+/** 모든 군집의 모든 합법적인 방향 (기본 실행에 넣지 않는다 — 이름에 WorldDrive 가 없다): ./Scripts/mac-isolated-test.sh WDExtended.Surface */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWDExtendedSurfaceAllJunctionsTest, "WDExtended.Surface.AllJunctionDrives",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWDExtendedSurfaceAllJunctionsTest::RunTest(const FString& Parameters)
+{
+	return WorldDriveSurfaceIT::RunJunctions(*this, true, TEXT("junctions-all"));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 4) 폭 전환을 하지 못한 이음 10곳: 바깥 차로를 지키며 지난다
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * 폭이 3.5 m 또는 7 m 계단으로 바뀌는 이음(width_tapers.skipped) 10곳을 가장 바깥 차로로 지난다. 두 가지로:
+ *  (가) 미리 합류: 좁아지기 전에 1:8 로 안쪽으로 옮겨 간다 (사람이 차로가 없어지는 것을 보고 하는 운전). 넓은 쪽 → 좁은 쪽, 좁은 쪽 → 넓은 쪽 모두.
+ *       판정은 다른 주행과 같다 (완주·복귀 0회·계측 한계).
+ *  (나) 바깥 차로 그대로: 넓은 쪽의 바깥 차로를 이음을 지나서도 그대로 곧게 달린다. 그 차로가 좁은 쪽에서는 면 밖이면 차는 떨어진다 —
+ *       그때 자동 복귀가 한 번에 띠 위·갈 수 있는 방향에 놓는지 본다 (계획 문서 9.9 인계 2: "바깥 차로를 유지했을 때의 이탈·복귀").
+ * 일방통행이라 없는 방향은 만들지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITWidthStepsTest, "WorldDrive.Functional.Surface.Integration.WidthSteps",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	TSharedPtr<FDriveSession> S = MakeSession(*this);
+	if (!S || !LoadRoutesChecked(*this, S->Routes) || !AddBaselineJobs(*this, *S, 3, 40.0))
+	{
+		if (S) { FinishSession(*S); }
+		return false;
+	}
+	S->SurfacePath = RoadSurfaceSelection::NetworkSurfacePath();
+	TSharedRef<TArray<FString>> Table = MakeShared<TArray<FString>>();
+	TSharedRef<int32> Count = MakeShared<int32>(0);
+	TSharedRef<int32> Falls = MakeShared<int32>(0);
+	S->BuildJobs = [this, Table, Count, Falls](FDriveSession& In)
+	{
+		const ARoadNetworkSurfaceActor* Net = In.Gm->GetNetworkRoadSurface();
+		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
+		Table->Add(TEXT("node,wide_edge,wide_m,narrow_edge,narrow_m,direction,mode,ref_length_m,ref_wheels_off,ref_wheel_inset_min_cm,result"));
+		for (const FWidthStepSpec& Step : In.Routes.WidthSteps)
+		{
+			++*Count;
+			const FRouteEdge& Wide = In.Routes.Edges[Step.WideEdge];
+			const FRouteEdge& Narrow = In.Routes.Edges[Step.NarrowEdge];
+			for (const bool bWideToNarrow : { true, false })
+			{
+				const FRouteEdge& First = bWideToNarrow ? Wide : Narrow;
+				const FRouteEdge& Second = bWideToNarrow ? Narrow : Wide;
+				// 첫 엣지를 노드 쪽으로, 둘째 엣지를 노드에서 밖으로
+				const FLeg FirstLeg = First.To == Step.Node ? FLeg{ First.Id, 0.0, First.LengthCm } : FLeg{ First.Id, First.LengthCm, 0.0 };
+				TArray<FLeg> Legs = { FirstLeg };
+				Legs.Add(Second.From == Step.Node ? FLeg{ Second.Id, 0.0, Second.LengthCm } : FLeg{ Second.Id, Second.LengthCm, 0.0 });
+				ExtendLegs(In.Routes, Graph, Legs, FMath::Max(0.0, 5000.0 - First.LengthCm), true);
+				ExtendLegs(In.Routes, Graph, Legs, FMath::Max(0.0, 4000.0 - Second.LengthCm), false);
+				FRouteBuildOptions Options;
+				Options.bStopAtEnd = false;
+				Options.bForceLane = true;
+				Options.ForcedLane = ELaneChoice::Rightmost;
+				const FString Direction = FString::Printf(TEXT("%s(%.1f m)→%s(%.1f m)"), *First.Id, bWideToNarrow ? Step.WideM : Step.NarrowM, *Second.Id, bWideToNarrow ? Step.NarrowM : Step.WideM);
+				// (가) 미리 합류
+				{
+					FDriveJob Job;
+					Job.Path = BuildRefPath(In.Routes, Legs, Graph, In.Dims, Net, Options);
+					if (!Job.Path.bLegal) { continue; }
+					Job.Kind = TEXT("widthstep");
+					Job.Group = Step.Node;
+					Job.Name = FString::Printf(TEXT("폭 계단 %s %s 바깥 차로, 미리 합류"), *Step.Node, *Direction);
+					const bool bDrive = IsDrivable(Job.Path);
+					Table->Add(FString::Printf(TEXT("%s,%s,%.1f,%s,%.1f,%s,merge_early,%.1f,%d,%.1f,%s"), *Step.Node, *Step.WideEdge, Step.WideM, *Step.NarrowEdge, Step.NarrowM, bWideToNarrow ? TEXT("wide_to_narrow") : TEXT("narrow_to_wide"),
+						Job.Path.Length() / 100.0, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm > 1.0e8 ? -1.0 : Job.Path.MinWheelInsetCm, bDrive ? TEXT("drive") : TEXT("off_surface")));
+					TestTrue(FString::Printf(TEXT("%s: 기준 경로의 바퀴 자리가 모두 면 위 (면 밖 %d, 여유 최소 %.0f cm)"), *Job.Name, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm), bDrive);
+					if (bDrive) { In.Jobs.Add(MoveTemp(Job)); }
+				}
+				// (나) 넓은 쪽의 바깥 차로를 그대로 곧게 (넓은 쪽 → 좁은 쪽만)
+				if (bWideToNarrow)
+				{
+					TArray<FLeg> Approach(Legs.GetData(), Legs.IndexOfByPredicate([&](const FLeg& L) { return L.Edge == First.Id; }) + 1);
+					FRouteBuildOptions Keep = Options;
+					Keep.bMergeEarly = false;
+					FDriveJob Job;
+					Job.Path = LegsThenBeyond(In, Graph, Approach, Keep, Net);
+					Job.Kind = TEXT("widthstep");
+					Job.Group = Step.Node;
+					Job.bExpectRecovery = Job.Path.WheelsOffSurface > 0;
+					*Falls += Job.bExpectRecovery ? 1 : 0;
+					Job.Name = FString::Printf(TEXT("폭 계단 %s %s 바깥 차로 그대로 직진%s"), *Step.Node, *Direction, Job.bExpectRecovery ? TEXT(" (면 밖으로 나간다)") : TEXT(" (면 위에 남는다)"));
+					Table->Add(FString::Printf(TEXT("%s,%s,%.1f,%s,%.1f,wide_to_narrow,keep_lane,%.1f,%d,%.1f,%s"), *Step.Node, *Step.WideEdge, Step.WideM, *Step.NarrowEdge, Step.NarrowM,
+						Job.Path.Length() / 100.0, Job.Path.WheelsOffSurface, Job.Path.MinWheelInsetCm > 1.0e8 ? -1.0 : Job.Path.MinWheelInsetCm, Job.bExpectRecovery ? TEXT("falls") : TEXT("stays")));
+					if (!Job.bExpectRecovery)
+					{
+						// 면 위에 남으면 끝까지 가지 않게 40 m 연장을 뺀 길이에서 끝난 것으로 본다: 연장 구간은 다른 도로 위일 수 있다 — 달리지 않고 기록만
+						continue;
+					}
+					In.Jobs.Add(MoveTemp(Job));
+				}
+			}
+		}
+	};
+	S->Judge = [this, Table, Count, Falls](FDriveSession& In)
+	{
+		JudgeDriveJobs(*this, In, TEXT("폭 계단"), TEXT("width-steps"));
+		const int32 Judged = JudgeRecoveryJobs(*this, In, TEXT("폭 계단: 바깥 차로 그대로 직진"), TEXT("width-steps-keep-lane"), TArray<FString>());
+		TestEqual(TEXT("폭 전환을 하지 못한 이음 10곳 (계획 문서 9.2)"), *Count, 10);
+		TestEqual(TEXT("바깥 차로를 그대로 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
+		// 개수를 고정한다 (Mac 실측): 폭 전환을 고치면(WD-050) 이 수가 줄어야 한다 — 그때 값을 고친다
+		TestEqual(TEXT("바깥 차로를 그대로 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 8);
+		SaveLines(TEXT("width-steps-table.csv"), *Table);
+	};
+	AddLatentSession(*this, S);
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 5) 끝과 복귀
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * 주행면의 실제 끝(end) 전부와 Seaside Terrace 입구(주행면을 만들지 않은 엣지)에서 실제 차량으로 면 밖으로 나간다 → 떨어진다 → 자동 복귀.
+ * 판정: 복귀는 한 번(다시 떨어지지 않음), 놓인 자리는 띠·전이 위(교차로 밖), 충돌면이 받침, 네 바퀴 접지, 앞으로 20 m 넘게 갈 수 있는 방향, 일방통행 방향.
+ * 이어서 전체 면 둘레의 격자점에서 복귀 질의를 해 "검증된 자리를 못 찾는 곳"(복귀가 계속 실패할 곳)이 있는지 센다 (TD-40).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITEndsTest, "WorldDrive.Functional.Surface.Integration.EndsAndRecovery",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceITEndsTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	TSharedPtr<FDriveSession> S = MakeSession(*this);
+	if (!S || !LoadRoutesChecked(*this, S->Routes))
+	{
+		if (S) { FinishSession(*S); }
+		return false;
+	}
+	S->SurfacePath = RoadSurfaceSelection::NetworkSurfacePath();
+	TSharedRef<TArray<FString>> Sweep = MakeShared<TArray<FString>>();
+	TSharedRef<int32> EndCount = MakeShared<int32>(0);
+	S->BuildJobs = [this, Sweep, EndCount](FDriveSession& In)
+	{
+		const ARoadNetworkSurfaceActor* Net = In.Gm->GetNetworkRoadSurface();
+		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
+		FRouteBuildOptions Options;
+		Options.CruiseKmh = 30.0;
+		Options.bStopAtEnd = false;
+		Options.EndInsetCm = 300.0;
+		// (가) 실제 끝: 몸통을 따라 끝으로 달려 그대로 40 m 더 나아간다. 몸통이 12 m 보다 짧으면 그 앞의 교차로를 건너오는 경로(바퀴선 경로)로 들어온다.
+		for (const FRoadSurfaceChain& Chain : Net->GetIndex().GetChains())
+		{
+			for (const bool bAtEnd : { false, true })
+			{
+				if ((bAtEnd ? Chain.EndKind : Chain.StartKind) != ERoadSurfaceChainEnd::End) { continue; }
+				++*EndCount;
+				const FRoadGraphEdge& Edge = Graph.Edges[Chain.EdgeIndex];
+				bool bLegal = true;
+				const double Offset = LaneOffsetCm(Edge, bAtEnd, ELaneChoice::Default, bLegal);
+				const double Len = Chain.LengthCm();
+				FDriveJob Job;
+				Job.Kind = TEXT("end");
+				Job.bExpectRecovery = true;
+				Job.Group = Edge.Id;
+				Job.Name = FString::Printf(TEXT("끝 %s (%s, %s 쪽, 몸통 %.0f m%s)"), *Edge.Id, *Edge.Name, bAtEnd ? TEXT("to") : TEXT("from"), Len / 100.0, bLegal ? TEXT("") : TEXT(", 일방통행 역방향으로 접근"));
+				if (Len < 1200.0)
+				{
+					const FRouteEdge& E = In.Routes.Edges[Edge.Id];
+					const TArray<FLeg> Legs = LegsEndingAt(In.Routes, Edge.Id, TEXT("arm"), bAtEnd ? E.LengthCm : 0.0);
+					Job.Path = LegsThenBeyond(In, Graph, Legs, Options);
+					Job.Note = Legs.Num() > 0 ? FString::Printf(TEXT("짧은 몸통: %s 에서 교차로를 건너 들어온다."), *Legs[0].Edge) : TEXT("짧은 몸통인데 들어오는 경로를 찾지 못함.");
+				}
+				else
+				{
+					const double Run = FMath::Min(Len, 4500.0);
+					TArray<FVector2D> Pts;
+					FVector2D LastDir2 = FVector2D(1.0, 0.0);
+					for (double D = Run; D >= -0.5; D -= 100.0)
+					{
+						FVector Point, Dir;
+						Chain.PointAlong(bAtEnd ? Len - FMath::Max(D, 0.0) : FMath::Max(D, 0.0), Point, Dir);
+						LastDir2 = FVector2D(Dir.X, Dir.Y) * (bAtEnd ? 1.0 : -1.0);
+						Pts.Add(FVector2D(Point.X, Point.Y) + RightOf(LastDir2) * (bLegal ? Offset : 0.0));
+					}
+					const FVector2D EndPoint = Pts.Last();
+					for (double D = 100.0; D <= 4000.0; D += 100.0) { Pts.Add(EndPoint + LastDir2 * D); }
+					Job.Path = RefFromPolyline(Pts, In.Dims, nullptr, Options);
+				}
+				In.Jobs.Add(MoveTemp(Job));
+			}
+		}
+		// (가-2) 군집 안의 주행면 끝 (교차로 면에 흡수된 엣지의 막다른 끝): 그 끝으로 나가는 바퀴선 경로를 따라간다
+		TSet<FString> SeenEnds;
+		for (const FWheelPathSpec& Spec : In.Routes.WheelPaths)
+		{
+			for (const FPortSpec* Port : { &Spec.A, &Spec.B })
+			{
+				if (Port->Kind != TEXT("surface_end") || SeenEnds.Contains(Port->Tag())) { continue; }
+				SeenEnds.Add(Port->Tag());
+				++*EndCount;
+				const FRouteEdge& E = In.Routes.Edges[Port->Edge];
+				// 끝은 Port.Node 의 반대쪽 노드다
+				const TArray<FLeg> Legs = LegsEndingAt(In.Routes, Port->Edge, TEXT("surface_end"), E.To == Port->Node ? 0.0 : E.LengthCm);
+				FDriveJob Job;
+				Job.Kind = TEXT("end");
+				Job.bExpectRecovery = true;
+				Job.Group = Port->Edge;
+				Job.Name = FString::Printf(TEXT("끝 %s (군집 %s 안의 주행면 끝)"), *Port->Edge, *Spec.Group);
+				Job.Path = LegsThenBeyond(In, Graph, Legs, Options);
+				In.Jobs.Add(MoveTemp(Job));
+			}
+		}
+		// (나) 주행면을 만들지 않은 엣지의 입구: Ocean Ave 를 달리다 그 길로 꺾어 들어간다
+		for (const FEntranceSpec& Entrance : In.Routes.Entrances)
+		{
+			for (const FString& ApproachId : Entrance.ApproachEdges)
+			{
+				const FRouteEdge& E = In.Routes.Edges[ApproachId];
+				const bool bForward = E.To == Entrance.Node;
+				const int32 G = Graph.FindEdge(ApproachId);
+				bool bLegal = true;
+				const double Offset = G != INDEX_NONE ? LaneOffsetCm(Graph.Edges[G], bForward, ELaneChoice::Rightmost, bLegal) : 0.0;
+				if (!bLegal) { continue; }
+				TArray<FLeg> Legs = { bForward ? FLeg{ ApproachId, FMath::Max(0.0, E.LengthCm - 4500.0), E.LengthCm } : FLeg{ ApproachId, FMath::Min(E.LengthCm, 4500.0), 0.0 } };
+				ExtendLegs(In.Routes, Graph, Legs, FMath::Max(0.0, 4500.0 - E.LengthCm), true);
+				FRouteBuildOptions Lane = Options;
+				Lane.bForceLane = true;
+				Lane.ForcedLane = ELaneChoice::Rightmost;
+				FRefPath Approach = BuildRefPath(In.Routes, Legs, Graph, In.Dims, nullptr, Lane);
+				// 차로 중심선의 끝(노드 옆)에서 입구 방향으로 40 m. 노드 앞 8 m 는 꺾을 자리로 비운다.
+				TArray<FVector2D> Pts = Approach.Raw.Pts;
+				double Trim = 0.0;
+				while (Pts.Num() > 2 && Trim < 800.0) { Trim += FVector2D::Distance(Pts.Last(), Pts[Pts.Num() - 2]); Pts.Pop(); }
+				const FVector2D Into = Entrance.NodeAt + RightOf(LastDir(Approach.Raw.Pts)) * Offset;
+				for (double D = 300.0; D <= 4300.0; D += 100.0) { Pts.Add(Into + Entrance.Direction * D); }
+				FDriveJob Job;
+				Job.Kind = TEXT("entrance");
+				Job.bExpectRecovery = true;
+				Job.Group = Entrance.Edge;
+				Job.Name = FString::Printf(TEXT("제외 입구 %s (%s) ← %s"), *Entrance.Edge, *Entrance.Name, *ApproachId);
+				Job.Path = RefFromPolyline(Pts, In.Dims, nullptr, Options);
+				In.Jobs.Add(MoveTemp(Job));
+			}
+		}
+		// (다) 복귀 질의 훑기: 면 둘레 4 m 격자(면 밖 30 m 까지)의 점마다, 게임 모드와 같은 순서로 — 일반 후보(지지 확인) → 양방향 엣지 → 시작 자세.
+		const FRoadSurfaceIndex& Index = Net->GetIndex();
+		const FBox Bounds = Index.GetBounds();
+		const FRoadSurfaceRecoveryOptions Base = In.Gm->NetworkRecoveryOptions;
+		FTransform StartPose;
+		const bool bStart = In.Gm->GetNetworkStartTransform(StartPose);
+		int32 Points = 0, OnSurface = 0, Queries = 0, Tier1 = 0, Tier2 = 0, Tier3 = 0, Failed = 0, Unsupported = 0;
+		double FarthestCm = 0.0;
+		FString FirstFail;
+		for (double X = Bounds.Min.X - 3000.0; X <= Bounds.Max.X + 3000.0; X += 400.0)
+		{
+			for (double Y = Bounds.Min.Y - 3000.0; Y <= Bounds.Max.Y + 3000.0; Y += 400.0)
+			{
+				const FVector2D P(X, Y);
+				int32 Triangle = INDEX_NONE;
+				double Z = 0.0;
+				const bool bOn = Index.FindTriangle(P, Triangle, Z);
+				if (!bOn && Index.DistanceToBoundaryCm(P, 3000.0) >= 3000.0) { continue; }
+				++Points;
+				OnSurface += bOn ? 1 : 0;
+				FRoadSurfaceLocation Where;
+				Net->Locate(FVector(X, Y, 0.0) + SurfaceLift(), Where);
+				for (int32 h = 0; h < 4; ++h)
+				{
+					// 면 위의 점은 "거기서 달리다 떨어졌다"(그 자리를 기억), 면 밖의 점은 "기억 없이 그 아래로 떨어졌다"(수평 거리)
+					const FVector Forward = FRotator(0.0, 90.0 * h + 20.0, 0.0).Vector();
+					const FVector From = bOn ? Where.SurfacePoint : FVector(X, Y, Where.SurfacePoint.Z - 2000.0);
+					FRoadSurfaceRecoveryOptions O = Base;
+					O.bHorizontalDistanceOnly = !bOn;
+					O.bAvoidEndAhead = true;
+					FTransform T;
+					FRoadSurfaceRecoveryResult R;
+					bool bSupported = false;
+					++Queries;
+					const bool bFound = Net->FindRecoveryTransform(From, Forward, O, T, &R, &bSupported);
+					if (bFound && bSupported)
+					{
+						++Tier1;
+						FarthestCm = FMath::Max(FarthestCm, FVector::Dist2D(T.GetLocation(), From));
+						continue;
+					}
+					Unsupported += bFound ? 1 : 0;
+					FRoadSurfaceRecoveryOptions TwoWay = O;
+					TwoWay.bTwoWayOnly = true;
+					TwoWay.bHorizontalDistanceOnly = true;
+					TwoWay.EndInsetCm = TwoWay.EndTurnAroundCm;
+					if (Net->FindRecoveryTransform(From, Forward, TwoWay, T, &R, &bSupported) && bSupported) { ++Tier2; continue; }
+					if (bStart && Net->IsFootprintSupported(StartPose.GetLocation(), StartPose.GetRotation().GetForwardVector().GetSafeNormal2D(), O.FootprintHalfCm)) { ++Tier3; continue; }
+					++Failed;
+					if (FirstFail.IsEmpty()) { FirstFail = FString::Printf(TEXT("(%.0f, %.0f) 방위 %d"), X, Y, 90 * h + 20); }
+				}
+			}
+		}
+		Sweep->Add(FString::Printf(TEXT("복귀 질의 훑기: 격자점 %d개 (면 위 %d, 면 밖 30 m 안 %d) × 방위 4 = %d건 — 일반 후보(지지 확인) %d, 양방향 엣지로 대체 %d, 시작 자세로 대체 %d, 자리를 못 찾음 %d (지지되지 않은 후보 %d건). 복귀 자리까지 가장 먼 거리 %.0f m%s"),
+			Points, OnSurface, Points - OnSurface, Queries, Tier1, Tier2, Tier3, Failed, Unsupported, FarthestCm / 100.0, FirstFail.IsEmpty() ? TEXT("") : *(TEXT(", 첫 실패 ") + FirstFail)));
+		Log(*this, (*Sweep)[0]);
+		TestEqual(TEXT("복귀 질의: 자리를 못 찾는 곳 0"), Failed, 0);
+		TestTrue(TEXT("복귀 질의 표본이 충분하다"), Queries > 5000);
+	};
+	S->Judge = [this, Sweep, EndCount](FDriveSession& In)
+	{
+		int32 Ends = 0, Entrances = 0;
+		for (const FDriveJob& Job : In.Jobs)
+		{
+			Ends += Job.Kind == TEXT("end") ? 1 : 0;
+			Entrances += Job.Kind == TEXT("entrance") ? 1 : 0;
+		}
+		JudgeRecoveryJobs(*this, In, TEXT("끝과 복귀"), TEXT("ends-recovery"), *Sweep);
+		// 차수 1 노드 34개 (계획 문서 9.8) = 몸통의 끝 29 + 군집 안의 끝 5
+		TestTrue(FString::Printf(TEXT("주행면의 실제 끝 %d곳을 모두 달렸다 (34곳)"), Ends), Ends == *EndCount && Ends == 34);
+		TestTrue(TEXT("제외 입구(Seaside Terrace)로 들어가는 과제가 있다"), Entrances >= 1);
+	};
+	AddLatentSession(*this, S);
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 6) 성능 (Mac, -nullrhi: 게임 스레드 시간과 메모리만. GPU 프레임은 Windows 에서 잰다)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveSurfaceITPerformanceTest, "WorldDrive.Functional.Surface.Integration.Performance",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveSurfaceITPerformanceTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	TSharedPtr<FContext> Ctx = Setup(*this);
+	AWorldDriveGameMode* Gm = Ctx ? Ctx->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	FSurfaceRoutes Routes;
+	if (!TestNotNull(TEXT("게임 모드"), Gm) || !LoadRoutesChecked(*this, Routes))
+	{
+		return false;
+	}
+	const FString Path = RoadSurfaceSelection::NetworkSurfacePath();
+	const AWorldDriveGameMode::FRouteRecordsState Records = Gm->CaptureRouteRecordsStateForTest();
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	TArray<float> LoadMs, StartMs, CollisionMs, BuildMs;
+	FString Error;
+	int64 MemoryDelta = 0;
+	const int32 Repeats = 5;
+	for (int32 r = 0; r < Repeats; ++r)
+	{
+		FRoadSurfaceBundle Bundle;
+		const double T0 = FPlatformTime::Seconds();
+		const bool bLoaded = AWorldDriveGameMode::LoadNetworkSurfaceBundle(Path, Bundle, Error);
+		const double T1 = FPlatformTime::Seconds();
+		const uint64 MemBefore = FPlatformMemory::GetStats().UsedPhysical;
+		const bool bStarted = bLoaded && Gm->StartNetworkRoadSurface(Bundle, SurfaceLift(), Error, SpawnForward);
+		const double T2 = FPlatformTime::Seconds();
+		if (!TestTrue(FString::Printf(TEXT("읽기·시작 %d회째 (%s)"), r + 1, *Error), bStarted))
+		{
+			break;
+		}
+		if (r == 0) { MemoryDelta = static_cast<int64>(FPlatformMemory::GetStats().UsedPhysical) - static_cast<int64>(MemBefore); }
+		LoadMs.Add(static_cast<float>((T1 - T0) * 1000.0));
+		StartMs.Add(static_cast<float>((T2 - T1) * 1000.0));
+		CollisionMs.Add(static_cast<float>(Gm->GetNetworkRoadSurface()->GetCollisionBuildSeconds() * 1000.0));
+		BuildMs.Add(static_cast<float>(Gm->GetNetworkRoadSurface()->GetTotalBuildSeconds() * 1000.0));
+		if (r + 1 < Repeats) { Gm->StopNetworkRoadSurface(); }
+	}
+	ARoadNetworkSurfaceActor* Net = Gm->GetNetworkRoadSurface();
+	if (TestNotNull(TEXT("주행면"), Net) && LoadMs.Num() == Repeats)
+	{
+		const FRoadSurfaceIndex& Index = Net->GetIndex();
+		const FRoadSurfaceData& Data = Net->GetBundle().Surface;
+		// 색인과 원본 배열이 쓰는 메모리의 추정 (배열 크기의 합. 충돌 쿠킹 결과와 JSON 읽기의 일시 메모리는 들어 있지 않다)
+		const int64 IndexBytes = static_cast<int64>(Index.GetVertices().GetAllocatedSize()) + (static_cast<int64>(Index.GetTriangleCellItems()) + Index.GetBoundaryCellItems()) * 4;
+		const int64 DataBytes = static_cast<int64>(Data.VerticesMm.GetAllocatedSize() + Data.Triangles.GetAllocatedSize() + Data.TriangleRegion.GetAllocatedSize());
+		// 위치 검색: 고리 경로 위(면 위)와 그 옆 15 m (면 밖 — 경계 변을 다 훑는 갈래)
+		TArray<float> OnUs, OffUs;
+		FRoadSurfaceLocation Where;
+		for (const FLoopSpec& Loop : Routes.Loops)
+		{
+			for (const FLeg& Leg : Loop.Legs)
+			{
+				const FRouteEdge& E = Routes.Edges[Leg.Edge];
+				for (double S = 0.0; S <= E.LengthCm; S += 50.0)
+				{
+					FVector2D Dir;
+					const FVector2D P = E.At(S, &Dir);
+					for (const double Side : { 0.0, 1500.0 })
+					{
+						const FVector2D Q = P + RightOf(Dir) * Side;
+						const FVector World3 = FVector(Q.X, Q.Y, 0.0) + SurfaceLift();
+						const uint64 C0 = FPlatformTime::Cycles64();
+						const bool bFound = Net->Locate(World3, Where);
+						const float Us = static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0) * 1000.0);
+						(bFound && Where.bOnSurface ? OnUs : OffUs).Add(Us);
+					}
+				}
+			}
+		}
+		// 복귀 지점 찾기 (이탈했을 때 한 번): 시작 자세 둘레
+		TArray<float> RecoveryUs;
+		FTransform StartPose;
+		Gm->GetNetworkStartTransform(StartPose);
+		for (int32 k = 0; k < 400; ++k)
+		{
+			const FVector From = StartPose.GetLocation() + FVector(FMath::Cos(k * 0.7) * k * 30.0, FMath::Sin(k * 0.7) * k * 30.0, -2000.0);
+			FTransform T;
+			FRoadSurfaceRecoveryOptions O = Gm->NetworkRecoveryOptions;
+			O.bHorizontalDistanceOnly = true;
+			const uint64 C0 = FPlatformTime::Cycles64();
+			Net->FindRecoveryTransform(From, FVector::ForwardVector, O, T);
+			RecoveryUs.Add(static_cast<float>(FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - C0) * 1000.0));
+		}
+		const double LoadMed = Percentile(LoadMs, 0.5), StartMed = Percentile(StartMs, 0.5), CollMed = Percentile(CollisionMs, 0.5), BuildMed = Percentile(BuildMs, 0.5);
+		const int32 OnCount = OnUs.Num(), OffCount = OffUs.Num();
+		const double OnP50 = Percentile(OnUs, 0.5), OnP95 = Percentile(OnUs, 0.95), OnMax = OnUs.Num() ? OnUs.Last() : 0.0;
+		const double OffP50 = Percentile(OffUs, 0.5), OffP95 = Percentile(OffUs, 0.95), OffMax = OffUs.Num() ? OffUs.Last() : 0.0;
+		const double RecP50 = Percentile(RecoveryUs, 0.5), RecP95 = Percentile(RecoveryUs, 0.95), RecMax = RecoveryUs.Last();
+		TArray<FString> Lines;
+		Lines.Add(FString::Printf(TEXT("전체 주행면 (Mac, -nullrhi, %d회 반복의 중앙값·최대): 삼각형 %d·정점 %d·엣지 몸통 %d개 — 파일 읽기·검증(그래프 해시 포함) %.1f ms (최대 %.1f), 색인 + 충돌 등록 + 시작 자세 검증 %.1f ms (최대 %.1f) [액터 Build %.1f ms 가운데 충돌 등록(쿠킹 포함) %.1f ms], 합계 %.1f ms (예산 500 ms)"),
+			Repeats, Data.NumTriangles(), Data.NumVertices(), Index.GetChains().Num(), LoadMed, LoadMs.Last(), StartMed, StartMs.Last(), BuildMed, CollMed, LoadMed + StartMed));
+		Lines.Add(FString::Printf(TEXT("메모리: 색인 배열 약 %.2f MB (격자 %.0f cm, 삼각형 등록 %d·경계 변 등록 %d), 주행면 원본 배열 약 %.2f MB, 첫 시작 전후의 프로세스 물리 메모리 차 %.2f MB (다른 할당이 섞인 값 — 상한의 참고치). 예산 100 MB"),
+			IndexBytes / 1048576.0, Index.GetCellCm(), Index.GetTriangleCellItems(), Index.GetBoundaryCellItems(), DataBytes / 1048576.0, MemoryDelta / 1048576.0));
+		Lines.Add(FString::Printf(TEXT("위치 검색 한 번 (게임이 틱마다 한 번 한다): 면 위 %d건 중앙 %.2f µs·P95 %.2f µs·최대 %.2f µs / 면 밖 15 m %d건 중앙 %.2f µs·P95 %.2f µs·최대 %.2f µs (예산: 정상 주행 P95 200 µs)"),
+			OnCount, OnP50, OnP95, OnMax, OffCount, OffP50, OffP95, OffMax));
+		Lines.Add(FString::Printf(TEXT("복귀 지점 찾기 한 번 (이탈했을 때만, 지지 트레이스 포함) 400건: 중앙 %.1f µs·P95 %.1f µs·최대 %.1f µs"), RecP50, RecP95, RecMax));
+		for (const FString& Line : Lines) { Log(*this, Line); }
+		SaveLines(TEXT("performance.txt"), Lines);
+		TestTrue(FString::Printf(TEXT("읽기부터 시작 자세까지 %.1f ms ≤ 500 ms"), LoadMed + StartMed), LoadMed + StartMed <= 500.0);
+		TestTrue(FString::Printf(TEXT("면 위 위치 검색 P95 %.2f µs ≤ 200 µs"), OnP95), OnP95 <= 200.0);
+		TestTrue(FString::Printf(TEXT("삼각형 %d ≤ 5만"), Data.NumTriangles()), Data.NumTriangles() <= 50000);
+		TestTrue(FString::Printf(TEXT("색인·원본 배열 %.2f MB ≤ 100 MB"), (IndexBytes + DataBytes) / 1048576.0), IndexBytes + DataBytes <= 100 * 1048576);
+	}
+	Gm->StopNetworkRoadSurface();
+	Gm->RestoreRouteRecordsStateForTest(Records);
+	return true;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// 실험 (기본 실행에 없음): 기준선의 흔들림, 전이 길이·횡단 기울기 상한 조합
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * v1 직선 기준선을 이 시험들의 운전자(연속 입력)로 여섯 번 잰다: 앞의 세 번은 15 km/h 에 닿은 뒤부터, 뒤의 세 번은 출발부터.
+ * WD-046 의 기준선(키보드식 켜고 끄는 입력)이 실행마다 2.4 ~ 9.6 cm/s 로 달랐던 까닭(TD-40)을 가리려는 것이다 — 계획 문서 11.3.
+ * ./Scripts/mac-isolated-test.sh WDExperiment.Surface.BaselineJitter
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWDExperimentSurfaceBaselineJitterTest, "WDExperiment.Surface.BaselineJitter",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWDExperimentSurfaceBaselineJitterTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	TSharedPtr<FDriveSession> S = MakeSession(*this);
+	if (!S || !AddBaselineJobs(*this, *S, 6, 40.0))
+	{
+		if (S) { FinishSession(*S); }
+		return false;
+	}
+	S->Judge = [this](FDriveSession& In) { JudgeDriveJobs(*this, In, TEXT("기준선 흔들림(연속 입력 운전자)"), TEXT("baseline-jitter")); };
+	TSharedRef<int32> Last = MakeShared<int32>(-1);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, Last]()
+	{
+		if (S->Current != *Last)
+		{
+			*Last = S->Current;
+			S->WarmKmh = S->Current >= 5 ? 0.0 : 15.0; // 평지 과제 둘 + 기준선 셋 뒤부터는 출발부터 잰다
+		}
+		return TickSession(*this, *S);
+	}));
+	return true;
+}
+
+/**
+ * 전이 길이 × 횡단 기울기 상한 실험의 UE 쪽 (D-18 후속, 측정만): Scripts/Data/experiment_transition_length.py 가 만든 변형 주행면들을 차례로 켜고,
+ * 같은 차량·같은 목표 속도(40 km/h)·같은 경로로 ③(Ocean Ave / Pico Blvd)과 ⑤-b(Ocean Ave / Olympic Dr) 군집을 지난다:
+ *  - exp_through: 통과 도로(Ocean Ave) 직진 — 횡단 기울기가 만드는 전이의 뒤틀림을 타는 방향
+ *  - exp_cross: 교차 도로에서 드나드는 회전과 횡단 — 횡단 기울기의 이득(교차 도로의 DEM 을 덜 벗어난 면)을 보는 방향
+ * 판정하지 않는다 (기록만). 결과: Saved/WD047/experiment-<변형>-<fps>.csv → 같은 파이썬 도구의 --table 이 표로 묶는다.
+ *   WD_EXTRA_ARGS="-WDSurfaceDir=<폴더>" ./Scripts/mac-test.sh WDExperiment.Surface.TransitionRide
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWDExperimentSurfaceTransitionRideTest, "WDExperiment.Surface.TransitionRide",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWDExperimentSurfaceTransitionRideTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	FString Dir;
+	if (!FParse::Value(FCommandLine::Get(), TEXT("WDSurfaceDir="), Dir) || Dir.IsEmpty())
+	{
+		AddError(TEXT("변형 주행면 폴더가 필요합니다: WD_EXTRA_ARGS=\"-WDSurfaceDir=<폴더>\" (Scripts/Data/experiment_transition_length.py --out 의 폴더)"));
+		return false;
+	}
+	struct FState
+	{
+		TArray<FString> Files;
+		int32 Index = 0;
+		TSharedPtr<FDriveSession> Session;
+	};
+	TSharedRef<FState> State = MakeShared<FState>();
+	TArray<FString> Names;
+	IFileManager::Get().FindFiles(Names, *(Dir / TEXT("*.json")), true, false);
+	Names.Sort();
+	for (const FString& Name : Names)
+	{
+		if (!Name.EndsWith(TEXT(".routes.json")) && Name != TEXT("geometry.json")) { State->Files.Add(Dir / Name); }
+	}
+	if (!TestTrue(FString::Printf(TEXT("변형 주행면이 있다 (%s)"), *Dir), State->Files.Num() > 0))
+	{
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, State]()
+	{
+		if (!State->Session.IsValid())
+		{
+			if (State->Index >= State->Files.Num()) { return true; }
+			const FString SurfaceFile = State->Files[State->Index];
+			const FString Variant = FPaths::GetBaseFilename(SurfaceFile);
+			TSharedPtr<FDriveSession> S = MakeSession(*this);
+			FString Error;
+			if (!S || !TestTrue(FString::Printf(TEXT("%s: 경로 목록 (%s)"), *Variant, *Error), FSurfaceRoutes::Load(FPaths::ChangeExtension(SurfaceFile, TEXT("routes.json")), S->Routes, Error))
+				|| !AddBaselineJobs(*this, *S, 1, 40.0))
+			{
+				if (S) { FinishSession(*S); }
+				++State->Index;
+				return false;
+			}
+			S->SurfacePath = SurfaceFile;
+			S->BuildJobs = [this, Variant](FDriveSession& In)
+			{
+				const ARoadNetworkSurfaceActor* Net = In.Gm->GetNetworkRoadSurface();
+				int32 Through = 0, Cross = 0, Skipped = 0;
+				for (const FWheelPathSpec& Spec : In.Routes.WheelPaths)
+				{
+					const FGroupSpec* Group = In.Routes.Groups.Find(Spec.Group);
+					if (!Group || !(Group->Nodes.Contains(TEXT("122563590")) || Group->Nodes.Contains(TEXT("3260392217")))) { continue; }
+					const bool bThrough = Group->ThroughEdges.Contains(Spec.A.Edge) && Group->ThroughEdges.Contains(Spec.B.Edge);
+					for (const bool bReverse : { false, true })
+					{
+						const double Turn = bReverse ? Spec.TurnDeg : -Spec.TurnDeg;
+						if (FMath::Abs(Turn) > 120.0) { continue; }
+						FRouteBuildOptions Options;
+						Options.bStopAtEnd = false;
+						FString How;
+						FDriveJob Job;
+						Job.Path = BuildDrivable(In, Net, DirectedLegs(Spec, bReverse), Options, false, How);
+						if (!Job.Path.bLegal) { continue; }
+						if (!IsDrivable(Job.Path)) { ++Skipped; continue; }
+						Job.Kind = bThrough ? TEXT("exp_through") : TEXT("exp_cross");
+						Job.Group = Spec.Group;
+						Job.TurnDeg = Turn;
+						Job.Name = FString::Printf(TEXT("%s %s %s→%s (%.0f°)"), *Variant, *Spec.Group, *(bReverse ? Spec.B : Spec.A).Edge, *(bReverse ? Spec.A : Spec.B).Edge, Turn);
+						++(bThrough ? Through : Cross);
+						In.Jobs.Add(MoveTemp(Job));
+					}
+				}
+				Log(*this, FString::Printf(TEXT("[실험 %s] 과제: 통과 도로 직진 %d, 교차 도로 회전·횡단 %d, 차로를 지키며 돌 수 없어 뺀 것 %d"), *Variant, Through, Cross, Skipped));
+			};
+			S->Judge = [this, Variant](FDriveSession& In)
+			{
+				const FString Fps = FpsLabel(In.Drive.IsValid() && In.Drive->Vehicle.IsValid() ? In.Drive->Vehicle->GetWorld() : nullptr);
+				TArray<FString> Lines = { JobCsvHeader() };
+				double ThroughMax = 0.0, CrossTurnMax = 0.0, CrossStraightMax = 0.0, AccelMax = 0.0;
+				int32 Completed = 0, Jobs = 0, Recoveries = 0;
+				for (FDriveJob& Job : In.Jobs)
+				{
+					AppendJobCsv(Lines, Fps, Job);
+					if (Job.bLegacy || Job.bPad) { continue; }
+					++Jobs;
+					Completed += Job.bCompleted ? 1 : 0;
+					Recoveries += Job.Recoveries;
+					AccelMax = FMath::Max(AccelMax, Job.All.MaxNormalAccel100);
+					if (Job.Kind == TEXT("exp_through")) { ThroughMax = FMath::Max(ThroughMax, Job.All.MaxNormalSpeed); }
+					else
+					{
+						CrossTurnMax = FMath::Max(CrossTurnMax, Job.Turn.MaxNormalSpeed);
+						CrossStraightMax = FMath::Max(CrossStraightMax, Job.Straight.MaxNormalSpeed);
+					}
+				}
+				Log(*this, FString::Printf(TEXT("[실험 %s %s] 과제 %d (완주 %d, 복귀 %d): 통과 도로 직진의 법선 속도 최대 %.1f cm/s, 교차 도로 회전·횡단 — 회전 구간 %.1f·직선 구간 %.1f cm/s, 법선 가속 100 ms 최대 %.0f cm/s²"),
+					*Variant, *Fps, Jobs, Completed, Recoveries, ThroughMax, CrossTurnMax, CrossStraightMax, AccelMax));
+				SaveLines(FString::Printf(TEXT("experiment-%s-%s.csv"), *Variant, *Fps), Lines);
+			};
+			State->Session = S;
+			return false;
+		}
+		if (TickSession(*this, *State->Session))
+		{
+			State->Session.Reset();
+			++State->Index;
+		}
+		return false;
+	}));
+	return true;
+}
+
+#endif
