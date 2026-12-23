@@ -8,7 +8,7 @@
 
 메시
   - glTF 를 Interchange 로 임포트한다. 머티리얼·텍스처는 임포트하지 않고(아래에서 직접 만든다) 메시만 받는다.
-  - 원본 삼각형 수가 커서 LOD0 부터 줄인다(표의 비율). LOD 는 넷, 화면 크기로 바꾼다. 충돌은 만들지 않는다(전부 장식).
+  - 원본 삼각형 수가 커서 LOD0 부터 줄인다(표의 비율). LOD 는 넷(덤불은 다섯), 화면 크기로 바꾼다. 충돌은 만들지 않는다(전부 장식).
   - Nanite 는 켜지 않는다 (프로젝트가 Nanite 메시를 쓰지 않는다).
 """
 import json
@@ -39,7 +39,7 @@ TEXTURE_SETS = [
 ]
 
 # (출처, 에셋, glTF 파일, 잎 재질 슬롯 이름에 들어가는 낱말(없으면 전부 불투명), [LOD 별 (삼각형 비율, 화면 크기)],
-#  받을 메시 이름(비우면 전부), {메시 이름: LOD0 목표 삼각형 수} — 표의 LOD0 값 대신 쓴다)
+#  받을 메시 이름(전부 나와야 성공이다 — 일부만 임포트되고 통과하지 않게), {메시 이름: LOD0 목표 삼각형 수} — 표의 LOD0 값 대신 쓴다)
 # 삼각형 비율: LOD0 은 원본에 대한 비율, LOD1 부터는 줄인 LOD0 에 대한 비율이다 (실행 로그의 삼각형 수로 확인).
 # LOD0 의 값이 1 보다 크면 비율이 아니라 목표 삼각형 수다 (변형마다 원본 크기가 달라서: 그보다 작은 메시는 줄이지 않는다).
 # 화면 크기는 화면 높이에 대한 경계 구의 지름 비율이다. 마지막 LOD 아래로는 그리지 않게 하지 않는다(거리 컬링은 코드가 정한다).
@@ -47,11 +47,13 @@ MESH_SETS = [
     # 덤불 일곱 변형: a~d 는 키 2 m 안팎(3 배쯤 키워 작은 나무로), e~g 는 1 m 이하(낮은 관목으로). 잎이 낱낱의 면이라
     # 많이 줄이면 앙상해진다 — LOD 를 천천히 줄이고 늦게 바꾼다 (화면으로 확인: 멀리서 가지만 남던 것).
     ("PolyHaven", "searsia_lucida", "searsia_lucida_1k.gltf", ("leaves", "twigs"),
-     [(36000, 1.0), (0.60, 0.22), (0.36, 0.09), (0.20, 0.035), (0.08, 0.012)], (), {"searsia_lucida_e": 12000}),
+     [(36000, 1.0), (0.60, 0.22), (0.36, 0.09), (0.20, 0.035), (0.08, 0.012)],
+     ("searsia_lucida_a", "searsia_lucida_b", "searsia_lucida_c", "searsia_lucida_d", "searsia_lucida_e", "searsia_lucida_f",
+      "searsia_lucida_g"), {"searsia_lucida_e": 12000}),
     ("PolyHaven", "boulder_01", "boulder_01_1k.gltf", (),
-     [(0.10, 1.0), (0.35, 0.30), (0.12, 0.10), (0.04, 0.03)], (), {}),
+     [(0.10, 1.0), (0.35, 0.30), (0.12, 0.10), (0.04, 0.03)], ("boulder_01",), {}),
     ("PolyHaven", "old_tyre", "old_tyre_1k.gltf", (),
-     [(1.0, 1.0), (0.45, 0.20), (0.20, 0.07), (0.08, 0.025)], (), {}),
+     [(1.0, 1.0), (0.45, 0.20), (0.20, 0.07), (0.08, 0.025)], ("old_tyre",), {}),
 ]
 
 TEX = {}
@@ -341,7 +343,8 @@ def process_mesh_set(source, asset, filename, foliage_words, lods, wanted, lod0_
 
 def main():
     # 게임 코드가 이 에셋들을 붙든 채로 다시 만들면 에디터가 단언으로 죽는다. 실행 스크립트가 주는 인자가 없으면 거부한다.
-    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower():
+    # 낱말 단위로 본다 (C++ 의 FParse::Param 과 같게): 비슷한 이름의 다른 인자가 이 확인만 통과하면 안 된다.
+    if "-wdrebuildtrackassets" not in unreal.SystemLibrary.get_command_line().lower().split():
         raise RuntimeError("-WDRebuildTrackAssets 인자가 없습니다. Scripts/mac-import-thirdparty-assets.sh 로 실행하세요.")
     for source, asset, files in TEXTURE_SETS:
         for kind in sorted(files):
