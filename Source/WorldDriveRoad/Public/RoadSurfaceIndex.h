@@ -136,7 +136,15 @@ public:
 	 * 색인을 만든다. 격자 등록 수를 먼저 세어(할당·반복 전에) 예산을 넘으면 false 와 이유를 돌려주고 아무것도 만들지 않는다.
 	 * InMaxCellItems: 시험이 작은 예산으로 실패 경로를 볼 때 쓴다.
 	 */
-	bool Build(const FRoadSurfaceBundle& InBundle, FString& OutError, int64 InMaxCellItems = MaxCellItems);
+	bool Build(const FRoadSurfaceBundle& InBundle, FString& OutError, int64 InMaxCellItems = MaxCellItems, int64 InMaxReachItems = MaxReachItems);
+	/**
+	 * 군집 안 도달성(노드 → 갈 수 있는 노드들)의 저장량 상한과 엣지 몸통 수의 상한. 도달성은 군집마다 노드 수의 제곱까지 커질 수 있어
+	 * 만들기 전에 센다 (CONSULT-041 3차 P1-02). 지금 전체 면은 도달성 48 이하·몸통 115개다.
+	 */
+	static constexpr int64 MaxReachItems = 100000;
+	static constexpr int32 MaxChains = 5000;
+	/** 저장된 도달성 항목 수 */
+	int64 GetReachItems() const;
 	bool IsBuilt() const { return bBuilt; }
 	double GetCellCm() const { return CellCm; }
 	const FVector2D& GetGridMin() const { return GridMin; }
@@ -195,7 +203,8 @@ private:
 
 	/** 값이 놓이는 칸 번호 (0 ~ Count-1 로 자른다). 정수로 바꾸기 전에 실수에서 자른다 — 먼 값·무한대가 넘치지 않게. */
 	int32 CellOf(double Value, double Min, int32 Count) const { return static_cast<int32>(FMath::Clamp(FMath::FloorToDouble((Value - Min) / CellCm), 0.0, static_cast<double>(Count - 1))); }
-	void BuildChains();
+	/** 엣지 몸통과 군집 안 도달성을 만든다. 몸통 수·도달성 저장량이 예산을 넘으면 만들기 전에 false. */
+	bool BuildChains(int64 InMaxReachItems, FString& OutError);
 
 	TSharedPtr<const FRoadSurfaceBundle> Bundle;
 	TArray<FVector> Vertices;

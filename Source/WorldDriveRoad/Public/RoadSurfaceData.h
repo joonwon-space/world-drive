@@ -171,6 +171,10 @@ struct WORLDDRIVEROAD_API FRoadSurfaceData
 	 */
 	static constexpr int32 MaxJsonDepth = 16;
 	static constexpr int64 MaxJsonValues = 3500000;
+	/** 군집 하나의 노드·흡수 엣지·진입부 수의 상한 (연결 판단의 계산량을 묶는다). 지금 전체 면의 최대는 4 · 3 · 5. */
+	static constexpr int32 MaxGroupNodes = 64;
+	static constexpr int32 MaxGroupInternalEdges = 128;
+	static constexpr int32 MaxGroupArms = 64;
 	/** 삼각형 한 변의 최대 길이 (mm, 수평). 표본의 가장 긴 변은 13 m 안팎이다. 넘으면 손상된 좌표로 본다 (위치 색인의 칸 등록 수도 이것으로 묶인다). */
 	static constexpr int64 MaxTriangleEdgeMm = 500000;
 

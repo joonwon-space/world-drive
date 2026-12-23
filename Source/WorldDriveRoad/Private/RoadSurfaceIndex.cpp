@@ -92,7 +92,17 @@ void FRoadSurfaceChain::PointAlong(double InAlongCm, FVector& OutPoint, FVector&
 	}
 }
 
-bool FRoadSurfaceIndex::Build(const FRoadSurfaceBundle& InBundle, FString& OutError, int64 InMaxCellItems)
+int64 FRoadSurfaceIndex::GetReachItems() const
+{
+	int64 Total = 0;
+	for (const TPair<int32, TArray<int32>>& Reach : NodeReach)
+	{
+		Total += Reach.Value.Num();
+	}
+	return Total;
+}
+
+bool FRoadSurfaceIndex::Build(const FRoadSurfaceBundle& InBundle, FString& OutError, int64 InMaxCellItems, int64 InMaxReachItems)
 {
 	using namespace RoadSurfaceIndexDetail;
 	*this = FRoadSurfaceIndex();
@@ -214,12 +224,16 @@ bool FRoadSurfaceIndex::Build(const FRoadSurfaceBundle& InBundle, FString& OutEr
 	}, SegStart, SegItems);
 	check(TriItems.Num() == TriangleItems && SegItems.Num() == SegmentItems);
 
-	BuildChains();
+	if (!BuildChains(FMath::Min(InMaxReachItems, MaxReachItems), OutError))
+	{
+		*this = FRoadSurfaceIndex(); // 부분 생성 상태를 남기지 않는다
+		return false;
+	}
 	bBuilt = true;
 	return true;
 }
 
-void FRoadSurfaceIndex::BuildChains()
+bool FRoadSurfaceIndex::BuildChains(int64 InMaxReachItems, FString& OutError)
 {
 	using namespace RoadSurfaceIndexDetail;
 	const FRoadSurfaceData& Data = Bundle->Surface;
@@ -310,6 +324,12 @@ void FRoadSurfaceIndex::BuildChains()
 		}
 		Close();
 	}
+	// 몸통 수의 상한: 아래의 "끝마다 다른 몸통을 훑는" 계산이 몸통 수의 제곱이다.
+	if (Chains.Num() > MaxChains)
+	{
+		OutError = FString::Printf(TEXT("주행면의 엣지 몸통이 너무 많습니다 (%d개, 상한 %d)."), Chains.Num(), MaxChains);
+		return false;
+	}
 	// 이어진 끝에 이음 자리 번호를 단다. 한 엣지에 몸통이 여럿이면(가운데가 잘린 표본) 첫 몸통의 시작과 마지막 몸통의 끝만 노드에 닿는다.
 	for (int32 c = 0; c < Chains.Num(); ++c)
 	{
@@ -330,45 +350,77 @@ void FRoadSurfaceIndex::BuildChains()
 
 	// 군집 안의 방향 있는 연결: 흡수 엣지를 from → to 로(양방향이면 반대로도) 따라 갈 수 있는 노드들.
 	// 같은 군집이라는 것만으로는 이어졌다고 보지 않는다 — 군집은 기하 충돌 영역이라 노드를 공유하지 않는 길끼리도 묶인다.
+	// 도달성은 군집마다 (흡수 엣지가 닿는 노드 수)² 까지 커질 수 있다. 만들기 전에 최악의 저장량을 세어 예산과 견준다 (CONSULT-041 3차 P1-02).
 	NodeReach.Reset();
-	for (const FRoadSurfaceJunctionGroup& Group : Data.JunctionGroups)
+	auto NodeOf = [this](const FString& Id)
 	{
-		TMap<int32, TArray<int32>> Hops;
-		for (const FString& Internal : Group.InternalEdges)
+		const FRoadGraphNode* Found = Bundle->Graph.FindNode(Id);
+		return Found ? static_cast<int32>(Found - Bundle->Graph.Nodes.GetData()) : INDEX_NONE;
+	};
+	TArray<TMap<int32, TArray<int32>>> HopsByGroup;
+	HopsByGroup.SetNum(Data.JunctionGroups.Num());
+	int64 WorstReach = 0;
+	for (int32 g = 0; g < Data.JunctionGroups.Num(); ++g)
+	{
+		TMap<int32, TArray<int32>>& Hops = HopsByGroup[g];
+		TSet<int32> Touched;
+		for (const FString& Internal : Data.JunctionGroups[g].InternalEdges)
 		{
 			const int32 InternalIndex = Bundle->Graph.FindEdge(Internal);
 			if (InternalIndex == INDEX_NONE)
 			{
-				continue;
+				OutError = FString::Printf(TEXT("군집의 흡수 엣지 \"%s\" 가 그래프에 없습니다."), *Internal.Left(64));
+				return false;
 			}
 			const FRoadGraphEdge& InternalEdge = Bundle->Graph.Edges[InternalIndex];
-			const FRoadGraphNode* FromNode = Bundle->Graph.FindNode(InternalEdge.From);
-			const FRoadGraphNode* ToNode = Bundle->Graph.FindNode(InternalEdge.To);
-			if (FromNode && ToNode)
+			const int32 Na = NodeOf(InternalEdge.From), Nb = NodeOf(InternalEdge.To);
+			if (Na == INDEX_NONE || Nb == INDEX_NONE)
 			{
-				const int32 Na = static_cast<int32>(FromNode - Bundle->Graph.Nodes.GetData()), Nb = static_cast<int32>(ToNode - Bundle->Graph.Nodes.GetData());
-				Hops.FindOrAdd(Na).AddUnique(Nb);
-				if (!InternalEdge.bOneway)
-				{
-					Hops.FindOrAdd(Nb).AddUnique(Na);
-				}
+				OutError = FString::Printf(TEXT("군집의 흡수 엣지 \"%s\" 의 노드가 그래프에 없습니다."), *Internal.Left(64));
+				return false;
 			}
+			Hops.FindOrAdd(Na).AddUnique(Nb);
+			if (!InternalEdge.bOneway)
+			{
+				Hops.FindOrAdd(Nb).AddUnique(Na);
+			}
+			Touched.Add(Na);
+			Touched.Add(Nb);
 		}
+		WorstReach += static_cast<int64>(Touched.Num()) * FMath::Max(0, Touched.Num() - 1);
+	}
+	if (WorstReach > InMaxReachItems)
+	{
+		OutError = FString::Printf(TEXT("군집 안 도달성이 예산을 넘습니다 (최악 %lld 항목, 상한 %lld). 군집이 너무 크거나 흡수 엣지가 너무 많습니다."), WorstReach, InMaxReachItems);
+		return false;
+	}
+	for (const TMap<int32, TArray<int32>>& Hops : HopsByGroup)
+	{
 		for (const TPair<int32, TArray<int32>>& Origin : Hops)
 		{
-			TArray<int32> Seen = { Origin.Key };
-			for (int32 i = 0; i < Seen.Num(); ++i)
+			// 너비 우선으로 닿는 노드를 모은다. 방문 여부는 집합으로 본다 (배열 검색을 되풀이하지 않는다).
+			TArray<int32> Queue = { Origin.Key };
+			TSet<int32> Visited = { Origin.Key };
+			for (int32 i = 0; i < Queue.Num(); ++i)
 			{
-				if (const TArray<int32>* Outs = Hops.Find(Seen[i]))
+				if (const TArray<int32>* Outs = Hops.Find(Queue[i]))
 				{
 					for (const int32 N : *Outs)
 					{
-						Seen.AddUnique(N);
+						bool bAlready = false;
+						Visited.Add(N, &bAlready);
+						if (!bAlready)
+						{
+							Queue.Add(N);
+						}
 					}
 				}
 			}
-			Seen.RemoveAt(0);
-			NodeReach.Add(Origin.Key, MoveTemp(Seen));
+			Queue.RemoveAt(0);
+			if (Queue.Num() > 0)
+			{
+				NodeReach.FindOrAdd(Origin.Key).Append(Queue);
+			}
 		}
 	}
 
@@ -397,6 +449,7 @@ void FRoadSurfaceIndex::BuildChains()
 		Chains[c].StartExitCm = BestExit(Chains[c].StartNode, c);
 		Chains[c].EndExitCm = BestExit(Chains[c].EndNode, c);
 	}
+	return true;
 }
 
 bool FRoadSurfaceIndex::CanTraverse(int32 FromNode, int32 ToNode) const

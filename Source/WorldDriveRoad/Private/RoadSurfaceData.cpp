@@ -91,6 +91,29 @@ namespace RoadSurfaceLoad
 		}
 	}
 
+	/** 글자 배열 필드를 엄격하게 읽는다: 있으면 배열이어야 하고 원소는 모두 비어 있지 않은 글자여야 한다 (없으면 빈 목록). */
+	static bool ReadStringsStrict(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field, TArray<FString>& Out)
+	{
+		if (!Obj->HasField(Field))
+		{
+			return true;
+		}
+		const FJsonArray* Array = nullptr;
+		if (!Obj->TryGetArrayField(Field, Array) || !Array)
+		{
+			return false;
+		}
+		for (const TSharedPtr<FJsonValue>& V : *Array)
+		{
+			if (!V.IsValid() || V->Type != EJson::String || V->AsString().IsEmpty())
+			{
+				return false;
+			}
+			Out.Add(V->AsString());
+		}
+		return true;
+	}
+
 	static double OptionalNumber(const TSharedPtr<FJsonObject>& Obj, const TCHAR* Field)
 	{
 		double V = 0.0;
@@ -374,8 +397,12 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 			FRoadSurfaceJunctionGroup& Group = R.JunctionGroups.AddDefaulted_GetRef();
 			(*GObj)->TryGetStringField(TEXT("id"), Group.Id);
 			(*GObj)->TryGetStringField(TEXT("height_model"), Group.HeightModel);
-			ReadStrings(*GObj, TEXT("nodes"), Group.Nodes);
-			ReadStrings(*GObj, TEXT("internal_edges"), Group.InternalEdges);
+			// 연결 판단에 쓰는 목록은 틀린 원소를 조용히 건너뛰지 않는다 (CONSULT-041 3차 P1-01).
+			if (!ReadStringsStrict(*GObj, TEXT("nodes"), Group.Nodes) || !ReadStringsStrict(*GObj, TEXT("internal_edges"), Group.InternalEdges)
+				|| ((*GObj)->HasField(TEXT("arms")) && !(*GObj)->HasTypedField<EJson::Array>(TEXT("arms"))))
+			{
+				return Fail(ERoadSurfaceLoadError::BadJunctionGroup, FString::Printf(TEXT("junction_groups[%d] 의 nodes / internal_edges / arms 가 배열이 아니거나 틀린 값이 들어 있습니다."), g), OutError, OutMessage);
+			}
 			Group.bHasThrough = (*GObj)->HasField(TEXT("through")) && !(*GObj)->HasTypedField<EJson::Null>(TEXT("through"));
 			const FJsonArray* Planes = nullptr;
 			if ((*GObj)->TryGetArrayField(TEXT("planes"), Planes) && Planes)
@@ -401,7 +428,7 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 					const TSharedPtr<FJsonObject>* AObj = nullptr;
 					if (!AV.IsValid() || !AV->TryGetObject(AObj) || !AObj)
 					{
-						continue;
+						return Fail(ERoadSurfaceLoadError::BadJunctionGroup, FString::Printf(TEXT("junction_groups[%d] 의 arms 에 객체가 아닌 값이 있습니다."), g), OutError, OutMessage);
 					}
 					FRoadSurfaceJunctionArm& Arm = Group.Arms.AddDefaulted_GetRef();
 					(*AObj)->TryGetStringField(TEXT("edge"), Arm.Edge);
@@ -594,6 +621,14 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 	// 군집의 노드와 진입부 (복귀의 연결 판단이 쓴다): 한 노드는 한 군집에만, 진입부의 절단 단면은 그 엣지의 띠·전이 영역의
 	// 첫 단면이나 마지막 단면이어야 한다 (진행거리와 좌우 정점이 같다).
 	{
+		TMap<FString, TArray<int32>> RegionsOfEdge;
+		for (int32 r = 0; r < R.Regions.Num(); ++r)
+		{
+			if (R.Regions[r].Kind != ERoadSurfaceRegionKind::Junction)
+			{
+				RegionsOfEdge.FindOrAdd(R.Regions[r].Edge).Add(r);
+			}
+		}
 		TSet<FString> GroupedNodes;
 		for (int32 g = 0; g < R.JunctionGroups.Num(); ++g)
 		{
@@ -610,12 +645,10 @@ bool FRoadSurfaceData::LoadFromString(const FString& Json, FRoadSurfaceData& Out
 			for (const FRoadSurfaceJunctionArm& Arm : Group.Arms)
 			{
 				bool bMatches = false;
-				for (const FRoadSurfaceRegion& Region : R.Regions)
+				const TArray<int32>* ArmRegions = RegionsOfEdge.Find(Arm.Edge);
+				for (int32 k = 0; ArmRegions && k < ArmRegions->Num(); ++k)
 				{
-					if (Region.Kind == ERoadSurfaceRegionKind::Junction || Region.Edge != Arm.Edge)
-					{
-						continue;
-					}
+					const FRoadSurfaceRegion& Region = R.Regions[(*ArmRegions)[k]];
 					for (const int32 i : { 0, Region.StationsMm.Num() - 1 })
 					{
 						bMatches |= Region.StationsMm[i] == Arm.CutStationMm && Region.Right[i] == Arm.RightVertex && Region.Left[i] == Arm.LeftVertex;
@@ -911,6 +944,41 @@ bool FRoadSurfaceBundle::Bind(const FRoadSurfaceData& InSurface, const FRoadGrap
 		{
 			return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::GraphEdgeMissing,
 				FString::Printf(TEXT("excluded_edges 의 엣지 \"%s\" 가 그래프에 없습니다."), *Excluded.Edge.Left(64)), OutError, OutMessage);
+		}
+	}
+	// 흡수 엣지는 군집 안의 방향 있는 연결(도달성)을 만든다 — 틀린 목록은 방향·거리 판단을 깨뜨리므로 여기서 거부한다 (CONSULT-041 3차 P1-01):
+	// 크기 상한, 전체를 통틀어 한 번만, 띠·전이 영역이 있는 엣지와 겹치지 않음, 양 끝 노드가 모두 그 군집의 노드.
+	TSet<FString> BodyEdges;
+	for (const FRoadSurfaceRegion& Region : InSurface.Regions)
+	{
+		if (Region.Kind != ERoadSurfaceRegionKind::Junction)
+		{
+			BodyEdges.Add(Region.Edge);
+		}
+	}
+	TSet<FString> SeenInternal;
+	for (const FRoadSurfaceJunctionGroup& Group : InSurface.JunctionGroups)
+	{
+		if (Group.Nodes.Num() > FRoadSurfaceData::MaxGroupNodes || Group.InternalEdges.Num() > FRoadSurfaceData::MaxGroupInternalEdges || Group.Arms.Num() > FRoadSurfaceData::MaxGroupArms)
+		{
+			return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::BadJunctionGroup,
+				FString::Printf(TEXT("군집 %s 가 너무 큽니다 (노드 %d·흡수 엣지 %d·진입부 %d, 상한 %d·%d·%d)."), *Group.Id.Left(64), Group.Nodes.Num(), Group.InternalEdges.Num(), Group.Arms.Num(),
+					FRoadSurfaceData::MaxGroupNodes, FRoadSurfaceData::MaxGroupInternalEdges, FRoadSurfaceData::MaxGroupArms), OutError, OutMessage);
+		}
+		for (const FString& Internal : Group.InternalEdges)
+		{
+			bool bSeen = false;
+			SeenInternal.Add(Internal, &bSeen);
+			const int32 InternalIndex = InGraph.FindEdge(Internal);
+			const TCHAR* Why = bSeen ? TEXT("군집에 두 번 이상 적혀 있습니다")
+				: BodyEdges.Contains(Internal) ? TEXT("띠·전이 영역(몸통)이 있는 엣지입니다")
+				: InternalIndex != INDEX_NONE && (!Group.Nodes.Contains(InGraph.Edges[InternalIndex].From) || !Group.Nodes.Contains(InGraph.Edges[InternalIndex].To)) ? TEXT("양 끝 노드가 모두 그 군집의 노드가 아닙니다")
+				: nullptr;
+			if (Why)
+			{
+				return RoadSurfaceLoad::Fail(ERoadSurfaceLoadError::BadJunctionGroup,
+					FString::Printf(TEXT("군집 %s 의 흡수 엣지 \"%s\": %s."), *Group.Id.Left(64), *Internal.Left(64), Why), OutError, OutMessage);
+			}
 		}
 	}
 	for (const FRoadSurfaceJunctionGroup& Group : InSurface.JunctionGroups)

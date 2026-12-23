@@ -335,6 +335,24 @@ bool FRoadSurfaceRejectBrokenTest::RunTest(const FString& Parameters)
 		Groups.Add(MakeShared<FJsonValueObject>(Copy));
 		O.SetArrayField(TEXT("junction_groups"), Groups);
 	}), ERoadSurfaceLoadError::BadJunctionGroup);
+	Expect(TEXT("군집의 nodes 에 글자가 아닌 값"), Mutated(Json, [](FJsonObject& O)
+	{
+		const TSharedPtr<FJsonObject> Group = O.GetArrayField(TEXT("junction_groups"))[0]->AsObject();
+		TArray<TSharedPtr<FJsonValue>> Nodes = Group->GetArrayField(TEXT("nodes"));
+		Nodes.Add(MakeShared<FJsonValueNumber>(7.0));
+		Group->SetArrayField(TEXT("nodes"), Nodes);
+	}), ERoadSurfaceLoadError::BadJunctionGroup);
+	Expect(TEXT("군집의 internal_edges 가 배열이 아님"), Mutated(Json, [](FJsonObject& O)
+	{
+		O.GetArrayField(TEXT("junction_groups"))[0]->AsObject()->SetStringField(TEXT("internal_edges"), TEXT("e1"));
+	}), ERoadSurfaceLoadError::BadJunctionGroup);
+	Expect(TEXT("군집의 arms 에 객체가 아닌 값"), Mutated(Json, [](FJsonObject& O)
+	{
+		const TSharedPtr<FJsonObject> Group = O.GetArrayField(TEXT("junction_groups"))[0]->AsObject();
+		TArray<TSharedPtr<FJsonValue>> Arms = Group->GetArrayField(TEXT("arms"));
+		Arms.Add(MakeShared<FJsonValueString>(TEXT("arm")));
+		Group->SetArrayField(TEXT("arms"), Arms);
+	}), ERoadSurfaceLoadError::BadJunctionGroup);
 	Expect(TEXT("진입부의 정점이 그 엣지의 단면이 아님"), Mutated(Json, [&Good](FJsonObject& O)
 	{
 		const TSharedPtr<FJsonObject> Arm = O.GetArrayField(TEXT("junction_groups"))[0]->AsObject()->GetArrayField(TEXT("arms"))[0]->AsObject();
@@ -413,6 +431,13 @@ bool FRoadSurfaceRejectBrokenTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("진입부의 노드: 이유"), static_cast<int32>(Code), static_cast<int32>(ERoadSurfaceLoadError::BadJunctionGroup));
 				G3.JunctionGroups[0].Arms[0].Edge = TEXT("e_no_such_edge");
 				TestFalse(TEXT("진입부의 엣지가 그래프에 없음"), FRoadSurfaceBundle::Bind(G3, Graph, Unbound, Code, Message));
+			}
+			{
+				// 면을 만든 엣지를 흡수 엣지로도 적으면 거부 (CONSULT-041 3차 P1-01)
+				FRoadSurfaceData Both = Good;
+				Both.JunctionGroups[0].InternalEdges.Add(Good.Regions[StripRegion].Edge);
+				TestFalse(TEXT("몸통이 있는 엣지를 흡수 엣지로도 적음"), FRoadSurfaceBundle::Bind(Both, Graph, Unbound, Code, Message));
+				TestEqual(TEXT("몸통이 있는 흡수 엣지: 이유"), static_cast<int32>(Code), static_cast<int32>(ERoadSurfaceLoadError::BadJunctionGroup));
 			}
 			FRoadSurfaceData BadInternal = Good;
 			if (BadInternal.JunctionGroups.Num() > 0)
@@ -877,6 +902,95 @@ bool FRoadSurfaceRecoveryLogicTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** 합성 주행면 (연결·예산 시험용). */
+namespace RoadSurfaceTest
+{
+	/** 곧은 띠와 네모 교차로로 작은 주행면을 손으로 만든다. 좌표는 ENU m (동, 북). 폭 6 m, 칸 5 m. */
+	struct FSynthSurface
+	{
+		FRoadSurfaceData Surface;
+		FString NodeJson, EdgeJson;
+		int32 Vertex(double X, double Y)
+		{
+			return Surface.VerticesMm.Add(FIntVector(FMath::RoundToInt32(X * 1000.0), FMath::RoundToInt32(Y * 1000.0), 0));
+		}
+		void Node(const TCHAR* Id)
+		{
+			NodeJson += FString::Printf(TEXT("%s{\"id\":\"%s\",\"lon\":-118.49,\"lat\":34.01,\"ellipsoid_height_m\":0}"), NodeJson.IsEmpty() ? TEXT("") : TEXT(","), Id);
+		}
+		/** 엣지 (그래프) + 그 몸통 (띠 한 영역): From 에서 To 로. 끝 단면을 주행면의 끝(end)으로 적을지 정한다. */
+		void Edge(const TCHAR* Id, const TCHAR* FromNode, const TCHAR* ToNode, bool bOneway, const FVector2D& From, const FVector2D& To, bool bStartIsEnd, bool bEndIsEnd)
+		{
+			EdgeJson += FString::Printf(TEXT("%s{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"oneway\":%s,\"lanes\":1,\"width_m\":6.0}"), EdgeJson.IsEmpty() ? TEXT("") : TEXT(","), Id, FromNode, ToNode, bOneway ? TEXT("true") : TEXT("false"));
+			const FVector2D Dir = (To - From).GetSafeNormal();
+			const FVector2D RightDir(Dir.Y, -Dir.X); // ENU 에서 진행 방향의 오른쪽
+			const double Length = FVector2D::Distance(From, To);
+			const int32 Cells = FMath::Max(1, FMath::CeilToInt32(Length / 5.0));
+			FRoadSurfaceRegion Region;
+			Region.Kind = ERoadSurfaceRegionKind::Strip;
+			Region.Edge = Id;
+			Region.TriFirst = Surface.NumTriangles();
+			for (int32 i = 0; i <= Cells; ++i)
+			{
+				const FVector2D C = From + Dir * (Length * i / Cells);
+				Region.StationsMm.Add(FMath::RoundToInt32(Length * i / Cells * 1000.0));
+				Region.Right.Add(Vertex(C.X + RightDir.X * 3.0, C.Y + RightDir.Y * 3.0));
+				Region.Left.Add(Vertex(C.X - RightDir.X * 3.0, C.Y - RightDir.Y * 3.0));
+			}
+			for (int32 i = 0; i < Cells; ++i)
+			{
+				Surface.Triangles.Append({ Region.Right[i], Region.Right[i + 1], Region.Left[i + 1], Region.Right[i], Region.Left[i + 1], Region.Left[i] });
+				Surface.TriangleRegion.Append({ Surface.Regions.Num(), Surface.Regions.Num() });
+			}
+			Region.TriCount = Cells * 2;
+			if (bStartIsEnd) { Surface.BoundaryEnd.Append({ Region.Right[0], Region.Left[0] }); }
+			if (bEndIsEnd) { Surface.BoundaryEnd.Append({ Region.Right.Last(), Region.Left.Last() }); }
+			Surface.Regions.Add(MoveTemp(Region));
+		}
+		/** 한 노드짜리 네모 교차로 면 (한 변 6 m). */
+		void Junction(const TCHAR* NodeId, const FVector2D& Center)
+		{
+			FRoadSurfaceJunctionGroup Group;
+			Group.Id = FString(TEXT("g")) + NodeId;
+			Group.Nodes.Add(NodeId);
+			const int32 A = Vertex(Center.X - 3.0, Center.Y - 3.0), B = Vertex(Center.X + 3.0, Center.Y - 3.0), C = Vertex(Center.X + 3.0, Center.Y + 3.0), D = Vertex(Center.X - 3.0, Center.Y + 3.0);
+			FRoadSurfaceRegion Region;
+			Region.Kind = ERoadSurfaceRegionKind::Junction;
+			Region.Group = Surface.JunctionGroups.Num();
+			Region.TriFirst = Surface.NumTriangles();
+			Region.TriCount = 2;
+			Surface.Triangles.Append({ A, B, C, A, C, D });
+			Surface.TriangleRegion.Append({ Surface.Regions.Num(), Surface.Regions.Num() });
+			Surface.Regions.Add(MoveTemp(Region));
+			Surface.JunctionGroups.Add(MoveTemp(Group));
+		}
+		/** 그래프에만 있는 엣지 (면 없음 — 군집에 흡수된 엣지로 쓴다). */
+		void GraphEdge(const TCHAR* Id, const TCHAR* FromNode, const TCHAR* ToNode, bool bOneway)
+		{
+			EdgeJson += FString::Printf(TEXT("%s{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"oneway\":%s,\"lanes\":1,\"width_m\":6.0}"), EdgeJson.IsEmpty() ? TEXT("") : TEXT(","), Id, FromNode, ToNode, bOneway ? TEXT("true") : TEXT("false"));
+		}
+		/** 그래프를 읽고 주행면과 잇기만 한다 (색인은 만들지 않는다). */
+		bool Bind(FRoadSurfaceBundle& OutBundle, ERoadSurfaceLoadError& OutCode, FString& OutMessage) const
+		{
+			FRoadGraphInfo Graph;
+			const FString GraphJson = FString::Printf(TEXT("{\"format\":\"%s\",\"nodes\":[%s],\"edges\":[%s]}"), FRoadGraphInfo::FormatName, *NodeJson, *EdgeJson);
+			return FRoadGraphInfo::LoadFromString(GraphJson, TEXT("synthetic"), Graph, OutCode, OutMessage) && FRoadSurfaceBundle::Bind(Surface, Graph, OutBundle, OutCode, OutMessage);
+		}
+		bool Make(FAutomationTestBase& Test, FRoadSurfaceIndex& OutIndex, FRoadSurfaceBundle& OutBundle)
+		{
+			FRoadGraphInfo Graph;
+			ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+			FString Message;
+			const FString GraphJson = FString::Printf(TEXT("{\"format\":\"%s\",\"nodes\":[%s],\"edges\":[%s]}"), FRoadGraphInfo::FormatName, *NodeJson, *EdgeJson);
+			return Test.TestTrue(FString::Printf(TEXT("합성 그래프 (%s)"), *Message), FRoadGraphInfo::LoadFromString(GraphJson, TEXT("synthetic"), Graph, Code, Message))
+				&& Test.TestTrue(FString::Printf(TEXT("합성 주행면 연결 (%s)"), *Message), FRoadSurfaceBundle::Bind(Surface, Graph, OutBundle, Code, Message))
+				&& Test.TestTrue(FString::Printf(TEXT("합성 주행면 색인 (%s)"), *Message), OutIndex.Build(OutBundle, Message));
+		}
+	};
+	/** ENU m → 색인의 좌표 (언리얼 cm, Y = −북), 노면 위 80 cm */
+	static FVector SynthPoint(double X, double Y) { return FVector(X * 100.0, -Y * 100.0, 80.0); }
+}
+
 /**
  * 위치 색인의 메모리 예산 (CONSULT-041 CR-046-01): 칸 수뿐 아니라 "항목이 걸치는 칸의 합" 이 예산 안이어야 하고,
  * 넘으면 할당·등록 전에 실패한다. 실제로 큰 메모리를 잡지 않고 본다.
@@ -935,6 +1049,77 @@ bool FRoadSurfaceIndexBudgetTest::RunTest(const FString& Parameters)
 		RoadSurfaceTest::Note(*this, FString::Printf(TEXT("넓은 삼각형 색인: %s, %.2f ms — %s"), bBuilt ? TEXT("만들어짐") : TEXT("거부"), Ms, *Error));
 		TestTrue(TEXT("150 km 삼각형 셋은 예산을 넘어 거부된다"), !bBuilt && !Index.IsBuilt() && Error.Contains(TEXT("예산")) && Index.GetTriangleCellItems() == 0);
 		TestTrue(TEXT("거부가 빠르다 (칸을 돌지 않는다, 50 ms 안)"), Ms < 50.0);
+	}
+	// 3-2) 군집 도달성의 예산 (CONSULT-041 3차 P1-02): 노드 40개가 양방향 흡수 엣지로 줄줄이 이어진 군집은 도달성이 40 × 39 = 1,560 항목이다.
+	//      작은 예산으로는 만들기 전에 거부하고, 실패 뒤 같은 색인을 넉넉한 예산으로 다시 만들 수 있어야 한다.
+	{
+		RoadSurfaceTest::FSynthSurface S;
+		const int32 N = 40;
+		S.Node(TEXT("far"));
+		for (int32 i = 0; i < N; ++i) { S.Node(*FString::Printf(TEXT("k%d"), i)); }
+		S.Junction(TEXT("k0"), FVector2D(0, 0));
+		for (int32 i = 1; i < N; ++i)
+		{
+			S.Surface.JunctionGroups[0].Nodes.Add(FString::Printf(TEXT("k%d"), i));
+			S.Surface.JunctionGroups[0].InternalEdges.Add(FString::Printf(TEXT("i%d"), i));
+			S.GraphEdge(*FString::Printf(TEXT("i%d"), i), *FString::Printf(TEXT("k%d"), i - 1), *FString::Printf(TEXT("k%d"), i), false);
+		}
+		S.Edge(TEXT("a"), TEXT("far"), TEXT("k0"), false, FVector2D(-63, 0), FVector2D(-3, 0), true, false);
+		FRoadSurfaceBundle Chained;
+		FString Error;
+		if (TestTrue(FString::Printf(TEXT("노드 40개 군집 연결 (%s)"), *Error), S.Bind(Chained, Code, Error)))
+		{
+			FRoadSurfaceIndex Index;
+			const bool bSmall = Index.Build(Chained, Error, FRoadSurfaceIndex::MaxCellItems, 1000);
+			RoadSurfaceTest::Note(*this, FString::Printf(TEXT("도달성 예산 1000: %s — %s"), bSmall ? TEXT("만들어짐") : TEXT("거부"), *Error));
+			TestTrue(TEXT("도달성 1,560 항목은 예산 1,000 을 넘어 거부된다 (아무것도 만들지 않음)"), !bSmall && !Index.IsBuilt() && Index.GetReachItems() == 0 && Index.GetVertices().IsEmpty() && Error.Contains(TEXT("도달성")));
+			const bool bFull = Index.Build(Chained, Error);
+			const int32 First = static_cast<int32>(Chained.Graph.FindNode(TEXT("k0")) - Chained.Graph.Nodes.GetData()), Last = static_cast<int32>(Chained.Graph.FindNode(TEXT("k39")) - Chained.Graph.Nodes.GetData());
+			TestTrue(TEXT("실패 뒤 제품 예산으로 다시 만들면 된다 (도달성 1,560 항목, 양 끝이 서로 닿는다)"), bFull && Index.IsBuilt() && Index.GetReachItems() == N * (N - 1) && Index.CanTraverse(First, Last) && Index.CanTraverse(Last, First));
+			TestTrue(TEXT("시험용 인자로 제품 상한을 올릴 수 없다"), FRoadSurfaceIndex::MaxReachItems >= N * (N - 1));
+		}
+		// 노드가 상한(64)보다 많은 군집은 잇는 단계에서 거부한다.
+		RoadSurfaceTest::FSynthSurface Big;
+		Big.Node(TEXT("far"));
+		Big.Junction(TEXT("far"), FVector2D(0, 0));
+		Big.GraphEdge(TEXT("e"), TEXT("far"), TEXT("far"), false);
+		for (int32 i = 0; i < FRoadSurfaceData::MaxGroupNodes; ++i)
+		{
+			Big.Node(*FString::Printf(TEXT("k%d"), i));
+			Big.Surface.JunctionGroups[0].Nodes.Add(FString::Printf(TEXT("k%d"), i));
+		}
+		FRoadSurfaceBundle TooBig;
+		TestFalse(TEXT("노드 65개 군집은 거부"), Big.Bind(TooBig, Code, Error));
+		TestEqual(FString::Printf(TEXT("노드 65개 군집: 이유 (%s)"), *Error), static_cast<int32>(Code), static_cast<int32>(ERoadSurfaceLoadError::BadJunctionGroup));
+	}
+	// 3-3) 실제 데이터의 여유: 표본·전체 면의 군집 크기와 도달성 항목 수
+	{
+		TArray<FString> All = Files;
+		if (FPaths::FileExists(RoadSurfaceSelection::NetworkSurfacePath())) { All.Add(RoadSurfaceSelection::NetworkSurfacePath()); }
+		int32 MaxNodes = 0, MaxInternal = 0, MaxArms = 0, MaxChains = 0;
+		int64 MaxReach = 0;
+		for (const FString& Path : All)
+		{
+			FRoadSurfaceBundle Real;
+			FRoadSurfaceIndex Index;
+			FString Error;
+			if (!TestTrue(FString::Printf(TEXT("%s: 제품 예산 안에서 읽고 색인한다 (%s)"), *FPaths::GetBaseFilename(Path), *Error), FRoadSurfaceBundle::Load(Path, Real, Code, Error) && Index.Build(Real, Error)))
+			{
+				continue;
+			}
+			for (const FRoadSurfaceJunctionGroup& Group : Real.Surface.JunctionGroups)
+			{
+				MaxNodes = FMath::Max(MaxNodes, Group.Nodes.Num());
+				MaxInternal = FMath::Max(MaxInternal, Group.InternalEdges.Num());
+				MaxArms = FMath::Max(MaxArms, Group.Arms.Num());
+			}
+			MaxChains = FMath::Max(MaxChains, Index.GetChains().Num());
+			MaxReach = FMath::Max(MaxReach, Index.GetReachItems());
+		}
+		RoadSurfaceTest::Note(*this, FString::Printf(TEXT("연결 정보의 실제 최대 (파일 %d개): 군집 노드 %d (상한 %d), 흡수 엣지 %d (상한 %d), 진입부 %d (상한 %d), 엣지 몸통 %d (상한 %d), 도달성 항목 %lld (상한 %lld)"), All.Num(),
+			MaxNodes, FRoadSurfaceData::MaxGroupNodes, MaxInternal, FRoadSurfaceData::MaxGroupInternalEdges, MaxArms, FRoadSurfaceData::MaxGroupArms, MaxChains, FRoadSurfaceIndex::MaxChains, MaxReach, FRoadSurfaceIndex::MaxReachItems));
+		TestTrue(TEXT("실제 데이터는 상한의 1/4 아래"), MaxNodes * 4 <= FRoadSurfaceData::MaxGroupNodes && MaxInternal * 4 <= FRoadSurfaceData::MaxGroupInternalEdges && MaxArms * 4 <= FRoadSurfaceData::MaxGroupArms
+			&& MaxChains * 4 <= FRoadSurfaceIndex::MaxChains && MaxReach * 4 <= FRoadSurfaceIndex::MaxReachItems);
 	}
 	// 4) 빈 데이터·이어지지 않은 묶음
 	{
@@ -1201,82 +1386,6 @@ bool FRoadSurfaceFullNetworkTest::RunTest(const FString& Parameters)
  * "교차로·다른 몸통에 닿았다" 는 것만으로 앞 20 m 를 통과시키면 안 되고, 상류 후보는 그 이음 자리로 실제로 들어갈 수 있는 방향이어야 한다.
  * 한 번의 이음까지만 본다: 그 범위에서 앞 20 m 를 보일 수 없는 후보는 탈락한다.
  */
-namespace RoadSurfaceTest
-{
-	/** 곧은 띠와 네모 교차로로 작은 주행면을 손으로 만든다. 좌표는 ENU m (동, 북). 폭 6 m, 칸 5 m. */
-	struct FSynthSurface
-	{
-		FRoadSurfaceData Surface;
-		FString NodeJson, EdgeJson;
-		int32 Vertex(double X, double Y)
-		{
-			return Surface.VerticesMm.Add(FIntVector(FMath::RoundToInt32(X * 1000.0), FMath::RoundToInt32(Y * 1000.0), 0));
-		}
-		void Node(const TCHAR* Id)
-		{
-			NodeJson += FString::Printf(TEXT("%s{\"id\":\"%s\",\"lon\":-118.49,\"lat\":34.01,\"ellipsoid_height_m\":0}"), NodeJson.IsEmpty() ? TEXT("") : TEXT(","), Id);
-		}
-		/** 엣지 (그래프) + 그 몸통 (띠 한 영역): From 에서 To 로. 끝 단면을 주행면의 끝(end)으로 적을지 정한다. */
-		void Edge(const TCHAR* Id, const TCHAR* FromNode, const TCHAR* ToNode, bool bOneway, const FVector2D& From, const FVector2D& To, bool bStartIsEnd, bool bEndIsEnd)
-		{
-			EdgeJson += FString::Printf(TEXT("%s{\"id\":\"%s\",\"from\":\"%s\",\"to\":\"%s\",\"oneway\":%s,\"lanes\":1,\"width_m\":6.0}"), EdgeJson.IsEmpty() ? TEXT("") : TEXT(","), Id, FromNode, ToNode, bOneway ? TEXT("true") : TEXT("false"));
-			const FVector2D Dir = (To - From).GetSafeNormal();
-			const FVector2D RightDir(Dir.Y, -Dir.X); // ENU 에서 진행 방향의 오른쪽
-			const double Length = FVector2D::Distance(From, To);
-			const int32 Cells = FMath::Max(1, FMath::CeilToInt32(Length / 5.0));
-			FRoadSurfaceRegion Region;
-			Region.Kind = ERoadSurfaceRegionKind::Strip;
-			Region.Edge = Id;
-			Region.TriFirst = Surface.NumTriangles();
-			for (int32 i = 0; i <= Cells; ++i)
-			{
-				const FVector2D C = From + Dir * (Length * i / Cells);
-				Region.StationsMm.Add(FMath::RoundToInt32(Length * i / Cells * 1000.0));
-				Region.Right.Add(Vertex(C.X + RightDir.X * 3.0, C.Y + RightDir.Y * 3.0));
-				Region.Left.Add(Vertex(C.X - RightDir.X * 3.0, C.Y - RightDir.Y * 3.0));
-			}
-			for (int32 i = 0; i < Cells; ++i)
-			{
-				Surface.Triangles.Append({ Region.Right[i], Region.Right[i + 1], Region.Left[i + 1], Region.Right[i], Region.Left[i + 1], Region.Left[i] });
-				Surface.TriangleRegion.Append({ Surface.Regions.Num(), Surface.Regions.Num() });
-			}
-			Region.TriCount = Cells * 2;
-			if (bStartIsEnd) { Surface.BoundaryEnd.Append({ Region.Right[0], Region.Left[0] }); }
-			if (bEndIsEnd) { Surface.BoundaryEnd.Append({ Region.Right.Last(), Region.Left.Last() }); }
-			Surface.Regions.Add(MoveTemp(Region));
-		}
-		/** 한 노드짜리 네모 교차로 면 (한 변 6 m). */
-		void Junction(const TCHAR* NodeId, const FVector2D& Center)
-		{
-			FRoadSurfaceJunctionGroup Group;
-			Group.Id = FString(TEXT("g")) + NodeId;
-			Group.Nodes.Add(NodeId);
-			const int32 A = Vertex(Center.X - 3.0, Center.Y - 3.0), B = Vertex(Center.X + 3.0, Center.Y - 3.0), C = Vertex(Center.X + 3.0, Center.Y + 3.0), D = Vertex(Center.X - 3.0, Center.Y + 3.0);
-			FRoadSurfaceRegion Region;
-			Region.Kind = ERoadSurfaceRegionKind::Junction;
-			Region.Group = Surface.JunctionGroups.Num();
-			Region.TriFirst = Surface.NumTriangles();
-			Region.TriCount = 2;
-			Surface.Triangles.Append({ A, B, C, A, C, D });
-			Surface.TriangleRegion.Append({ Surface.Regions.Num(), Surface.Regions.Num() });
-			Surface.Regions.Add(MoveTemp(Region));
-			Surface.JunctionGroups.Add(MoveTemp(Group));
-		}
-		bool Make(FAutomationTestBase& Test, FRoadSurfaceIndex& OutIndex, FRoadSurfaceBundle& OutBundle)
-		{
-			FRoadGraphInfo Graph;
-			ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
-			FString Message;
-			const FString GraphJson = FString::Printf(TEXT("{\"format\":\"%s\",\"nodes\":[%s],\"edges\":[%s]}"), FRoadGraphInfo::FormatName, *NodeJson, *EdgeJson);
-			return Test.TestTrue(FString::Printf(TEXT("합성 그래프 (%s)"), *Message), FRoadGraphInfo::LoadFromString(GraphJson, TEXT("synthetic"), Graph, Code, Message))
-				&& Test.TestTrue(FString::Printf(TEXT("합성 주행면 연결 (%s)"), *Message), FRoadSurfaceBundle::Bind(Surface, Graph, OutBundle, Code, Message))
-				&& Test.TestTrue(FString::Printf(TEXT("합성 주행면 색인 (%s)"), *Message), OutIndex.Build(OutBundle, Message));
-		}
-	};
-	/** ENU m → 색인의 좌표 (언리얼 cm, Y = −북), 노면 위 80 cm */
-	static FVector SynthPoint(double X, double Y) { return FVector(X * 100.0, -Y * 100.0, 80.0); }
-}
-
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRoadSurfaceRecoveryConnectivityTest, "WorldDrive.Road.Surface.RecoveryConnectivity", RoadSurfaceTest::Flags)
 
 bool FRoadSurfaceRecoveryConnectivityTest::RunTest(const FString& Parameters)
@@ -1370,6 +1479,106 @@ bool FRoadSurfaceRecoveryConnectivityTest::RunTest(const FString& Parameters)
 			// 같은 w 위에서 찾으면: n 까지 20 m 넘게 남는 자리(자기 몸통 안의 앞 20 m)는 된다.
 			const bool bOnW = Index.FindRecoveryPoint(SynthPoint(0, -30), FVector(0.0, -1.0, 0.0), Defaults, R);
 			TestTrue(TEXT("C: 긴 w 는 자기 몸통 안에 앞 20 m 가 있으면 된다 (n 에서 20 m 이상 앞)"), bOnW && EdgeOf(Bundle, R) == TEXT("w") && -300.0 - (-R.Location.Y) >= Defaults.EndTurnAroundCm - 1.0);
+		}
+	}
+	// D) 흡수 엣지의 무결성 (CONSULT-041 3차 P1-01): 군집의 흡수 엣지 목록이 도달성을 만든다 — 틀린 목록은 색인 전에 거부해야 한다.
+	{
+		auto A2 = []()
+		{
+			FSynthSurface S;
+			for (const TCHAR* N : { TEXT("n0"), TEXT("n1"), TEXT("n2"), TEXT("n3"), TEXT("m1"), TEXT("m2") }) { S.Node(N); }
+			S.Edge(TEXT("a"), TEXT("n0"), TEXT("n1"), false, FVector2D(0, 0), FVector2D(60, 0), true, false);
+			S.Edge(TEXT("b"), TEXT("n1"), TEXT("n2"), false, FVector2D(60, 0), FVector2D(70, 0), false, false);
+			S.Edge(TEXT("c"), TEXT("n2"), TEXT("n3"), false, FVector2D(70, 0), FVector2D(76, 0), false, true);
+			S.GraphEdge(TEXT("i"), TEXT("m1"), TEXT("m2"), false);
+			return S;
+		};
+		auto ExpectRejected = [this](const TCHAR* What, const FSynthSurface& S)
+		{
+			FRoadSurfaceBundle Bundle;
+			ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+			FString Message;
+			const bool bBound = S.Bind(Bundle, Code, Message);
+			TestFalse(FString::Printf(TEXT("D %s: 거부"), What), bBound);
+			TestEqual(FString::Printf(TEXT("D %s: 이유 (%s)"), What, *Message), static_cast<int32>(Code), static_cast<int32>(ERoadSurfaceLoadError::BadJunctionGroup));
+			if (bBound)
+			{
+				// 받아들여졌다면 무엇이 깨지는지 남긴다: b 의 가운데에서 동쪽을 향하면 앞은 11 m 뿐인데도 통과하는지.
+				FRoadSurfaceIndex Index;
+				FRoadSurfaceRecoveryResult R;
+				if (Index.Build(Bundle, Message) && Index.FindRecoveryPoint(SynthPoint(65, 0), FVector(1.0, 0.0, 0.0), FRoadSurfaceRecoveryOptions(), R))
+				{
+					Note(*this, FString::Printf(TEXT("D %s: (거부되지 않음) b 위에서 동쪽 요청 → 방향 동 %.2f, 앞으로 보인다고 한 길 %.0f m"), What, R.Forward.X, R.AheadToEndCm / 100.0));
+				}
+			}
+		};
+		auto AddGroup = [](FSynthSurface& S, std::initializer_list<const TCHAR*> Nodes, std::initializer_list<const TCHAR*> Internal)
+		{
+			FRoadSurfaceJunctionGroup Group;
+			Group.Id = FString::Printf(TEXT("g%d"), S.Surface.JunctionGroups.Num());
+			for (const TCHAR* N : Nodes) { Group.Nodes.Add(N); }
+			for (const TCHAR* E : Internal) { Group.InternalEdges.Add(E); }
+			S.Surface.JunctionGroups.Add(MoveTemp(Group));
+		};
+		{
+			// 리뷰의 반례: 몸통이 있는 b 를 흡수 엣지로도 적는다 → n2 에서 n1 로 "갈 수 있게" 되어 동쪽 앞이 5 + 60 m 로 계산된다.
+			FSynthSurface S = A2();
+			AddGroup(S, { TEXT("n1"), TEXT("n2") }, { TEXT("b") });
+			ExpectRejected(TEXT("몸통이 있는 엣지를 흡수 엣지로도 적음"), S);
+		}
+		{
+			FSynthSurface S = A2();
+			AddGroup(S, { TEXT("m1") }, { TEXT("i") });
+			ExpectRejected(TEXT("흡수 엣지의 한쪽 끝이 군집 밖"), S);
+		}
+		{
+			FSynthSurface S = A2();
+			AddGroup(S, { TEXT("m1"), TEXT("m2") }, { TEXT("i") });
+			AddGroup(S, { TEXT("n3") }, { TEXT("i") });
+			ExpectRejected(TEXT("같은 흡수 엣지가 두 군집에"), S);
+		}
+		{
+			FSynthSurface S = A2();
+			AddGroup(S, { TEXT("m1"), TEXT("m2") }, { TEXT("i"), TEXT("i") });
+			ExpectRejected(TEXT("같은 흡수 엣지가 한 군집에 두 번"), S);
+		}
+		{
+			FSynthSurface S = A2();
+			FRoadSurfaceJunctionGroup Big;
+			Big.Id = TEXT("big");
+			for (int32 i = 0; i <= FRoadSurfaceData::MaxGroupInternalEdges; ++i) { Big.InternalEdges.Add(FString::Printf(TEXT("x%d"), i)); }
+			S.Surface.JunctionGroups.Add(MoveTemp(Big));
+			ExpectRejected(TEXT("흡수 엣지가 상한보다 많음"), S);
+		}
+		// 방향 있는 흡수 엣지의 도달성: 군집 {p, q, r} 에 p → q 일방통행 흡수 엣지 하나. p 에서 q 로만 갈 수 있고,
+		// 같은 군집이어도 흡수 경로가 없는 r 과는 어느 쪽으로도 갈 수 없다.
+		{
+			FSynthSurface S;
+			for (const TCHAR* N : { TEXT("p"), TEXT("q"), TEXT("r"), TEXT("a0"), TEXT("b1"), TEXT("c1") }) { S.Node(N); }
+			S.Junction(TEXT("p"), FVector2D(0, 0));
+			S.Surface.JunctionGroups[0].Nodes.Append({ TEXT("q"), TEXT("r") });
+			S.Surface.JunctionGroups[0].InternalEdges.Add(TEXT("i"));
+			S.GraphEdge(TEXT("i"), TEXT("p"), TEXT("q"), true);
+			S.Edge(TEXT("a"), TEXT("a0"), TEXT("p"), false, FVector2D(-63, 0), FVector2D(-3, 0), true, false);
+			S.Edge(TEXT("b"), TEXT("q"), TEXT("b1"), false, FVector2D(3, 0), FVector2D(63, 0), false, true);
+			S.Edge(TEXT("c"), TEXT("r"), TEXT("c1"), false, FVector2D(0, 3), FVector2D(0, 63), false, true);
+			FRoadSurfaceIndex Index;
+			FRoadSurfaceBundle Bundle;
+			if (S.Make(*this, Index, Bundle))
+			{
+				auto NodeIndex = [&Bundle](const TCHAR* Id) { return static_cast<int32>(Bundle.Graph.FindNode(Id) - Bundle.Graph.Nodes.GetData()); };
+				const int32 P = NodeIndex(TEXT("p")), Q = NodeIndex(TEXT("q")), Rn = NodeIndex(TEXT("r"));
+				TestTrue(TEXT("D: 일방통행 흡수 엣지는 정방향만 (p → q 됨, q → p 안 됨)"), Index.CanTraverse(P, Q) && !Index.CanTraverse(Q, P));
+				TestTrue(TEXT("D: 같은 군집이어도 흡수 경로가 없으면 갈 수 없다 (p·q ↔ r)"), !Index.CanTraverse(P, Rn) && !Index.CanTraverse(Rn, P) && !Index.CanTraverse(Q, Rn) && !Index.CanTraverse(Rn, Q));
+				TestTrue(TEXT("D: 같은 노드는 언제나"), Index.CanTraverse(Rn, Rn));
+				// a 위에서 동쪽(p 쪽)을 향하면 p → q 를 건너 b(60 m)로 이어진다. b 위에서 서쪽(q 쪽)을 향하면 q 에서 나갈 길이 없다.
+				FRoadSurfaceRecoveryResult R;
+				const FRoadSurfaceRecoveryOptions Options;
+				TestTrue(TEXT("D: a 에서 p 쪽으로 — 흡수 엣지 너머 b 까지 앞이 보인다"), Index.FindRecoveryPoint(SynthPoint(-10, 0), FVector(1.0, 0.0, 0.0), Options, R)
+					&& EdgeOf(Bundle, R) == TEXT("a") && R.Forward.X > 0.99 && R.AheadToEndCm >= 6000.0);
+				TestTrue(TEXT("D: b 에서 q 쪽으로는 나갈 길이 없다 — 돌려서 놓는다"), Index.FindRecoveryPoint(SynthPoint(10, 0), FVector(-1.0, 0.0, 0.0), Options, R)
+					&& EdgeOf(Bundle, R) == TEXT("b") && R.Forward.X > 0.99);
+			}
 		}
 	}
 	return true;
