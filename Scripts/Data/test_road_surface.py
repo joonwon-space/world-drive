@@ -59,7 +59,7 @@ V1_EDGE_POSITION_P50_MM = 1.0
 DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 390.5,
                        "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 95.5}}
 # 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
-NETWORK_COUNTS = {"vertices": 6202, "triangles": 7175, "junction_groups": 77}   # WD-050 전: 6212 / 7228. WD-054: 수는 같고 정점 일부가 달라졌다 (Colorado 군집)
+NETWORK_COUNTS = {"vertices": 6202, "triangles": 7175, "junction_groups": 77}   # WD-050 전: 6212 / 7228. WD-054: 정점·삼각형이 WD-054 전과 같다 (좌표까지 — 달라진 것은 lane_model · width_tapers 의 기록뿐)
 # 차로 유지 검사(WD-050)가 차로 이음을 끄고 만든 면에서 잡아야 하는 곳: UE 통합 검증(WD-047)에서 바깥 차로를 그대로 가다가
 # 면 밖으로 나간 폭 계단과 갈림. (노드, 넓은 엣지, 좁은 엣지). 5767398106 은 없다 — 그 좁은 엣지는 통째로 교차로 면 안이라
 # 차로를 지키면 면 위에 남는다(UE 의 낙하는 노드에서 40 m 를 곧게 간 선이 굽은 길 밖으로 나간 것이다).

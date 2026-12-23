@@ -3033,7 +3033,9 @@ def lane_keep_routes(nw):
         그 길의 바깥 차로에 들 때까지 곧게 간다,
       · 그렇지 않으면 나가는 길의 중심선에서 같은 거리를 지킨다(길이 굽으면 따라 굽는다).
     곧, 나가는 길의 중심선 기준 오른쪽 거리 o(d) = max( min(o₀, 그 길의 바깥 차로), min(o₀, 곧게 간 선의 거리), 그 길의 가장 안쪽 차로 ).
-    o₀ = 들어오는 엣지에서 **지키는 차로**(keep_lane_offset — 직진 가능한 가장 오른쪽 차로, 두 가정의 바깥쪽. WD-054 전에는 폭/2 − 차로 반 개).
+    o₀ = 출발 차로. **차수 2 노드**(이어지는 길이 하나)에서는 들어오는 엣지의 가장 오른쪽 차로를 차로 태그의 해석 없이 낸 값
+    (rightmost_lane_offset — 폭/2 − 차로 반 개. 생성기의 정의를 부르지 않는다), **차수 3 이상**에서는 생성기가 지키는 차로(keep_lane_offset —
+    직진 가능한 가장 오른쪽 차로, 그 노드에서 빠져나갈 수 없는 회전 전용 차로는 건너뛰지 않음, 두 가정의 바깥쪽).
     노드를 지난 뒤 lane_keep_after_m 까지 본다. 그 안에 다음 노드가 오면 가장 곧은 합법 출구로 같은 규칙을 이어 가고,
     곧은 출구가 없으면(T 자·끝) 거기서 멈춘다. 주행면의 끝(차수 1)에서는 0.5 m 앞에서 멈춘다(끝 단면은 경로에 수직이 아닐 수 있다).
     돌려주는 것: [{node, edge_in, edge_out, offset_m, pts, after_from}] — after_from = pts 에서 노드를 지난 뒤가 시작하는 번호."""
@@ -3103,6 +3105,9 @@ def check_lane_keep(sf, nw):
     """차로 유지 검사: lane_keep_routes 의 경로마다 좌우 바퀴선(lane_keep_track_m)을 표본해 면 위에 있는지 본다.
     면 밖 표본이 하나라도 있는 경로를 off 에 적는다 — (노드, 들어오는 엣지, 나가는 엣지, 면 밖 표본 수, 처음 면 밖으로 나간 자리와
     노드를 지난 뒤의 거리). 국소 형태(case) 파일에는 쓰지 않는다 — 형태를 자른 곳 밖으로 나가는 경로가 있다."""
+    # 출발 차로: 차수 2 노드는 생성기와 무관한 식, **차수 3 이상은 생성기의 정의(keep_lane_offset)로 출발한다** — 검사가 검사 대상의 정의를 쓴다.
+    # 지금은 모든 (엣지, 방향)에서 그 값이 독립 식(폭/2 − 차로 반 개)과 같다: test_road_surface.py 의 `changed == []` 단언
+    # (test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists). 그 단언이 깨지면 이 검사의 출발 차로를 다시 본다 (CONSULT-050 재심 F).
     half = LIMITS["lane_keep_track_m"] * 0.5
     ds = LIMITS["lane_keep_step_m"]
     routes = lane_keep_routes(nw)
