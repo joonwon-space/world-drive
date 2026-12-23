@@ -39,6 +39,7 @@
 | WD-038 | 실제 지도 요청 폭주 차단기 (TD-31, WD-034 사고의 재발 방지) + `Scripts/win-map-check.bat` 초안 | **DONE** (2026-12-23, `62239df`, Codex 한도 → Fable 5.2 대체 검토 재심 APPROVE — CONSULT-035. **실제 네트워크로는 한 번도 실행하지 않음**) | P0 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-039 | 캡처 장면 보강 — 14~22: 정면·오른쪽 조향, 주행 중 옆모습, 제동등 비교, 후진, 한 바퀴 도착, 정지선 결과·실패 + 뷰 타깃 검사, 검수 항목 V17~V26 | **DONE** (2026-12-23, `b517699`, 시험·도구·문서뿐 — CTO 승인. Mac 캡처 22장 확인, Windows 캡처는 다음 Windows 실행에서) | P2 | [결과](DEVELOPMENT_RESULTS.md) |
 | WD-041 | 정지선 과제의 정지선이 보이게(정지선 문·접근 표지·노면 선) + 과제 결과 화면 문구·구성 통일 (화면 검수 NG) | **DONE** (2026-12-23, `9c3b830`, Codex 한도 → Fable 5.2 대체 검토 APPROVE — CONSULT-037. 사람 확인 없음) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
+| WD-042 | 다운타운 블록 도로 데이터 받기 + 도로망 그래프 v2 (CEO 승인 2026-12-23: OSM 질의 1회 + USGS 약 1,200회) | **DONE** (2026-12-23, `09a3c45`, 데이터·도구·문서뿐 — CTO 가 시험·불변 확인 뒤 승인. 런타임은 아직 이 파일을 읽지 않는다) | P1 | [결과](DEVELOPMENT_RESULTS.md) · [계획](../ROAD_NETWORK_PLAN.md) |
 | WD-040 | 그래픽 개편 4차 — CC0 공개 에셋(Poly Haven·ambientCG) 도입: 노면·자갈·잔디·콘크리트 텍스처, 덤불·바위·타이어 모델, 피트 건물·관중석 마감 (CEO 승인 2026-12-23) | **DONE** (2026-12-23, `6d4cc95`, GPT Astra 6.3 재심 APPROVE — CONSULT-038. RX 590 Medium 18.3 ms. 사람 확인 없음) | P0 | [결과](DEVELOPMENT_RESULTS.md) · [에셋 목록](../../Art/ThirdParty/MANIFEST.md) |
 =======
 | WD-029 | 캡처 장면 확대(근접·조향·주행 중 6장) + 화면 검수 절차 `SCREEN_REVIEW.md` (PRODUCT-002 운영 팀) | **DONE** (2026-12-23, `5977598`, 시험·도구·문서뿐 — CTO 승인. 첫 독립 검수: NG 1건(지면 질감 깨짐 — WD-033 에서 교체), Windows 캡처는 통합 때) | P1 | [결과](DEVELOPMENT_RESULTS.md) |
