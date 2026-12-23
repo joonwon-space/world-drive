@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
-도로망 주행면의 국소 시험 형태 생성 (WD-044). 전체 도로망 주행면은 만들지 않는다 (WD-045).
+도로망 주행면 생성: 전체(WD-045)와 국소 시험 형태(WD-044).
 
+  python3 -I Scripts/Data/build_road_surface.py                     # 전체 주행면을 Content/WorldData/Roads/santa_monica_surface.json 에 쓴다
   python3 -I Scripts/Data/build_road_surface.py --cases             # 난제 형태를 Data/Roads/SurfaceCases/ 에 쓴다
-  python3 -I Scripts/Data/build_road_surface.py --check             # 쓰지 않고, 다시 만든 결과가 커밋된 파일과 같은지 본다
+  python3 -I Scripts/Data/build_road_surface.py --check             # 쓰지 않고, 다시 만든 결과(전체 + 형태)가 커밋된 파일과 같은지 본다
   python3 -I Scripts/Data/build_road_surface.py --junction <노드 id> [--out 파일]   # 임의 노드의 국소 주행면
-  python3 -I Scripts/Data/build_road_surface.py --report [--svg 폴더]  # 형태별 기하 검증 수치 (+ 평면도 SVG)
-  python3 -I Scripts/Data/build_road_surface.py --scan-all          # 도로망의 모든 군집에 같은 알고리즘을 돌려 본다 (참고 통계)
+  python3 -I Scripts/Data/build_road_surface.py --report [--svg 폴더]  # 전체·형태별 기하 검증 수치, 연결 검증 (+ 평면도 SVG)
+  python3 -I Scripts/Data/build_road_surface.py --scan-all          # 도로망의 모든 군집을 따로 만들어 본다 (군집별 통계)
   python3 -I Scripts/Data/build_road_surface.py --compare-v1        # v1(Ocean Ave 띠)과 높이·폭 비교
 
 캐시된 그래프(santa_monica_network.json)만 읽는다. 네트워크 요청 없음. 표준 라이브러리만.
@@ -42,10 +43,51 @@ def build_all(an):
     return out
 
 
+# WD-044 의 전체 훑기에서 실패했던 다섯 군집 (증거 그림용. 생성 코드는 이 목록을 보지 않는다)
+FORMER_FAILURES = [
+    ("fail1_seaside_terrace_excluded", "Ocean Ave / Seaside Terrace — 경사 27% 엣지 제외 (점선)", "122923742"),
+    ("fail2_moomat_ahiko_hole", "Ocean Ave / Moomat Ahiko Way — 외곽 안의 구멍(섬)을 구멍으로 둔 삼각분할", "13418555783"),
+    ("fail3_width_joint", "Ocean Ave 폭 17.5 → 14 m 이음 — 폭 전환", "4002638149"),
+    ("fail4_4th_colorado", "4th St / Colorado Ave — 주행면 끝으로 가는 짧은 몸통", "122898689"),
+    ("fail5_ocean_south_split", "Ocean Ave 남쪽 갈림 (차수 2 노드 셋)", "4003135357"),
+]
+
+
+def print_result(res, doc, indent="   "):
+    fails, below = rs.verdict(res)
+    for k, v in res.items():
+        print("%s%s: %s" % (indent, k, json.dumps(v, ensure_ascii=False)))
+    print("%s판정: %s%s" % (indent, "통과" if not fails else "실패 — " + "; ".join(fails), ("  (목표 미달: " + "; ".join(below) + ")") if below else ""))
+    return fails
+
+
+def surface_summary(doc, text):
+    kinds = {}
+    for g in doc["junction_groups"]:
+        key = g["height_model"] + ("+through" if "through" in g else "")
+        kinds[key] = kinds.get(key, 0) + 1
+    return {"bytes": len(text.encode("utf-8")), "vertices": doc["vertex_count"], "triangles": doc["triangle_count"],
+            "regions": len(doc["regions"]), "junction_groups": len(doc["junction_groups"]), "groups_by_model": dict(sorted(kinds.items())),
+            "groups_with_holes": sum(1 for g in doc["junction_groups"] if g.get("holes")),
+            "boundary_edges": {k: len(v) // 2 for k, v in doc["boundary_edges"].items()},
+            "excluded_edges": [x["edge"] for x in doc["excluded_edges"]]}
+
+
 def main():
     args = sys.argv[1:]
     nw = rs.Network()
     an = rs.Analysis(nw)
+    if not args or "--surface" in args:
+        doc = rs.build_network(an)
+        text = rs.dumps(doc)
+        with open(rs.SURFACE_OUT, "w", encoding="utf-8") as f:
+            f.write(text)
+        print("씀 %s" % os.path.relpath(rs.SURFACE_OUT, rs.ROOT))
+        print(json.dumps(surface_summary(doc, text), ensure_ascii=False))
+        print("제외한 엣지: %s" % json.dumps(doc["excluded_edges"], ensure_ascii=False))
+        print("폭 전환 %d곳, 하지 않은 곳: %s" % (sum(len(e.taper) for e in nw.edges.values()), json.dumps(nw.taper_skipped, ensure_ascii=False)))
+        print("전체 분석에서 찾은 문제: %s" % (an.problems or "없음"))
+        return 0
     if "--junction" in args:
         nid = args[args.index("--junction") + 1]
         doc = rs.build_case(an, [nid], "junction_" + nid.replace(":", "_"))
@@ -62,11 +104,16 @@ def main():
         return scan_report.run(nw, an)
     if "--compare-v1" in args:
         import compare_surface_v1
-        return compare_surface_v1.run(nw, an, build_all(an))
+        return compare_surface_v1.run(nw, an, build_all(an), rs.build_network(an))
     built = build_all(an)
     if "--cases" in args or "--check" in args:
         bad = 0
         os.makedirs(rs.CASES_DIR, exist_ok=True)
+        if "--check" in args:
+            text = rs.dumps(rs.build_network(an))
+            same = os.path.exists(rs.SURFACE_OUT) and open(rs.SURFACE_OUT, encoding="utf-8").read() == text
+            print("%s %s" % ("같음 " if same else "다름 ", os.path.relpath(rs.SURFACE_OUT, rs.ROOT)))
+            bad += 0 if same else 1
         for name, title, doc, err in built:
             path = os.path.join(rs.CASES_DIR, name + ".json")
             if doc is None:
@@ -84,22 +131,43 @@ def main():
                 print("씀 %s (삼각형 %d, %d 바이트)" % (os.path.relpath(path, rs.ROOT), doc["triangle_count"], len(text.encode("utf-8"))))
         return 1 if bad else 0
     if "--report" in args:
+        import road_surface_connect as rc
         svg_dir = args[args.index("--svg") + 1] if "--svg" in args else None
         if svg_dir:
             os.makedirs(svg_dir, exist_ok=True)
         failed = 0
+        doc = rs.build_network(an)
+        text = rs.dumps(doc)
+        print("== 전체 주행면 — %s" % doc["coverage"]["title"])
+        print("   요약: %s" % json.dumps(surface_summary(doc, text), ensure_ascii=False))
+        print("   제외한 엣지: %s" % json.dumps(doc["excluded_edges"], ensure_ascii=False))
+        print("   폭 전환 %d곳, 하지 않은 곳: %s" % (sum(len(e.taper) for e in nw.edges.values()), json.dumps(nw.taper_skipped, ensure_ascii=False)))
+        print("   노드를 공유하지 않는 엣지끼리의 겹침(가까운 끝의 군집에 넣음): %s" % sorted({(a, c) for a, _, c, _ in an.foreign if a < c}))
+        failed += 1 if print_result(rs.check_all(doc, nw), doc) else 0
+        conn = rc.check_connectivity(doc, nw)
+        print("   연결: 성분 %d개, 고립된 조각 %s" % (conn["components"], conn["isolated"] or "없음"))
+        for lp in conn["loops"]:
+            print("   고리 %s: %s" % (" → ".join(lp["names"]), json.dumps({k: v for k, v in lp.items() if k != "names"}, ensure_ascii=False)))
+            failed += 0 if lp["ok"] else 1
+        failed += 0 if conn["components"] == 1 else 1
+        if svg_dir:
+            with open(os.path.join(svg_dir, "network_plan.svg"), "w", encoding="utf-8") as f:
+                f.write(rs.to_svg(doc, nw, "산타모니카 도로망 전체 주행면 (WD-045)", size=4200.0, labels=False))
+            for name, title, nid in FORMER_FAILURES:
+                # 전체 주행면에서 그 군집 둘레 110 m 를 잘라 그린다 (따로 만든 형태가 아니라 실제 전체 면)
+                with open(os.path.join(svg_dir, name + ".svg"), "w", encoding="utf-8") as f:
+                    f.write(rs.to_svg(doc, nw, title + " [전체 주행면의 일부]", window=(nw.pos[nid][0], nw.pos[nid][1], 110.0)))
+        for name, title, nid in FORMER_FAILURES:
+            print("== (WD-044 실패 군집) %s — %s" % (name, title))
+            failed += 1 if print_result(rs.check_all(rs.build_case(an, [nid], name, title), nw), None) else 0
         for name, title, doc, err in built:
             print("== %s — %s" % (name, title))
             if doc is None:
                 print("   생성 실패: %s" % err)
                 failed += 1
                 continue
-            res = rs.check_all(doc, nw)
-            fails, below = rs.verdict(res)
-            for k, v in res.items():
-                print("   %s: %s" % (k, json.dumps(v, ensure_ascii=False)))
-            print("   군집: %s" % [(g["id"], g["height_model"], g["nodes"], g["internal_edges"]) for g in doc["junction_groups"]])
-            print("   판정: %s%s" % ("통과" if not fails else "실패 — " + "; ".join(fails), ("  (목표 미달: " + "; ".join(below) + ")") if below else ""))
+            fails = print_result(rs.check_all(doc, nw), doc)
+            print("   군집: %s" % [(g["id"], g["height_model"], g.get("through", {}).get("edges"), g["nodes"], g["internal_edges"]) for g in doc["junction_groups"]])
             failed += 1 if fails else 0
             if svg_dir:
                 with open(os.path.join(svg_dir, name + ".svg"), "w", encoding="utf-8") as f:

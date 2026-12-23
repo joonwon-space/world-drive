@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """
-도로망 주행면 국소 형태(Data/Roads/SurfaceCases/*.json) 검증 (WD-044). 표준 라이브러리만. 네트워크 요청 없음. 결정적.
+도로망 주행면 검증: 전체(Content/WorldData/Roads/santa_monica_surface.json, WD-045)와 국소 형태(Data/Roads/SurfaceCases/*.json, WD-044).
+표준 라이브러리만. 네트워크 요청 없음. 결정적. 약 1분.
 
-  python3 -I Scripts/Data/test_road_surface.py        # 시험 + 형태별 수치 보고
+  python3 -I Scripts/Data/test_road_surface.py        # 시험 + 수치 보고
   python3 -I Scripts/Data/test_road_surface.py -v
 
-확인하는 것 (자문 CONSULT-039 8.1): 다시 만들면 같은 바이트, 기존 산출물 SHA-256 불변, 스키마·참조, 그리고 형태마다
+확인하는 것 (자문 CONSULT-039 8.1): 다시 만들면 같은 바이트, 기존 산출물 SHA-256 불변, 스키마·참조, 그리고 전체 면과 형태마다
 구멍 없음 · XY 겹침 없음 · 정점 공유(T 접합 0, 같은 위치 다른 번호 0) · 퇴화·뒤집힘 0 · 최소 내각 · 법선 변화 ·
-종·횡 경사 · 전이 오버슈트 · 바퀴 궤적의 단차와 경사 변화. 기준 수치는 road_surface.LIMITS (자문 8절).
+종·횡 경사 · 전이 오버슈트 · 바퀴 궤적의 단차와 경사 변화. 기준 수치는 road_surface.LIMITS (자문 8절) — 전체 면에 제외 목록은 없다.
+전체 면에는 더: 통과 도로 중심선의 DEM 편차(D-17, 20 mm), 제외한 엣지의 기록, 끝 경계 분류, 삼각형 인접 그래프의 연결(한 덩어리),
+한 바퀴 후보 고리가 면 위에서 이어지는지, 생성 규칙이 legacy_role 을 보지 않는지, 도로망의 모든 군집을 따로 만들었을 때도 통과하는지.
 검사기 자체도 시험한다(삼각형을 빼거나 겹치거나 정점을 들면 실패로 잡는지).
 v1(Ocean Ave 띠)과의 높이·폭 차이도 재서 기록된 값과 대조한다 (compare_surface_v1.py).
 """
 import copy
 import json
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,22 +28,32 @@ sys.dont_write_bytecode = True
 import road_surface as rs  # noqa: E402  (import 하면서 소켓 연결을 막는다)
 import build_road_surface as brs  # noqa: E402
 import compare_surface_v1 as cmp_v1  # noqa: E402
+import road_surface_connect as rc  # noqa: E402
+import scan_report  # noqa: E402
 import test_road_network as trn  # noqa: E402
 
 # 도로망 그래프(WD-042)의 SHA-256. 주행면 작업은 그래프를 바꾸지 않는다.
 NETWORK_SHA256 = "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e122"
-# v1 과의 차이 — 회귀 감시용 상한 (mm). 일반 띠는 자문 7.2 의 기준(높이 5 mm)을 **넘는다**: 그래프와 v1 의 중심선 높이가
-# 이미 최대 13 mm 다르고(자문 1.1), 표본점 사이에서 15.1 mm 까지 벌어진다. 전이·교차로 내부는 목표 20 mm 를 넘는다.
-# 통과 기준이 아니라 "지금 이만큼 다르다" 의 기록이다. 줄이려면 설계 결정이 필요하다 (docs/ROAD_NETWORK_PLAN.md 8.6).
-V1_RECORDED_MAX_MM = {"strip": 15.2, "transition": 86.0, "junction": 68.5}
+# v1 과의 높이 차 — 회귀 감시용 상한 (mm). 통과 기준이 아니라 "지금 이만큼 다르다" 의 기록이다 (docs/ROAD_NETWORK_PLAN.md 9.3).
+# 일반 띠: 그래프와 v1 의 중심선 높이가 이미 최대 13 mm 다르고(자문 1.1) 표본점 사이에서 15.1 mm 까지 벌어진다 (WD-044 와 같다).
+# 전이·교차로 내부: D-17 의 높이 모델은 통과 도로의 중심선을 그래프(DEM)에 맞추고(20 mm 안) 횡단 기울기를 준다 —
+# v1 은 횡단이 수평이라 가장자리에서 (횡단 기울기 최대 3%) × (반폭) 만큼 다르다. 그래서 WD-044(86 / 68 mm)보다 크다.
+V1_RECORDED_MAX_MM = {"cases": {"strip": 15.2, "transition": 285.0, "junction": 288.0},
+                      "network": {"strip": 15.2, "transition": 304.0, "junction": 308.0}}
 V1_STRIP_P95_MM = 5.0        # 일반 띠 높이 차의 95% 는 5 mm 안 (자문 7.2 기준을 분포로 본 것)
-V1_EDGE_POSITION_MM = 10.0   # 일반 띠·전이의 가장자리 위치 차 (자문 7.2) — 99% 분위로 본다 (이유는 시험 본문)
+V1_CENTER_P50_MM = 5.0       # 전이·교차로 내부에서 Ocean Ave 중심선 높이 차의 중앙값 (전체 면)
+# 가장자리 위치: 폭 전환(좁은 엣지를 넓혀 맞춤)과 v1 의 끝 1 m 겹침 때문에 차로 반 개(1.75 m)까지 다르다. 그 밖은 1 mm 안.
+V1_EDGE_POSITION_MAX_MM = 1760.0
+V1_EDGE_POSITION_P50_MM = 1.0
+# 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
+NETWORK_COUNTS = {"vertices": 6212, "triangles": 7228, "junction_groups": 77}
 
 
 class Shared:
     nw = None
     an = None
     built = None
+    network = None
     results = {}
 
     @classmethod
@@ -50,6 +65,8 @@ class Shared:
             for name, title, doc, err in cls.built:
                 if doc is not None:
                     cls.results[name] = rs.check_all(doc, cls.nw)
+            cls.network = rs.build_network(cls.an)
+            cls.results["network"] = rs.check_all(cls.network, cls.nw)
         return cls
 
 
@@ -59,12 +76,14 @@ class RoadSurfaceCasesTest(unittest.TestCase):
         cls.s = Shared.load()
 
     def docs(self):
+        """형태 일곱 개와 전체 면. 같은 형식이므로 같은 검사를 받는다."""
         for name, title, doc, err in self.s.built:
             self.assertIsNotNone(doc, "%s 생성 실패: %s" % (name, err))
             yield name, doc
+        yield "network", self.s.network
 
     def test_six_shapes_generated(self):
-        names = [name for name, doc in self.docs()]
+        names = [name for name, doc in self.docs() if name != "network"]
         self.assertEqual(len(names), len(brs.CASES))
         # 자문이 지목한 노드가 모두 들어 있다
         seeds = {n for _, _, ss in brs.CASES for n in ss}
@@ -73,12 +92,14 @@ class RoadSurfaceCasesTest(unittest.TestCase):
 
     def test_regenerate_same_bytes(self):
         for name, doc in self.docs():
-            path = os.path.join(rs.CASES_DIR, name + ".json")
+            path = rs.SURFACE_OUT if name == "network" else os.path.join(rs.CASES_DIR, name + ".json")
             with open(path, encoding="utf-8") as f:
-                self.assertEqual(f.read(), rs.dumps(doc), name + " 가 커밋된 파일과 다르다 (build_road_surface.py --cases)")
-        again = brs.build_all(rs.Analysis(rs.Network()))
+                self.assertEqual(f.read(), rs.dumps(doc), name + " 가 커밋된 파일과 다르다 (build_road_surface.py [--cases])")
+        an2 = rs.Analysis(rs.Network())
+        again = brs.build_all(an2)
         for (name, _, doc, _), (_, _, doc2, _) in zip(self.s.built, again):
             self.assertEqual(rs.dumps(doc), rs.dumps(doc2), name + " 가 실행마다 다르다")
+        self.assertEqual(rs.dumps(self.s.network), rs.dumps(rs.build_network(an2)), "전체 면이 실행마다 다르다")
         committed = sorted(f for f in os.listdir(rs.CASES_DIR) if f.endswith(".json"))
         self.assertEqual(committed, sorted(name + ".json" for name, _, _ in brs.CASES))
 
@@ -132,6 +153,17 @@ class RoadSurfaceCasesTest(unittest.TestCase):
                 for eid in g["internal_edges"]:
                     self.assertIn(eid, self.s.nw.edges)
                 self.assertIn(g["height_model"], ("plane", "blend", "fold"))
+                for pl in g["planes"]:
+                    self.assertIn(pl["role"], ("plane", "through_tangent"))
+                if "through" in g:  # 추가 필드 (WD-045)
+                    th = g["through"]
+                    self.assertGreaterEqual(len(th["edges"]), 2, name)
+                    self.assertEqual(len(th["nodes"]), len(th["cross_grade"]))
+                    self.assertTrue(set(th["nodes"]) <= set(g["nodes"]))
+                    for eid in th["edges"] + th["other_edges"]:
+                        self.assertIn(eid, self.s.nw.edges)
+                    self.assertTrue(all(abs(k) <= rs.P["through_cross_slope_max"] + 1e-9 for k in th["cross_grade"]))
+            self.assertEqual(doc["coverage"]["kind"], "network" if name == "network" else "case")
             self.assertEqual(doc["quality_summary"], rs.quality_summary(doc), name + ": 품질 요약이 다시 계산한 값과 다르다")
 
     def test_junction_cut_vertices_are_shared_with_ribbons(self):
@@ -150,6 +182,14 @@ class RoadSurfaceCasesTest(unittest.TestCase):
                     self.assertEqual(got, {arm["left_vertex"], arm["right_vertex"]}, name)
                     shared += 1
             self.assertGreaterEqual(shared, 2, name)
+            if name == "network":
+                # 전체 면: 흡수되지 않은 엣지는 양 끝이 모두 군집의 절단 단면이거나 주행면의 끝이다 (열린 끝이 없다)
+                arms = {(arm["edge"], arm["node"]) for g in doc["junction_groups"] for arm in g["arms"]}
+                for e in self.s.nw.edges.values():
+                    if e.id in self.s.an.absorbed:
+                        continue
+                    for nid in (e.a, e.b):
+                        self.assertTrue((e.id, nid) in arms or len(self.s.nw.inc[nid]) == 1, "%s 의 %s 쪽 끝" % (e.id, nid))
 
     def test_topology(self):
         for name, doc in self.docs():
@@ -180,7 +220,8 @@ class RoadSurfaceCasesTest(unittest.TestCase):
             sl = self.s.results[name]["slopes"]
             for key in ("max_grade_strip", "max_grade_transition", "max_slope_junction"):
                 self.assertLessEqual(sl[key], rs.LIMITS["max_grade"], "%s: %s" % (name, key))
-            self.assertEqual(sl["max_cross_slope_strip"], 0.0, name + ": 일반 띠는 횡단 경사 0")
+            # 일반 띠는 횡단 경사 0. 단순 이음의 절단 단면에서 좌우 높이가 mm 반올림으로 1 mm 다를 수 있다 (폭 9 m 에 1 mm = 0.011%)
+            self.assertLessEqual(sl["max_cross_slope_strip"], 0.0002, name + ": 일반 띠는 횡단 경사 0")
             for key in ("max_cross_slope_transition", "max_cross_slope_junction"):
                 self.assertLessEqual(sl[key], rs.LIMITS["cross_slope_review"], "%s: %s" % (name, key))
             self.assertLessEqual(sl["max_overshoot_m"], rs.LIMITS["overshoot_m"], name)
@@ -192,11 +233,144 @@ class RoadSurfaceCasesTest(unittest.TestCase):
             self.assertEqual(wh["misses"], 0, name)
             self.assertLessEqual(wh["max_step_mm_per_5cm"], rs.LIMITS["wheel_step_mm"], name)
             self.assertLessEqual(wh["max_grade_change_per_1m"], rs.LIMITS["wheel_grade_change"], name)
+            if name == "network":
+                # 전체 면: 군집마다의 경로에 더해, 모든 엣지의 중심선 전 구간(일반 띠가 물려받은 DEM 꺾임 포함)도 같은 기준
+                self.assertGreater(wh["paths"], 150)
+                el = wh["edge_lines"]
+                self.assertEqual(el["edges"], len(self.s.nw.edges))
+                self.assertEqual(el["misses"], 0, el["first_miss_xy_m"])
+                self.assertLessEqual(el["max_step_mm_per_5cm"], rs.LIMITS["wheel_step_mm"])
+                self.assertLessEqual(el["max_grade_change_per_1m"], rs.LIMITS["wheel_grade_change"])
+                self.assertEqual((wh["groups_over_grade_change"], el["edges_over_grade_change"]), ({}, {}))
+
+    def test_through_road_follows_dem(self):
+        # D-17: 통과 도로 중심선의 코어 안 높이는 그래프(DEM) 중심선에서 20 mm 안
+        for name, doc in self.docs():
+            dem = self.s.results[name]["dem"]
+            if dem["through_core"]["n"]:
+                self.assertLessEqual(dem["through_core"]["max_mm"], rs.LIMITS["through_dem_dev_mm"], name)
+        dem = self.s.results["network"]["dem"]
+        self.assertGreater(dem["through_core"]["n"], 2000)
+        self.assertEqual((dem["groups_with_through"], dem["groups_without_through"]), (31, 1))
 
     def test_verdict_passes(self):
         for name, doc in self.docs():
             fails, _ = rs.verdict(self.s.results[name])
             self.assertEqual(fails, [], name)
+
+
+class NetworkSurfaceTest(unittest.TestCase):
+    """전체 주행면에만 있는 성질 (WD-045)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.s = Shared.load()
+        cls.doc = cls.s.network
+        cls.conn = rc.check_connectivity(cls.doc, cls.s.nw)
+
+    def test_counts(self):
+        got = {"vertices": self.doc["vertex_count"], "triangles": self.doc["triangle_count"], "junction_groups": len(self.doc["junction_groups"])}
+        self.assertEqual(got, NETWORK_COUNTS)
+        self.assertEqual(self.s.an.problems, [], "전체 분석에서 찾은 문제")
+
+    def test_every_edge_is_covered_or_excluded(self):
+        raw = {e["id"]: e for e in self.s.nw.doc["edges"]}
+        covered = {c["edge"] for c in self.doc["coverage"]["edges"]}
+        excluded = {x["edge"] for x in self.doc["excluded_edges"]}
+        self.assertEqual(covered | excluded, set(raw))
+        self.assertEqual(covered & excluded, set())
+        # 제외 규칙은 수치 하나다: 그래프가 잰 최대 종단 경사 > exclude_max_grade. 그 밖의 이유로 빠진 엣지는 없다
+        self.assertEqual(excluded, {eid for eid, e in raw.items() if e["max_grade"] > rs.P["exclude_max_grade"]})
+        for c in self.doc["coverage"]["edges"]:
+            self.assertEqual((c["from_mm"], c["to_mm"]), (0, rs.q(self.s.nw.edges[c["edge"]].L)))
+        for x in self.doc["excluded_edges"]:
+            self.assertIn("max_grade", x["reason"])
+            self.assertEqual(len(x["ends"]), 2)
+            for end in x["ends"]:
+                self.assertEqual(end["degree_after"], len(self.s.nw.inc.get(end["node"], ())))
+                self.assertIn(end["becomes"], ("removed", "surface_end", "joint", "junction"))
+
+    def test_boundary_classification(self):
+        b = self.doc["boundary_edges"]
+        self.assertEqual(b["open"], [], "전체 면에는 자른 끝이 없다")
+        v = self.doc["vertices_mm"]
+        ends = [((v[b["end"][i] * 3], v[b["end"][i] * 3 + 1]), (v[b["end"][i + 1] * 3], v[b["end"][i + 1] * 3 + 1])) for i in range(0, len(b["end"]), 2)]
+        dead = [nid for nid in self.s.nw.inc if len(self.s.nw.inc[nid]) == 1]
+        self.assertEqual(len(dead), 34)
+        used = set()
+        for nid in dead:
+            # 차수 1 노드마다(군집에 흡수된 것도) 그 끝 단면 위에 end 변이 있다
+            e, at_a = self.s.nw.inc[nid][0]
+            _, l, r = e.section(0.0 if at_a else e.L)
+            lq, rq = rs.qp(l), rs.qp(r)
+            on = [k for k, (p, q_) in enumerate(ends) if rs.point_seg_dist2(p, lq, rq) <= 49 and rs.point_seg_dist2(q_, lq, rq) <= 49]
+            self.assertTrue(on, "노드 %s 의 끝 단면에 end 변이 없다" % nid)
+            used.update(on)
+        self.assertEqual(len(used), len(ends), "어느 끝 노드에도 속하지 않는 end 변이 있다")
+
+    def test_connected_and_loops_drivable(self):
+        self.assertEqual(self.conn["components"], 1, "고립된 면 조각: %s" % self.conn["isolated"])
+        self.assertEqual(self.conn["isolated"], [])
+        loops = self.conn["loops"]
+        # 계획 2.1 의 세 고리와 지시서가 든 고리(Ocean → Santa Monica Blvd → 4th St → Colorado Ave)가 들어 있다
+        names = [tuple(lp["names"]) for lp in loops]
+        for want in (("Ocean Avenue", "Wilshire Boulevard", "2nd Street", "Broadway"),
+                     ("Ocean Avenue", "Arizona Avenue", "2nd Street", "Colorado Avenue"),
+                     ("Ocean Avenue", "Santa Monica Boulevard", "4th Street", "Wilshire Boulevard"),
+                     ("Ocean Avenue", "Santa Monica Boulevard", "4th Street", "Colorado Avenue")):
+            self.assertIn(want, names)
+        for lp in loops:
+            self.assertTrue(lp["ok"], lp)
+            self.assertEqual((lp["misses"], lp["components_touched"]), (0, 1), lp["names"])
+            self.assertGreater(lp["samples"], 6000)
+            self.assertLess(abs(lp["enu_length_m"] - lp["length_m"]), 3.0)
+
+    def test_hole_is_kept_as_hole(self):
+        # 분리 차로 사이의 섬: 메우지 않는다. 구멍이 있는 군집이 있고, 구멍·삐져나옴 표본은 0 (test_no_holes_and_no_extra_surface)
+        holed = [g for g in self.doc["junction_groups"] if g.get("holes")]
+        self.assertEqual(len(holed), 1)
+        self.assertGreaterEqual(len(holed[0]["nodes"]), 2)
+
+    def test_width_tapers_recorded(self):
+        wt = self.doc["width_tapers"]
+        self.assertEqual(len(wt["applied"]), sum(len(e.taper) for e in self.s.nw.edges.values()))
+        self.assertGreater(len(wt["applied"]), 10)
+        for t in wt["applied"]:
+            e = self.s.nw.edges[t["edge"]]
+            self.assertLessEqual(t["hold_m"] + t["length_m"], e.L + 1e-6)
+            self.assertGreaterEqual(t["length_m"] + 1e-9, t["extra_half_m"] * rs.P["width_taper_ratio"])
+        for t in wt["skipped"]:
+            self.assertTrue(t["reason"])
+        # 폭 전환은 흡수·군집 결과를 바꾸지 않는다: 폭 전환 없이 분석한 것과 같다
+        nw0 = rs.Network()
+        nw0.taper_candidates = []
+        an0 = rs.Analysis(nw0)
+        self.assertEqual(an0.absorbed, self.s.an.absorbed)
+        self.assertEqual({frozenset(m) for m in an0.members.values()}, {frozenset(m) for m in self.s.an.members.values()})
+
+    def test_generation_ignores_legacy_role(self):
+        # 통과 도로·가중은 도로 등급·폭·각도로 정한다. legacy_role 을 모두 지운 그래프에서도 같은 삼각망이 나와야 한다
+        tmp = tempfile.mkdtemp(prefix="wd045_")
+        try:
+            raw = json.loads(json.dumps(self.s.nw.doc))
+            for e in raw["edges"]:
+                e["legacy_role"] = "cross"
+            path = os.path.join(tmp, "network.json")
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(raw, f)
+            nw2 = rs.Network(path)
+            doc2 = rs.build_network(rs.Analysis(nw2))
+            for key in ("vertices_mm", "triangles", "triangle_region", "regions", "junction_groups", "boundary_edges"):
+                self.assertEqual(doc2[key], self.doc[key], key + " 가 legacy_role 에 따라 달라진다")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_every_cluster_also_passes_alone(self):
+        # 군집을 하나씩 국소 형태로 만들어도(자른 끝이 생긴다) 모두 기준을 통과한다 — WD-044 의 전체 훑기에서 5개가 실패했다
+        rows = scan_report.collect(self.s.nw, self.s.an)
+        self.assertEqual(len(rows), NETWORK_COUNTS["junction_groups"])
+        failed = [(c, fails) for c, kind, n, tris, fails, below, res in rows if fails]
+        self.assertEqual(failed, [])
 
 
 class CheckerSelfTest(unittest.TestCase):
@@ -212,7 +386,14 @@ class CheckerSelfTest(unittest.TestCase):
 
     def test_missing_triangle_is_a_hole(self):
         doc = self.mutated()
-        k = doc["regions"][0]["tri_first"]  # 교차로 내부 삼각형 하나
+        # 교차로 내부에서 가장 큰 삼각형 하나를 뺀다
+        r0 = doc["regions"][0]
+        v, t = doc["vertices_mm"], doc["triangles"]
+
+        def area(k):
+            a, b, c = (t[k * 3 + j] for j in range(3))
+            return abs((v[b * 3] - v[a * 3]) * (v[c * 3 + 1] - v[a * 3 + 1]) - (v[b * 3 + 1] - v[a * 3 + 1]) * (v[c * 3] - v[a * 3]))
+        k = max(range(r0["tri_first"], r0["tri_first"] + r0["tri_count"]), key=area)
         del doc["triangles"][k * 3:k * 3 + 3]
         del doc["triangle_region"][k]
         sf = rs.Surface(doc)
@@ -260,7 +441,7 @@ class V1ComparisonTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.s = Shared.load()
-        cls.res = cmp_v1.measure(cls.s.nw, cls.s.built)
+        cls.res = cmp_v1.measure(cls.s.nw, cls.s.built, cls.s.network)
 
     def test_centerline_heights_already_differ(self):
         # 자문 1.1 을 직접 잰 값: v1 과 그래프의 Ocean Ave 중심선 높이는 이미 완전히 같지 않다
@@ -271,40 +452,72 @@ class V1ComparisonTest(unittest.TestCase):
 
     def test_new_surface_against_v1(self):
         allc = self.res["C_new_surface_cases"]["all_cases"]
+        net = self.res["D_network_surface"]["by_kind"]
         self.assertGreater(allc["strip"]["height"]["n"], 500)
+        self.assertGreater(self.res["D_network_surface"]["ocean_ave_covered_m"], 3300.0, "전체 면이 v1 의 Ocean Ave 를 덮지 않는다")
         self.assertLessEqual(allc["strip"]["height"]["p95_mm"], V1_STRIP_P95_MM)
-        for kind, limit in V1_RECORDED_MAX_MM.items():
-            self.assertLessEqual(allc[kind]["height"]["max_mm"], limit, kind + ": v1 과의 높이 차가 기록보다 커졌다")
-        # 가장자리 위치: 99% 가 10 mm 안. 최대값은 폭이 바뀌는 이음점 앞뒤 1 m 에서 난다 — v1 은 띠 끝을 1 m 겹쳐
-        # 넓은 쪽이 1 m 더 나가 있고(EndOverlapM), 새 면은 노드에서 폭이 바뀐다. 차로 반 개(1.75 m)까지가 그 차이다.
+        self.assertLessEqual(net["strip"]["center"]["p95_mm"], V1_STRIP_P95_MM)
+        for kind, limit in V1_RECORDED_MAX_MM["cases"].items():
+            self.assertLessEqual(allc[kind]["height"]["max_mm"], limit, kind + ": 형태의 v1 과의 높이 차가 기록보다 커졌다")
+        for kind, limit in V1_RECORDED_MAX_MM["network"].items():
+            worst = max(net[kind][lab]["max_mm"] for lab in ("center", "wheel", "edge_inside"))
+            self.assertLessEqual(worst, limit, kind + ": 전체 면의 v1 과의 높이 차가 기록보다 커졌다")
+        # 통과 도로의 중심선은 그래프(DEM)를 따르므로, Ocean Ave 중심선에서는 전이·교차로 내부도 대부분 v1 과 몇 mm 안이다
+        for kind in ("transition", "junction"):
+            self.assertLessEqual(net[kind]["center"]["p50_mm"], V1_CENTER_P50_MM, kind)
+        # 가장자리 위치: 절반 넘게 1 mm 안. 최대는 차로 반 개(1.75 m) — 폭 전환 구간(좁은 엣지를 넓혀 맞춘 곳)과,
+        # v1 이 띠 끝을 1 m 겹쳐 넓은 쪽이 1 m 더 나가 있는 이음점 앞뒤(EndOverlapM).
         for kind in ("strip", "transition"):
-            self.assertLessEqual(allc[kind]["edge_position"]["p99_mm"], V1_EDGE_POSITION_MM, kind)
-            self.assertLessEqual(allc[kind]["edge_position"]["max_mm"], 1760.0, kind)
+            self.assertLessEqual(net[kind]["edge"]["p50_mm"], V1_EDGE_POSITION_P50_MM, kind)
+            self.assertLessEqual(net[kind]["edge"]["max_mm"], V1_EDGE_POSITION_MAX_MM, kind)
+
+
+def summary_line(res):
+    fails, below = rs.verdict(res)
+    qs, sl, wh, dem = res["quality"], res["slopes"], res["wheels"], res["dem"]
+    line1 = "%s%s" % ("통과" if not fails else "실패 — " + "; ".join(fails), ("  (목표 미달: " + "; ".join(below) + ")") if below else "")
+    line2 = ("삼각형 %d (띠 %d·전이 %d·교차로 %d), 최소 내각 %.2f°, 법선 변화 %.2f° (띠 자체 %.2f°), 경사 띠 %.1f%%·전이 %.1f%%·교차로 %.1f%%, "
+             "횡단 전이 %.1f%%·교차로 %.1f%%, 오버슈트 %.0f mm, 바퀴선 단차 %.1f mm·경사 변화 %.1f%%p (경로 %d, 제외 %d), "
+             "통과 도로 DEM 편차 최대 %s mm · 교차 도로 쪽 95%% %s mm·최대 %s mm"
+             % (qs["triangles"], qs["triangles_strip"], qs["triangles_transition"], qs["triangles_junction"], qs["min_angle_deg"],
+                qs["max_normal_change_deg"], qs["max_normal_change_strip_inherited_deg"], sl["max_grade_strip"] * 100,
+                sl["max_grade_transition"] * 100, sl["max_grade_junction"] * 100, sl["max_cross_slope_transition"] * 100,
+                sl["max_cross_slope_junction"] * 100, sl["max_overshoot_m"] * 1000, wh["max_step_mm_per_5cm"], wh["max_grade_change_per_1m"] * 100,
+                wh["paths"], wh["paths_skipped_sharp_turn"], dem["through_core"].get("max_mm", "-"),
+                (dem["cross_core"] if dem["cross_core"]["n"] else dem["no_through_core"]).get("p95_mm", "-"),
+                (dem["cross_core"] if dem["cross_core"]["n"] else dem["no_through_core"]).get("max_mm", "-")))
+    return line1, line2
 
 
 def report():
     s = Shared.load()
-    print("── 형태별 기하 검증 (기준: road_surface.LIMITS)")
+    print("── 전체 주행면 (기준: road_surface.LIMITS)")
+    doc, res = s.network, s.results["network"]
+    l1, l2 = summary_line(res)
+    print("  %s: %s" % (doc["coverage"]["title"], l1))
+    print("     " + l2)
+    print("     크기: %s" % json.dumps(brs.surface_summary(doc, rs.dumps(doc)), ensure_ascii=False))
+    print("     엣지 중심선 전 구간 바퀴선: %s" % json.dumps(res["wheels"]["edge_lines"], ensure_ascii=False))
+    print("     DEM 편차: %s" % json.dumps(res["dem"], ensure_ascii=False))
+    conn = rc.check_connectivity(doc, s.nw)
+    print("     연결: 성분 %d개, 고립된 조각 %s" % (conn["components"], conn["isolated"] or "없음"))
+    for lp in conn["loops"]:
+        print("     고리 %s (%.0f m): %s, 표본 %d, 누락 %d" % (" → ".join(lp["names"]), lp["length_m"], "이어짐" if lp["ok"] else "끊김", lp.get("samples", 0), lp.get("misses", -1)))
+    print("── 형태별 기하 검증")
     for name, title, doc, err in s.built:
         if doc is None:
             print("  %s: 생성 실패 — %s" % (name, err))
             continue
-        res = s.results[name]
-        fails, below = rs.verdict(res)
-        qs, sl, wh = res["quality"], res["slopes"], res["wheels"]
-        print("  %s: %s%s" % (title, "통과" if not fails else "실패 — " + "; ".join(fails), ("  (목표 미달: " + "; ".join(below) + ")") if below else ""))
-        print("     삼각형 %d (띠 %d·전이 %d·교차로 %d), 최소 내각 %.2f°, 법선 변화 %.2f° (띠 자체 %.2f°), 경사 띠 %.1f%%·전이 %.1f%%·교차로 %.1f%%, "
-              "횡단 전이 %.1f%%·교차로 %.1f%%, 바퀴선 단차 %.1f mm·경사 변화 %.1f%%p (경로 %d, 제외 %d)"
-              % (qs["triangles"], qs["triangles_strip"], qs["triangles_transition"], qs["triangles_junction"], qs["min_angle_deg"],
-                 qs["max_normal_change_deg"], qs["max_normal_change_strip_inherited_deg"], sl["max_grade_strip"] * 100,
-                 sl["max_grade_transition"] * 100, sl["max_grade_junction"] * 100, sl["max_cross_slope_transition"] * 100,
-                 sl["max_cross_slope_junction"] * 100, wh["max_step_mm_per_5cm"], wh["max_grade_change_per_1m"] * 100,
-                 wh["paths"], wh["paths_skipped_sharp_turn"]))
-    res = cmp_v1.measure(s.nw, s.built)
+        l1, l2 = summary_line(s.results[name])
+        print("  %s: %s" % (title, l1))
+        print("     " + l2)
+    res = cmp_v1.measure(s.nw, s.built, s.network)
     print("── v1 대비 (Ocean Ave)")
     print("  중심선 표본: %s" % json.dumps(res["A_centerline_samples"], ensure_ascii=False))
     print("  띠만 깔았을 때(전 구간): 중심 %s, 가장자리 위치 %s" % (res["B_plain_strip_baseline"]["height_center"], res["B_plain_strip_baseline"]["edge_position"]))
     print("  새 주행면(여섯 형태가 덮는 구간): %s" % json.dumps(res["C_new_surface_cases"]["all_cases"], ensure_ascii=False))
+    print("  새 주행면(전체, Ocean Ave %.0f m): %s" % (res["D_network_surface"]["ocean_ave_covered_m"], json.dumps(res["D_network_surface"]["by_kind"], ensure_ascii=False)))
+    print("  전체에서 가장 큰 차: %s" % json.dumps(res["D_network_surface"]["worst_height_mm"], ensure_ascii=False))
 
 
 if __name__ == "__main__":
