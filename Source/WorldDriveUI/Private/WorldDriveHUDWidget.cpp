@@ -15,6 +15,7 @@
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
 #include "Modules/ModuleManager.h"
+#include "WorldDriveHUDTestHooks.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, WorldDriveUI);
 
@@ -465,7 +466,8 @@ void UWorldDriveHUDWidget::BuildTree()
 		WheelRow->SetVisibility(ESlateVisibility::Collapsed);
 		Gauge->AddChildToVerticalBox(Sized(WidgetTree, Wheel, GaugeWidth, 0.0f))->SetPadding(FMargin(0, 6.0f, 0, 0));
 	}
-	UCanvasPanelSlot* GaugeSlot = Root->AddChildToCanvas(MakePanel(WidgetTree, Gauge, FMargin(22.0f, 10.0f, 22.0f, 16.0f)));
+	GaugePanel = MakePanel(WidgetTree, Gauge, FMargin(22.0f, 10.0f, 22.0f, 16.0f));
+	GaugeSlot = Root->AddChildToCanvas(GaugePanel);
 	GaugeSlot->SetAnchors(FAnchors(1.0f, 1.0f));
 	GaugeSlot->SetAlignment(FVector2D(1.0f, 1.0f));
 	GaugeSlot->SetPosition(FVector2D(-M, -M));
@@ -481,35 +483,35 @@ void UWorldDriveHUDWidget::BuildTree()
 		MapDetailText->SetWrapTextAt(MapDetailWrap);
 		MapDetailText->SetVisibility(ESlateVisibility::Collapsed);
 		MapBox->AddChildToVerticalBox(MapDetailText)->SetPadding(FMargin(0, 3.0f, 0, 0));
-		UCanvasPanelSlot* MapSlot = Root->AddChildToCanvas(MakePanel(WidgetTree, MapBox, FMargin(14.0f, 8.0f)));
+		MapPanel = MakePanel(WidgetTree, MapBox, FMargin(14.0f, 8.0f));
+		UCanvasPanelSlot* MapSlot = Root->AddChildToCanvas(MapPanel);
 		MapSlot->SetPosition(FVector2D(M, M));
 		MapSlot->SetAutoSize(true);
 	}
 
 	// ── 오른쪽 위: 데이터 출처 표시 (Google/Cesium 크레딧은 Cesium 이 왼쪽 아래에 그린다 — 겹치지 않게) ──
+	// 이 글자는 줄이거나 흐리게 하거나 다른 판으로 덮지 않는다(데이터 규칙). 다른 묶음이 이 줄을 피한다 (ComputeLayout, WD-043).
 	AttributionText = MakeText(WidgetTree, ESize::Caption, ETone::Text);
 	AttributionText->SetColorAndOpacity(FSlateColor(ToneColor(ETone::Text).CopyWithNewOpacity(0.85f)));
 	AttributionText->SetShadowColorAndOpacity(FLinearColor(0, 0, 0, 0.8f));
-	{
-		UCanvasPanelSlot* AttrSlot = Root->AddChildToCanvas(AttributionText);
-		AttrSlot->SetAnchors(FAnchors(1.0f, 0.0f));
-		AttrSlot->SetAlignment(FVector2D(1.0f, 0.0f));
-		AttrSlot->SetPosition(FVector2D(-24.0f, 24.0f));
-		AttrSlot->SetAutoSize(true);
-	}
+	AttributionText->SetVisibility(ESlateVisibility::Collapsed);
 
-	// ── 위 가운데: 루트 판 → 오류 경고 → 시스템 안내. 한 상자에 쌓아 서로 겹치지 않게 한다. ──
+	// ── 위쪽 띠 (WD-043, CR-043-01): 화면 폭 전체의 세로 상자. 첫 줄은 출처 표시(오른쪽 정렬), 그 아래 줄이 위 가운데 열
+	//    (루트 판 → 오류 경고 → 시스템 안내). 같은 상자라 Slate 가 같은 프레임에 잰 크기로 위아래를 나눈다 —
+	//    출처가 처음 나타난 프레임에도, 배치 계산이 늦어도 열이 출처 줄과 높이가 겹칠 수 없다. ──
 	{
 		UVerticalBox* TopCenter = WidgetTree->ConstructWidget<UVerticalBox>();
 		UVerticalBox* RouteBox = WidgetTree->ConstructWidget<UVerticalBox>();
 		RouteText = MakeText(WidgetTree, ESize::Body, ETone::Text);
 		RouteText->SetJustification(ETextJustify::Center);
+		// 줄바꿈 폭은 ApplyLayout 이 열 폭에 맞춰 정한다. 자동 줄바꿈(배치된 폭 기준)은 가운데 정렬 칸에서 폭이 줄기만 해서 쓰지 않는다
+		// (WD-043 캡처에서 한 단어씩 접혔다). 줄바꿈 폭이 한 프레임 늦어도 판은 열 폭 안으로 잘릴 뿐 넘지 않는다.
 		AddCentered(RouteBox, RouteText);
 		RouteNoticeText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
 		RouteNoticeText->SetJustification(ETextJustify::Center);
 		RouteNoticeText->SetVisibility(ESlateVisibility::Collapsed);
 		AddCentered(RouteBox, RouteNoticeText, FMargin(0, 4.0f, 0, 0));
-		RoutePanel = MakePanel(WidgetTree, RouteBox, FMargin(22.0f, 9.0f));
+		RoutePanel = MakePanel(WidgetTree, RouteBox, FMargin(RoutePanelPadX, 9.0f));
 		RoutePanel->SetVisibility(ESlateVisibility::Collapsed);
 		AddCentered(TopCenter, RoutePanel);
 
@@ -527,26 +529,42 @@ void UWorldDriveHUDWidget::BuildTree()
 		SystemNoticeBox->SetVisibility(ESlateVisibility::Collapsed);
 		AddCentered(TopCenter, SystemNoticeBox, FMargin(0, 8.0f, 0, 0));
 
-		UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopCenter);
-		TopSlot->SetAnchors(FAnchors(0.5f, 0.0f));
-		TopSlot->SetAlignment(FVector2D(0.5f, 0.0f));
-		TopSlot->SetPosition(FVector2D(0.0f, M));
+		UVerticalBox* TopBand = WidgetTree->ConstructWidget<UVerticalBox>();
+		AttributionRowSlot = TopBand->AddChildToVerticalBox(AttributionText);
+		AttributionRowSlot->SetHorizontalAlignment(HAlign_Right);
+		AttributionRowSlot->SetPadding(FMargin(0.0f, AttributionMargin, AttributionMargin, 0.0f));
+		// 열의 양옆 여백(맵 표시 자리)은 ApplyLayout 이 화면 폭에 맞춰 바꾼다. 판들은 그 폭 안에서 가운데 — 폭보다 넓어질 수 없다.
+		TopColumnRowSlot = TopBand->AddChildToVerticalBox(TopCenter);
+		TopColumnRowSlot->SetHorizontalAlignment(HAlign_Fill);
+		TopColumnRowSlot->SetPadding(FMargin(TopSideReserve, M, TopSideReserve, 0.0f));
+		TopBandWidget = TopBand;
+		UCanvasPanelSlot* TopSlot = Root->AddChildToCanvas(TopBand);
+		TopSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 0.0f));
+		TopSlot->SetAlignment(FVector2D(0.0f, 0.0f));
+		TopSlot->SetOffsets(FMargin(0.0f, 0.0f, 0.0f, 0.0f));
 		TopSlot->SetAutoSize(true);
 	}
 
 	// ── 아래 가운데: 시작 직후의 조작 키캡 ─────────────────────────────────
 	{
-		// 좁은 화면에서는 계기 묶음과 겹치지 않게 두 줄로 접힌다 (UpdateCenterColumns).
+		// 좁은 화면에서는 계기 묶음과 겹치지 않게 두 줄로 접힌다 (ApplyLayout). 판은 계기 묶음 옆을 비운 띠 안에서 가운데 —
+		// 띠는 이번 프레임의 화면 폭으로 정해지므로 줄바꿈 폭이 한 프레임 늦어도 판이 계기 쪽으로 넘어가지 않는다.
 		ControlsHintRow = WidgetTree->ConstructWidget<UWrapBox>();
 		ControlsHintRow->SetExplicitWrapSize(true);
-		ControlsHintRow->SetWrapSize(1920.0f - 2.0f * BottomSideReserve);
+		ControlsHintRow->SetWrapSize(1920.0f - 2.0f * BottomSideReserve - 2.0f * HintPanelPadX);
 		ControlsHintRow->SetInnerSlotPadding(FVector2D(20.0f, 8.0f));
 		ControlsHintRow->SetHorizontalAlignment(HAlign_Center);
-		UBorder* HintPanel = MakePanel(WidgetTree, ControlsHintRow, FMargin(18.0f, 10.0f));
-		UCanvasPanelSlot* HintSlot = Root->AddChildToCanvas(HintPanel);
-		HintSlot->SetAnchors(FAnchors(0.5f, 1.0f));
-		HintSlot->SetAlignment(FVector2D(0.5f, 1.0f));
-		HintSlot->SetPosition(FVector2D(0.0f, -M));
+		UBorder* HintPanel = MakePanel(WidgetTree, ControlsHintRow, FMargin(HintPanelPadX, 10.0f));
+		UVerticalBox* HintBand = WidgetTree->ConstructWidget<UVerticalBox>();
+		AddCentered(HintBand, HintPanel);
+		HintBand->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		HintBandWidget = HintBand;
+		// 마지막 안전장치: 키캡 줄이 판 밖으로 그려지지 않게 판 경계에서 자른다. 정상 경로에서는 틱에서 다시 재므로 잘리지 않는다.
+		HintPanel->SetClipping(EWidgetClipping::ClipToBounds);
+		HintSlot = Root->AddChildToCanvas(HintBand);
+		HintSlot->SetAnchors(FAnchors(0.0f, 1.0f, 1.0f, 1.0f));
+		HintSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		HintSlot->SetOffsets(FMargin(BottomSideReserve, -M, BottomSideReserve, 0.0f));
 		HintSlot->SetAutoSize(true);
 		RebuildControlsHint(false);
 	}
@@ -715,20 +733,152 @@ float UWorldDriveHUDWidget::CenterColumnWidth(float ViewWidth, float SideReserve
 	return FMath::Max(MinWidth, ViewWidth - 2.0f * SideReserve);
 }
 
-void UWorldDriveHUDWidget::UpdateCenterColumns()
+FWorldDriveHUDLayout UWorldDriveHUDWidget::ComputeLayout(const FWorldDriveHUDLayoutInput& In)
 {
-	// 이 위젯은 뷰포트 전체를 덮는다: 배치 크기(DPI 배율을 뺀 Slate 단위)가 곧 화면 폭이다. 처음 프레임에는 0 이라 건너뛴다.
-	const float ViewWidth = static_cast<float>(GetCachedGeometry().GetLocalSize().X);
-	if (ViewWidth <= 0.0f || FMath::IsNearlyEqual(ViewWidth, AppliedViewWidth, 1.0f))
+	FWorldDriveHUDLayout Out;
+	const float M = FWorldDriveHUDStyle::ScreenMargin;
+	const float ViewW = FMath::IsFinite(In.ViewSize.X) && In.ViewSize.X > 0.0 ? static_cast<float>(In.ViewSize.X) : 1920.0f;
+	const float MapRight = M + static_cast<float>(In.MapLabelSize.X);
+	const float MapBottom = M + static_cast<float>(In.MapLabelSize.Y);
+	const float AttrW = static_cast<float>(In.AttributionSize.X);
+	const float AttrH = static_cast<float>(In.AttributionSize.Y);
+	const bool bAttribution = AttrW > 0.0f && AttrH > 0.0f;
+
+	// 1) 출처 표시: 오른쪽 위 고정. 아주 좁은 화면에서 맵 표시와 같은 줄에 들어가지 않으면 맵 표시 아래 줄로 내린다(크기·밝기는 그대로).
+	Out.AttributionTop = AttributionMargin;
+	if (bAttribution && ViewW - AttributionMargin - AttrW < MapRight + LayoutGap)
+	{
+		Out.AttributionTop = MapBottom + LayoutGap;
+	}
+	const float AttrBottom = bAttribution ? Out.AttributionTop + AttrH : 0.0f;
+
+	// 2) 위 가운데 열: 출처 표시 줄 아래에서 시작한다 — 루트 문구가 아무리 길어도 출처 표시와 높이가 겹치지 않는다.
+	//    맵 표시와는 높이가 겹치므로 양옆(대칭)을 비운다. 그 폭이 모자라면 맵 표시 아래로 내려가 화면 폭을 쓴다.
+	Out.TopColumnTop = bAttribution ? FMath::Max(M, AttrBottom + LayoutGap) : M;
+	const float SideReserve = FMath::Max(TopSideReserve, MapRight + LayoutGap);
+	Out.TopColumnWidth = ViewW - 2.0f * SideReserve;
+	if (Out.TopColumnWidth < TopColumnMinWidth)
+	{
+		Out.TopColumnTop = FMath::Max(Out.TopColumnTop, MapBottom + LayoutGap);
+		Out.TopColumnWidth = ViewW - 2.0f * M;
+	}
+	Out.TopColumnWidth = FMath::Max(Out.TopColumnWidth, 2.0f * RoutePanelPadX + 1.0f);
+
+	// 3) 아래쪽: 실제 지도에서는 Cesium 이 왼쪽 아래에 크레딧 줄을 그린다. 그 폭은 표시할 출처에 따라 바뀌고 우리가 재지 않으므로
+	//    (CR-043, 보수적 정책) 키캡과 계기 묶음 모두 화면 아래 크레딧 줄 높이 위로 올린다 — 어떤 화면 폭에서도 크레딧 줄과 겹치지 않는다.
+	const float CreditsClear = In.bMapCredits ? FMath::Max(M, MapCreditsHeight + LayoutGap) : M;
+	Out.GaugeBottomOffset = CreditsClear;
+	// 키캡: 계기 묶음 옆을 비우고, 모자라면 계기 묶음 위로.
+	Out.HintBottomOffset = CreditsClear;
+	const float GaugeReserve = FMath::Max(BottomSideReserve, M + static_cast<float>(In.GaugeSize.X) + LayoutGap);
+	Out.HintColumnWidth = ViewW - 2.0f * GaugeReserve;
+	if (Out.HintColumnWidth < 360.0f)
+	{
+		Out.HintBottomOffset = FMath::Max(Out.HintBottomOffset, Out.GaugeBottomOffset + static_cast<float>(In.GaugeSize.Y) + LayoutGap);
+		Out.HintColumnWidth = ViewW - 2.0f * M;
+	}
+	Out.HintColumnWidth = FMath::Max(Out.HintColumnWidth, 2.0f * HintPanelPadX + 1.0f);
+	return Out;
+}
+
+FWorldDriveHUDLayoutInput UWorldDriveHUDWidget::GatherLayoutInput() const
+{
+	FWorldDriveHUDLayoutInput In;
+	In.ViewSize = LastViewSize.X > 0.0 && LastViewSize.Y > 0.0 ? LastViewSize : FVector2D(1920.0, 1080.0);
+	// 아직 잰 적이 없으면(처음 프레임) 보수적인 크기를 쓴다 — 0 으로 두면 "없음" 으로 읽힌다.
+	const FVector2D MapSize = MapPanel ? MapPanel->GetDesiredSize() : FVector2D::ZeroVector;
+	In.MapLabelSize = MapSize.X > 0.0 ? MapSize : FVector2D(MapDetailWrap + 28.0f, 40.0);
+	if (bAttributionShown)
+	{
+		const FVector2D AttrSize = AttributionText ? AttributionText->GetDesiredSize() : FVector2D::ZeroVector;
+		In.AttributionSize = AttrSize.X > 0.0 && AttrSize.Y > 0.0 ? AttrSize : FVector2D(AttributionFallbackWidth, AttributionFallbackHeight);
+	}
+	const FVector2D Gauge = GaugePanel ? GaugePanel->GetDesiredSize() : FVector2D::ZeroVector;
+	In.GaugeSize = Gauge.X > 0.0 ? Gauge : FVector2D(GaugeWidth + 44.0f, 260.0);
+	In.bMapCredits = bShowingMapCredits;
+	return In;
+}
+
+void UWorldDriveHUDWidget::ApplyLayout(const FWorldDriveHUDLayoutInput& Input)
+{
+	if (!AttributionRowSlot || !TopColumnRowSlot || !HintSlot || !GaugeSlot)
 	{
 		return;
 	}
-	AppliedViewWidth = ViewWidth;
-	const float TopWidth = CenterColumnWidth(ViewWidth, TopSideReserve, 420.0f);
-	RouteText->SetWrapTextAt(TopWidth);
-	RouteNoticeText->SetWrapTextAt(TopWidth);
-	SystemNoticeText->SetWrapTextAt(FMath::Min(TopWidth, 1000.0f));
-	ControlsHintRow->SetWrapSize(CenterColumnWidth(ViewWidth, BottomSideReserve, 360.0f));
+	AppliedLayoutInput = Input;
+	bLayoutApplied = true;
+	AppliedLayout = ComputeLayout(Input);
+	const float ViewW = static_cast<float>(Input.ViewSize.X);
+	const bool bAttribution = Input.AttributionSize.X > 0.0 && Input.AttributionSize.Y > 0.0;
+	// 출처 줄: 위 여백만 바꾼다 (오른쪽 정렬·크기·밝기는 그대로).
+	AttributionRowSlot->SetPadding(FMargin(0.0f, AppliedLayout.AttributionTop, AttributionMargin, 0.0f));
+	// 위 가운데 열: 출처 줄 바로 아래(같은 상자)에서 시작. 출처가 있으면 그 줄과의 간격은 최소 LayoutGap.
+	const float AttrRowBottom = bAttribution ? AppliedLayout.AttributionTop + static_cast<float>(Input.AttributionSize.Y) : 0.0f;
+	const float ColumnTopPad = bAttribution ? FMath::Max(LayoutGap, AppliedLayout.TopColumnTop - AttrRowBottom) : AppliedLayout.TopColumnTop;
+	const float TopSide = FMath::Max(0.0f, (ViewW - AppliedLayout.TopColumnWidth) * 0.5f);
+	TopColumnRowSlot->SetPadding(FMargin(TopSide, ColumnTopPad, TopSide, 0.0f));
+	const float RouteWrap = FMath::Max(1.0f, AppliedLayout.TopColumnWidth - 2.0f * RoutePanelPadX);
+	RouteText->SetWrapTextAt(RouteWrap);
+	RouteNoticeText->SetWrapTextAt(RouteWrap);
+	// 시스템 안내 판과 경고 판의 안쪽 여백은 18.
+	SystemNoticeText->SetWrapTextAt(FMath::Clamp(AppliedLayout.TopColumnWidth - 36.0f, 1.0f, 1000.0f));
+	WarningText->SetWrapTextAt(FMath::Max(1.0f, AppliedLayout.TopColumnWidth - 36.0f));
+	// 키캡: 계기 옆을 비운 띠. 줄바꿈 폭은 띠 폭 - 판 안쪽 여백.
+	const float HintSide = FMath::Max(0.0f, (ViewW - AppliedLayout.HintColumnWidth) * 0.5f);
+	HintSlot->SetOffsets(FMargin(HintSide, -AppliedLayout.HintBottomOffset, HintSide, 0.0f));
+	ControlsHintRow->SetWrapSize(FMath::Max(1.0f, AppliedLayout.HintColumnWidth - 2.0f * HintPanelPadX));
+	GaugeSlot->SetPosition(FVector2D(-FWorldDriveHUDStyle::ScreenMargin, -AppliedLayout.GaugeBottomOffset));
+}
+
+bool UWorldDriveHUDWidget::RefreshLayout()
+{
+	const FWorldDriveHUDLayoutInput Input = GatherLayoutInput();
+	if (bLayoutApplied && Input.Equals(AppliedLayoutInput))
+	{
+		return false;
+	}
+	ApplyLayout(Input);
+	return true;
+}
+
+void UWorldDriveHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	// 이 위젯은 뷰포트 전체를 덮는다: 배치 크기(DPI 배율을 뺀 Slate 단위)가 곧 화면 크기다.
+	const FVector2D ViewSize = MyGeometry.GetLocalSize();
+	if (ViewSize.X > 0.0 && ViewSize.Y > 0.0)
+	{
+		LastViewSize = ViewSize;
+	}
+	// 틱은 그리기 직전(크기 재기 뒤)에 불린다. 여기서 줄바꿈 폭을 바꾸면 이번 프레임의 배치는 옛 폭으로 잰 높이를 쓰게 된다 —
+	// 판은 한 줄 높이로 놓이는데 키캡은 새 폭으로 여러 줄이 되어 판 밖(크레딧 줄)으로 내려간다 (CR-043-02).
+	// 그래서 배치를 바꾼 프레임에는 폭이 바뀌는 두 띠만 그 자리에서 다시 잰다 (HUD 전체를 매 프레임 다시 재지는 않는다).
+	if (RefreshLayout())
+	{
+		const float LayoutScale = MyGeometry.GetAccumulatedLayoutTransform().GetScale();
+		for (UWidget* Band : { TopBandWidget.Get(), HintBandWidget.Get() })
+		{
+			if (const TSharedPtr<SWidget> BandSlate = Band ? Band->GetCachedWidget() : nullptr)
+			{
+				BandSlate->SlatePrepass(LayoutScale);
+			}
+		}
+	}
+}
+
+UWidget* UWorldDriveHUDWidget::GetPartWidget(EWorldDriveHUDPart Part) const
+{
+	switch (Part)
+	{
+	case EWorldDriveHUDPart::MapLabel: return MapPanel;
+	case EWorldDriveHUDPart::Attribution: return AttributionText;
+	case EWorldDriveHUDPart::RoutePanel: return RoutePanel;
+	case EWorldDriveHUDPart::Warning: return WarningBox;
+	case EWorldDriveHUDPart::SystemNotice: return SystemNoticeBox;
+	case EWorldDriveHUDPart::ControlsHint: return ControlsHintRow ? ControlsHintRow->GetParent() : nullptr;
+	case EWorldDriveHUDPart::Gauge: return GaugePanel;
+	}
+	return nullptr;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -870,15 +1020,38 @@ void UWorldDriveHUDWidget::SetPauseMenuVisible(bool bVisible)
 // 매 프레임 갱신
 // ---------------------------------------------------------------------------------------------
 
-void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
+void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 {
 	if (!SpeedText)
 	{
 		return;
 	}
+#if WITH_DEV_AUTOMATION_TESTS
+	// 시험·캡처 전용 덮어쓰기 (WD-043, WorldDriveHUDTestHooks). 자동화 시험이 없는 빌드에는 이 분기가 없다.
+	FWorldDriveHUDData PreviewData;
+	const FWorldDriveHUDPreview* Preview = WorldDriveHUDTestHooks::FindPreview(this);
+	if (Preview)
+	{
+		PreviewData = InData;
+		PreviewData.DataAttribution = Preview->DataAttribution;
+		PreviewData.MapFallback = Preview->MapFallback;
+		PreviewData.MapPlaceName = Preview->MapPlaceName;
+		PreviewData.RouteLine = Preview->RouteLine;
+		PreviewData.RouteNotice = Preview->RouteNotice;
+	}
+	const FWorldDriveHUDData& Data = Preview ? PreviewData : InData;
+	const bool bForceControlsHint = Preview && Preview->bForceControlsHint;
+#else
+	const FWorldDriveHUDData& Data = InData;
+	const bool bForceControlsHint = false;
+#endif
 	const FVehicleControlInput In = Data.Input.Normalized();
+	// 실제 지도면 Cesium 이 왼쪽 아래에 Google·Cesium 크레딧을 그린다 — 키캡·계기를 그 위로 올린다.
+	bShowingMapCredits = Data.MapFallback == EWorldDriveMapFallback::None;
+	// 출처 유무는 이번 값에서 바로 정한다 (CR-043-01: 지난 프레임의 가시성·크기에 기대지 않는다).
+	bAttributionShown = !Data.DataAttribution.IsEmpty();
 
-	UpdateCenterColumns();
+	RefreshLayout();
 
 	// 계기
 	SpeedText->SetText(FText::FromString(FormatSpeed(Data.SpeedKmh)));
@@ -909,6 +1082,7 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	SetShown(MapDetailText, !MapDetail.IsEmpty());
 
 	AttributionText->SetText(FText::FromString(Data.DataAttribution));
+	SetShown(AttributionText, !Data.DataAttribution.IsEmpty());
 
 	// 위 가운데 루트 판
 	RouteText->SetText(FText::FromString(Data.RouteLine));
@@ -952,7 +1126,7 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 	RebuildControlsHint(In.Direction != EVehicleDriveDirection::Arcade);
 	if (UWidget* HintPanel = ControlsHintRow ? ControlsHintRow->GetParent() : nullptr)
 	{
-		const float Opacity = ControlsHintOpacity(Data.WorldSeconds, FirstMoveSeconds);
+		const float Opacity = bForceControlsHint ? 1.0f : ControlsHintOpacity(Data.WorldSeconds, FirstMoveSeconds);
 		HintPanel->SetRenderOpacity(Opacity);
 		SetShown(HintPanel, Opacity > 0.0f && !IsPauseMenuVisible() && !Data.bRouteArrived);
 	}
@@ -966,5 +1140,43 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& Data)
 		BuildLabelText->SetText(FText::FromString(Data.BuildLabel.IsEmpty() ? FString() : FString::Printf(TEXT("빌드 %s"), *Data.BuildLabel)));
 	}
 }
+
+#if WITH_DEV_AUTOMATION_TESTS
+namespace WorldDriveHUDTestHooks
+{
+	static TMap<TWeakObjectPtr<const UWorldDriveHUDWidget>, FWorldDriveHUDPreview>& PreviewTable()
+	{
+		static TMap<TWeakObjectPtr<const UWorldDriveHUDWidget>, FWorldDriveHUDPreview> Table;
+		return Table;
+	}
+
+	void SetPreview(const UWorldDriveHUDWidget* Hud, const TOptional<FWorldDriveHUDPreview>& Preview)
+	{
+		TMap<TWeakObjectPtr<const UWorldDriveHUDWidget>, FWorldDriveHUDPreview>& Table = PreviewTable();
+		// 사라진 HUD 의 항목은 정리한다.
+		for (auto It = Table.CreateIterator(); It; ++It)
+		{
+			if (!It->Key.IsValid())
+			{
+				It.RemoveCurrent();
+			}
+		}
+		if (Preview.IsSet())
+		{
+			Table.Add(Hud, Preview.GetValue());
+		}
+		else
+		{
+			Table.Remove(Hud);
+		}
+	}
+
+	const FWorldDriveHUDPreview* FindPreview(const UWorldDriveHUDWidget* Hud)
+	{
+		TMap<TWeakObjectPtr<const UWorldDriveHUDWidget>, FWorldDriveHUDPreview>& Table = PreviewTable();
+		return Table.Num() > 0 ? Table.Find(Hud) : nullptr;
+	}
+}
+#endif
 
 #undef LOCTEXT_NAMESPACE
