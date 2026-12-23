@@ -169,7 +169,15 @@ bool FRoadLaneModelRulesTest::RunTest(const FString& Parameters)
 		const FRoadGraphEdge Six = MakeEdge(6, 21.0f, false, 3, 3);
 		TestEqual(TEXT("차로 폭 3.2 m: 3.2 × 2.5"), Offset(Six, true, ERoadLanePick::Default, 320.0), 800.0, 0.01);
 		TestEqual(TEXT("차로 폭 3.0 m: 3.0 × 2.5"), Offset(Six, true, ERoadLanePick::Default, 300.0), 750.0, 0.01);
-		TestEqual(TEXT("6차로 f2/b4 역방향, 차로 폭 3.0 m: 직진 셋째 = 3.0 × 2.5"), Offset(MakeEdge(6, 21.0f, false, 2, 4, {}, { TEXT("left"), TEXT(""), TEXT(""), TEXT("right") }), false, ERoadLanePick::Default, 300.0), 750.0, 0.01);
+		// 기본 차로는 두 가정의 안쪽: 차로가 많은 방향은 한가운데 가정(WD-054 전의 식)이 더 안쪽이다
+		const FRoadGraphEdge Many = MakeEdge(6, 21.0f, false, 2, 4, {}, { TEXT("left"), TEXT(""), TEXT(""), TEXT("right") });
+		TestEqual(TEXT("6차로 f2/b4 역방향 left|||right: 경계 가정 8.75, 한가운데 가정 5.25 → 5.25"), Offset(Many, false), 525.0, 0.01);
+		TestEqual(TEXT("같은 길, 차로 폭 3.0 m: (3 − 1.5) × 3.0"), Offset(Many, false, ERoadLanePick::Default, 300.0), 450.0, 0.01);
+		TestEqual(TEXT("같은 길 정방향(f2): 경계 가정 5.25, 한가운데 가정 8.75 → 5.25"), Offset(Many, true), 525.0, 0.01);
+		const FRoadGraphEdge Three = MakeEdge(4, 14.0f, false, 3, 1, { TEXT("left"), TEXT("through"), TEXT("right") });
+		TestEqual(TEXT("4차로 f3/b1 left|through|right 정방향: 경계 가정 5.25, 한가운데 가정 1.75 → 1.75 (전과 같다)"), Offset(Three, true), 175.0, 0.01);
+		TestEqual(TEXT("같은 길 역방향(b1): 경계 가정 1.75, 한가운데 가정 5.25 → 1.75"), Offset(Three, false), 175.0, 0.01);
+		TestEqual(TEXT("Rightmost 는 경계 가정 그대로 (차도 안으로 자름)"), Offset(Three, true, ERoadLanePick::Rightmost), 525.0, 0.01);
 		TestEqual(TEXT("차도 밖으로 나가지 않는다: 폭 7 m 에 차로 폭 4.5 m → 3.5 − 2.25"), Offset(MakeEdge(2, 7.0f), true, ERoadLanePick::Default, 450.0), 125.0, 0.01);
 		for (const double Bad : { 0.0, -350.0, 100.0, 1000.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity() })
 		{
@@ -217,7 +225,7 @@ bool FRoadLaneModelRealEdgesTest::RunTest(const FString& Parameters)
 	};
 	const FExpect Cases[] = {
 		{ TEXT("e384964552_0_0"), true, ERoadLanePick::Default, 350.0, 525.0, TEXT("Ocean Ave 6차로 f2/b4: 정방향 2차로의 바깥 (전에는 8.75 m)") },
-		{ TEXT("e384964552_0_0"), false, ERoadLanePick::Default, 350.0, 875.0, TEXT("b4 left|||right: 우회전 전용을 건너뛴 셋째") },
+		{ TEXT("e384964552_0_0"), false, ERoadLanePick::Default, 350.0, 525.0, TEXT("b4 left|||right 의 셋째: 경계 가정 8.75, 한가운데 가정 (3 − 1.5) × 3.5 = 5.25 → 안쪽 (WD-054 전과 같다)") },
 		{ TEXT("e384964552_0_0"), false, ERoadLanePick::Rightmost, 350.0, 875.0, TEXT("넷째(12.25 m)는 충돌면의 차도 밖 → 자른다") },
 		{ TEXT("e384964552_0_0"), true, ERoadLanePick::Default, 300.0, 450.0, TEXT("차로 폭 3.0 m") },
 		{ TEXT("e404024417_0_0"), true, ERoadLanePick::Default, 350.0, 875.0, TEXT("Wilshire Blvd 6차로 f3/b3 left||: 셋째") },
@@ -436,7 +444,7 @@ bool FRoadLaneModelRecoveryTest::RunTest(const FString& Parameters)
 	if (const FRoadSurfaceChain* Ocean = ChainOf(TEXT("e384964552_0_0")))
 	{
 		TestEqual(TEXT("e384964552 정방향(f2): 복귀 자리 +5.25 m (전에는 8.75 m)"), RecoverAt(*Ocean, Ocean->LengthCm() * 0.5, true, 350.0), 525.0, 2.0);
-		TestEqual(TEXT("e384964552 역방향(b4 left|||right): +8.75 m"), RecoverAt(*Ocean, Ocean->LengthCm() * 0.5, false, 350.0), 875.0, 2.0);
+		TestEqual(TEXT("e384964552 역방향(b4 left|||right): +5.25 m (두 가정의 안쪽 — 전과 같다)"), RecoverAt(*Ocean, Ocean->LengthCm() * 0.5, false, 350.0), 525.0, 2.0);
 		TestEqual(TEXT("e384964552 정방향, 차로 폭 3.0 m: +4.5 m"), RecoverAt(*Ocean, Ocean->LengthCm() * 0.5, true, 300.0), 450.0, 2.0);
 	}
 	else

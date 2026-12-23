@@ -76,5 +76,12 @@ double RoadLaneModel::OffsetCm(const FRoadGraphEdge& Edge, bool bForward, ERoadL
 		FromRight = FMath::Max(0.0, FMath::FloorToDouble(L.Count) - 1.0);
 	}
 	const double Limit = FMath::Max(0.0, WidthCm * 0.5 - LaneCm * 0.5);
-	return FMath::Clamp((L.Inner + L.Count - FromRight - 0.5) * LaneCm, -Limit, Limit);
+	double Lanes = L.Inner + L.Count - FromRight - 0.5;
+	if (Pick == ERoadLanePick::Default)
+	{
+		// 기본 차로는 두 가정 가운데 **안쪽**: OSM 선이 두 방향의 경계(위의 값) / 포장의 한가운데(전체 차로를 좌우에 반씩 — WD-054 전의 식).
+		// 어느 쪽이 맞는지는 길마다 다르다(실제 지도 검수 — 계획 문서 15.10). 근거 없이 바깥으로 옮기지 않는다: 차도 밖으로 보이는 것(KI-51)이 더 나쁘다.
+		Lanes = FMath::Min(Lanes, Edge.Lanes * 0.5 - FromRight - 0.5);
+	}
+	return FMath::Clamp(Lanes * LaneCm, -Limit, Limit);
 }

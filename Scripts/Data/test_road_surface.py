@@ -520,7 +520,7 @@ class NetworkSurfaceTest(unittest.TestCase):
         cases = [
             # (엣지, forward, pick, 기대 m, 까닭)
             ("e384964552_0_0", True, "default", 5.25, "6차로 f2/b4: 그 방향 2차로의 바깥 = 3.5 × 1.5"),
-            ("e384964552_0_0", False, "default", 8.75, "b4 left|||right: 우회전 전용을 건너뛴 셋째 = 3.5 × 2.5"),
+            ("e384964552_0_0", False, "default", 5.25, "b4 left|||right: 우회전 전용을 건너뛴 셋째 — 경계 가정 8.75, 한가운데 가정 (3 − 1.5) × 3.5 = 5.25 → 안쪽"),
             ("e384964552_0_0", False, "rightmost", 8.75, "넷째(12.25)는 충돌면의 차도(±10.5) 밖 → 10.5 − 1.75 로 자른다"),
             ("e404024417_0_0", True, "default", 8.75, "6차로 f3/b3 left||: 셋째 = 3.5 × 2.5"),
             ("e404024417_0_0", False, "default", 8.75, "b3, 회전 태그 없음"),
@@ -538,7 +538,16 @@ class NetworkSurfaceTest(unittest.TestCase):
             self.assertAlmostEqual(rs.lane_offset(E[eid], fwd, pick), want, places=9, msg="%s %s %s: %s" % (eid, fwd, pick, why))
         # 차로 폭만 바꾼 값 (충돌면의 폭은 그대로): 3.0 m
         self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], True, lane_w=3.0), 4.5)
-        self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], False, lane_w=3.0), 7.5)
+        self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], False, lane_w=3.0), 4.5)   # 두 가정의 안쪽: (3 − 1.5) × 3.0
+        # 기본 차로는 어느 방향에서도 WD-054 전의 식(한가운데 가정)보다 바깥이 아니다 — 근거 없이 바깥으로 옮기지 않는다
+        for e in E.values():
+            for fwd in (True, False):
+                if e.oneway and not fwd:
+                    continue
+                n, _, turns = rs.lane_layout(e, fwd)
+                k = next((len(turns) - 1 - i for i in range(len(turns) - 1, -1, -1) if rs.lane_allows_through(turns[i])), 0) if turns else 0
+                old = 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * (k + 0.5)
+                self.assertLessEqual(rs.lane_offset(e, fwd), old + 1e-9, e.id)
         self.assertAlmostEqual(rs.lane_offset(E["e404024417_0_0"], True, lane_w=3.2), 8.0)
         # 방향별 태그가 없는 엣지는 WD-054 전의 식(폭/2 − 차로 반 개)과 같다. 일방통행도 같다(회전 전용 차로가 없으면)
         for e in E.values():

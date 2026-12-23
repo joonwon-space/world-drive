@@ -390,7 +390,12 @@ def lane_offset(e, forward, pick="default", lane_w=None):
     if pick == "default" and turns:
         k = next((len(turns) - 1 - i for i in range(len(turns) - 1, -1, -1) if lane_allows_through(turns[i])), 0)
     limit = max(0.0, e.width * 0.5 - lw * 0.5)
-    return max(-limit, min(limit, (inner + n - k - 0.5) * lw))
+    lanes = inner + n - k - 0.5
+    if pick == "default" and e.lanes > 1:
+        # 기본 차로는 두 가정 가운데 안쪽: OSM 선이 두 방향의 경계(위의 값) / 포장의 한가운데(전체 차로를 좌우에 반씩 — WD-054 전의 식).
+        # 근거 없이 바깥으로 옮기지 않는다 (실제 지도 검수 뒤의 결정 — 계획 15.10)
+        lanes = min(lanes, e.lanes * 0.5 - k - 0.5)
+    return max(-limit, min(limit, lanes * lw))
 
 
 _TURN_SIDES = {"right": -1, "slight_right": -1, "sharp_right": -1, "merge_to_right": -1,
