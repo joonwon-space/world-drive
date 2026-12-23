@@ -86,6 +86,9 @@ graph TD
 | `AWorldDriveCesiumWorld` | `WorldDriveWorld/` | 지오레퍼런스·Google 타일셋 스폰, 로드 실패 감지, 좌표 변환 |
 | `FRoadNetwork`, `RoadLane`, `RoadMesh` | `WorldDriveRoad/` | 도로 JSON, 차로 오프셋, 띠 메시 생성 |
 | `ARoadSurfaceActor` | `WorldDriveRoad/` | 보이지 않는 충돌면, 가장 가까운 도로·오른쪽 차로 찾기 |
+| `FRoadSurfaceData`, `FRoadGraphInfo`, `FRoadSurfaceBundle` | `WorldDriveRoad/` | 새 주행면 파일(`worlddrive-road-surface-v1`)과 그래프의 로더·검증 (WD-046). v1 과 별개 경로 |
+| `FRoadSurfaceIndex` | `WorldDriveRoad/` | 새 주행면의 위치 검색(삼각형 → 영역 → 엣지·진행거리 / 군집)과 복귀 지점 선택. 순수 기하 |
+| `ARoadNetworkSurfaceActor` | `WorldDriveRoad/` | 새 주행면의 보이지 않는 충돌 (메시 섹션 1개, 받은 삼각망 그대로) |
 | `UWorldDriveHUDWidget` | `WorldDriveUI/` | 속도·기어·입력 표시 |
 
 ### 입력 → 물리 연산
@@ -226,6 +229,30 @@ NaN/Inf 는 0, 범위 밖 값은 경계로 고정한다(`Normalized()`). 이 규
 | Navigation / Traffic / Audio / Weather / Save | Phase 5~6 | 필요 시 모듈 추가 | — |
 
 모듈 표의 "Phase N" 은 아직 존재하지 않는다는 뜻이다.
+
+### 새 주행면 런타임 (WD-046 — 선택 옵션, 기본은 v1)
+
+도로망 전체를 달리기 위한 두 번째 주행면 경로다. 설계는 `docs/ROAD_NETWORK_PLAN.md` 8장(형식)·9장(런타임), 결정 D-16·D-17.
+**기본 동작은 바뀌지 않았다** — 옵션이나 설정으로 명시하지 않으면 지금까지의 v1(`FRoadNetwork` → `ARoadSurfaceActor`)이다.
+
+```
+?RoadSurface=<이름> 또는 [WorldDrive.World] RoadSurface=      (없으면 v1)
+        │  RoadSurfaceSelection::Resolve → FRoadSurfaceSelection        시작 로그 "주행면=" 한 줄
+        ▼
+FRoadSurfaceBundle::Load   주행면 JSON 검증(형식·개수·번호·퇴화·뒤집힘·경계·좌표 범위) + 그래프 SHA-256 대조 + 엣지 연결
+        │  실패 → v1 으로 떨어지지 않고 EWorldDriveMapFallback::RoadSurfaceFailed 로 연습 코스
+        ▼
+ARoadNetworkSurfaceActor::Build   정점(X=동/10, Y=−북/10, Z=상/10 cm) + 삼각형을 CreateMeshSection 한 번으로 등록,
+        │                         FRoadSurfaceIndex(균일 격자) 생성, 실제 트레이스로 준비 확인
+        ▼
+AWorldDriveGameMode   SampleVehicle → FOffRoadSample(bSurfaceQuery) → FOffRoadRecovery (판정 로직은 v1 과 공유)
+                      RecoverVehicleOnNetworkSurface → FRoadSurfaceIndex::FindRecoveryPoint (띠·전이 위, 교차로 밖)
+                      루트·과제·최고 기록 없음 (자유 주행) — v1 의 기록 키와 섞이지 않는다
+```
+
+- 두 주행면은 함께 켜지지 않는다 (`SetRoadSurface` 와 `StartNetworkRoadSurface` 가 서로를 거부한다).
+- 일방통행·차로 수·폭은 주행면 파일이 아니라 그래프(`santa_monica_network.json`)에서 읽는다. 그래서 그래프 파일이 바뀌면(해시 불일치) 주행면을 거부한다.
+- 한 층짜리 면만 다룬다 (형식이 같은 (x, y) 에 정점 하나). 구역(chunk) 분할·비동기 쿠킹·StaticMesh 사전 생성은 하지 않았다 — 전체 파일의 삼각형 수와 쿠킹 시간을 잰 뒤 정한다.
 
 ## 15개 시스템과 모듈 매핑 (초기 계획 — 대부분 미착수)
 
