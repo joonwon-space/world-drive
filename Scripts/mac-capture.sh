@@ -19,6 +19,21 @@
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 판정: Scripts/Dev/check_spot_capture.py (Windows 도 같은 것).
 #     화면 위에 도로 데이터를 그리지 않는다 — 가장자리까지의 거리는 capture.log 의 "[캡처] 자리 NN" 줄에 숫자로 남는다.
 #     (실제 지도로는 Windows 에서 에디터 명령으로 돌렸다 — docs/management/SCREEN_REVIEW.md 7.1. 이 스크립트의 cesium-spots 모드 자체는 Mac 에서 실제 지도로 돌려 보지 않았다.)
+#   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-drive   # 주행 캡처 (WD-055): 시험 전용 운전자가 한 바퀴 과제(다운타운 한 바퀴 A)를 실제로 달리며
+#     ① 프레임 시간을 구간별(직선 / 회전 넷 / 전체)로 재고 (capture.log 의 "[캡처] 주행 프레임 | …" 줄, 프레임마다의 값은 drive-frames.csv)
+#     ② 회전 넷 × (진입 30 m 앞 · 교차로 안 · 나온 뒤 30 m) 에서 멈추지 않고 추적 카메라로 찍는다 (cesium_drive_<번호>_turn<N>_<before|inside|after>.png, 12장 —
+#     넷째 회전의 "나온 뒤" 는 결승선 4 m 앞이다: 결승선을 넘으면 도착 패널이 화면을 가린다).
+#     달린 뒤 복귀 자리 확인 장면: 과제 경로에서 달리는 방향이 1차로인 세 구간(Wilshire Blvd 두 조각 · 2nd St 를 거꾸로 가는 조각)의 기본 차로에 차를 놓고
+#     추적 + 위 한 장씩 (cesium_drive_lane_<번호>_<길>_<N>_chase|top.png, 6장 — KI-51 의 화면 미검증분). 합쳐 18장 + drive-frames.csv.
+#     시험 WorldDrive.Capture.MapDrive 만 돌린다 (-WDCaptureDrive — 이 인자가 없으면 그 시험은 아무것도 하지 않으므로 오프라인·cesium 모드는 길어지지 않는다).
+#     출발 전에 출발 자리 위 100 m 의 보이지 않는 평지 패드에서 조향 보정을 한다 (약 1분 반). 달리는 동안에는 타일을 기다리지 않는다 — 그것까지가 재는 대상이다.
+#     길이는 어림으로 5 ~ 7분 (실제 지도로 돌려 본 적이 없다). Google 루트 요청을 1회 쓰고, 차가 달리는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
+#     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 운전자가 완주하지 못해도 실패다 (어디서 멈췄는지 capture.log 에 남는다).
+#     프레임 시간은 이 창(1280x720)에서 잰 값이다 — 무엇을 잰 것인지는 capture.log 의 "주행 프레임 시간의 뜻" 줄. 판정: Scripts/Dev/check_drive_capture.py (Windows 도 같은 것).
+#     화면 위에 도로 데이터를 그리지 않는다. (이 모드는 Mac 에서도 Windows 에서도 실제 지도로 돌려 보지 않았다 — 화면 없는 연습 실행 WorldDrive.Functional.MapDrive.DryRun 으로만 확인.)
+#   ./Scripts/mac-capture.sh drive-rehearsal   # 주행 캡처의 화면 켠 연습 (WD-055): 같은 진행기를 연습 코스에서 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
+#     전체 주행면을 연습 코스 위 500 m 에 띄우고 운전자가 한 바퀴를 달린다: 고정 스텝이 아닌 프레임에서 완주하는지, 달리는 중의 스크린샷이 써지는지,
+#     판정 도구가 진짜 결과 폴더를 읽는지 본다. 약 5분. 화면에는 볼 것이 없고(차가 허공을 달린다) 프레임 시간은 실제 지도의 성능과 무관하다.
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -26,13 +41,17 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 FILTER="WorldDrive.Capture"; SPOTS_ARG=""
 case "${1:-offline}" in
   offline) MODE=offline; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation" ;;
-  cesium|cesium-v1|cesium-spots)
+  drive-rehearsal) MODE=drive-rehearsal; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
+           FILTER="WorldDrive.Capture.MapDriveRehearsal"; SPOTS_ARG="-WDCaptureDriveRehearsal" ;;
+  cesium|cesium-v1|cesium-spots|cesium-drive)
            MODE="$1"; MAP_URL="/Game/Maps/TestTrack"; EXPECT=Map; ACCESS_ARG=""
            [ "$MODE" != "cesium-v1" ] || MAP_URL="/Game/Maps/TestTrack?RoadSurface=v1"
            # 자리 지정 캡처는 그 시험 하나만, 켜는 인자와 함께 (WD-053)
            [ "$MODE" != "cesium-spots" ] || { FILTER="WorldDrive.Capture.MapSpots"; SPOTS_ARG="-WDCaptureSpots"; }
+           # 주행 캡처도 그 시험 하나만, 켜는 인자와 함께 (WD-055)
+           [ "$MODE" != "cesium-drive" ] || { FILTER="WorldDrive.Capture.MapDrive"; SPOTS_ARG="-WDCaptureDrive"; }
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
-  *) echo "사용법: $0 [cesium|cesium-v1|cesium-spots]"; exit 2 ;;
+  *) echo "사용법: $0 [drive-rehearsal|cesium|cesium-v1|cesium-spots|cesium-drive]"; exit 2 ;;
 esac
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 [ -x "$EDITOR" ] || { echo "실패: 엔진 실행 파일이 없습니다: $EDITOR"; exit 1; }
@@ -46,13 +65,13 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
 grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성공으로 끝나지 않았습니다."
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
 # 머티리얼 컴파일 실패는 화면 없는 자동화(-nullrhi)에 잡히지 않고, 기본 머티리얼로 그린 PNG 도 파일로는 멀쩡하다 (WD-040).
 if grep -a -q "Failed to compile Material" "$LOG"; then grep -a -A1 "Failed to compile Material" "$LOG" | cut -c1-300 | head -12; fail "머티리얼 컴파일 실패가 기록됐습니다 (기본 머티리얼로 그려졌습니다)."; fi
-if [ "$MODE" = "offline" ]; then
+if [ "$MODE" = "offline" ] || [ "$MODE" = "drive-rehearsal" ]; then
   grep -a -q "\[캡처\] 월드 소스 OfflineTestTrack" "$LOG" || fail "오프라인을 요청했는데 월드 소스가 다릅니다."
 else
   grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
@@ -74,6 +93,14 @@ if [ "$MODE" = "cesium-spots" ]; then
   [ -x "$PYTHON" ] || PYTHON=python3
   "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "자리 지정 캡처: $RUN"
+  exit 0
+fi
+# 주행 캡처 (WD-055): 장면·복귀 자리의 파일 이름, 프레임 통계 줄, 프레임 표, 타일셋 로드 시작 수를 로그와 대조한다.
+if [ "$MODE" = "cesium-drive" ] || [ "$MODE" = "drive-rehearsal" ]; then
+  PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
+  [ -x "$PYTHON" ] || PYTHON=python3
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  echo "주행 캡처: $RUN"
   exit 0
 fi
 # 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
