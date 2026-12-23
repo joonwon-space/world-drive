@@ -11,7 +11,7 @@
 #     같은 이름(cesium_01~05)으로 새 폴더(…-cesium-v1)에 남는다. v1 이 아닌 면으로 열렸으면 실패한다. Google 루트 요청을 1회 더 쓴다.
 #   (WD-052 의 cesium · cesium-v1 변경은 실제 지도로 돌려 보지 않았다 — 지도 요청이 필요하다.)
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-spots   # 자리 지정 캡처 (WD-053): 넓힌 구간·갈림 입구·회전 전 등 약 25곳에 차를 세워
-#     추적 시점 + 위에서 내려다본 시점을 한 장씩 (cesium_spot_<번호>_<이름>_chase|top.png).
+#     추적 시점 + 위에서 내려다본 시점을 한 장씩 (cesium_spot_<번호>_<이름>_chase|top.png), 출발 자리에서 접지 그림자 진단 세 장 (cesium_shadow_a|b|c.png — KI-50).
 #     시험 WorldDrive.Capture.MapSpots 만 돌린다 (-WDCaptureSpots — 이 인자가 없으면 그 시험은 아무것도 찍지 않으므로 cesium 모드는 길어지지 않는다).
 #     약 3분(자리마다 타일을 기다린다). Google 루트 요청을 1회 쓰고, 차를 옮기는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 판정: Scripts/Dev/check_spot_capture.py (Windows 도 같은 것).
@@ -44,7 +44,7 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|접지 그림자 진단|cesium_shadow)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
 grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성공으로 끝나지 않았습니다."
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
@@ -70,7 +70,7 @@ fi
 if [ "$MODE" = "cesium-spots" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --require cesium_shadow_a.png cesium_shadow_b.png cesium_shadow_c.png || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "자리 지정 캡처: $RUN"
   exit 0
 fi

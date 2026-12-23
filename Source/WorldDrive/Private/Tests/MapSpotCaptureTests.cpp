@@ -2,7 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-#include "MapSpotCapture.h"
+#include "MapShadowDiagnostics.h"
 #include "EngineUtils.h"
 #include "GeoOrigin.h"
 #include "Internationalization/Regex.h"
@@ -22,6 +22,7 @@
  *  - WorldDrive.Functional.MapSpots.List   : 자리 목록이 주행면·경로 목록·과제에서 뽑히는지, 면 위인지, 가장자리 거리, 파일 이름, 위에서 보는 카메라 (오프라인)
  *  - WorldDrive.Functional.MapSpots.DryRun : 진행기 전체를 화면·타일 없이 돌린다 — 차를 자리마다 실제로 놓고 되돌린다 (오프라인)
  *  - WorldDrive.Capture.MapSpots           : 실제 지도 + 새 주행면에서, `-WDCaptureSpots` 를 줬을 때만 찍는다
+ * 접지 그림자 진단 (KI-50, MapShadowDiagnostics.h) 은 자리로 옮기기 전 출발 자리에서 세 장을 더 찍는다 (cesium_shadow_a|b|c.png).
  * 오프라인의 두 시험은 전체 주행면을 연습 코스 위 500 m 에 띄운다 (WD-046 의 방법). 지도 요청·토큰이 필요 없다.
  */
 namespace WorldDriveMapSpots
@@ -289,6 +290,9 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 	BuildSpots(Routes, Tapers, Gm->GetNetworkRoadSurface(), Gm->GetNetworkLoopPlan(), FSpotRules(), Spots, Notes);
 	Gm->RestartDriveRoute(Vehicle.Get());
 	if (Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase) { Vehicle->ToggleCamera(); }
+	// 실제 지도의 프리셋처럼 접지 그림자를 바꿔 둔다 — 진단이 끝난 뒤 이 값으로 돌아와야 한다 (데칼 머티리얼이 없는 실행이면 건너뛴다)
+	const bool bHasDecal = Vehicle->GetContactShadow() && Vehicle->GetContactShadowStrength() >= 0.0f;
+	if (bHasDecal) { Vehicle->SetContactShadowOverride(0.9f, 120.0f); }
 	const bool bAutoRecoveryBefore = Gm->bAutoRecoveryEnabled;
 
 	FSpotSessionOptions Options;
@@ -311,14 +315,18 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 		Step.Describe = [Name]() { return FString::Printf(TEXT("시험용 장면 %s"), Name); };
 		Options.ExtraSteps.Add(MoveTemp(Step));
 	}
-	Options.RevertExtras = [Probe]() { ++Probe->Reverts; };
+	// 접지 그림자 진단 세 판 (KI-50) — 타일셋이 없으므로 타일 부품 줄은 "없음" 이다
+	TSharedRef<FShadowDiagnostics> Diag = MakeShared<FShadowDiagnostics>(Vehicle.Get(), nullptr);
+	Options.ExtraSteps.Append(Diag->MakeSteps());
+	Options.RevertExtras = [Probe, Diag]() { ++Probe->Reverts; Diag->Revert(); };
 	const TArray<FSpotExtraStep> Extras = Options.ExtraSteps;
 	TSharedRef<FSpotSession> Session = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), Spots, Options);
 	Session->TrackForLogCm = Routes.LaneKeep.TrackCm;
+	Diag->RestHeightCm = [WeakSession = TWeakPtr<FSpotSession>(Session)]() { return WeakSession.IsValid() ? WeakSession.Pin()->GetRestHeightCm() : FallbackRestHeightCm; };
 	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(1.5f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Session]() { return Session->Tick(); }));
 	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(2.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Session, Spots, Gm, Vehicle, Records, Probe, Extras, bAutoRecoveryBefore]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Session, Spots, Gm, Vehicle, Records, Probe, Extras, Diag, bHasDecal, bAutoRecoveryBefore]()
 	{
 		if (!Gm.IsValid() || !Vehicle.IsValid())
 		{
@@ -358,8 +366,28 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("서는 높이를 쟀다"), Session->WasRestHeightMeasured() && Session->GetRestHeightCm() > 5.0 && Session->GetRestHeightCm() < 40.0);
 
 		// 덧붙이는 장면: 순서대로 적용되고 자리 사진보다 먼저 찍혔다, 되돌리기가 불렸다
-		TestTrue(TEXT("덧붙이는 장면 둘이 순서대로 적용됐다"), Probe->Applied == TArray<FString>({ TEXT("extra_one.png"), TEXT("extra_two.png") }) && Session->GetExtraShots() == 2);
+		TestTrue(TEXT("덧붙이는 장면 둘이 순서대로 적용됐다"), Probe->Applied == TArray<FString>({ TEXT("extra_one.png"), TEXT("extra_two.png") }) && Session->GetExtraShots() == Extras.Num());
 		TestTrue(FString::Printf(TEXT("덧붙이는 장면의 되돌리기가 불렸다 (%d번)"), Probe->Reverts), Probe->Reverts >= 1);
+		// 접지 그림자 진단의 세 판 (KI-50)
+		const TArray<FShadowDiagnostics::FRecord>& Shadow = Diag->GetRecords();
+		if (TestEqual(TEXT("진단 세 판"), Shadow.Num(), 3))
+		{
+			// 판의 재료는 엔진 에셋이다 — 패키지에는 실리지 않았을 수 있고, 그때는 판 없이 찍는다
+			TestTrue(TEXT("(다) 주행면 높이의 판이 있다 (재료가 있는 실행이면), (가)(나) 에는 없다"), !Shadow[0].bPlate && !Shadow[1].bPlate && Shadow[2].bPlate == PlateAssetsAvailable());
+			if (bHasDecal)
+			{
+				TestTrue(FString::Printf(TEXT("(가) 지금 데칼 그대로 (세기 %.2f, 깊이 %.0f)"), Shadow[0].Strength, Shadow[0].ReachCm), FMath::IsNearlyEqual(Shadow[0].Strength, 0.9f, 0.001f) && FMath::IsNearlyEqual(Shadow[0].ReachCm, 120.0f, 0.01f) && Shadow[0].bDecalVisible);
+				TestTrue(FString::Printf(TEXT("(나) 깊고 진한 데칼 (세기 %.2f, 깊이 %.0f)"), Shadow[1].Strength, Shadow[1].ReachCm), FMath::IsNearlyEqual(Shadow[1].Strength, 1.0f, 0.001f) && FMath::IsNearlyEqual(Shadow[1].ReachCm, 300.0f, 0.01f) && Shadow[1].bDecalVisible);
+				TestTrue(TEXT("(다) 데칼은 끈다"), !Shadow[2].bDecalVisible);
+			}
+		}
+		TestTrue(TEXT("끝난 뒤: 진단용 판이 남아 있지 않다"), Diag->GetPlate() == nullptr);
+		if (bHasDecal)
+		{
+			const UDecalComponent* Decal = Vehicle->GetContactShadow();
+			TestTrue(FString::Printf(TEXT("끝난 뒤: 접지 그림자가 시작 때 값 (세기 %.2f, 깊이 %.0f, 보임 %d)"), Vehicle->GetContactShadowStrength(), Decal->DecalSize.X, Decal->IsVisible() ? 1 : 0),
+				FMath::IsNearlyEqual(Vehicle->GetContactShadowStrength(), 0.9f, 0.001f) && FMath::IsNearlyEqual(Decal->DecalSize.X, 120.0f, 0.01f) && Decal->IsVisible());
+		}
 		// 되돌리기
 		const APlayerController* Pc = Cast<APlayerController>(Vehicle->GetController());
 		TestTrue(TEXT("끝난 뒤: 시점은 차량의 추적 카메라"), Pc && Pc->GetViewTarget() == Vehicle.Get() && Vehicle->GetCameraMode() == EWorldDriveCameraMode::Chase);
@@ -391,6 +419,7 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("멈춘 뒤: 자동 복귀 설정이 그대로"), Gm->bAutoRecoveryEnabled, bAutoRecoveryBefore);
 			TestTrue(TEXT("멈춘 뒤: 시점은 차량"), Pc && Pc->GetViewTarget() == Vehicle.Get());
 		}
+		Vehicle->SetContactShadowOverride(0.0f, 0.0f);
 		SpotBackToTrack(Gm.Get(), Vehicle.Get());
 		Gm->RestoreRouteRecordsStateForTest(Records);
 		return true;
@@ -401,8 +430,8 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 /**
  * 실제 지도 전용 자리 지정 캡처 (WD-053). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureSpots` 를 줬을 때만** 찍는다
  * (Scripts/mac-capture.sh cesium-spots). 인자가 없으면 아무것도 하지 않는다 — 평소의 실제 지도 캡처(cesium)를 길게 만들지 않는다.
- * 자리마다 추적 시점 한 장 + 차 위 25 m 에서 수직으로 내려다본 한 장 (cesium_spot_<번호>_<이름>_chase|top.png).
- * 자리마다 capture.log 에 "[캡처] 자리 NN …" 한 줄.
+ * 자리마다 추적 시점 한 장 + 차 위 25 m 에서 수직으로 내려다본 한 장 (cesium_spot_<번호>_<이름>_chase|top.png), 그리고 출발 자리에서
+ * 접지 그림자 진단 세 장 (cesium_shadow_a|b|c.png — KI-50). 자리마다 capture.log 에 "[캡처] 자리 NN …" 한 줄.
  * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게).
  * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다.
  */
@@ -467,6 +496,10 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	FSpotSessionOptions Options;
+	// 접지 그림자 진단 (KI-50): 자리로 옮기기 전 출발 자리에서 세 판. 타일셋에서는 부품의 플래그·머티리얼 이름만 읽는다 (속성은 바꾸지 않는다)
+	TSharedRef<FShadowDiagnostics> Diag = MakeShared<FShadowDiagnostics>(Vehicle, Cesium->GetTilesetActor());
+	Options.ExtraSteps = Diag->MakeSteps();
+	Options.RevertExtras = [Diag]() { Diag->Revert(); };
 	const TArray<FString> Files = FSpotSession::ExpectedFiles(Spots, Options.ExtraSteps);
 	for (const FString& File : Files)
 	{
@@ -499,6 +532,7 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 	};
 	TSharedRef<FSpotSession> Session = MakeShared<FSpotSession>(*this, Gm, Vehicle, Spots, Options);
 	Session->TrackForLogCm = Routes.LaneKeep.TrackCm;
+	Diag->RestHeightCm = [WeakSession = TWeakPtr<FSpotSession>(Session)]() { return WeakSession.IsValid() ? WeakSession.Pin()->GetRestHeightCm() : FallbackRestHeightCm; };
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Session]() { return Session->Tick(); }));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cesium, LoadStartsAtBegin]()
