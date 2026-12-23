@@ -28,7 +28,7 @@ if not "%RC%"=="0" goto :engine_failed
 findstr /C:"TEST COMPLETE. EXIT CODE: 0" "%RUN%\capture.log" >nul 2>&1
 if errorlevel 1 goto :tests_failed
 set "MISSING="
-for %%N in (01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice) do call :need %%N
+for %%N in (01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side) do call :need %%N
 if defined MISSING goto :missing
 echo Screenshots: "%RUN%"
 echo RESULT: PASS

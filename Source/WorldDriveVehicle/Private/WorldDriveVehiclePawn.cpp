@@ -5,7 +5,10 @@
 #include "WorldDriveVehicleAudioComponent.h"
 #include "WorldDriveCore.h"
 #include "Camera/CameraComponent.h"
+#include "AnimationRuntime.h"
 #include "ChaosWheeledVehicleMovementComponent.h"
+#include "Engine/SkeletalMesh.h"
+#include "ReferenceSkeleton.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -69,11 +72,21 @@ AWorldDriveVehiclePawn::AWorldDriveVehiclePawn()
 	for (int32 i = 0; i < 4; ++i)
 	{
 		UStaticMeshComponent* Wheel = MakeVisual(WheelCompNames[i], WheelFinder.Get(), WheelBoneNames[i]);
-		// 오른쪽 바퀴는 휠 메시를 뒤집어 림이 바깥을 향하게 한다.
-		if (i % 2 == 1)
+		// 휠 메시는 차량 축(X 앞, Y 옆 = 차축, Z 위)으로 만들어져 있는데, 붙이는 휠 본의 축은 차량 축과 다르다
+		// (이 골격은 본의 Y 가 위를 본다). 본 기준 회전 없이 붙이면 바퀴가 원반처럼 눕는다 — CEO 직접 주행에서 발견(WD-028).
+		// 본의 기준 자세 회전을 되돌려 메시가 차량 축에 맞게 서도록 하고, 오른쪽 바퀴는 뒤집어 림이 바깥을 향하게 한다.
+		const FQuat WantedInVehicle = FRotator(0.0f, i % 2 == 1 ? 180.0f : 0.0f, 0.0f).Quaternion();
+		FQuat BoneInVehicle = FQuat::Identity;
+		if (MeshFinder.Succeeded())
 		{
-			Wheel->SetRelativeRotation(FRotator(0.0f, 180.0f, 0.0f));
+			const FReferenceSkeleton& RefSkeleton = MeshFinder.Get()->GetRefSkeleton();
+			const int32 BoneIndex = RefSkeleton.FindBoneIndex(WheelBoneNames[i]);
+			if (BoneIndex != INDEX_NONE)
+			{
+				BoneInVehicle = FAnimationRuntime::GetComponentSpaceTransformRefPose(RefSkeleton, BoneIndex).GetRotation();
+			}
 		}
+		Wheel->SetRelativeRotation(BoneInVehicle.Inverse() * WantedInVehicle);
 		WheelMeshes.Add(Wheel);
 	}
 

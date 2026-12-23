@@ -31,6 +31,7 @@ WorldDrive.Functional.TestTrack.SteerThroughCurve
 WorldDrive.Functional.TestTrack.ThrottleLinkedShifting
 WorldDrive.Functional.TestTrack.WheelDirectionSelect
 WorldDrive.Functional.TestTrack.WheelDriveAndFallback
+WorldDrive.Functional.TestTrack.WheelVisualOrientation
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
