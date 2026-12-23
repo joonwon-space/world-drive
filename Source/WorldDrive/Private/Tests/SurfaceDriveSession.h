@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "GeoOrigin.h"
 #include "HAL/FileManager.h"
+#include "RoadGuide.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
 #include "WorldDriveGameMode.h"
@@ -86,6 +87,8 @@ namespace WorldDriveSurfaceIT
 		TWeakObjectPtr<ARoadSurfaceActor> Legacy;
 		TWeakObjectPtr<AActor> Pad;
 		TWeakObjectPtr<UProceduralMeshComponent> PadMesh;
+		/** 평지 패드를 띄우는 자리 (월드). 기본은 연습 코스 위 800 m — 실제 지도의 주행 캡처(WD-055)는 출발 자리 위로 옮긴다 */
+		FVector PadAt = PadOrigin();
 		/** 보정 단계: 지금 재는 입력의 번호, 곡률 합·표본 수, 결과 줄 */
 		int32 CalStep = -1;
 		double CalSum = 0.0;
@@ -126,7 +129,7 @@ namespace WorldDriveSurfaceIT
 			PhaseStart = WorldNow();
 			Deadline = FDeadline();
 		}
-		FVector OriginFor(const FDriveJob& Job) const { return Job.bPad ? PadOrigin() : SurfaceLift(); }
+		FVector OriginFor(const FDriveJob& Job) const { return Job.bPad ? PadAt : SurfaceLift(); }
 		UProceduralMeshComponent* MeshFor(const FDriveJob& Job) const
 		{
 			if (Job.bPad) { return PadMesh.Get(); }
@@ -248,7 +251,7 @@ namespace WorldDriveSurfaceIT
 	/** 평지 패드: 한 변 400 m 의 평평한 충돌면 (보이지 않는다). 충돌 설정은 주행면과 같다 (BlockAll, 물리 재질 지정 없음). */
 	inline void SpawnPad(FDriveSession& S, UWorld* World)
 	{
-		AActor* Pad = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(PadOrigin()));
+		AActor* Pad = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(S.PadAt));
 		UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(Pad, TEXT("FlatPad"));
 		Mesh->bUseComplexAsSimpleCollision = true;
 		Mesh->bUseAsyncCooking = false;
@@ -257,7 +260,7 @@ namespace WorldDriveSurfaceIT
 		Mesh->SetHiddenInGame(true);
 		Pad->SetRootComponent(Mesh);
 		Mesh->RegisterComponent();
-		Pad->SetActorLocation(PadOrigin());
+		Pad->SetActorLocation(S.PadAt);
 		const double H = 20000.0;
 		// 주행면 파일과 같은 감김 방향 (ENU 반시계 = 언리얼 좌표에서 시계)
 		const TArray<FVector> Vertices = { FVector(-H, -H, 0), FVector(H, -H, 0), FVector(H, H, 0), FVector(-H, H, 0) };
@@ -278,7 +281,7 @@ namespace WorldDriveSurfaceIT
 		auto Place = [&]()
 		{
 			S.Driver.Hold();
-			PlaceVehicle(V, PadOrigin() + FVector(0.0, 0.0, AWorldDriveGameMode::ResetHeightCm), 0.0f);
+			PlaceVehicle(V, S.PadAt + FVector(0.0, 0.0, AWorldDriveGameMode::ResetHeightCm), 0.0f);
 			S.CalSum = 0.0;
 			S.CalCount = 0;
 			S.Enter(ESessionPhase::Calibrate);
@@ -589,6 +592,76 @@ namespace WorldDriveSurfaceIT
 		default:
 			return true;
 		}
+	}
+
+	/**
+	 * 기준 경로를 만든다. 네 바퀴 자리가 면 위에 있는(여유 5 cm 이상) 첫 번째 방법을 쓴다:
+	 *  ① 기본 (반경 7.5 m, 좌회전은 미리 깎고 우회전은 늦게 꺾는다) ② 우회전 뒤 안쪽 차로로 넓게 ③ 우회전도 미리 깎는다 ④ 어느 모서리도 깎지 않는다
+	 *  ⑤ 차의 한계에 가까운 반경 6.2 m (①의 규칙) ⑥ 반경 6.2 m + 우회전 뒤 안쪽 차로. 모두 안 되면 면 밖 표본이 가장 적은 것을 돌려준다 (달리지 않는다).
+	 */
+	inline FRefPath BuildDrivable(const FDriveSession& S, const ARoadNetworkSurfaceActor* Net, const TArray<FLeg>& Legs, const FRouteBuildOptions& Base, bool bLoop, FString& OutHow)
+	{
+		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
+		auto Bad = [](const FRefPath& P) { return !P.IsValid() || P.WheelsOffSurface > 0 || P.MinWheelInsetCm < 5.0; };
+		FRefPath Best;
+		const TCHAR* Names[] = { TEXT("기본"), TEXT("우회전 뒤 안쪽 차로"), TEXT("우회전도 미리 깎음"), TEXT("모서리를 깎지 않음"), TEXT("반경 6.2 m"), TEXT("반경 6.2 m + 우회전 뒤 안쪽 차로") };
+		for (int32 Try = 0; Try < (Base.bForceLane ? 1 : 6); ++Try)
+		{
+			FRouteBuildOptions O = Base;
+			if (Try == 1 || Try == 5) { O.AfterRightTurn = ELaneChoice::Leftmost; }
+			if (Try == 2) { O.bFilletRightTurns = true; }
+			if (Try == 3) { O.bFilletLeftTurns = false; }
+			if (Try >= 4) { O.MinRadiusCm = 620.0; O.LookaheadCm = 420.0; O.FilletRadiusCm = 680.0; }
+			FRefPath Path = BuildRefPath(S.Routes, Legs, Graph, S.Dims, Net, O, bLoop);
+			const bool bBetter = Try == 0 || (Path.IsValid() && (!Best.IsValid() || Path.WheelsOffSurface < Best.WheelsOffSurface
+				|| (Path.WheelsOffSurface == Best.WheelsOffSurface && Path.MinWheelInsetCm > Best.MinWheelInsetCm)));
+			if (!Bad(Path) || bBetter)
+			{
+				const bool bGood = !Bad(Path);
+				Best = MoveTemp(Path);
+				OutHow = Names[Try];
+				if (bGood) { break; }
+			}
+		}
+		return Best;
+	}
+
+	inline bool IsDrivable(const FRefPath& Path) { return Path.IsValid() && Path.bLegal && Path.WheelsOffSurface == 0 && Path.MinWheelInsetCm >= 5.0; }
+
+	/**
+	 * 한 바퀴 과제의 구간(엣지·방향) → 운전자의 다리 (WD-048 의 완주 시험과 WD-055 의 실제 지도 주행 캡처가 같은 것을 쓴다).
+	 * 첫 다리는 출발선 BeforeStartCm 앞에서 시작하고(기준 경로는 3.5 m 안쪽에서 시작 → 차는 출발선 0.5 m 앞),
+	 * 마지막 다리는 결승선(= 출발선)을 지나 PastFinishCm 더 간다 (그 엣지의 끝을 넘지 않는다). 과제의 엣지가 경로 목록에 없으면 false.
+	 */
+	inline bool LoopLegsFromPlan(const FRoadLoopPlan& Plan, const FRoadGraphInfo& Graph, const FSurfaceRoutes& Routes, TArray<FLeg>& OutLegs, double BeforeStartCm = 400.0, double PastFinishCm = 3000.0)
+	{
+		OutLegs.Reset();
+		for (int32 i = 0; i < Plan.Legs.Num(); ++i)
+		{
+			const FRoadLoopLeg& PlanLeg = Plan.Legs[i];
+			const FString EdgeId = Graph.Edges.IsValidIndex(PlanLeg.EdgeIndex) ? Graph.Edges[PlanLeg.EdgeIndex].Id : FString();
+			const FRouteEdge* Edge = Routes.Edges.Find(EdgeId);
+			if (!Edge)
+			{
+				return false;
+			}
+			const double StartStationCm = Plan.StartStationMm / 10.0;
+			const double Sign = PlanLeg.bBackward ? -1.0 : 1.0;
+			FLeg Leg;
+			Leg.Edge = EdgeId;
+			Leg.FromCm = PlanLeg.bBackward ? Edge->LengthCm : 0.0;
+			Leg.ToCm = PlanLeg.bBackward ? 0.0 : Edge->LengthCm;
+			if (i == 0)
+			{
+				Leg.FromCm = FMath::Clamp(StartStationCm - Sign * BeforeStartCm, 0.0, Edge->LengthCm);
+			}
+			if (i == Plan.Legs.Num() - 1)
+			{
+				Leg.ToCm = FMath::Clamp(StartStationCm + Sign * PastFinishCm, 0.0, Edge->LengthCm);
+			}
+			OutLegs.Add(Leg);
+		}
+		return true;
 	}
 
 	/** 시험 본문에서: 차량·게임 모드·운전자를 준비한다. */

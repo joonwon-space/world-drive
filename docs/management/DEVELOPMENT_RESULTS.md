@@ -852,3 +852,12 @@ CEO 지시로 CTO 가 Cesium ion 사용량 화면을 직접 확인(브라우저�
 - **남긴 것**: KI-51(열린 채 — 내용 갱신), KI-50, TD-42.
 - 상태: **DONE**.
 
+## WD-055 · 실제 지도에서 한 바퀴 A 자동 주행 측정 · 2026-12-24
+
+- **구현**(서브에이전트, `4be4489`…`e46fd60` — 시험 코드·도구·문서뿐, 제품 코드 변경 없음): `WorldDrive.Capture.MapDrive`(실제 지도 + 새 주행면에서 `-WDCaptureDrive` 일 때만: 조향 보정 → 한 바퀴 A 주행 중 프레임 시간 기록·회전마다 세 장 → 복귀 자리 3곳 × 2장), 지도 없는 연습 `WorldDrive.Capture.MapDriveRehearsal`(`-WDCaptureDriveRehearsal`), 화면 없는 시험 `MapDrive.FrameStats`·`Functional.MapDrive.Plan`·`DryRun`, `mac-capture.sh cesium-drive`·`drive-rehearsal`, 판정 도구 `Scripts/Dev/check_drive_capture.py`, `SCREEN_REVIEW.md` 8절.
+- **검증**: Mac 격리 177개 PASS, 공유 빌드 성공, Windows 빌드·에디터 177개 PASS, Windows 에서 지도 없는 연습 실행 성공(18장 + CSV). 패키지는 제품 코드·스테이징 변경이 없어 다시 돌리지 않음.
+- **실제 지도 1세션**(Windows 에디터 오프스크린 1280×720, RX 590): **자동 운전자가 실제 지도 위에서 한 바퀴 A 를 처음 완주** — 게임 판정 도착 152.7초, 복귀 0회, 기준 경로 이탈 최대 15 cm. 타일셋 로드 시작 1 → 1, HTTP 429 0, 위반 0, 274초. `Saved/Screenshots/WorldDrive/windows-map-20261224-drive/`. **오늘 Google 요청 합계 7세션.** 프레임 수치는 `PROJECT_STATUS.md`. 주행 프레임의 절반가량(10,886 / 20,588)에서 타일이 아직 들어오는 중이었다.
+- **독립 화면 검수**(`Saved/Evidence/WD-055/screen-review-drive.md`): 12장 모두 차도 위, 회전 네 번 모두 연석·보도를 밟지 않음, 출처 표시 정상. **Wilshire Blvd 에서 차로 위치가 틀렸다** — 복귀 자리 첫 블록은 차 전체가 황색 선 왼쪽(반대 차로), 둘째 블록은 선 걸침(유력), 달리는 차(운전자의 기준 경로)도 첫 블록에서 황색 선이 오른쪽 바퀴 밑. 2nd St 는 나무 타일이 덮어 판정 불가. 그 밖: 2nd St 의 나무 타일 터널, 차가 바닥에 붙어 보이지 않음(KI-50), HUD — 변속 순간 기어 칸 "N", 회전 중 안내 줄이 비거나 앞질러 감, 결승 직전 "남은 거리 0 m" 와 "결승선 · 10 m" 동시 표시(TD-43).
+- **CTO 판단**: WD-054 의 "두 가정의 안쪽 값" 은 한 바퀴 A 의 Wilshire 에서 이전(5.25 m)보다 나빠졌다(1.75 m = 반대 차로). 재심이 지적했던 위험(CONSULT-050 재심 B)이 화면으로 확인됨 → **WD-056** 으로 고친다(D-20 보충 2).
+- 상태: **DONE**.
+

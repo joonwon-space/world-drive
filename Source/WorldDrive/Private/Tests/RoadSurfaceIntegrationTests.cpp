@@ -110,39 +110,7 @@ namespace WorldDriveSurfaceIT
 		}
 	}
 
-	/**
-	 * 기준 경로를 만든다. 네 바퀴 자리가 면 위에 있는(여유 5 cm 이상) 첫 번째 방법을 쓴다:
-	 *  ① 기본 (반경 7.5 m, 좌회전은 미리 깎고 우회전은 늦게 꺾는다) ② 우회전 뒤 안쪽 차로로 넓게 ③ 우회전도 미리 깎는다 ④ 어느 모서리도 깎지 않는다
-	 *  ⑤ 차의 한계에 가까운 반경 6.2 m (①의 규칙) ⑥ 반경 6.2 m + 우회전 뒤 안쪽 차로. 모두 안 되면 면 밖 표본이 가장 적은 것을 돌려준다 (달리지 않는다).
-	 */
-	static FRefPath BuildDrivable(const FDriveSession& S, const ARoadNetworkSurfaceActor* Net, const TArray<FLeg>& Legs, const FRouteBuildOptions& Base, bool bLoop, FString& OutHow)
-	{
-		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
-		auto Bad = [](const FRefPath& P) { return !P.IsValid() || P.WheelsOffSurface > 0 || P.MinWheelInsetCm < 5.0; };
-		FRefPath Best;
-		const TCHAR* Names[] = { TEXT("기본"), TEXT("우회전 뒤 안쪽 차로"), TEXT("우회전도 미리 깎음"), TEXT("모서리를 깎지 않음"), TEXT("반경 6.2 m"), TEXT("반경 6.2 m + 우회전 뒤 안쪽 차로") };
-		for (int32 Try = 0; Try < (Base.bForceLane ? 1 : 6); ++Try)
-		{
-			FRouteBuildOptions O = Base;
-			if (Try == 1 || Try == 5) { O.AfterRightTurn = ELaneChoice::Leftmost; }
-			if (Try == 2) { O.bFilletRightTurns = true; }
-			if (Try == 3) { O.bFilletLeftTurns = false; }
-			if (Try >= 4) { O.MinRadiusCm = 620.0; O.LookaheadCm = 420.0; O.FilletRadiusCm = 680.0; }
-			FRefPath Path = BuildRefPath(S.Routes, Legs, Graph, S.Dims, Net, O, bLoop);
-			const bool bBetter = Try == 0 || (Path.IsValid() && (!Best.IsValid() || Path.WheelsOffSurface < Best.WheelsOffSurface
-				|| (Path.WheelsOffSurface == Best.WheelsOffSurface && Path.MinWheelInsetCm > Best.MinWheelInsetCm)));
-			if (!Bad(Path) || bBetter)
-			{
-				const bool bGood = !Bad(Path);
-				Best = MoveTemp(Path);
-				OutHow = Names[Try];
-				if (bGood) { break; }
-			}
-		}
-		return Best;
-	}
-
-	static bool IsDrivable(const FRefPath& Path) { return Path.IsValid() && Path.bLegal && Path.WheelsOffSurface == 0 && Path.MinWheelInsetCm >= 5.0; }
+	// BuildDrivable · IsDrivable 은 SurfaceDriveSession.h 로 옮겼다 (WD-055 — 실제 지도 주행 캡처가 같은 것을 쓴다)
 
 	/**
 	 * 판정 기준 (근거는 계획 문서 11.3).
@@ -1799,33 +1767,7 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		// 마지막 다리는 결승선(= 출발선)을 지나 30 m 더 간다.
 		const FRoadGraphInfo& Graph = Net->GetBundle().Graph;
 		TArray<FLeg> Legs;
-		bool bEdgesKnown = true;
-		for (int32 i = 0; i < Plan->Legs.Num(); ++i)
-		{
-			const FRoadLoopLeg& PlanLeg = Plan->Legs[i];
-			const FString EdgeId = Graph.Edges.IsValidIndex(PlanLeg.EdgeIndex) ? Graph.Edges[PlanLeg.EdgeIndex].Id : FString();
-			const FRouteEdge* Edge = In.Routes.Edges.Find(EdgeId);
-			if (!Edge)
-			{
-				bEdgesKnown = false;
-				break;
-			}
-			const double StartStationCm = Plan->StartStationMm / 10.0;
-			const double Sign = PlanLeg.bBackward ? -1.0 : 1.0;
-			FLeg Leg;
-			Leg.Edge = EdgeId;
-			Leg.FromCm = PlanLeg.bBackward ? Edge->LengthCm : 0.0;
-			Leg.ToCm = PlanLeg.bBackward ? 0.0 : Edge->LengthCm;
-			if (i == 0)
-			{
-				Leg.FromCm = FMath::Clamp(StartStationCm - Sign * 400.0, 0.0, Edge->LengthCm);
-			}
-			if (i == Plan->Legs.Num() - 1)
-			{
-				Leg.ToCm = FMath::Clamp(StartStationCm + Sign * 3000.0, 0.0, Edge->LengthCm);
-			}
-			Legs.Add(Leg);
-		}
+		const bool bEdgesKnown = LoopLegsFromPlan(*Plan, Graph, In.Routes, Legs);
 		if (!TestTrue(TEXT("과제의 엣지가 모두 경로 목록에 있다"), bEdgesKnown && Legs.Num() >= 3))
 		{
 			return;

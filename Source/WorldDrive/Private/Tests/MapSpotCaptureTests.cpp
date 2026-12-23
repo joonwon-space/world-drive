@@ -28,63 +28,7 @@
  * 위에서 한 장씩 더 찍는다 (cesium_lanew_<번호>_<차로 폭>_top.png — WD-054). 접지 그림자 진단 세 장(WD-053, KI-50)은 뺐다 (그 (나) 판의 값은 실제 지도에서 검은 얼룩으로 보여 쓰지 않는다).
  * 오프라인의 두 시험은 전체 주행면을 연습 코스 위 500 m 에 띄운다 (WD-046 의 방법). 지도 요청·토큰이 필요 없다.
  */
-namespace WorldDriveMapSpots
-{
-	static const FVector SpotLift(0.0, 0.0, 50000.0);
-
-	/** 시험이 띄운 주행면을 내리고 차를 연습 코스의 출발 자리로. */
-	static void SpotBackToTrack(AWorldDriveGameMode* Gm, AWorldDriveVehiclePawn* Vehicle)
-	{
-		if (Gm)
-		{
-			Gm->StopNetworkRoadSurface();
-			Gm->ShowScreenNotice(FString());
-		}
-		if (Vehicle)
-		{
-			for (TActorIterator<ATestTrackActor> It(Vehicle->GetWorld()); It; ++It)
-			{
-				const FTransform S = It->GetStartTransform();
-				WorldDriveTest::PlaceVehicle(Vehicle, S.GetLocation(), S.Rotator());
-			}
-		}
-	}
-
-	/** 전체 주행면을 띄우고 한 바퀴 과제를 건다 (실제 지도의 시작과 같은 호출 순서). */
-	static bool SpotStartSurface(FAutomationTestBase& Test, AWorldDriveGameMode* Gm)
-	{
-		FString Error;
-		const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
-		return Test.TestTrue(FString::Printf(TEXT("전체 주행면으로 시작 (%s)"), *Error), Gm->StartNetworkRoadSurface(RoadSurfaceSelection::NetworkSurfacePath(), SpotLift, Error, SpawnForward))
-			&& Test.TestTrue(FString::Printf(TEXT("한 바퀴 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error))
-			&& Test.TestNotNull(TEXT("과제 경로"), Gm->GetNetworkLoopPlan());
-	}
-
-	static bool SpotLoadInputs(FAutomationTestBase& Test, FSurfaceRoutes& Routes, TArray<FTaper>& Tapers)
-	{
-		FString Error;
-		return Test.TestTrue(FString::Printf(TEXT("경로 목록 읽기 (%s)"), *Error), FSurfaceRoutes::Load(FSurfaceRoutes::DefaultPath(), Routes, Error))
-			&& Test.TestTrue(FString::Printf(TEXT("주행면의 넓힌 이음 목록 읽기 (%s)"), *Error), LoadTapers(RoadSurfaceSelection::NetworkSurfacePath(), Tapers, Error));
-	}
-
-	/**
-	 * 요청 폭주 차단기와의 관계 (WD-038): 차단기가 세는 것은 **타일셋 로드 시작**(ACesium3DTileset::LoadTileset — "Loading tileset" 로그 줄과
-	 * 네이티브 타일셋 세대)이다. 차나 카메라를 옮기면 타일 요청은 새로 나가지만 타일셋을 다시 만들지 않으므로 이 수는 늘지 않아야 한다.
-	 * 늘었거나 차단기가 발동했으면 멈출 이유를 돌려준다 (없으면 빈 문자열). 순수 함수.
-	 */
-	static FString StormAbortReason(const FMapRequestStormBreaker& Breaker, int32 LoadStartsAtBegin)
-	{
-		if (Breaker.IsTripped())
-		{
-			return FString::Printf(TEXT("지도 요청 폭주 차단기가 발동했습니다 (%s, 타일셋 로드 시작 %d회)."), FMapRequestStormBreaker::ToString(Breaker.GetTrippedRule()), Breaker.GetTotalLoadStarts());
-		}
-		if (Breaker.GetTotalLoadStarts() != LoadStartsAtBegin)
-		{
-			return FString::Printf(TEXT("타일셋 로드 시작 횟수가 캡처 도중 바뀌었습니다 (%d → %d회). 차를 옮기는 것만으로는 늘지 않아야 합니다."), LoadStartsAtBegin, Breaker.GetTotalLoadStarts());
-		}
-		return FString();
-	}
-}
+// 시험이 함께 쓰는 도우미(SpotLift · SpotBackToTrack · SpotStartSurface · SpotLoadInputs · StormAbortReason)는 MapSpotCapture.h 에 있다 (WD-055 의 주행 캡처도 쓴다).
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotListTest, "WorldDrive.Functional.MapSpots.List",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
