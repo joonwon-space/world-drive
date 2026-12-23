@@ -40,14 +40,13 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 		[]() { return FMapServiceCredentials::Load(); });
 	FWorldSourceDecision& Decision = Startup.Decision;
 
-	const FString FallbackHttp = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
-	const bool bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
-	if (bForceOffline && !FallbackHttp.IsEmpty())
+	const FWorldDriveFallbackOptions Fallback = ParseFallbackOptions(Options);
+	if (bForceOffline && !Fallback.Http.IsEmpty())
 	{
-		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(FallbackHttp, bTimeout);
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed);
 		StartupFallbackReason = Decision.Reason;
 	}
-	MapFallback = ClassifyMapFallback(bForceOffline, !FallbackHttp.IsEmpty(), bTimeout, Decision.Source, bCesiumAvailable);
+	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -128,9 +127,11 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	}
 	CesiumWorld->OnLoadFailed.AddWeakLambda(this, [this](int32 HttpStatus, const FString& Message)
 	{
-		// 시작 감시의 시간 초과는 서버가 알려 온 실패(HTTP 코드)와 다른 안내를 쓴다 (WD-005).
-		const bool bTimeout = CesiumWorld && CesiumWorld->GetLastFailureKind() == EWorldDriveLoadFailureKind::StartupTimeout;
-		FallBackToOffline(bTimeout ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus), HttpStatus, bTimeout);
+		// 시작 감시의 시간 초과(WD-005)·요청 폭주 차단(WD-038)은 서버가 알려 온 실패(HTTP 코드)와 다른 안내를 쓴다.
+		const EWorldDriveLoadFailureKind Kind = CesiumWorld ? CesiumWorld->GetLastFailureKind() : AWorldDriveCesiumWorld::ClassifyLoadFailure(HttpStatus);
+		FString Reason, Options;
+		PlanCesiumFailureFallback(Kind, HttpStatus, Message, Reason, Options);
+		ReopenOffline(Reason, Options);
 	});
 	if (!CesiumWorld->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), OutError)
 		|| !CesiumWorld->SpawnGoogleTiles(Startup.Credentials.CesiumIonToken, OutError))
@@ -860,7 +861,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
-	EWorldSource Chosen, bool bCesiumAvailable)
+	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed)
 {
 	if (bForcedOffline)
 	{
@@ -868,6 +869,14 @@ EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffl
 		if (!bHasFallbackHttp)
 		{
 			return EWorldDriveMapFallback::Requested;
+		}
+		if (bPrepareFailed)
+		{
+			return EWorldDriveMapFallback::MapPrepareFailed;
+		}
+		if (bRequestStorm)
+		{
+			return EWorldDriveMapFallback::RequestStorm;
 		}
 		return bTimeout ? EWorldDriveMapFallback::LoadTimeout : EWorldDriveMapFallback::LoadFailed;
 	}
@@ -919,7 +928,40 @@ FString AWorldDriveGameMode::GetScreenNotice() const
 	return Elapsed < ScreenNoticeDuration ? ScreenNotice : FString();
 }
 
-void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout)
+FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FString& Options)
+{
+	FWorldDriveFallbackOptions Out;
+	Out.bForcedOffline = UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	Out.Http = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackHttp"));
+	Out.bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
+	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
+	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
+	return Out;
+}
+
+FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed)
+{
+	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s"), OfflineOption, HttpStatus,
+		bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""),
+		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""),
+		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""));
+}
+
+void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind Kind, int32 HttpStatus, const FString& Message, FString& OutReason, FString& OutOptions)
+{
+	const bool bTimeout = Kind == EWorldDriveLoadFailureKind::StartupTimeout;
+	const bool bStorm = Kind == EWorldDriveLoadFailureKind::RequestStorm;
+	const bool bPrepare = Kind == EWorldDriveLoadFailureKind::PreparationFailed;
+	OutReason = (bTimeout || bStorm || bPrepare) ? Message : AWorldDriveCesiumWorld::DescribeLoadFailure(HttpStatus);
+	OutOptions = ComposeFallbackOptions(HttpStatus, bTimeout, bStorm, bPrepare);
+}
+
+void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm)
+{
+	ReopenOffline(Reason, ComposeFallbackOptions(HttpStatus, bStartupTimeout, bRequestStorm));
+}
+
+void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Options)
 {
 	if (bFallingBack)
 	{
@@ -929,7 +971,6 @@ void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpSta
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
 	UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
-	const FString Options = FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s"), OfflineOption, HttpStatus, bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""));
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, LevelName, Options]()
 	{
 		UGameplayStatics::OpenLevel(this, FName(*LevelName), true, Options);

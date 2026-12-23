@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GeoOrigin.h"
 #include "MapConnectWatchdog.h"
+#include "MapRequestStormBreaker.h"
 #include "WorldDriveCesiumWorld.generated.h"
 
 /** Cesium ion 의 Google Photorealistic 3D Tiles 자산 ID (Cesium for Unreal 소스 GoogleTilesTestSetup.cpp 와 동일) */
@@ -23,7 +24,20 @@ enum class EWorldDriveLoadFailureKind : uint8
 	 * 우리가 기다리다 포기한 것이다 — 네트워크가 끊긴 것으로 "보인다" 는 뜻이지 확정이 아니다.
 	 */
 	StartupTimeout,
+	/**
+	 * 요청 폭주 차단 (WD-038, TD-31): 타일셋 로드가 짧은 시간에 되풀이되어 우리가 타일셋을 파괴하고 요청을 멈췄다.
+	 * 서버가 실패를 알려 온 것이 아니다 — 원인(플러그인 콘텐츠 누락 등)은 로그로 따로 본다.
+	 */
+	RequestStorm,
+	/**
+	 * 지도 표시 준비 실패 (WD-038, CONSULT-035 P1): 요청을 내기 전 점검에서 막혔거나(출처 표시 시스템을 만들 수 없음,
+	 * 이 프로세스의 타일셋 생성 합계가 이미 상한) 요청 폭주 차단기가 신호를 하나도 받지 못해 보호를 켤 수 없었다.
+	 */
+	PreparationFailed,
 };
+
+/** LogCesium 의 "Loading tileset ..." 줄을 세는 로그 장치 (WD-038). 정의는 WorldDriveCesiumWorld.cpp. */
+class FWorldDriveCesiumLoadLogHook;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldDriveCesiumLoadFailed, int32 /*HttpStatusCode*/, const FString& /*Message*/);
 
@@ -55,6 +69,47 @@ public:
 	static FString DescribeLoadFailure(int32 HttpStatusCode);
 	/** 시작 감시의 시간 초과 설명. */
 	static FString DescribeStartupTimeout(double TimeoutSeconds);
+	/** 요청 폭주 차단 설명 (원인을 단정하지 않는다). */
+	static FString DescribeRequestStorm(const FMapRequestStormBreaker& Breaker);
+
+	/**
+	 * 타일셋을 만들기 전 점검 (WD-038, CONSULT-035 P1-1). 네트워크 요청 없음. SpawnGoogleTiles 가 접근 정책 확인 뒤·타일셋 스폰 전에 부른다.
+	 *  1) 이 프로세스의 타일셋 생성 합계가 이미 상한 이상이면 실패 (대체 뒤 다시 열어도 한도를 새로 받지 않게).
+	 *  2) Cesium 출처 표시 시스템(ACesiumCreditSystem::GetDefaultCreditSystem — 타일셋이 쓰는 바로 그 함수)을 만들 수 없으면 실패.
+	 *     WD-034 사고의 직접 원인: 이것이 null 이면 플러그인이 매 틱 타일셋을 다시 만든다.
+	 * 실패하면 종류 PreparationFailed 로 한 번 알리고(OnLoadFailed) false. 통과하면 출처 표시 액터를 OutCreditSystem 으로 준다.
+	 */
+	bool RunTilesetPreflight(FString& OutError, AActor*& OutCreditSystem);
+	/** 이 프로세스에서 실제 지도 타일셋이 시작한 로드의 합계 (차단기가 센 것). */
+	static int32 GetProcessTileLoadStarts();
+
+	/**
+	 * 요청 폭주 차단기 (WD-038, TD-31)를 켠다. SpawnGoogleTiles 가 타일셋을 만들기 **전에** 설정 값으로 부른다
+	 * (첫 로드는 FinishSpawning 안에서 일어난다). LogCesium 의 "Loading tileset" 줄을 세는 로그 장치를 등록하고 틱을 켠다.
+	 * 테스트는 타일셋 없이 직접 부를 수 있다.
+	 */
+	void ArmRequestStormBreaker(const FMapRequestStormSettings& Settings, bool bCountTowardProcess = false);
+	/**
+	 * 타일셋 로드 시작 1회를 차단기에 넣는다. 임계에 이르면 그 자리에서 타일셋을 파괴하고(요청 중단) 실패를 한 번 알린다
+	 * (종류 RequestStorm). 이 호출에서 차단했으면 true. 게임 스레드에서만 부른다.
+	 */
+	bool NotifyTilesetLoadStart(double NowSeconds);
+	/**
+	 * 이번 틱의 로드 시작을 차단기에 넣는다 (Tick 이 부른다). 두 신호 중 큰 쪽을 쓴다:
+	 * 로그 장치가 모은 "Loading tileset" 줄 수, 그리고 ObservedNewTilesets(네이티브 타일셋 세대가 바뀐 횟수, 0 또는 1).
+	 * 이 호출에서 차단했으면 true.
+	 */
+	bool PumpRequestStormSignals(double NowSeconds, int32 ObservedNewTilesets = 0);
+	/**
+	 * 타일셋이 있는 첫 틱에 한 번: 두 신호가 모두 0 이면 보호를 켤 수 없으니 타일셋을 멈추고 실패(PreparationFailed)로 알린다
+	 * (CONSULT-035 P1-2 — 신호를 잃은 채 진행하지 않는다). 이 호출에서 멈췄으면 true. 이미 확인했으면 아무것도 안 한다.
+	 */
+	bool CheckRequestStormSignalsOnce();
+	const FMapRequestStormBreaker& GetRequestStormBreaker() const { return StormBreaker; }
+	/** 차단기(또는 시작 감시)가 타일셋을 파괴해 요청을 멈췄는가. */
+	bool HasStoppedTileRequests() const { return bTileRequestsStopped; }
+	/** 설정에서 차단기 값을 읽는다: DefaultGame.ini [WorldDrive.World] RequestStorm* → 없으면 코드 기본값. 끄는 값은 없다. */
+	static FMapRequestStormSettings ReadRequestStormSettings();
 
 	/**
 	 * 시작 감시 (WD-005). 제한 시간(실제 시간, 초) 안에 루트 타일셋이 도착하지 않으면 실패로 보고한다
@@ -83,6 +138,10 @@ public:
 #if WITH_DEV_AUTOMATION_TESTS
 	/** 테스트 전용: "루트 타일셋 도착 여부" 를 타일셋 대신 이 함수로 묻는다 (네트워크·타일셋 없이 감시를 시험). */
 	void SetConnectProbeForTest(TFunction<bool()> Probe) { ConnectProbeForTest = MoveTemp(Probe); }
+	/** 테스트 전용: 출처 표시 시스템 점검을 대신한다 (true = 만들 수 있음). */
+	void SetCreditSystemCheckForTest(TFunction<bool()> Check) { CreditSystemCheckForTest = MoveTemp(Check); }
+	/** 테스트 전용: 타일셋 없이 "타일셋이 있다" 고 보고 신호 점검(CheckRequestStormSignalsOnce)을 하게 한다. */
+	void SetExpectTilesetSignalForTest(bool bExpect) { bExpectTilesetSignalForTest = bExpect; }
 #endif
 
 	/**
@@ -108,7 +167,13 @@ public:
 	float GetTilesetLoadProgress() const;
 	bool HasLoadFailed() const { return bLoadFailed; }
 	int32 GetLastFailureHttpStatus() const { return LastFailureHttpStatus; }
-	EWorldDriveLoadFailureKind GetLastFailureKind() const { return bStartupTimedOut ? EWorldDriveLoadFailureKind::StartupTimeout : ClassifyLoadFailure(LastFailureHttpStatus); }
+	EWorldDriveLoadFailureKind GetLastFailureKind() const
+	{
+		if (bStartupTimedOut) { return EWorldDriveLoadFailureKind::StartupTimeout; }
+		if (bRequestStormReported) { return EWorldDriveLoadFailureKind::RequestStorm; }
+		if (bPreparationFailed) { return EWorldDriveLoadFailureKind::PreparationFailed; }
+		return ClassifyLoadFailure(LastFailureHttpStatus);
+	}
 	const FString& GetLastFailureMessage() const { return LastFailureMessage; }
 
 	FOnWorldDriveCesiumLoadFailed OnLoadFailed;
@@ -117,9 +182,20 @@ public:
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	/** EndPlay 없이 사라지는 경우에도 로그 장치를 빼 둔다 (등록된 채 메모리가 풀리면 다음 로그에서 죽는다). */
+	virtual void BeginDestroy() override;
 
 private:
 	void Cleanup(bool bDestroySpawnedActors);
+	/** 틱은 시작 감시가 기다리는 동안이나 차단기가 세는 동안에만 켠다. */
+	void UpdateTickEnabled();
+	/** 타일셋을 파괴해 더 이상의 요청을 막는다 (로그 장치·실패 델리게이트도 정리). 이미 없으면 아무것도 안 한다. */
+	void StopTileRequests(const TCHAR* Why);
+	void RemoveLoadLogHook();
+	/** 준비 실패를 종류 PreparationFailed 로 한 번 알린다. */
+	bool ReportPreparationFailure(const FString& Message);
+	/** 네이티브 타일셋 세대가 바뀌었으면 1 (두 번째 신호). */
+	int32 ObserveTilesetGeneration();
 
 	UPROPERTY() TObjectPtr<AActor> Georeference;
 	UPROPERTY() TObjectPtr<AActor> Tileset;
@@ -128,6 +204,25 @@ private:
 	/** 첫 실패가 시작 감시의 시간 초과였다 (HTTP 0 의 연결 실패와 구분). */
 	bool bStartupTimedOut = false;
 	FMapConnectWatchdog ConnectWatchdog;
+	FMapRequestStormBreaker StormBreaker;
+	/** 로그 장치. 스레드 어디서든 불리므로 원자 카운터만 만진다. TSharedPtr: 불완전 타입이어도 삭제자가 생성 시점에 정해진다. */
+	TSharedPtr<FWorldDriveCesiumLoadLogHook> LoadLogHook;
+	/** 첫 실패가 요청 폭주 차단이었다. */
+	bool bRequestStormReported = false;
+	bool bTileRequestsStopped = false;
+	/** 타일셋이 있는데 로드 시작 신호를 하나도 못 봤는지 한 번 확인했다 (로그가 꺼져 차단기가 눈먼 경우를 알린다). */
+	bool bLoadSignalChecked = false;
+	/** 두 번째 신호 (로그와 무관). */
+	FTilesetGenerationObserver TilesetObserver;
+	/** 로그 신호로 센 합계 (진단용). */
+	int32 LogSignalCount = 0;
+	bool bPreparationFailed = false;
+	/** 이 액터의 로드 시작을 프로세스 합계에 넣는다 (실제 타일셋만. 시험은 넣지 않는다). */
+	bool bCountsTowardProcess = false;
+#if WITH_DEV_AUTOMATION_TESTS
+	TFunction<bool()> CreditSystemCheckForTest;
+	bool bExpectTilesetSignalForTest = false;
+#endif
 	double LastWatchRealSeconds = 0.0;
 	/** 직전 틱이 일시정지 중이었다 → 이번 틱은 시각 기준만 새로 잡는다. */
 	bool bWatchWasPaused = false;
