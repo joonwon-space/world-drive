@@ -6,6 +6,9 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
 #include "Internationalization/Regex.h"
+#include "Misc/OutputDevice.h"
+#include "Misc/OutputDeviceRedirector.h"
+#include <atomic>
 
 #if WITH_CESIUM
 #include "Cesium3DTileset.h"
@@ -14,9 +17,51 @@
 #include "Cesium3DTilesSelection/Tileset.h"
 #endif
 
+/**
+ * LogCesium 의 "Loading tileset ..." 줄을 세는 로그 장치 (WD-038).
+ * 플러그인은 타일셋을 새로 만들 때마다(ACesium3DTileset::LoadTileset) 이 줄을 남긴다 — 끝에 " done" 이 붙은 줄은 같은 로드의
+ * 완료 표시라 세지 않는다. 로그는 어느 스레드에서든 올 수 있으므로 원자 카운터만 올리고, 판정은 게임 스레드의 틱이 한다.
+ * CanBeUsedOnMultipleThreads = true → 리다이렉터가 버퍼 없이 바로 부른다 (UE 5.8 OutputDeviceRedirector.cpp AddOutputDevice).
+ * 한계: 로그가 컴파일되지 않는 Shipping 이나 LogCesium 을 끈 실행에서는 아무것도 못 센다 (Tick 이 한 번 경고한다).
+ */
+class FWorldDriveCesiumLoadLogHook final : public FOutputDevice
+{
+public:
+	using FOutputDevice::Serialize;   // 시각을 받는 겹친 함수도 그대로 보이게 (기본 구현이 아래 함수로 넘긴다)
+	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
+	{
+		if (V && IsLoadStartLine(Category, V))
+		{
+			Pending.fetch_add(1, std::memory_order_relaxed);
+		}
+	}
+	virtual bool CanBeUsedOnAnyThread() const override { return true; }
+	virtual bool CanBeUsedOnMultipleThreads() const override { return true; }
+
+	int32 Drain() { return Pending.exchange(0, std::memory_order_relaxed); }
+
+	/** 로드 시작 줄인가: 분류가 LogCesium 이고 "Loading tileset" 으로 시작하며 " done" 으로 끝나지 않는다. */
+	static bool IsLoadStartLine(const FName& Category, const TCHAR* V)
+	{
+		static const FName CesiumCategory(TEXT("LogCesium"));
+		static constexpr const TCHAR Prefix[] = TEXT("Loading tileset");
+		static constexpr const TCHAR Done[] = TEXT(" done");
+		if (Category != CesiumCategory || FCString::Strncmp(V, Prefix, UE_ARRAY_COUNT(Prefix) - 1) != 0)
+		{
+			return false;
+		}
+		const int32 Len = FCString::Strlen(V);
+		const int32 DoneLen = UE_ARRAY_COUNT(Done) - 1;
+		return !(Len >= DoneLen && FCString::Strcmp(V + Len - DoneLen, Done) == 0);
+	}
+
+private:
+	std::atomic<int32> Pending{ 0 };
+};
+
 AWorldDriveCesiumWorld::AWorldDriveCesiumWorld()
 {
-	// 시작 감시(WD-005)가 기다리는 동안에만 틱한다.
+	// 시작 감시(WD-005)가 기다리는 동안과 요청 폭주 차단기(WD-038)가 세는 동안에만 틱한다.
 	//  - 일시정지 중에도 틱한다: 멈춘 동안 시각 기준을 계속 새로 잡아야 그 시간이 제한 시간에 들어가지 않는다.
 	//  - Cesium 이 그 프레임의 응답을 반영한 뒤(TG_PostUpdateWork)에 본다. 타일셋 액터를 선행 조건으로 건다(SpawnGoogleTiles).
 	//    먼저 보면 이미 도착한 루트를 못 보고 시간 초과를 확정할 수 있다.
@@ -64,6 +109,7 @@ const TCHAR* AWorldDriveCesiumWorld::ToString(EWorldDriveLoadFailureKind Kind)
 	case EWorldDriveLoadFailureKind::AuthRejected: return TEXT("AuthRejected");
 	case EWorldDriveLoadFailureKind::ConnectionFailed: return TEXT("ConnectionFailed");
 	case EWorldDriveLoadFailureKind::StartupTimeout: return TEXT("StartupTimeout");
+	case EWorldDriveLoadFailureKind::RequestStorm: return TEXT("RequestStorm");
 	default: return TEXT("Other");
 	}
 }
@@ -86,6 +132,126 @@ FString AWorldDriveCesiumWorld::DescribeStartupTimeout(double TimeoutSeconds)
 	return FString::Printf(TEXT("Google 3D Tiles 로드 실패: %.0f초 안에 타일셋을 불러오지 못했습니다. 네트워크 연결을 확인하세요."), TimeoutSeconds);
 }
 
+FString AWorldDriveCesiumWorld::DescribeRequestStorm(const FMapRequestStormBreaker& Breaker)
+{
+	// 관찰한 것만: 로드가 되풀이됐다. 왜 되풀이됐는지(콘텐츠 누락, 플러그인 결함 등)는 단정하지 않는다.
+	return FString::Printf(TEXT("Google 3D Tiles 요청 중단: 타일셋 로드가 짧은 시간에 되풀이되어 요청을 멈췄습니다 (%s). 로그의 LogCesium 줄에서 원인을 확인하세요."),
+		*Breaker.Describe());
+}
+
+FMapRequestStormSettings AWorldDriveCesiumWorld::ReadRequestStormSettings()
+{
+	const FMapRequestStormSettings Defaults;
+	int32 MaxInWindow = Defaults.MaxLoadStartsInWindow;
+	double Window = Defaults.WindowSeconds;
+	int32 MaxTotal = Defaults.MaxTotalLoadStarts;
+	if (GConfig)
+	{
+		GConfig->GetInt(TEXT("WorldDrive.World"), TEXT("RequestStormMaxLoadStarts"), MaxInWindow, GGameIni);
+		GConfig->GetDouble(TEXT("WorldDrive.World"), TEXT("RequestStormWindowSeconds"), Window, GGameIni);
+		GConfig->GetInt(TEXT("WorldDrive.World"), TEXT("RequestStormMaxTotalLoadStarts"), MaxTotal, GGameIni);
+	}
+	return FMapRequestStormSettings::Sanitize(MaxInWindow, Window, MaxTotal);
+}
+
+void AWorldDriveCesiumWorld::UpdateTickEnabled()
+{
+	SetActorTickEnabled(ConnectWatchdog.IsWaiting() || StormBreaker.IsArmed());
+}
+
+void AWorldDriveCesiumWorld::RemoveLoadLogHook()
+{
+	if (LoadLogHook.IsValid())
+	{
+		// RemoveOutputDevice 가 끝나면 다른 스레드의 Serialize 도 끝나 있다 (리다이렉터가 장치 목록을 잠그고 부른다).
+		if (GLog)
+		{
+			GLog->RemoveOutputDevice(LoadLogHook.Get());
+		}
+		LoadLogHook.Reset();
+	}
+}
+
+void AWorldDriveCesiumWorld::ArmRequestStormBreaker(const FMapRequestStormSettings& Settings)
+{
+	if (bTileRequestsStopped)
+	{
+		return;   // 이미 멈춘 뒤에는 다시 셀 것이 없다
+	}
+	StormBreaker.Arm(Settings);
+	bLoadSignalChecked = false;
+	if (!LoadLogHook.IsValid() && GLog)
+	{
+		LoadLogHook = MakeShared<FWorldDriveCesiumLoadLogHook>();
+		GLog->AddOutputDevice(LoadLogHook.Get());
+	}
+	UpdateTickEnabled();
+	const FMapRequestStormSettings& S = StormBreaker.GetSettings();
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 요청 폭주 차단기: 켜짐 (타일셋 로드 시작이 %.0f초 안에 %d회, 또는 합계 %d회에 이르면 타일셋을 멈추고 연습 코스로 바꿉니다)"),
+		S.WindowSeconds, S.MaxLoadStartsInWindow, S.MaxTotalLoadStarts);
+}
+
+bool AWorldDriveCesiumWorld::NotifyTilesetLoadStart(double NowSeconds)
+{
+	if (!StormBreaker.RecordLoadStart(NowSeconds))
+	{
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Warning, TEXT("지도 요청 폭주 차단: %s — 타일셋을 파괴해 요청을 멈춥니다."), *StormBreaker.Describe());
+	StopTileRequests(TEXT("요청 폭주 차단"));
+	// 종류를 먼저 확정한 뒤 실패 경로를 탄다 (방송을 받는 쪽이 종류를 물을 수 있게). 이미 다른 실패를 알렸으면 종류를 덮어쓰지 않는다.
+	if (!bLoadFailed)
+	{
+		bRequestStormReported = true;
+		ReportLoadFailure(0, DescribeRequestStorm(StormBreaker));
+	}
+	return true;
+}
+
+bool AWorldDriveCesiumWorld::PumpRequestStormSignals(double NowSeconds)
+{
+	if (!LoadLogHook.IsValid())
+	{
+		return false;
+	}
+	const int32 Starts = LoadLogHook->Drain();
+	for (int32 i = 0; i < Starts; ++i)
+	{
+		if (NotifyTilesetLoadStart(NowSeconds))
+		{
+			return true;   // 차단 뒤의 나머지는 셀 필요가 없다 (차단기는 더 바뀌지 않는다)
+		}
+	}
+	return false;
+}
+
+void AWorldDriveCesiumWorld::StopTileRequests(const TCHAR* Why)
+{
+	StormBreaker.Disarm();   // 이미 Tripped 면 그대로
+	RemoveLoadLogHook();
+#if WITH_CESIUM
+	if (LoadFailureHandle.IsValid())
+	{
+		OnCesium3DTilesetLoadFailure.Remove(LoadFailureHandle);
+		LoadFailureHandle.Reset();
+	}
+#endif
+	if (Tileset)
+	{
+		RemoveTickPrerequisiteActor(Tileset);
+		if (IsValid(Tileset))
+		{
+			// 액터 파괴 → ACesium3DTileset::EndPlay/Destroyed → DestroyTileset. 이후 이 액터의 틱(=LoadTileset 반복)은 없다.
+			// 이미 나간 HTTP 요청이 취소되는지는 플러그인 내부에 달려 있다 (확인하지 못함).
+			Tileset->Destroy();
+		}
+		Tileset = nullptr;
+		bTileRequestsStopped = true;
+		UE_LOG(LogWorldDrive, Warning, TEXT("Google 3D Tiles 타일셋을 파괴했습니다 (%s). 이 실행에서는 더 이상 지도 요청을 만들지 않습니다."), Why);
+	}
+	UpdateTickEnabled();
+}
+
 bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FString& RawMessage)
 {
 	if (bLoadFailed)
@@ -97,7 +263,8 @@ bool AWorldDriveCesiumWorld::ReportLoadFailure(int32 HttpStatusCode, const FStri
 	bLoadFailed = true;
 	// 실패가 보고됐으니 시작 감시는 끝낸다 (나중에 시간 초과로 또 알리지 않게). 상태는 방송 전에 모두 확정한다.
 	ConnectWatchdog.Stop();
-	SetActorTickEnabled(false);
+	// 차단기는 계속 센다: 실패를 알린 뒤 맵을 다시 열기까지 반복이 이어지면 그때도 끊어야 한다.
+	UpdateTickEnabled();
 	LastFailureHttpStatus = HttpStatusCode;
 	// Cesium 메시지 URL 에 토큰이 들어 있으므로 가린 뒤에만 저장·기록한다.
 	LastFailureMessage = RedactSecrets(RawMessage);
@@ -163,7 +330,7 @@ void AWorldDriveCesiumWorld::StartConnectWatch(double TimeoutSeconds)
 	ConnectWatchdog.Start(TimeoutSeconds);
 	LastWatchRealSeconds = FPlatformTime::Seconds();
 	bWatchWasPaused = false;
-	SetActorTickEnabled(ConnectWatchdog.IsWaiting());
+	UpdateTickEnabled();
 	if (ConnectWatchdog.IsWaiting())
 	{
 		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: %.0f초 안에 루트 타일셋이 오지 않으면 실패로 처리합니다."), ConnectWatchdog.GetTimeoutSeconds());
@@ -184,12 +351,14 @@ bool AWorldDriveCesiumWorld::AdvanceConnectWatch(double RealDeltaSeconds)
 	if (ConnectWatchdog.GetState() == EMapConnectState::Connected)
 	{
 		UE_LOG(LogWorldDrive, Display, TEXT("지도 서버 시작 감시: 루트 타일셋 도착 (감시 시간 %.1f초 — 멈춘 시간과 1초를 넘는 프레임 지연은 빠진 값)"), ConnectWatchdog.GetElapsedSeconds());
-		SetActorTickEnabled(false);
+		UpdateTickEnabled();
 	}
 	if (!bTimedOut)
 	{
 		return false;
 	}
+	// 기다리다 포기했으니 요청도 멈춘다 (맵을 다시 열기 전까지 타일셋이 요청을 이어 가지 않게, WD-038).
+	StopTileRequests(TEXT("시작 감시 시간 초과"));
 	// 종류를 먼저 확정한 뒤 실패 경로를 탄다 (방송을 받는 쪽이 종류를 물을 수 있게).
 	bStartupTimedOut = true;
 	const bool bReported = ReportLoadFailure(0, DescribeStartupTimeout(ConnectWatchdog.GetTimeoutSeconds()));
@@ -205,6 +374,24 @@ void AWorldDriveCesiumWorld::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	// 월드 시간(고정 스텝·시간 배율)이 아니라 실제 시간으로 잰다.
 	const double Now = FPlatformTime::Seconds();
+
+	// 요청 폭주 차단기(WD-038): 일시정지와 무관하게 센다 — 멈춘 동안에도 플러그인이 되풀이하면 끊어야 한다.
+	PumpRequestStormSignals(Now);
+	if (StormBreaker.IsArmed() && Tileset && !bLoadSignalChecked)
+	{
+		// 타일셋은 FinishSpawning 안에서, 늦어도 자기 첫 틱(이 틱보다 먼저 — 선행 조건)에서 한 번은 로드를 시작한다.
+		// 그런데도 신호가 0 이면 로그 장치가 눈멀었다 (Shipping, LogCesium 꺼짐) — 반복을 못 막는다는 것을 알린다.
+		bLoadSignalChecked = true;
+		if (StormBreaker.GetTotalLoadStarts() == 0)
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("지도 요청 폭주 차단기: 타일셋 로드 시작 신호(LogCesium 로그)를 보지 못했습니다. 로그가 꺼진 빌드에서는 반복을 막지 못합니다."));
+		}
+	}
+	if (!ConnectWatchdog.IsWaiting())
+	{
+		LastWatchRealSeconds = Now;
+		return;
+	}
 	const double RealDelta = Now - LastWatchRealSeconds;
 	LastWatchRealSeconds = Now;
 	// 멈춘 동안과 멈췄다 돌아온 첫 틱은 세지 않는다: 멈춘 동안에는 Cesium 도 일하지 않았다.
@@ -318,6 +505,8 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 			Self->ReportLoadFailure(Details.HttpStatusCode, Details.Message);
 		});
 
+	// 차단기는 첫 로드(FinishSpawning 안) 전에 켠다 — 첫 로드부터 센다 (WD-038).
+	ArmRequestStormBreaker(ReadRequestStormSettings());
 	Tiles->FinishSpawning(FTransform::Identity);
 	// 감시는 타일셋이 그 프레임의 일을 마친 뒤에 본다 (같은 틱 그룹이어도 순서를 보장하려면 선행 조건이 필요하다).
 	AddTickPrerequisiteActor(Tiles);
@@ -356,8 +545,10 @@ bool AWorldDriveCesiumWorld::GeoToUnreal(const FVector& LongitudeLatitudeHeight,
 
 void AWorldDriveCesiumWorld::Cleanup(bool bDestroySpawnedActors)
 {
-	// 정리된 뒤에는 시간 초과를 알리지 않는다.
+	// 정리된 뒤에는 시간 초과·요청 폭주를 알리지 않는다.
 	ConnectWatchdog.Stop();
+	StormBreaker.Disarm();
+	RemoveLoadLogHook();
 	SetActorTickEnabled(false);
 #if WITH_CESIUM
 	if (LoadFailureHandle.IsValid())
@@ -373,6 +564,12 @@ void AWorldDriveCesiumWorld::Cleanup(bool bDestroySpawnedActors)
 	}
 	Tileset = nullptr;
 	Georeference = nullptr;
+}
+
+void AWorldDriveCesiumWorld::BeginDestroy()
+{
+	RemoveLoadLogHook();
+	Super::BeginDestroy();
 }
 
 void AWorldDriveCesiumWorld::EndPlay(const EEndPlayReason::Type Reason)

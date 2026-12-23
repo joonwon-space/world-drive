@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "GeoOrigin.h"
 #include "MapConnectWatchdog.h"
+#include "MapRequestStormBreaker.h"
 #include "WorldDriveCesiumWorld.generated.h"
 
 /** Cesium ion 의 Google Photorealistic 3D Tiles 자산 ID (Cesium for Unreal 소스 GoogleTilesTestSetup.cpp 와 동일) */
@@ -23,7 +24,15 @@ enum class EWorldDriveLoadFailureKind : uint8
 	 * 우리가 기다리다 포기한 것이다 — 네트워크가 끊긴 것으로 "보인다" 는 뜻이지 확정이 아니다.
 	 */
 	StartupTimeout,
+	/**
+	 * 요청 폭주 차단 (WD-038, TD-31): 타일셋 로드가 짧은 시간에 되풀이되어 우리가 타일셋을 파괴하고 요청을 멈췄다.
+	 * 서버가 실패를 알려 온 것이 아니다 — 원인(플러그인 콘텐츠 누락 등)은 로그로 따로 본다.
+	 */
+	RequestStorm,
 };
+
+/** LogCesium 의 "Loading tileset ..." 줄을 세는 로그 장치 (WD-038). 정의는 WorldDriveCesiumWorld.cpp. */
+class FWorldDriveCesiumLoadLogHook;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnWorldDriveCesiumLoadFailed, int32 /*HttpStatusCode*/, const FString& /*Message*/);
 
@@ -55,6 +64,27 @@ public:
 	static FString DescribeLoadFailure(int32 HttpStatusCode);
 	/** 시작 감시의 시간 초과 설명. */
 	static FString DescribeStartupTimeout(double TimeoutSeconds);
+	/** 요청 폭주 차단 설명 (원인을 단정하지 않는다). */
+	static FString DescribeRequestStorm(const FMapRequestStormBreaker& Breaker);
+
+	/**
+	 * 요청 폭주 차단기 (WD-038, TD-31)를 켠다. SpawnGoogleTiles 가 타일셋을 만들기 **전에** 설정 값으로 부른다
+	 * (첫 로드는 FinishSpawning 안에서 일어난다). LogCesium 의 "Loading tileset" 줄을 세는 로그 장치를 등록하고 틱을 켠다.
+	 * 테스트는 타일셋 없이 직접 부를 수 있다.
+	 */
+	void ArmRequestStormBreaker(const FMapRequestStormSettings& Settings);
+	/**
+	 * 타일셋 로드 시작 1회를 차단기에 넣는다. 임계에 이르면 그 자리에서 타일셋을 파괴하고(요청 중단) 실패를 한 번 알린다
+	 * (종류 RequestStorm). 이 호출에서 차단했으면 true. 게임 스레드에서만 부른다.
+	 */
+	bool NotifyTilesetLoadStart(double NowSeconds);
+	/** 로그 장치가 모은 로드 시작을 차단기에 넣는다 (Tick 이 부른다). 이 호출에서 차단했으면 true. */
+	bool PumpRequestStormSignals(double NowSeconds);
+	const FMapRequestStormBreaker& GetRequestStormBreaker() const { return StormBreaker; }
+	/** 차단기(또는 시작 감시)가 타일셋을 파괴해 요청을 멈췄는가. */
+	bool HasStoppedTileRequests() const { return bTileRequestsStopped; }
+	/** 설정에서 차단기 값을 읽는다: DefaultGame.ini [WorldDrive.World] RequestStorm* → 없으면 코드 기본값. 끄는 값은 없다. */
+	static FMapRequestStormSettings ReadRequestStormSettings();
 
 	/**
 	 * 시작 감시 (WD-005). 제한 시간(실제 시간, 초) 안에 루트 타일셋이 도착하지 않으면 실패로 보고한다
@@ -108,7 +138,12 @@ public:
 	float GetTilesetLoadProgress() const;
 	bool HasLoadFailed() const { return bLoadFailed; }
 	int32 GetLastFailureHttpStatus() const { return LastFailureHttpStatus; }
-	EWorldDriveLoadFailureKind GetLastFailureKind() const { return bStartupTimedOut ? EWorldDriveLoadFailureKind::StartupTimeout : ClassifyLoadFailure(LastFailureHttpStatus); }
+	EWorldDriveLoadFailureKind GetLastFailureKind() const
+	{
+		if (bStartupTimedOut) { return EWorldDriveLoadFailureKind::StartupTimeout; }
+		if (bRequestStormReported) { return EWorldDriveLoadFailureKind::RequestStorm; }
+		return ClassifyLoadFailure(LastFailureHttpStatus);
+	}
 	const FString& GetLastFailureMessage() const { return LastFailureMessage; }
 
 	FOnWorldDriveCesiumLoadFailed OnLoadFailed;
@@ -117,9 +152,16 @@ public:
 
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+	/** EndPlay 없이 사라지는 경우에도 로그 장치를 빼 둔다 (등록된 채 메모리가 풀리면 다음 로그에서 죽는다). */
+	virtual void BeginDestroy() override;
 
 private:
 	void Cleanup(bool bDestroySpawnedActors);
+	/** 틱은 시작 감시가 기다리는 동안이나 차단기가 세는 동안에만 켠다. */
+	void UpdateTickEnabled();
+	/** 타일셋을 파괴해 더 이상의 요청을 막는다 (로그 장치·실패 델리게이트도 정리). 이미 없으면 아무것도 안 한다. */
+	void StopTileRequests(const TCHAR* Why);
+	void RemoveLoadLogHook();
 
 	UPROPERTY() TObjectPtr<AActor> Georeference;
 	UPROPERTY() TObjectPtr<AActor> Tileset;
@@ -128,6 +170,14 @@ private:
 	/** 첫 실패가 시작 감시의 시간 초과였다 (HTTP 0 의 연결 실패와 구분). */
 	bool bStartupTimedOut = false;
 	FMapConnectWatchdog ConnectWatchdog;
+	FMapRequestStormBreaker StormBreaker;
+	/** 로그 장치. 스레드 어디서든 불리므로 원자 카운터만 만진다. TSharedPtr: 불완전 타입이어도 삭제자가 생성 시점에 정해진다. */
+	TSharedPtr<FWorldDriveCesiumLoadLogHook> LoadLogHook;
+	/** 첫 실패가 요청 폭주 차단이었다. */
+	bool bRequestStormReported = false;
+	bool bTileRequestsStopped = false;
+	/** 타일셋이 있는데 로드 시작 신호를 하나도 못 봤는지 한 번 확인했다 (로그가 꺼져 차단기가 눈먼 경우를 알린다). */
+	bool bLoadSignalChecked = false;
 	double LastWatchRealSeconds = 0.0;
 	/** 직전 틱이 일시정지 중이었다 → 이번 틱은 시각 기준만 새로 잡는다. */
 	bool bWatchWasPaused = false;

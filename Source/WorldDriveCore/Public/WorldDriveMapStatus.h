@@ -23,4 +23,6 @@ enum class EWorldDriveMapFallback : uint8
 	LoadFailed,
 	/** 실제 지도를 제한 시간 안에 불러오지 못했다. */
 	LoadTimeout,
+	/** 지도 요청이 짧은 시간에 되풀이되어 우리가 요청을 멈췄다 (WD-038 요청 폭주 차단). 원인은 단정하지 않는다. */
+	RequestStorm,
 };

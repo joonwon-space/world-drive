@@ -280,8 +280,13 @@ FString WorldSourceSelection::DescribeForLog(const FWorldSourceStartup& Startup)
 		*FMapServiceCredentials::Mask(Startup.Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Startup.Credentials.GoogleMapsApiKey));
 }
 
-FString WorldSourceSelection::DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout)
+FString WorldSourceSelection::DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm)
 {
+	if (bRequestStorm)
+	{
+		// 관찰한 것만 말한다: 요청이 되풀이되어 우리가 멈췄다. 토큰·네트워크 탓이 아닐 수 있다.
+		return TEXT("실제 지도 요청이 짧은 시간에 되풀이되어 요청을 멈추고 오프라인 테스트 트랙으로 다시 열었습니다. 원인은 로그를 확인하세요.");
+	}
 	if (bStartupTimeout)
 	{
 		// 관찰한 것만 말한다: 서버가 응답하지 않았는지, 응답은 왔는데 처리가 늦었는지는 알 수 없다.
