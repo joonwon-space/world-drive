@@ -38,6 +38,13 @@ struct WORLDDRIVEROAD_API FDriveRouteRecordFileOps
 	/** To 가 없을 때 From 을 To 로 옮긴다. */
 	TFunction<bool(const FString& To, const FString& From)> Move;
 	TFunction<bool(const FString& Text, const FString& Path)> Write;
+	/**
+	 * 프로세스 사이 단일 작성자 잠금 (재심 P1-B): 잠금 파일을 만들어 잡는다. 성공하면 잠금을 푸는 함수, 이미 다른 실행이 잡고 있으면
+	 * 빈 함수(기다리지 않는다). 비워 두면 잠그지 않는다. 기본값은 잠금 파일을 열어 둔 채 저장하는 방식이다.
+	 */
+	TFunction<TFunction<void()>(const FString& LockPath)> TryLock;
+	/** 이보다 오래된 잠금 파일은 죽은 실행이 남긴 것으로 보고 치운다 (초). 저장은 수 밀리초만 잠근다. */
+	static constexpr double StaleLockSeconds = 30.0;
 	static FDriveRouteRecordFileOps Real();
 };
 
@@ -84,6 +91,11 @@ public:
 	 * 저장은 언제나 v2 머리말로 한다 (v1 만 아는 옛 실행 파일은 v2 파일을 거부하므로 덮어쓰지 않는다).
 	 */
 	bool Load(const FString& Path);
+	/** 다른 책의 기록을 합친다 (키마다 작은 값, 옮겨 옴 표시는 둘 중 하나라도). */
+	void MergeFrom(const FDriveRouteRecordBook& Other);
+	/** v1(route-best.tsv) 기록을 이미 옮겨 왔는가. 파일에 표시 줄로 남는다 — 옮기기에 성공할 때까지 매 시작에 다시 시도한다. */
+	bool IsLegacyImported() const { return bLegacyImported; }
+	void MarkLegacyImported() { bLegacyImported = true; }
 	/** 마지막 Load 가 v1(WD-026) 형식 파일을 읽었는가. */
 	bool WasLoadedLegacyFormat() const { return bLoadedLegacyFormat; }
 	/**
@@ -114,4 +126,5 @@ private:
 	TMap<FString, FEntry> Records;
 	bool bLoadedFromBackup = false;
 	bool bLoadedLegacyFormat = false;
+	bool bLegacyImported = false;
 };

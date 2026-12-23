@@ -1,6 +1,7 @@
 #include "DriveDrill.h"
 #include "DriveRouteRecords.h"
 #include "HAL/FileManager.h"
+#include "HAL/PlatformFileManager.h"
 #include "Misc/AutomationTest.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
@@ -516,6 +517,61 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	TestFalse(TEXT("모르는 형식이면 저장 거부"), RunA.Save(Foreign));
 	FString ForeignAfter;
 	TestTrue(TEXT("모르는 파일은 그대로"), FFileHelper::LoadFileToString(ForeignAfter, *Foreign) && ForeignAfter == TEXT("not ours\n"));
+
+	// 프로세스 사이 잠금 (재심 P1-B). 다른 실행이 잠금을 잡고 있으면 기다리지 않고 실패 — 파일은 그대로, 메모리 기록은 남아 다음에 다시 저장된다.
+	IPlatformFile& Pf = FPlatformFileManager::Get().GetPlatformFile();
+	const FString Locked = Dir / TEXT("locked.tsv");
+	FDriveRouteRecordBook First;
+	First.Submit(TEXT("track.lap|980m|v|r2"), 90.0, TEXT("first"));
+	TestTrue(TEXT("잠금: 기준 파일"), First.Save(Locked));
+	TestFalse(TEXT("잠금: 저장이 끝나면 잠금 파일이 남지 않음"), Pf.FileExists(*(Locked + TEXT(".lock"))));
+	FFileHelper::SaveStringToFile(FString(TEXT("pid=1 other\n")), *(Locked + TEXT(".lock"))); // 다른 실행이 저장 중
+	FDriveRouteRecordBook Second;
+	Second.Submit(TEXT("track.stopline|150m|v|r2"), 0.3, TEXT("second"), EDriveRecordUnit::Meters);
+	TestFalse(TEXT("잠금: 잡혀 있으면 저장하지 않음"), Second.Save(Locked));
+	FDriveRouteRecordBook Check;
+	TestTrue(TEXT("잠금: 그동안 파일은 그대로"), Check.Load(Locked) && Check.Num() == 1);
+	TestTrue(TEXT("잠금: 메모리 기록은 그대로"), Second.Find(TEXT("track.stopline|150m|v|r2"), V));
+	Pf.DeleteFile(*(Locked + TEXT(".lock"))); // 다른 실행이 끝남
+	TestTrue(TEXT("잠금: 풀리면 다시 저장 성공"), Second.Save(Locked));
+	TestTrue(TEXT("잠금: 두 실행의 기록 모두 남음"), Check.Load(Locked) && Check.Num() == 2);
+	// 오래된 잠금(죽은 실행): 치우고 저장한다
+	FFileHelper::SaveStringToFile(FString(TEXT("pid=1 crashed\n")), *(Locked + TEXT(".lock")));
+	Pf.SetTimeStamp(*(Locked + TEXT(".lock")), FDateTime::UtcNow() - FTimespan::FromSeconds(FDriveRouteRecordFileOps::StaleLockSeconds + 60.0));
+	Second.Submit(TEXT("track.stopline|150m|v|r2"), 0.1, TEXT("second-better"), EDriveRecordUnit::Meters);
+	TestTrue(TEXT("잠금: 오래된 잠금은 치우고 저장"), Second.Save(Locked));
+	TestTrue(TEXT("잠금: 치운 뒤 잠금 파일 없음, 값 갱신"), !Pf.FileExists(*(Locked + TEXT(".lock"))) && Check.Load(Locked) && Check.Find(TEXT("track.stopline|150m|v|r2"), V) && FMath::IsNearlyEqual(V, 0.1));
+	// 파일 동작 주입으로 경합 흉내: 잠금을 못 얻는 실행은 아무 파일도 건드리지 않는다
+	FDriveRouteRecordFileOps Busy = FDriveRouteRecordFileOps::Real();
+	int32 Touched = 0;
+	Busy.TryLock = [](const FString&) { return TFunction<void()>(); };
+	Busy.Write = [&Touched](const FString&, const FString&) { ++Touched; return true; };
+	Busy.Move = [&Touched](const FString&, const FString&) { ++Touched; return true; };
+	TestFalse(TEXT("주입: 잠금 실패면 false"), Second.Save(Locked, Busy));
+	TestEqual(TEXT("주입: 잠금 실패면 쓰기·옮기기 없음"), Touched, 0);
+	// 임시 파일 이름은 실행마다 다르고, 끝나면 남지 않는다
+	TArray<FString> Temps;
+	IFileManager::Get().FindFiles(Temps, *(Dir / TEXT("*.tmp")), true, false);
+	TestEqual(TEXT("임시 파일이 남지 않음"), Temps.Num(), 0);
+	FString TempSeen;
+	FDriveRouteRecordFileOps Spy = FDriveRouteRecordFileOps::Real();
+	const FDriveRouteRecordFileOps RealOps = FDriveRouteRecordFileOps::Real();
+	Spy.Write = [&TempSeen, RealOps](const FString& Text, const FString& Path) { TempSeen = Path; return RealOps.Write(Text, Path); };
+	Second.Save(Locked, Spy);
+	TestTrue(*FString::Printf(TEXT("임시 파일 이름에 고유 부분 (%s)"), *FPaths::GetCleanFilename(TempSeen)), TempSeen.EndsWith(TEXT(".tmp")) && TempSeen != Locked + TEXT(".tmp"));
+
+	// 빈 파일·크기 한도: 읽기와 저장이 같은 규칙 (재심 4절)
+	const FString Empty = Dir / TEXT("empty.tsv");
+	FFileHelper::SaveStringToFile(FString(), *Empty);
+	FDriveRouteRecordBook E;
+	TestFalse(TEXT("빈 파일은 읽지 않음"), E.Load(Empty));
+	TestFalse(TEXT("빈 파일 위에는 저장하지 않음"), First.Save(Empty));
+	const FString Big = Dir / TEXT("big.tsv");
+	FString BigText = FString(TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n"));
+	BigText += FString::ChrN(1100 * 1024, TEXT('x'));
+	FFileHelper::SaveStringToFile(BigText, *Big);
+	TestFalse(TEXT("1 MiB 넘는 파일은 읽지 않음"), E.Load(Big));
+	TestFalse(TEXT("1 MiB 넘는 파일 위에는 저장하지 않음"), First.Save(Big));
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
 	return true;
 }

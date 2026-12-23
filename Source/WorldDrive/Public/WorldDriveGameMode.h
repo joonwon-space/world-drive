@@ -139,8 +139,19 @@ public:
 	 * 사람이 띄운 실행은 Saved/Records/drill-best-v2.tsv 를 쓴다(LegacyPath: 새 파일이 없을 때 한 번 옮겨 올 WD-026 의 route-best.tsv — 그 파일은 쓰지 않는다). 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
 	 */
 	void SetRouteRecordsPath(const FString& Path, const FString& LegacyPath = FString());
-	/** 시험용: 기록 저장 경로와 메모리의 기록을 그대로 되돌린다 (파일을 읽지 않는다). 시험이 개인 기록을 건드리지 않게 (CR-032-05). */
-	void SetRouteRecordsStateForTest(const FString& Path, const FDriveRouteRecordBook& Book);
+	/** 시험용: 기록 저장소 상태 전체 (경로·메모리 기록·결과 줄·미저장·읽기 실패·파일 동작). 시험이 개인 기록을 건드리지 않게 (CR-032-05). */
+	struct FRouteRecordsState
+	{
+		FString Path;
+		FDriveRouteRecordBook Book;
+		FString RecordLine;
+		bool bUnsaved = false;
+		bool bReadFailed = false;
+		FDriveRouteRecordFileOps FileOps;
+	};
+	FRouteRecordsState CaptureRouteRecordsStateForTest() const;
+	/** 시험용: 보관한 상태를 그대로 되돌린다 (파일을 읽지 않는다). */
+	void RestoreRouteRecordsStateForTest(const FRouteRecordsState& State);
 	const FString& GetRouteRecordsPath() const { return RouteRecordsPath; }
 	const FString& GetRouteRecordLine() const { return RouteRecordLine; }
 	const FDriveRouteRecordBook& GetRouteRecords() const { return RouteRecords; }

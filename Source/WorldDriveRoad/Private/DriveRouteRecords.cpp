@@ -2,7 +2,10 @@
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "Misc/ScopeExit.h"
+#include "WorldDriveCore.h"
 
 namespace
 {
@@ -10,6 +13,18 @@ namespace
 	const TCHAR* HeaderLine = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)");
 	/** WD-026 의 판: 키가 루트 표시 이름 기반. 읽기만 한다. */
 	const TCHAR* LegacyHeaderLine = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)");
+	/** v1(route-best.tsv)의 기록을 이미 한 번 옮겨 왔다는 표시 줄 (WD-035 재심 P1-A). */
+	const TCHAR* LegacyImportedLine = TEXT("# legacy-imported");
+	/** 기록 파일의 크기 한도 (읽기·저장 공통). */
+	constexpr int64 MaxRecordFileBytes = 1024 * 1024;
+
+	/** 디스크의 기록 파일 글자가 우리가 읽을 수 있는 것인가 (비어 있지 않고 v1·v2 머리말). Load·Save 공통 규칙. */
+	bool IsKnownRecordText(const FString& Text)
+	{
+		TArray<FString> Lines;
+		Text.ParseIntoArrayLines(Lines, true);
+		return Lines.Num() > 0 && (Lines[0] == HeaderLine || Lines[0] == LegacyHeaderLine);
+	}
 
 	FString OneLine(FString Text)
 	{
@@ -136,6 +151,7 @@ int32 FDriveRouteRecordBook::MigrateLegacyKeys(const TMap<FString, FString>& Leg
 int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
 {
 	Records.Reset();
+	bLegacyImported = false;
 	int32 Skipped = 0;
 	TArray<FString> Lines;
 	Text.ParseIntoArrayLines(Lines, true);
@@ -146,6 +162,7 @@ int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
 	{
 		if (Line.StartsWith(TEXT("#")))
 		{
+			bLegacyImported |= Line == LegacyImportedLine;
 			continue;
 		}
 		TArray<FString> Cols;
@@ -176,6 +193,10 @@ FString FDriveRouteRecordBook::SaveToString() const
 	Records.GetKeys(Keys);
 	Keys.Sort();
 	FString Out = FString(HeaderLine) + TEXT("\n");
+	if (bLegacyImported)
+	{
+		Out += FString(LegacyImportedLine) + TEXT("\n");
+	}
 	for (const FString& Key : Keys)
 	{
 		const FEntry& Entry = Records[Key];
@@ -201,7 +222,7 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 		}
 	}
 	// 기록 파일은 작다. 지나치게 크면 우리가 쓴 파일이 아니다.
-	if (Fm.FileSize(*Source) > 1024 * 1024)
+	if (Fm.FileSize(*Source) > MaxRecordFileBytes)
 	{
 		return false;
 	}
@@ -210,15 +231,13 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 	{
 		return false;
 	}
-	// 우리가 아는 판의 머리말이 첫 줄에 있어야 한다 (다른 파일·다른 판 위에 덮어쓰지 않는다).
-	TArray<FString> Lines;
-	Text.ParseIntoArrayLines(Lines, true);
-	if (Lines.Num() == 0 || (Lines[0] != HeaderLine && Lines[0] != LegacyHeaderLine))
+	// 우리가 아는 판의 머리말이 첫 줄에 있어야 한다 (다른 파일·다른 판·빈 파일 위에 덮어쓰지 않는다).
+	if (!IsKnownRecordText(Text))
 	{
 		return false;
 	}
 	LoadFromString(Text);
-	bLoadedLegacyFormat = Lines[0] == LegacyHeaderLine;
+	bLoadedLegacyFormat = Text.StartsWith(LegacyHeaderLine);
 	bLoadedFromBackup = Source != Path;
 	return true;
 }
@@ -234,6 +253,38 @@ FDriveRouteRecordFileOps FDriveRouteRecordFileOps::Real()
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
 		return FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	};
+	Ops.TryLock = [](const FString& LockPath) -> TFunction<void()>
+	{
+		IPlatformFile& Pf = FPlatformFileManager::Get().GetPlatformFile();
+		Pf.CreateDirectoryTree(*FPaths::GetPath(LockPath));
+		if (Pf.FileExists(*LockPath))
+		{
+			// 저장은 수 밀리초 동안만 잠근다. 오래된 잠금은 끝나지 못한(죽은) 실행이 남긴 것으로 보고 치운다.
+			// (Windows 에서는 살아 있는 실행이 열어 둔 잠금 파일은 지워지지 않는다.)
+			const double AgeSeconds = (FDateTime::UtcNow() - Pf.GetTimeStamp(*LockPath)).GetTotalSeconds();
+			if (AgeSeconds < FDriveRouteRecordFileOps::StaleLockSeconds || !Pf.DeleteFile(*LockPath))
+			{
+				return TFunction<void()>();
+			}
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 오래된 잠금(%.0f초)을 치웠습니다: %s"), AgeSeconds, *LockPath);
+		}
+		// 잠금 파일을 열어 둔 채로 저장한다. Windows 는 공유 없이 연 파일을 다른 실행이 다시 열 수 없고(실행이 죽으면 운영체제가 닫는다),
+		// Mac 에디터 빌드는 같은 열기가 배타 flock 을 건다. (Mac 패키지 빌드는 존재 검사뿐이다 — KNOWN_ISSUES 참고.)
+		IFileHandle* Handle = Pf.OpenWrite(*LockPath, /*bAppend*/ true, /*bAllowRead*/ false);
+		if (!Handle)
+		{
+			return TFunction<void()>();
+		}
+		const FTCHARToUTF8 Token(*FString::Printf(TEXT("pid=%u %s\n"), FPlatformProcess::GetCurrentProcessId(), *FDateTime::UtcNow().ToIso8601()));
+		Handle->Write(reinterpret_cast<const uint8*>(Token.Get()), Token.Length());
+		Handle->Flush();
+		TSharedPtr<IFileHandle> Held(Handle);
+		return [Held, LockPath]() mutable
+		{
+			Held.Reset(); // 닫은 뒤 지운다
+			FPlatformFileManager::Get().GetPlatformFile().DeleteFile(*LockPath);
+		};
+	};
 	return Ops;
 }
 
@@ -242,37 +293,46 @@ bool FDriveRouteRecordBook::Save(const FString& Path) const
 	return Save(Path, FDriveRouteRecordFileOps::Real());
 }
 
+void FDriveRouteRecordBook::MergeFrom(const FDriveRouteRecordBook& Other)
+{
+	for (const TPair<FString, FEntry>& Pair : Other.Records)
+	{
+		const FEntry* Mine = Records.Find(Pair.Key);
+		if (!Mine || Pair.Value.Value < Mine->Value)
+		{
+			Records.Add(Pair.Key, Pair.Value);
+		}
+	}
+	bLegacyImported |= Other.bLegacyImported;
+}
+
 bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFileOps& Ops) const
 {
-	const FString Temp = Path + TEXT(".tmp");
+	// 신버전 실행끼리의 동시 저장 (재심 P1-B): 프로세스 사이 단일 작성자 잠금 안에서 최신 파일 재읽기 → 키별 병합 → 임시 파일 →
+	// 백업 교체 → 실패 복구를 모두 한다. 잠금을 못 얻으면 기다리지 않고 false — 부른 쪽이 메모리 기록과 "미저장" 을 유지하고 다음에 다시 한다.
+	const TFunction<void()> Unlock = Ops.TryLock ? Ops.TryLock(Path + TEXT(".lock")) : TFunction<void()>([]() {});
+	if (!Unlock)
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT { Unlock(); };
+	// 임시 파일 이름은 실행마다 다르다 (다른 실행의 임시 파일을 옮기거나 지우지 않게).
+	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
 	const FString Backup = Path + TEXT(".bak");
-	// 같은 파일을 쓰는 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 파일을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다
-	// (CR-032-03 최소 방어. 잠금은 없다 — 두 실행이 거의 같은 순간에 쓰면 한쪽이 질 수 있다). 모르는 형식이면 덮어쓰지 않는다.
+	// 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 파일을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다.
+	// 읽기 규칙은 Load 와 같다 — 크기 한도를 넘거나 비었거나 모르는 형식이면 덮어쓰지 않는다.
 	FString Text = SaveToString();
 	if (Ops.Exists(Path))
 	{
 		FString DiskText;
-		TArray<FString> DiskLines;
-		if (!FFileHelper::LoadFileToString(DiskText, *Path))
-		{
-			return false;
-		}
-		DiskText.ParseIntoArrayLines(DiskLines, true);
-		if (DiskLines.Num() > 0 && DiskLines[0] != HeaderLine && DiskLines[0] != LegacyHeaderLine)
+		if (IFileManager::Get().FileSize(*Path) > MaxRecordFileBytes || !FFileHelper::LoadFileToString(DiskText, *Path) || !IsKnownRecordText(DiskText))
 		{
 			return false;
 		}
 		FDriveRouteRecordBook Merged = *this;
 		FDriveRouteRecordBook Disk;
 		Disk.LoadFromString(DiskText);
-		for (const TPair<FString, FEntry>& Pair : Disk.Records)
-		{
-			const FEntry* Mine = Merged.Records.Find(Pair.Key);
-			if (!Mine || Pair.Value.Value < Mine->Value)
-			{
-				Merged.Records.Add(Pair.Key, Pair.Value);
-			}
-		}
+		Merged.MergeFrom(Disk);
 		Text = Merged.SaveToString();
 	}
 	if (!Ops.Write(Text, Temp))

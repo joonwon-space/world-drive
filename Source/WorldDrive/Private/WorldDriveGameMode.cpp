@@ -568,12 +568,26 @@ bool AWorldDriveGameMode::StartDriveRouteOnRoadSurface(const FTransform& StartTr
 	return BeginDriveRoute(Path, Name.IsEmpty() ? FString(TEXT("도로 북쪽 끝")) : Name + TEXT(" 북쪽 끝"), StartTransform, DriveDrillCatalog::OceanAve()[0]);
 }
 
-void AWorldDriveGameMode::SetRouteRecordsStateForTest(const FString& Path, const FDriveRouteRecordBook& Book)
+AWorldDriveGameMode::FRouteRecordsState AWorldDriveGameMode::CaptureRouteRecordsStateForTest() const
 {
-	RouteRecordsPath = Path;
-	RouteRecords = Book;
-	bRouteRecordsUnsaved = false;
-	bRouteRecordsReadFailed = false;
+	FRouteRecordsState State;
+	State.Path = RouteRecordsPath;
+	State.Book = RouteRecords;
+	State.RecordLine = RouteRecordLine;
+	State.bUnsaved = bRouteRecordsUnsaved;
+	State.bReadFailed = bRouteRecordsReadFailed;
+	State.FileOps = RouteRecordFileOps;
+	return State;
+}
+
+void AWorldDriveGameMode::RestoreRouteRecordsStateForTest(const FRouteRecordsState& State)
+{
+	RouteRecordsPath = State.Path;
+	RouteRecords = State.Book;
+	RouteRecordLine = State.RecordLine;
+	bRouteRecordsUnsaved = State.bUnsaved;
+	bRouteRecordsReadFailed = State.bReadFailed;
+	RouteRecordFileOps = State.FileOps;
 }
 
 void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString& LegacyPath)
@@ -594,21 +608,26 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 본 파일이 없어 직전 판(.bak)에서 읽었습니다: %s"), *Path);
 	}
-	// 새 파일이 아직 없으면(.bak 도 없음) WD-026 의 옛 파일을 읽어 처음 한 번 옮긴다. 옛 파일은 건드리지 않는다.
+	// WD-026 의 옛 파일(route-best.tsv)을 처음 한 번 옮겨 온다. 옛 파일은 건드리지 않는다.
+	// - 후보: 옛 본 파일 또는 그 .bak (교체 도중 끊겨 .bak 만 남은 WD-026 의 복구 상태도, 재심 P1-A). 실제 읽기는 Load 가 고른다.
+	// - 옮겼다는 표시는 새 파일 안에 남긴다. 옛 파일을 읽지 못했으면 표시하지 않으므로 v2 파일이 먼저 생겨도 다음 시작에 다시 시도한다.
 	IFileManager& Fm = IFileManager::Get();
 	bool bMigrate = RouteRecords.WasLoadedLegacyFormat();
-	if (!Path.IsEmpty() && !LegacyPath.IsEmpty() && !Fm.FileExists(*Path) && !Fm.FileExists(*(Path + TEXT(".bak"))) && Fm.FileExists(*LegacyPath))
+	const bool bLegacyCandidate = !LegacyPath.IsEmpty() && (Fm.FileExists(*LegacyPath) || Fm.FileExists(*(LegacyPath + TEXT(".bak"))));
+	if (!Path.IsEmpty() && bLegacyCandidate && !RouteRecords.IsLegacyImported())
 	{
 		FDriveRouteRecordBook Legacy;
 		if (Legacy.Load(LegacyPath))
 		{
-			RouteRecords = Legacy;
+			RouteRecords.MergeFrom(Legacy);
+			RouteRecords.MarkLegacyImported();
 			bMigrate = true;
-			UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 파일에서 처음 옮겨 옵니다 (옛 파일은 그대로 둠): %s"), *LegacyPath);
+			UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 파일에서 옮겨 옵니다%s (옛 파일은 그대로 둠): %s"),
+				Legacy.WasLoadedFromBackup() ? TEXT(" — 본 파일이 없어 직전 판(.bak)에서") : TEXT(""), *LegacyPath);
 		}
 		else
 		{
-			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 옛 파일을 읽지 못해 옮기지 않습니다 (옛 파일은 그대로 둠): %s"), *LegacyPath);
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록: 옛 파일을 읽지 못해 이번에는 옮기지 않습니다 (옛 파일은 그대로 두고 다음 시작에 다시 시도): %s"), *LegacyPath);
 		}
 	}
 	// WD-026 형식(키 = 루트 표시 이름)이면 알려진 루트의 기록을 과제 ID 키로 옮긴다. 옛 줄은 지우지 않는다.
@@ -672,7 +691,7 @@ void AWorldDriveGameMode::PersistRouteRecords()
 		}
 		else
 		{
-			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다 (이번 실행 동안만 기억합니다): %s"), *RouteRecordsPath);
+			UE_LOG(LogWorldDrive, Warning, TEXT("최고 기록을 저장하지 못했습니다 (다른 실행이 쓰는 중이거나 파일 오류 — 메모리에 두고 다음 기록 때 다시 시도): %s"), *RouteRecordsPath);
 		}
 	}
 	// 파일에 남지 않는 새 기록은 그렇다고 알린다: 저장 실패, 또는 기록 파일을 읽지 못해 저장을 멈춘 실행.

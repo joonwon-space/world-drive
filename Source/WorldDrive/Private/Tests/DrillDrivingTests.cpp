@@ -35,14 +35,43 @@ namespace
 		bool bBraking = false;
 		double FrontAtStop = 0.0;
 		// 기록 저장소 격리 (CR-032-05): 시험만의 임시 파일, 끝나면 이전 경로와 메모리 기록을 그대로 되돌린다.
-		FString RecordsDir, RecordsPath, PrevRecordsPath;
-		FDriveRouteRecordBook PrevRecords;
+		FString RecordsDir, RecordsPath;
+		AWorldDriveGameMode::FRouteRecordsState PrevRecords;
+		bool bRecordsCaptured = false;
+		/** 주행 기록기: 이 시험이 직접 시작한 것만 끈다 (재심 6절 — 사람이 켜 둔 기록기를 끄지 않게). */
 		FString LogDir;
+		bool bOwnsDriveLog = false;
 
 		double Along(const FVector& P) const { return FVector::DotProduct(P - Start, Dir); }
 		bool Alive() const { return Drive.IsValid() && Drive->Vehicle.IsValid() && Gm.IsValid(); }
 		FVector Local(double X, double Y) const { return TrackTransform.TransformPosition(FVector(X, Y, 0.0)); }
 	};
+
+	/** 시험이 바꾼 것을 지금 되돌린다 (정리 단계와 조기 반환이 같이 쓴다). 두 번 불러도 된다. */
+	void RestoreNow(FDrillCtx& C)
+	{
+		if (C.Drive.IsValid())
+		{
+			C.Drive->Keys.ReleaseAll();
+		}
+		if (C.Gm.IsValid())
+		{
+			C.Gm->StartDriveRouteOnTestTrack();
+			if (C.bRecordsCaptured)
+			{
+				C.Gm->RestoreRouteRecordsStateForTest(C.PrevRecords);
+				C.bRecordsCaptured = false;
+			}
+		}
+		if (C.Drive.IsValid() && C.Drive->Vehicle.IsValid()) { PlaceVehicle(C.Drive->Vehicle.Get(), C.Start, C.StartTransform.Rotator()); }
+		if (C.bOwnsDriveLog && C.Drive.IsValid() && C.Drive->Controller.IsValid())
+		{
+			C.Drive->Controller->StopDriveLog();
+		}
+		C.bOwnsDriveLog = false;
+		if (!C.RecordsDir.IsEmpty()) { IFileManager::Get().DeleteDirectory(*C.RecordsDir, false, true); }
+		if (!C.LogDir.IsEmpty()) { IFileManager::Get().DeleteDirectory(*C.LogDir, false, true); }
+	}
 
 	TSharedPtr<FDrillCtx> SetupDrill(FAutomationTestBase& Test)
 	{
@@ -66,8 +95,8 @@ namespace
 		C->L = Track->StraightHalfLength;
 		C->R = Track->CurveRadius;
 		C->StartX = C->TrackTransform.InverseTransformPosition(C->Start).X;
-		C->PrevRecordsPath = C->Gm->GetRouteRecordsPath();
-		C->PrevRecords = C->Gm->GetRouteRecords();
+		C->PrevRecords = C->Gm->CaptureRouteRecordsStateForTest();
+		C->bRecordsCaptured = true;
 		C->RecordsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 		C->RecordsPath = C->RecordsDir / TEXT("drill-best-v2.tsv");
 		C->Gm->SetRouteRecordsPath(C->RecordsPath);
@@ -75,6 +104,7 @@ namespace
 		// 기본 과제(직선 달리기)의 새 루트에서 시작한다.
 		if (!Test.TestTrue(TEXT("기본 과제 루트 생성"), C->Gm->StartDriveRouteOnTestTrack()))
 		{
+			RestoreNow(*C);
 			return nullptr;
 		}
 		PlaceVehicle(C->Drive->Vehicle.Get(), C->Start, C->StartTransform.Rotator());
@@ -109,16 +139,7 @@ namespace
 		// 앞 단계가 어떻게 끝났든: 키를 떼고, 기본 과제(대기)와 시작 위치로 돌려 다른 테스트에 영향을 주지 않게 한다.
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
 		{
-			C->Drive->Keys.ReleaseAll();
-			if (C->Gm.IsValid())
-			{
-				C->Gm->StartDriveRouteOnTestTrack();
-				C->Gm->SetRouteRecordsStateForTest(C->PrevRecordsPath, C->PrevRecords);
-			}
-			if (C->Drive->Vehicle.IsValid()) { PlaceVehicle(C->Drive->Vehicle.Get(), C->Start, C->StartTransform.Rotator()); }
-			if (!C->LogDir.IsEmpty() && C->Drive->Controller.IsValid()) { C->Drive->Controller->StopDriveLog(); }
-			IFileManager::Get().DeleteDirectory(*C->RecordsDir, false, true);
-			if (!C->LogDir.IsEmpty()) { IFileManager::Get().DeleteDirectory(*C->LogDir, false, true); }
+			RestoreNow(*C);
 			return true;
 		}));
 	}
@@ -390,6 +411,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 	}
 	if (!TestTrue(TEXT("정지선 과제 시작"), C->Gm->StartTestTrackDrill(TEXT("track.stopline"))))
 	{
+		RestoreNow(*C);
 		return false;
 	}
 	const double LineAlong = AWorldDriveGameMode::StopLineDistanceCm;
@@ -397,7 +419,20 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("연습 코스 과제가 아니면 시작하지 않음"), C->Gm->StartTestTrackDrill(TEXT("oceanave.north")));
 	// 주행 기록기 (CR-032-04): 정지선 결과는 STOPPED/OVERRAN/VOID 로 남고, 안의 루트의 CHECKPOINT·ARRIVED 는 남지 않는다.
 	C->LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
-	TestTrue(TEXT("주행 기록 시작"), C->Drive->Controller->StartDriveLog(C->LogDir));
+	// 이미 기록 중이면(사람이 켜 둔 기록기) 차를 움직이기 전에 그만둔다 — 남의 기록에 섞이거나 그것을 끄지 않게.
+	if (C->Drive->Controller->GetDriveLog().IsRecording())
+	{
+		AddError(TEXT("주행 기록기가 이미 켜져 있어 이 시험을 하지 않습니다 (기존 기록기는 그대로 둠)"));
+		C->LogDir.Reset();
+		RestoreNow(*C);
+		return false;
+	}
+	if (!TestTrue(TEXT("주행 기록 시작"), C->Drive->Controller->StartDriveLog(C->LogDir)))
+	{
+		RestoreNow(*C);
+		return false;
+	}
+	C->bOwnsDriveLog = true;
 	TestEqual(TEXT("거부된 시작은 지금 과제를 바꾸지 않음"), C->Gm->GetCurrentDrill().Id, FString(TEXT("track.stopline")));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, LineAlong]()
@@ -595,7 +630,11 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("화면: 무효 결과"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("무효\n정지선 정지\n")));
 		}
 		// 주행 기록: 정지 1, 초과 1(확정 1), 무효 1. 선을 넘어 180 m 를 지났어도 CHECKPOINT·ARRIVED 는 없다.
-		C->Drive->Controller->StopDriveLog();
+		if (C->bOwnsDriveLog)
+		{
+			C->Drive->Controller->StopDriveLog();
+			C->bOwnsDriveLog = false;
+		}
 		TestEqual(TEXT("기록기: STOPPED 1"), CountDriveLogEvents(C->LogDir, TEXT("STOPPED")), 1);
 		TestEqual(TEXT("기록기: OVERRAN 1"), CountDriveLogEvents(C->LogDir, TEXT("OVERRAN")), 1);
 		TestEqual(TEXT("기록기: OVERRAN_FINAL 1"), CountDriveLogEvents(C->LogDir, TEXT("OVERRAN_FINAL")), 1);
@@ -605,6 +644,66 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	AddCleanup(C);
+	return true;
+}
+
+/**
+ * 옛 기록 옮기기 (재심 P1-A): 게임 모드의 SetRouteRecordsPath(새 파일, 옛 파일) 을 직접 불러 확인한다.
+ * - 옛 본 파일 없이 .bak 만 남은 WD-026 복구 상태에서도 옮겨 온다. 옛 파일은 그대로 둔다.
+ * - 옛 파일을 읽지 못하면 옮기지 않고, v2 파일이 그 사이에 생겨도 다음 시작에 다시 시도한다.
+ * - 한 번 옮긴 뒤에는 다시 옮기지 않는다 (새 파일의 표시 줄).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveDrillRecordMigrationTest, "WorldDrive.Functional.Drill.RecordMigration",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveDrillRecordMigrationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = FindGameWorld();
+	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임모드"), Gm))
+	{
+		return false;
+	}
+	const AWorldDriveGameMode::FRouteRecordsState Prev = Gm->CaptureRouteRecordsStateForTest();
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillMigration-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FString NewPath = Dir / TEXT("drill-best-v2.tsv");
+	const FString Legacy = Dir / TEXT("route-best.tsv");
+	const FString V1Header = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n");
+	const FString V1 = V1Header + TEXT("테스트 트랙 직선 끝|180m|abcd1234|r1\t13.700\tbuild-x\n");
+	const FString SprintKey = TEXT("track.sprint|180m|abcd1234|r2");
+	IFileManager& Fm = IFileManager::Get();
+	double V = 0.0;
+
+	// 1) .bak 만 남은 옛 파일
+	FFileHelper::SaveStringToFile(V1, *(Legacy + TEXT(".bak")));
+	Gm->SetRouteRecordsPath(NewPath, Legacy);
+	TestTrue(TEXT("1) .bak 에서 옮겨 옴"), Gm->GetRouteRecords().Find(SprintKey, V) && FMath::IsNearlyEqual(V, 13.7));
+	TestTrue(TEXT("1) 옮겼다는 표시"), Gm->GetRouteRecords().IsLegacyImported());
+	FDriveRouteRecordBook OnDisk;
+	TestTrue(TEXT("1) 새 파일에 저장됨 (표시 포함)"), OnDisk.Load(NewPath) && OnDisk.Find(SprintKey, V) && OnDisk.IsLegacyImported());
+	FString LegacyAfter;
+	TestTrue(TEXT("1) 옛 .bak 은 그대로"), FFileHelper::LoadFileToString(LegacyAfter, *(Legacy + TEXT(".bak"))) && LegacyAfter == V1);
+	TestFalse(TEXT("1) 옛 본 파일을 만들지 않음"), Fm.FileExists(*Legacy));
+	// 다시 열어도 다시 옮기지 않는다 (옛 파일에 더 좋은 값이 생겨도)
+	FFileHelper::SaveStringToFile(V1Header + TEXT("테스트 트랙 직선 끝|180m|abcd1234|r1\t9.000\tlater\n"), *(Legacy + TEXT(".bak")));
+	Gm->SetRouteRecordsPath(NewPath, Legacy);
+	TestTrue(TEXT("1) 한 번 옮긴 뒤에는 다시 옮기지 않음"), Gm->GetRouteRecords().Find(SprintKey, V) && FMath::IsNearlyEqual(V, 13.7));
+
+	// 2) 옛 파일을 읽지 못함 → 옮기지 않음. 그 사이 v2 파일이 생겨도 다음 시작에 다시 시도한다.
+	Fm.DeleteDirectory(*Dir, false, true);
+	FFileHelper::SaveStringToFile(FString(TEXT("not a record file\n")), *Legacy);
+	AddExpectedMessage(TEXT("옛 파일을 읽지 못해"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	Gm->SetRouteRecordsPath(NewPath, Legacy);
+	TestTrue(TEXT("2) 읽지 못하면 옮기지 않음, 표시 없음"), Gm->GetRouteRecords().Num() == 0 && !Gm->GetRouteRecords().IsLegacyImported());
+	Gm->SubmitRouteArrival(TEXT("track.lap"), 98000.0, 0.0, 80.0); // 새 기록이 v2 파일을 만든다
+	TestTrue(TEXT("2) v2 파일이 생김"), Fm.FileExists(*NewPath));
+	FFileHelper::SaveStringToFile(V1, *Legacy); // 옛 파일이 고쳐짐
+	Gm->SetRouteRecordsPath(NewPath, Legacy);
+	TestTrue(TEXT("2) 다음 시작에 옮겨 옴"), Gm->GetRouteRecords().Find(SprintKey, V) && FMath::IsNearlyEqual(V, 13.7) && Gm->GetRouteRecords().IsLegacyImported());
+	TestTrue(TEXT("2) v2 의 기존 기록도 그대로"), Gm->GetRouteRecords().Find(FDriveRouteRecordBook::MakeKey(TEXT("track.lap"), 98000.0, AWorldDriveGameMode::MakeVehicleRecordId()), V) && FMath::IsNearlyEqual(V, 80.0));
+
+	Gm->RestoreRouteRecordsStateForTest(Prev);
+	Fm.DeleteDirectory(*Dir, false, true);
 	return true;
 }
 

@@ -107,7 +107,9 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 	const AWorldDriveGameMode* GmForSource = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
 	const TCHAR* Source = !GmForSource ? TEXT("unknown")
 		: GmForSource->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack ? TEXT("offline_test_track") : TEXT("real_map");
-	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel())))
+	// 처음 과제 ID 도 적는다 (WD-035, 이후 바뀌면 DRILL 사건). 과제가 없으면 none.
+	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s drill=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel(),
+		DriveLogDrillId.IsEmpty() ? TEXT("none") : *DriveLogDrillId)))
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("주행 기록을 시작하지 못했습니다: 파일에 쓸 수 없습니다"));
 		return false;
