@@ -13,10 +13,11 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDriveRouteRecordsTest, "WorldDrive.Road.DriveR
 
 bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 {
-	const FString Key = FDriveRouteRecordBook::MakeKey(TEXT("테스트 트랙 직선 끝"), 15012.0, TEXT("abcd1234"));
-	TestEqual(TEXT("키: 이름|10 m 단위 길이|차량"), Key, FString(TEXT("테스트 트랙 직선 끝|150m|abcd1234|r1")));
-	TestEqual(TEXT("키에 탭·줄바꿈 없음"), FDriveRouteRecordBook::MakeKey(TEXT("a\tb\nc"), 100.0, TEXT("v")), FString(TEXT("a b c|0m|v|r1")));
-	TestNotEqual(TEXT("차량 설정이 다르면 다른 키"), Key, FDriveRouteRecordBook::MakeKey(TEXT("테스트 트랙 직선 끝"), 15012.0, TEXT("ffff0000")));
+	const FString Key = FDriveRouteRecordBook::MakeKey(TEXT("track.sprint"), 15012.0, TEXT("abcd1234"));
+	TestEqual(TEXT("키: 과제 ID|10 m 단위 길이|차량|r2"), Key, FString(TEXT("track.sprint|150m|abcd1234|r2")));
+	TestEqual(TEXT("키에 탭·줄바꿈 없음"), FDriveRouteRecordBook::MakeKey(TEXT("a\tb\nc"), 100.0, TEXT("v")), FString(TEXT("a b c|0m|v|r2")));
+	TestNotEqual(TEXT("차량 설정이 다르면 다른 키"), Key, FDriveRouteRecordBook::MakeKey(TEXT("track.sprint"), 15012.0, TEXT("ffff0000")));
+	TestNotEqual(TEXT("과제가 다르면 다른 키"), Key, FDriveRouteRecordBook::MakeKey(TEXT("track.lap"), 15012.0, TEXT("abcd1234")));
 
 	FDriveRouteRecordBook Book;
 	// 첫 기록
@@ -60,7 +61,7 @@ bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("잘못된 시간 뒤에도 기록 유지"), Book.Find(Key, Best) && FMath::IsNearlyEqual(Best, 11.07));
 
 	// 글자 왕복
-	const FString Other = FDriveRouteRecordBook::MakeKey(TEXT("Ocean Avenue 북쪽 끝"), 340000.0, TEXT("abcd1234"));
+	const FString Other = FDriveRouteRecordBook::MakeKey(TEXT("oceanave.north"), 340000.0, TEXT("abcd1234"));
 	Book.Submit(Other, 254.25, TEXT("ctx with\ttab"));
 	FDriveRouteRecordBook Loaded;
 	TestEqual(TEXT("저장한 글자를 그대로 읽음 (건너뛴 줄 0)"), Loaded.LoadFromString(Book.SaveToString()), 0);

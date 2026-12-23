@@ -58,6 +58,7 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 #endif
 	TestTrue(TEXT("Backspace 는 계속한 뒤에 듣는다고 적혀 있음"), DescOf(TEXT("Backspace")).Contains(TEXT("계속한 뒤")));
 	TestTrue(TEXT("Backspace = 다시 시작"), DescOf(TEXT("Backspace")).Contains(TEXT("다시 시작")));
+	TestTrue(TEXT("Enter = 다음 과제, 계속한 뒤에 듣는다 (WD-035)"), DescOf(TEXT("Enter")).Contains(TEXT("다음 과제")) && DescOf(TEXT("Enter")).Contains(TEXT("계속한 뒤")));
 	TestTrue(TEXT("R = 세우기·복귀"), DescOf(TEXT("R")).Contains(TEXT("세우기")) && DescOf(TEXT("R")).Contains(TEXT("복귀")));
 	TestTrue(TEXT("F = 휠 주행 방향"), DescOf(TEXT("F")).Contains(TEXT("휠")) && DescOf(TEXT("F")).Contains(TEXT("D ↔ R")));
 	TestTrue(TEXT("C = 카메라"), DescOf(TEXT("C")).StartsWith(TEXT("카메라")));
@@ -235,6 +236,8 @@ bool FWorldDriveHUDArrivalTest::RunTest(const FString& Parameters)
 	const FWorldDriveKeyHint Retry = UWorldDriveHUDWidget::ArrivalRetryHint();
 	TestEqual(TEXT("다시 달리기 키"), Retry.Key, FString(TEXT("Backspace")));
 	TestEqual(TEXT("다시 달리기 설명"), Retry.Description, FString(TEXT("다시 달리기")));
+	const FWorldDriveKeyHint Next = UWorldDriveHUDWidget::ArrivalNextDrillHint();
+	TestTrue(TEXT("다음 과제 키 (WD-035)"), Next.Key == TEXT("Enter") && Next.Description == TEXT("다음 과제"));
 	return true;
 }
 

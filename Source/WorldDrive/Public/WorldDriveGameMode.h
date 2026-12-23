@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/GameModeBase.h"
+#include "DriveDrill.h"
 #include "DriveRoute.h"
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
@@ -93,27 +94,76 @@ public:
 	/** 다음 체크포인트 표식. 루트가 한 번도 없었으면 nullptr. */
 	ADriveRouteMarkerActor* GetDriveRouteMarkers() const { return RouteMarkers; }
 	const FTransform& GetDriveRouteStartTransform() const { return RouteStartTransform; }
-	/** 보이는 테스트 트랙이 있으면 그 아래쪽 직선으로 루트를 만든다. */
+	/** 보이는 테스트 트랙이 있으면 기본 과제(직선 달리기: 아래쪽 직선)의 루트를 만든다. 차는 옮기지 않는다. */
 	bool StartDriveRouteOnTestTrack();
+
+	/**
+	 * 운전 과제 (WD-035). 연습 코스에는 직선 달리기·한 바퀴 달리기·정지선 정지, 실제 지도에는 Ocean Ave 북쪽 끝 하나.
+	 * 루트가 없으면 GetCurrentDrill().IsValid() 가 false.
+	 */
+	const FDriveDrill& GetCurrentDrill() const { return CurrentDrill; }
+	/** 지금 장소의 과제 목록에서 지금 과제의 번호와 과제 수. 과제가 없으면 INDEX_NONE·0. */
+	int32 GetDrillIndex() const;
+	int32 GetDrillCount() const;
+	/** 연습 코스의 과제를 ID 로 시작한다 (경로·판정을 새로 만든다. 차는 옮기지 않는다). 트랙이 없거나 연습 코스 과제가 아니면 false. */
+	bool StartTestTrackDrill(const FString& DrillId);
+	/**
+	 * 다음 과제 (Enter): 경로를 바꾸고, 차를 그 과제의 출발 자세로 정지시키고, 과제 이름과 규칙을 화면 안내로 띄운다.
+	 * 과제가 하나뿐이면 그렇다고 안내하고 false. 루트가 없어도 false.
+	 */
+	bool NextDrill(AWorldDriveVehiclePawn* Vehicle);
+	/** 정지선 판정 (정지선 과제일 때만 IsValid). */
+	const FStopLineJudge& GetStopLineJudge() const { return StopLineJudge; }
+	/** HUD 의 과제 문구와 결과 화면 항목 (과제 종류에 맞게, WD-030 HUD 의 도착 화면 구조). */
+	FDrillHudView DescribeDrill(double WorldSeconds) const;
+	/**
+	 * 연습 코스에서 R(제자리 세우기)을 눌렀다 (컨트롤러가 부른다). 정지선 과제의 접근 중 시도는 무효, 한 바퀴 도중이면 출발선에서 다시 시작.
+	 * 직선 달리기는 WD-008 그대로(아무것도 하지 않음).
+	 */
+	void NotifyVehicleReset(AWorldDriveVehiclePawn* Vehicle);
+	/** 정지선 과제: 출발 위치에서 정지선까지 (cm). 직선 끝(곡선 시작)까지 90 m 를 남긴다. */
+	static constexpr double StopLineDistanceCm = 15000.0;
+	/**
+	 * 차량 원점에서 앞끝까지(cm)와 차체 반폭(cm): 차량 메시 컴포넌트(물리 차체 포함)의 차량 공간 경계에서 읽는다.
+	 * 승용차 크기로 말이 되지 않으면 false — 그동안 정지선은 판정하지 않고 다음 틱에 다시 잰다.
+	 */
+	static bool MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehicle, double& OutFrontCm, double& OutHalfWidthCm);
+	/** 마지막으로 잰 앞끝 거리 (정지선 과제에서 재며, 재기 전에는 음수). */
+	double GetVehicleFrontCm() const { return VehicleFrontCm; }
 	/** 지금 주행면의 main 도로로 루트를 만든다. StartTransform 은 다시 시작할 때 차를 놓을 자세. */
 	bool StartDriveRouteOnRoadSurface(const FTransform& StartTransform);
 	void ClearDriveRoute();
 	/**
 	 * 최고 기록 (WD-026). 도착하면 같은 루트·같은 차량 설정의 지난 최고 기록과 비교한 한 줄이 생긴다(다시 시작하면 지워진다).
 	 * 경로를 주면 그 파일에서 읽고, 새 기록이 나올 때마다 거기에 쓴다. 빈 문자열이면 메모리에만 둔다.
-	 * 사람이 띄운 실행은 Saved/Records/route-best.tsv 를 쓴다. 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
+	 * 사람이 띄운 실행은 Saved/Records/drill-best-v2.tsv 를 쓴다(LegacyPath: 새 파일이 없을 때 한 번 옮겨 올 WD-026 의 route-best.tsv — 그 파일은 쓰지 않는다). 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
 	 */
-	void SetRouteRecordsPath(const FString& Path);
+	void SetRouteRecordsPath(const FString& Path, const FString& LegacyPath = FString());
+	/** 시험용: 기록 저장소 상태 전체 (경로·메모리 기록·결과 줄·미저장·읽기 실패·파일 동작). 시험이 개인 기록을 건드리지 않게 (CR-032-05). */
+	struct FRouteRecordsState
+	{
+		FString Path;
+		FDriveRouteRecordBook Book;
+		FString RecordLine;
+		bool bUnsaved = false;
+		bool bReadFailed = false;
+		FDriveRouteRecordFileOps FileOps;
+	};
+	FRouteRecordsState CaptureRouteRecordsStateForTest() const;
+	/** 시험용: 보관한 상태를 그대로 되돌린다 (파일을 읽지 않는다). */
+	void RestoreRouteRecordsStateForTest(const FRouteRecordsState& State);
 	const FString& GetRouteRecordsPath() const { return RouteRecordsPath; }
 	const FString& GetRouteRecordLine() const { return RouteRecordLine; }
 	const FDriveRouteRecordBook& GetRouteRecords() const { return RouteRecords; }
 	static bool ShouldPersistRouteRecords(bool bUnattended, bool bIsolatedAutomation);
 	/**
 	 * 도착 한 번을 기록에 넣고 도착 화면의 한 줄을 만든다 (UpdateDriveRoute 가 부른다. 시험이 주행 없이 부를 수 있게 공개).
-	 * ClockStartS: 시계가 시작된 진행거리. 출발 구역 밖이면 기록에 넣지 않는다. 저장에 실패하면 줄 끝에 "(저장 안 됨)" 을 붙이고
-	 * 다음 도착 때 다시 시도한다.
+	 * DrillId: 과제의 고정 ID (기록 키). ClockStartS: 시계가 시작된 진행거리. 출발 구역 밖이면 기록에 넣지 않는다.
+	 * 저장에 실패하면 줄 끝에 "(저장 안 됨)" 을 붙이고 다음 기록 때 다시 시도한다.
 	 */
-	const FString& SubmitRouteArrival(const FString& RouteName, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds);
+	const FString& SubmitRouteArrival(const FString& DrillId, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds);
+	/** 정지선 정지 한 번을 기록에 넣는다 (값 = 선 앞 남은 거리 m, 작을수록 좋음). 저장 처리는 SubmitRouteArrival 과 같다. */
+	const FString& SubmitStopLineResult(const FString& DrillId, double LineDistanceCm, double RemainingCm);
 	/** 시험용: 기록 파일 동작을 갈아 끼운다 (실패 주입). */
 	void SetRouteRecordFileOpsForTest(const FDriveRouteRecordFileOps& Ops) { RouteRecordFileOps = Ops; }
 	bool HasUnsavedRouteRecords() const { return bRouteRecordsUnsaved; }
@@ -145,7 +195,13 @@ private:
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false);
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
 	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle);
-	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform);
+	bool BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform, const FDriveDrill& Drill);
+	/** 지금 과제가 속한 목록 (없으면 nullptr). */
+	const TArray<FDriveDrill>* GetCurrentDrillList() const;
+	/** 새 기록이 있으면 저장을 시도하고, 파일에 남지 않으면 RouteRecordLine 에 알림을 붙인다. */
+	void PersistRouteRecords();
+	/** 게임이 차를 옮겼다 (복귀·낙하·순간이동): 루트에 알리고, 정지선 과제의 접근 중 시도는 무효로 한다. */
+	void HandleVehicleMovedByGame(const TCHAR* Why);
 
 	FWorldSourceStartup Startup;
 	bool bFallingBack = false;
@@ -173,6 +229,13 @@ private:
 	FTransform RouteStartTransform = FTransform::Identity;
 	/** 표식이 서 있는 체크포인트 번호 (없으면 INDEX_NONE). */
 	int32 MarkedCheckpoint = INDEX_NONE;
+	FDriveDrill CurrentDrill;
+	FStopLineJudge StopLineJudge;
+	double VehicleFrontCm = -1.0;
+	double VehicleHalfWidthCm = 0.0;
+	bool bFrontMeasureWarned = false;
+	bool bFrontMeasureLogged = false;
+	int32 SeenAttemptResets = 0;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
