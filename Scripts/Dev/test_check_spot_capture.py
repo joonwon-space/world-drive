@@ -1,0 +1,116 @@
+#!/usr/bin/env python3
+"""check_spot_capture.py 의 단위 시험 (WD-053). 표준 라이브러리만, 게임·네트워크 없음.
+
+    python3 -I Scripts/Dev/test_check_spot_capture.py
+
+가짜 결과 폴더(빈 PNG 대신 1바이트 파일)와 가짜 로그로 판정만 본다. 실제 지도 실행의 로그로 돌려 본 것은 아니다 —
+로그 줄의 꼴은 게임의 연습 실행(WorldDrive.Functional.MapSpots.DryRun)이 남긴 것과 같게 적었다.
+"""
+import os
+import sys
+import tempfile
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True   # 저장소에 __pycache__ 를 남기지 않는다
+import check_spot_capture as csc  # noqa: E402
+
+
+def spot_line(number, name, extra="놓기 물리 안정 (닿은 바퀴 4) | 타일 대기 2.1초 (100%), 위 시점 1.5초 (100%)", prefix="LogWorldDrive: Display: "):
+    return ("[2026.12.24-01.00.00:000][100]%s[캡처] 자리 %02d %s | 갈림 | 노드 1 뒤 5.0 m | 엣지 e1_0_0 진행거리 5.0 m (경로 e0 → e1) | 차로 중심선에서 오른쪽 7.00 m | "
+            "차 (1, 2) cm, 방위 140° | 가장자리까지 좌 16.00 m · 우 1.75 m | 바깥 바퀴 밖 0.80 m | 차 중심 면 위 | %s | 파일 cesium_spot_%02d_%s_chase.png, cesium_spot_%02d_%s_top.png"
+            % (prefix, number, name, extra, number, name, number, name))
+
+
+class SpotCaptureTest(unittest.TestCase):
+    def make(self, count=22, extra_files=(), end=(1, 1), saved=True, skip_file=None, extra_lines=(), encoding="utf-8"):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines = ["LogWorldDrive: Display: [캡처] 월드 소스 CesiumIonGoogleTiles"]
+        for i in range(1, count + 1):
+            name = "fork%d_p05" % i
+            lines.append(spot_line(i, name))
+            lines.append(spot_line(i, name, prefix="LogAutomationController: Display: "))   # 제어기가 되적는 줄
+            for kind in ("chase", "top"):
+                file = "cesium_spot_%02d_%s_%s.png" % (i, name, kind)
+                if file != skip_file:
+                    with open(os.path.join(tmp.name, file), "wb") as f:
+                        f.write(b"x")
+        for file in extra_files:
+            with open(os.path.join(tmp.name, file), "wb") as f:
+                f.write(b"x")
+        if saved:
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 %d개 저장 확인 (자리 %d곳 × 2장 + 덧붙인 장면 %d장). 걸린 시간 170초" % (count * 2 + len(extra_files), count, len(extra_files)))
+        if end:
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
+        lines.extend(extra_lines)
+        log = os.path.join(tmp.name, "capture.log")
+        with open(log, "w", encoding=encoding, newline="\r\n") as f:
+            f.write("\n".join(lines) + "\n")
+        return tmp.name, log
+
+    def test_good_run(self):
+        run, log = self.make()
+        problems, spots = csc.check(run, log)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(spots), 22)   # 제어기가 되적은 줄은 세지 않는다
+        self.assertEqual(spots[0]["chase"], "cesium_spot_01_fork1_p05_chase.png")
+        self.assertEqual(csc.main([run]), 0)
+
+    def test_windows_log_encodings(self):
+        for encoding in ("utf-8-sig", "utf-16"):
+            run, log = self.make(encoding=encoding)
+            self.assertEqual(csc.check(run, log)[0], [], encoding)
+
+    def test_missing_png(self):
+        run, log = self.make(skip_file="cesium_spot_03_fork3_p05_top.png")
+        problems, _ = csc.check(run, log)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("cesium_spot_03_fork3_p05_top.png", problems[0])
+        self.assertEqual(csc.main([run]), 1)
+
+    def test_too_few_spots(self):
+        run, log = self.make(count=5)
+        problems, _ = csc.check(run, log)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("only 5 spots", problems[0])
+        self.assertEqual(csc.check(run, log, min_spots=5)[0], [])
+
+    def test_required_extra_files(self):
+        extras = ("extra_a.png", "extra_b.png")
+        run, log = self.make(extra_files=extras[:1])
+        self.assertEqual(csc.check(run, log, required=extras[:1])[0], [])
+        problems, _ = csc.check(run, log, required=extras)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("extra_b.png", problems[0])
+        self.assertEqual(csc.main([run, "--require", "extra_a.png"]), 0)
+        self.assertEqual(csc.main([run, "--require", "extra_a.png", "extra_b.png"]), 1)
+        self.assertTrue(csc.check(run, log, required=("../capture.log",))[0])   # 폴더 밖을 가리키는 이름은 받지 않는다
+
+    def test_tileset_reload_is_a_failure(self):
+        run, log = self.make(end=(2, 1))
+        self.assertTrue(any("tileset load starts changed" in p for p in csc.check(run, log)[0]))
+
+    def test_stopped_or_unfinished(self):
+        run, log = self.make(saved=False, end=None, extra_lines=["LogAutomationController: Error: 자리 캡처를 멈춥니다: 지도 요청 폭주 차단기가 발동했습니다"])
+        self.assertTrue(any("stopped early" in p for p in csc.check(run, log)[0]))
+        run, log = self.make(saved=False)
+        self.assertTrue(any("did not reach the end" in p for p in csc.check(run, log)[0]))
+
+    def test_nothing_captured(self):
+        run, log = self.make(count=0, saved=False, end=None)
+        self.assertTrue(any("no spot lines" in p for p in csc.check(run, log)[0]))
+        self.assertTrue(csc.check(os.path.join(run, "nope"), log)[0])
+        self.assertTrue(csc.check(run, os.path.join(run, "nope.log"))[0])
+
+    def test_summary_flags(self):
+        line = csc.SPOT_RE.search(spot_line(24, "runoff1_p43", "놓기 붙들어 둠(바퀴가 면 밖) (닿은 바퀴 2) | 타일 대기 15.0초 (93% — 상한까지 다 들어오지 않음), 위 시점 1.5초 (100%)"))
+        text = csc.summarize({"number": 24, "name": line.group(2), "detail": line.group(3), "chase": line.group(4), "top": line.group(5)})
+        self.assertIn("TILES INCOMPLETE", text)
+        self.assertIn("PINNED", text)
+        self.assertIn("가장자리까지 좌 16.00 m · 우 1.75 m", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
