@@ -715,3 +715,13 @@ CEO 지시로 CTO 가 Cesium ion 사용량 화면을 직접 확인(브라우저�
 - **교차로 통계**(2단계 설계 입력): 36곳(3갈래 23, 4갈래 12, 6갈래 1), 교차각 75° 이상 29곳·45° 미만 2곳, 30 m 안에 붙은 쌍 6개(Ocean Ave 의 분리 차로·램프 — 패드 병합 규칙 필요), 신호 18·없음 5·모름 13, 일방통행 엣지 24/132, 고가·터널 없음(I-10 터널 제외), 경사 15% 초과 1엣지. 폭은 전부 추정(차로 수 × 3.5 m).
 - **확인(CTO 가 네트워크를 막고 재실행)**: `build_road_network.py --check` 일치, `test_road_network.py` 통과, 기존 `ocean_ave_roads.json`·원본·고도 캐시 불변.
 - **미검증**: 런타임 주행(2단계가 없다 — 교차로 턱은 추정), OSM 신호 태그의 정확성, 폭.
+
+## WD-044 · 도로망 2단계 ① 주행면 데이터 계약 + 난제 교차로 여섯 형태 · 2026-12-23
+
+- **구현**(서브에이전트, 파이썬만 — C++·게임 설정 불변): `Scripts/Data/road_surface.py`(생성·기하 검사·SVG), `build_road_surface.py`, `compare_surface_v1.py`, `scan_report.py`, `test_road_surface.py`, 고정 표본 `Data/Roads/SurfaceCases/*.json` 7개(ODbL), `docs/ROAD_NETWORK_PLAN.md` 8장(형식 `worlddrive-road-surface-v1`: 원점 기준 ENU 정수 mm, 언리얼 변환 `X=east/10, Y=-north/10, Z=up/10` cm, 정점·삼각형·면 종류·군집·경계 엣지·품질 요약).
+- **CTO 재실행**(네트워크 차단 `sandbox-exec -f Scripts/Dev/nonet.sb`): `test_road_surface.py` 19개 통과, `test_road_network.py` 19개 통과, `build_road_surface.py --check` 7개 모두 "같음"(결정적), 기존 산출물 SHA-256 불변. 증거 `Saved/Evidence/WD-044/`(SVG 7장 — CTO 가 ③⑤-b 를 봄: 한 장으로 이어진 면).
+- **여섯 형태**: 구멍·겹침·T 접합·중복 정점·퇴화 0. 바퀴선 5 cm 단차 최대 9.4 mm(④), 1 m 경사 변화 최대 4.9%p(③, 기준 5%p 바로 아래). 목표 미달(거부선 안): 최소 내각 5° 미만 4개(최소 2.44°), ⑥ 횡단 경사 3.7%. 노드별 예외 규칙 0.
+- **v1 대비 Ocean Ave**: 중심선 표본 442개 중 높이 불일치 6개(최대 13 mm), 폭 불일치 0. 새 면과의 높이 차 — 일반 띠 최대 15.1 mm, 전이 최대 86 mm, 교차로 내부 최대 68 mm. **자문 기준(일반 5 mm·교차로 20 mm) 미달** — 평면이 종단 곡률을 편다. 교차 도로 쪽 코어는 DEM 에서 최대 0.39 m. → D-17 로 높이 모델을 바꾼다(WD-045).
+- **전체 훑기(참고)**: 군집 77개 중 72 통과·5 실패(Seaside Terrace 경사 99% DEM 의심 / Moomat Ahiko 구멍 있는 군집 / 폭 전환 이음 최소 내각 1.06° / 4th·Colorado 법선 3.05° / 바퀴선 접지 누락 10표본) — WD-045 의 일.
+- **미검증**: UE 안의 전부(충돌 쿠킹·바퀴 쿼리·주행·성능), 좌표 변환식과 Cesium `GeoToUnreal` 의 수치 일치, 추정 폭이 실제 노면과 맞는지, 기준 수치의 주행 적절성, Windows 에서 도구 실행.
+- 상태: **DONE** (도구·데이터·문서뿐 — CTO 승인, CR 기록).
