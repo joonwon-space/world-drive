@@ -1,4 +1,5 @@
 #include "Misc/AutomationTest.h"
+#include "Misc/ScopeExit.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -93,7 +94,8 @@ namespace
 		UWorld* World = C->Drive->Vehicle->GetWorld();
 		C->Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
 		TActorIterator<ATestTrackActor> Track(World);
-		if (!Test.TestTrue(TEXT("게임모드·테스트 트랙"), C->Gm.IsValid() && Track))
+		// 실제 지도에서는 트랙이 숨겨진 안전 바닥일 뿐이라 과제를 시작할 수 없다 — 그 경우 차를 옮기지 않고 그만둔다 (재심 3)
+		if (!Test.TestTrue(TEXT("게임모드·보이는 테스트 트랙"), C->Gm.IsValid() && Track && !Track->IsHidden()))
 		{
 			return nullptr;
 		}
@@ -672,9 +674,26 @@ bool FWorldDriveDrillDriveLogGuardTest::RunTest(const FString& Parameters)
 	}
 	// "사람이 켜 둔" 기록기와 한 바퀴 과제·옮겨 둔 차
 	const FString LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillGuardLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
-	TestTrue(TEXT("기록기 켜기"), Pc->StartDriveLog(LogDir));
-	TestTrue(TEXT("한 바퀴 과제로"), Gm->StartTestTrackDrill(TEXT("track.lap")));
+	// 준비가 하나라도 안 되면 더 나아가지 않는다: 트랙이 없거나(빈 반복자 역참조) 숨겨진 월드(실제 지도)에서 차를 옮기지 않게 (재심 3)
 	TActorIterator<ATestTrackActor> Track(World);
+	if (!TestTrue(TEXT("보이는 테스트 트랙"), static_cast<bool>(Track) && !Track->IsHidden()))
+	{
+		return false;
+	}
+	if (!TestTrue(TEXT("기록기 켜기"), Pc->StartDriveLog(LogDir)))
+	{
+		return false;
+	}
+	// 여기부터는 이 시험이 켠 기록기와 임시 폴더를 어떤 경로로 나가든 정리한다
+	ON_SCOPE_EXIT
+	{
+		Pc->StopDriveLog();
+		IFileManager::Get().DeleteDirectory(*LogDir, false, true);
+	};
+	if (!TestTrue(TEXT("한 바퀴 과제로"), Gm->StartTestTrackDrill(TEXT("track.lap"))))
+	{
+		return false;
+	}
 	const FTransform Start = Track->GetStartTransform();
 	PlaceVehicle(D->Vehicle.Get(), Start.GetLocation() + Start.GetRotation().GetForwardVector() * 4000.0, Start.Rotator());
 	const AWorldDriveGameMode::FRouteRecordsState RecordsBefore = Gm->CaptureRouteRecordsStateForTest();
@@ -690,8 +709,6 @@ bool FWorldDriveDrillDriveLogGuardTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("지금 과제 그대로"), Gm->GetCurrentDrill().Id, FString(TEXT("track.lap")));
 	TestEqual(TEXT("기록 저장 경로 그대로"), Gm->GetRouteRecordsPath(), RecordsBefore.Path);
 
-	Pc->StopDriveLog();
-	IFileManager::Get().DeleteDirectory(*LogDir, false, true);
 	Gm->StartDriveRouteOnTestTrack();
 	PlaceVehicle(D->Vehicle.Get(), Start.GetLocation(), Start.Rotator());
 	return true;
