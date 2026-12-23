@@ -27,4 +27,9 @@ enum class EWorldDriveMapFallback : uint8
 	RequestStorm,
 	/** 지도 표시 준비에 실패했다 (WD-038: 요청 전 점검에서 막힘, 또는 요청 보호 장치를 켤 수 없음). 원인은 단정하지 않는다. */
 	MapPrepareFailed,
+	/**
+	 * 명시적으로 고른 새 주행면(worlddrive-road-surface-v1, WD-046)을 읽거나 검증하거나 충돌로 만들지 못했다.
+	 * v1 주행면으로 조용히 바꾸지 않고 연습 코스로 간다. 지도 서버와는 무관하다.
+	 */
+	RoadSurfaceFailed,
 };

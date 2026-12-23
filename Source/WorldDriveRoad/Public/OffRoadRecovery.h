@@ -34,6 +34,19 @@ struct WORLDDRIVEROAD_API FOffRoadSample
 	int32 RoadIndex = INDEX_NONE;
 	/** 그 도로 주행면의 반폭 (갓길 포함, cm). */
 	float RoadReachCm = 0.0f;
+
+	/**
+	 * 새 주행면(삼각망 위치 검색, WD-046)에서 채운 표본인지. true 면 "면 안인가·가장자리에서 얼마나 안쪽인가" 를
+	 * 중심선 반폭 근사(NearestRoadPoint 까지의 수평 거리와 RoadReachCm) 대신 아래 두 값으로 판정한다.
+	 * 이때 NearestRoadPoint 는 면 위의 점(면 안: 차 바로 아래, 면 밖: 가장 가까운 경계 위)이고,
+	 * RoadIndex 는 이어진 주행면 전체에서 같은 값이다 — 짧은 엣지·교차로를 지날 때마다 안정 주행 시간이 다시 세어지지 않게 (CONSULT-039 7.3).
+	 * false(v1) 면 예전 그대로다.
+	 */
+	bool bSurfaceQuery = false;
+	/** 수평으로 삼각형 안인지 */
+	bool bInsideSurface = false;
+	/** 가장 가까운 경계(가장자리·끝·자른 곳)까지의 수평 거리 (cm). 면 밖이면 음수. */
+	float SurfaceEdgeInsetCm = 0.0f;
 };
 
 /**

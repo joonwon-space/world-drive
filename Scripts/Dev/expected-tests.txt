@@ -31,6 +31,12 @@ WorldDrive.Functional.Route.LateralAndRecovery
 WorldDrive.Functional.Route.RealRoadRoute
 WorldDrive.Functional.Route.RecordSaving
 WorldDrive.Functional.ScreenNotice
+WorldDrive.Functional.Surface.Collision
+WorldDrive.Functional.Surface.DriveCross
+WorldDrive.Functional.Surface.DriveOceanAveNetwork
+WorldDrive.Functional.Surface.DriveSixway
+WorldDrive.Functional.Surface.FullNetwork
+WorldDrive.Functional.Surface.GameModeIsolation
 WorldDrive.Functional.TestTrack.AccelerateAndBrake
 WorldDrive.Functional.TestTrack.BarrierScrape
 WorldDrive.Functional.TestTrack.DriveOverRamp
@@ -60,6 +66,15 @@ WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
+WorldDrive.Road.Surface.FullNetwork
+WorldDrive.Road.Surface.IndexAndRecovery
+WorldDrive.Road.Surface.IndexBoundaries
+WorldDrive.Road.Surface.IndexBudget
+WorldDrive.Road.Surface.LoadSamples
+WorldDrive.Road.Surface.RecoveryConnectivity
+WorldDrive.Road.Surface.RecoveryLogic
+WorldDrive.Road.Surface.RejectBroken
+WorldDrive.Road.Surface.Selection
 WorldDrive.Route.Chain
 WorldDrive.Route.Checkpoints
 WorldDrive.Route.ClockStart
@@ -108,6 +123,7 @@ WorldDrive.World.Cesium.InvalidTokenVerdict
 WorldDrive.World.Cesium.LoadFailureHandling
 WorldDrive.World.Cesium.PluginRegistration
 WorldDrive.World.Cesium.RequestStormTrip
+WorldDrive.World.Cesium.SurfaceTransform
 WorldDrive.World.Cesium.TileRequestGate
 WorldDrive.World.Cesium.TilesetPreflight
 WorldDrive.World.Cesium.VerdictWithExpectedLogs

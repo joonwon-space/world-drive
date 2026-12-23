@@ -710,6 +710,11 @@ void AWorldDrivePlayerController::OnResetVehicle()
 		if (Gm && Gm->RecoverVehicleToRoad(Vehicle))
 		{
 		}
+		else if (Gm && !Gm->ShouldResetInPlaceAfterFailedRecovery())
+		{
+			// 새 주행면(WD-046): 도로가 있는데 복귀할 자리를 찾지 못했다. 면 밖·추락 중인 차를 제자리에 세우지 않는다 (CONSULT-041 CR-046-04).
+			Gm->ShowScreenNotice(TEXT("도로로 되돌릴 자리를 찾지 못했습니다"), 6.0);
+		}
 		else
 		{
 			Vehicle->ResetVehicle();

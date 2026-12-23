@@ -4,6 +4,7 @@
 #include "StopLineMarkerActor.h"
 #include "GeoOrigin.h"
 #include "RoadSurfaceActor.h"
+#include "RoadNetworkSurfaceActor.h"
 #include "TestTrackActor.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveCore.h"
@@ -15,6 +16,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/Crc.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -44,10 +46,24 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	const FWorldDriveFallbackOptions Fallback = ParseFallbackOptions(Options);
 	if (bForceOffline && !Fallback.Http.IsEmpty())
 	{
-		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed);
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
 		StartupFallbackReason = Decision.Reason;
 	}
-	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed);
+	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
+
+	// 주행면 선택 (WD-046): 기본은 v1. URL 옵션이 설정보다 먼저다.
+	FString ConfigSurface;
+	if (GConfig)
+	{
+		GConfig->GetString(RoadSurfaceSelection::ConfigSection, RoadSurfaceSelection::OptionName, ConfigSurface, GGameIni);
+	}
+	// URL 에 옵션이 빈 값으로 있으면(?RoadSurface=) 설정보다 먼저다: v1 을 고른 것으로 본다.
+	FString UrlSurface = UGameplayStatics::ParseOption(Options, RoadSurfaceSelection::OptionName);
+	if (UrlSurface.TrimStartAndEnd().IsEmpty() && UGameplayStatics::HasOption(Options, RoadSurfaceSelection::OptionName))
+	{
+		UrlSurface = TEXT("v1");
+	}
+	SurfaceSelection = RoadSurfaceSelection::ResolveForProject(UrlSurface, ConfigSurface);
 
 	if (Decision.Source == EWorldSource::GoogleTilesDirect)
 	{
@@ -57,11 +73,24 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	}
 }
 
+bool AWorldDriveGameMode::ShouldSpawnAtStartSpot(AController* Player)
+{
+	FTransform SurfaceStart;
+	return GetNetworkStartTransform(SurfaceStart) ? false : Super::ShouldSpawnAtStartSpot(Player);
+}
+
 AActor* AWorldDriveGameMode::ChoosePlayerStart_Implementation(AController* Player)
 {
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 
+	FTransform SurfaceStart;
+	if (GetNetworkStartTransform(SurfaceStart))
+	{
+		// 새 주행면: 검증된 시작 자세에 놓는다 (나중에 스폰되는 차도 원점이 아니라 여기로).
+		SurfaceStart.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
+		return GetWorld()->SpawnActor<APlayerStart>(APlayerStart::StaticClass(), SurfaceStart, Params);
+	}
 	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
 	{
 		// 지오레퍼런스 원점(=지면 높이 근사)에서 Ocean Ave 방향으로 놓는다.
@@ -88,7 +117,9 @@ void AWorldDriveGameMode::BeginPlay()
 	Super::BeginPlay();
 	UE_LOG(LogWorldDrive, Display, TEXT("WORLD DRIVE 시작. 맵=%s"), *GetWorld()->GetMapName());
 	UE_LOG(LogWorldDrive, Display, TEXT("빌드: %s"), *WorldDriveBuildInfo::GetLabel());
-	if (ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
+	// 실제 지도에서 새 주행면을 골랐으면 기록 파일을 열지 않는다 (옛 기록의 이전·저장도 하지 않는다 — 새 주행면은 기록을 쓰지 않는다).
+	const bool bNetworkSurfaceRun = Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles && SurfaceSelection.bNetworkSurface;
+	if (!bNetworkSurfaceRun && ShouldPersistRouteRecords(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"))))
 	{
 		// v2 기록은 새 파일에 쓴다. WD-026 의 route-best.tsv 는 첫 이전의 읽기 원본으로만 쓰고 건드리지 않는다 —
 		// 옛 실행 파일과 새 실행 파일이 같은 파일을 번갈아 덮어쓰지 않게 (CR-032-03).
@@ -96,6 +127,8 @@ void AWorldDriveGameMode::BeginPlay()
 		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: %s (%d개)"), *RouteRecordsPath, RouteRecords.Num());
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
+	UE_LOG(LogWorldDrive, Display, TEXT("%s%s"), *SurfaceSelection.DescribeForLog(),
+		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
 	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 
 	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
@@ -103,7 +136,7 @@ void AWorldDriveGameMode::BeginPlay()
 		FString Error;
 		if (!StartCesiumWorld(Error))
 		{
-			FallBackToOffline(Error);
+			FallBackToOffline(Error, 0, false, false, bSurfaceStartFailed);
 		}
 	}
 	else
@@ -118,6 +151,21 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	for (TActorIterator<ATestTrackActor> It(GetWorld()); It; ++It)
 	{
 		It->UseAsSafetyFloor(-6000.0f);
+	}
+
+	// 새 주행면을 골랐으면 지도 요청(타일셋 생성)보다 먼저 읽고 검증한다 — 데이터 오류로 헛된 지도 요청을 내지 않게 (CONSULT-039 7.1).
+	// 실패하면 v1 으로 떨어지지 않고 "주행면 준비 실패" 사유로 연습 코스로 간다.
+	// 색인·충돌·시작 자세 검증까지 지도 요청 앞에서 끝낸다 (CONSULT-041): 새 주행면은 Cesium 변환을 쓰지 않으므로 먼저 만들 수 있고,
+	// 어느 단계에서 실패하든 지도 요청이 나가지 않는다. 지오레퍼런스 원점(= 월드 원점)에 놓는다.
+	const FVector SpawnBearingForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	if (SurfaceSelection.bNetworkSurface)
+	{
+		FRoadSurfaceBundle SurfaceBundle;
+		if (!LoadNetworkSurfaceBundle(SurfaceSelection.Path, SurfaceBundle, OutError) || !StartNetworkRoadSurface(SurfaceBundle, FVector::ZeroVector, OutError, SpawnBearingForward))
+		{
+			bSurfaceStartFailed = true;
+			return false;
+		}
 	}
 
 	CesiumWorld = GetWorld()->SpawnActor<AWorldDriveCesiumWorld>();
@@ -141,17 +189,20 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	}
 
 	// 주행면: OSM 도로 + USGS 3DEP 고도. Google 타일과 독립된 보이지 않는 충돌.
-	FRoadNetwork Roads;
-	if (!FRoadNetwork::LoadFromFile(FRoadNetwork::DefaultDataPath(), Roads, OutError))
+	if (!SurfaceSelection.bNetworkSurface)
 	{
-		return false;
-	}
-	ARoadSurfaceActor* NewSurface = GetWorld()->SpawnActor<ARoadSurfaceActor>();
-	SetRoadSurface(NewSurface);
-	TWeakObjectPtr<AWorldDriveCesiumWorld> Geo = CesiumWorld;
-	if (!RoadSurface || !RoadSurface->Build(Roads, [Geo](const FVector& Lla, FVector& Out) { return Geo.IsValid() && Geo->GeoToUnreal(Lla, Out); }, OutError))
-	{
-		return false;
+		FRoadNetwork Roads;
+		if (!FRoadNetwork::LoadFromFile(FRoadNetwork::DefaultDataPath(), Roads, OutError))
+		{
+			return false;
+		}
+		ARoadSurfaceActor* NewSurface = GetWorld()->SpawnActor<ARoadSurfaceActor>();
+		SetRoadSurface(NewSurface);
+		TWeakObjectPtr<AWorldDriveCesiumWorld> Geo = CesiumWorld;
+		if (!RoadSurface || !RoadSurface->Build(Roads, [Geo](const FVector& Lla, FVector& Out) { return Geo.IsValid() && Geo->GeoToUnreal(Lla, Out); }, OutError))
+		{
+			return false;
+		}
 	}
 
 	// 이미 스폰된 차량이 있으면 원점에서 가장 가까운 도로 위로 옮긴다.
@@ -159,12 +210,28 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 	{
 		APawn* Pawn = It->Get() ? It->Get()->GetPawn() : nullptr;
 		FTransform OnRoad;
-		if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(Pawn); Vehicle && FindRoadResetTransform(FVector::ZeroVector, Vehicle->GetActorForwardVector(), OnRoad))
+		AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(Pawn);
+		// 새 주행면: 검증된 시작 자세(충돌 지지·진행 가능 확인됨)에. v1: 원점에서 가장 가까운 도로의 오른쪽 차로에 (예전 그대로).
+		bool bPlace = false;
+		if (Vehicle && GetNetworkStartTransform(OnRoad))
+		{
+			OnRoad.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
+			bPlace = true;
+		}
+		else if (Vehicle && !IsValid(NetworkSurface))
+		{
+			bPlace = FindRoadResetTransform(FVector::ZeroVector, Vehicle->GetActorForwardVector(), OnRoad);
+		}
+		if (bPlace)
 		{
 			Vehicle->ResetVehicleTo(OnRoad);
 			TrackedVehicle = Vehicle; // 첫 틱에서 차량 교체로 보고 쿨다운을 지우지 않게
 			OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
 		}
+	}
+	if (IsValid(NetworkSurface))
+	{
+		return true; // 새 주행면: 자유 주행만 (루트·과제·기록 없음 — SetNetworkRoadSurface 가 알렸다)
 	}
 	// 드라이브 루트: 차를 놓은 자리(원점에서 가장 가까운 도로, 시작 방위)에서 Ocean Avenue 북쪽 끝까지.
 	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
@@ -178,6 +245,16 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 
 bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, const FVector& PreferredForward, FTransform& OutTransform) const
 {
+	if (IsValid(NetworkSurface))
+	{
+		// 지지 확인을 포함한다 (받쳐지지 않는 자리는 돌려주지 않는다).
+		if (!NetworkSurface->FindRecoveryTransform(From, PreferredForward, NetworkRecoveryOptions, OutTransform))
+		{
+			return false;
+		}
+		OutTransform.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
+		return true;
+	}
 	if (!IsValid(RoadSurface) || !RoadSurface->FindRightLaneResetPoint(From, PreferredForward, OutTransform))
 	{
 		return false;
@@ -186,8 +263,154 @@ bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, const FVec
 	return true;
 }
 
+bool AWorldDriveGameMode::LoadNetworkSurfaceBundle(const FString& SurfacePath, FRoadSurfaceBundle& Out, FString& OutError)
+{
+	if (SurfacePath.IsEmpty())
+	{
+		OutError = TEXT("요청한 주행면 파일을 찾지 못했습니다 (이름·경로를 확인하세요).");
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패: %s"), *OutError);
+		return false;
+	}
+	ERoadSurfaceLoadError Code = ERoadSurfaceLoadError::None;
+	FRoadSurfaceBundle Bundle;
+	if (!FRoadSurfaceBundle::Load(SurfacePath, Bundle, Code, OutError))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패 (검사 %d): %s [%s]"), static_cast<int32>(Code), *OutError, *SurfacePath);
+		return false;
+	}
+	if (!ValidateNetworkSurfaceOrigin(Bundle, OutError))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패: %s [%s]"), *OutError, *SurfacePath);
+		return false;
+	}
+	Out = MoveTemp(Bundle);
+	return true;
+}
+
+bool AWorldDriveGameMode::ValidateNetworkSurfaceOrigin(const FRoadSurfaceBundle& Bundle, FString& OutError)
+{
+	// 좌표는 파일의 원점 기준이다. 우리 지오레퍼런스 원점과 다르면 화면(지도)과 주행면이 어긋난다.
+	const FVector Origin = WorldDriveGeo::OceanAvenueOrigin().ToLongitudeLatitudeHeight();
+	const FVector Delta = Bundle.Surface.OriginLonLatHeight - Origin;
+	if (FMath::Abs(Delta.X) > 1.0e-9 || FMath::Abs(Delta.Y) > 1.0e-9 || FMath::Abs(Delta.Z) > 1.0e-6)
+	{
+		OutError = TEXT("주행면의 원점이 지오레퍼런스 원점과 다릅니다.");
+		return false;
+	}
+	return true;
+}
+
+bool AWorldDriveGameMode::GetNetworkStartTransform(FTransform& OutTransform) const
+{
+	if (!bHasNetworkStart || !IsValid(NetworkSurface))
+	{
+		return false;
+	}
+	OutTransform = NetworkStartTransform;
+	return true;
+}
+
+bool AWorldDriveGameMode::ShouldResetInPlaceAfterFailedRecovery() const
+{
+	return !IsValid(NetworkSurface);
+}
+
+bool AWorldDriveGameMode::StartNetworkRoadSurface(const FString& SurfacePath, const FVector& ActorLocation, FString& OutError, const FVector& StartForward)
+{
+	FRoadSurfaceBundle Bundle;
+	return LoadNetworkSurfaceBundle(SurfacePath, Bundle, OutError) && StartNetworkRoadSurface(Bundle, ActorLocation, OutError, StartForward);
+}
+
+bool AWorldDriveGameMode::StartNetworkRoadSurface(const FRoadSurfaceBundle& Bundle, const FVector& ActorLocation, FString& OutError, const FVector& StartForward)
+{
+	if (!ValidateNetworkSurfaceOrigin(Bundle, OutError))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패: %s"), *OutError);
+		return false;
+	}
+	if (IsValid(RoadSurface))
+	{
+		OutError = TEXT("v1 주행면이 이미 있습니다 — 두 주행면을 함께 켜지 않습니다.");
+		return false;
+	}
+	StopNetworkRoadSurface();
+	ARoadNetworkSurfaceActor* Actor = GetWorld()->SpawnActor<ARoadNetworkSurfaceActor>(ActorLocation, FRotator::ZeroRotator);
+	if (!Actor || !Actor->Build(Bundle, OutError))
+	{
+		if (Actor)
+		{
+			Actor->Destroy(); // 부분 생성 상태를 남기지 않는다
+		}
+		if (OutError.IsEmpty())
+		{
+			OutError = TEXT("주행면 액터를 만들지 못했습니다.");
+		}
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패: %s"), *OutError);
+		return false;
+	}
+	// 검증된 시작 자세: 원점(액터 위치)에서 가까운, 이어진 몸통 위의 자리. 발자국을 실제 충돌면이 받치고(FindRecoveryTransform 이 확인),
+	// 앞으로 EndTurnAroundCm 넘게 갈 수 있어야 한다. 없으면 시작하지 않는다 — 충돌을 만들었다는 것만으로 차를 원점에 둔 채 달리게 하지 않는다.
+	FRoadSurfaceRecoveryOptions StartOptions = NetworkRecoveryOptions;
+	StartOptions.bHorizontalDistanceOnly = true;
+	StartOptions.bAvoidEndAhead = true;
+	FTransform Start;
+	FRoadSurfaceRecoveryResult StartResult;
+	if (!Actor->FindRecoveryTransform(ActorLocation, StartForward, StartOptions, Start, &StartResult))
+	{
+		Actor->Destroy();
+		OutError = TEXT("주행면에서 검증된 시작 자리를 찾지 못했습니다 (띠 위·충돌 지지·앞으로 20 m 진행 가능한 자리 없음).");
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면 준비 실패: %s"), *OutError);
+		return false;
+	}
+	SetNetworkRoadSurface(Actor);
+	NetworkStartTransform = Start;
+	bHasNetworkStart = true;
+	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 시작 자리: 엣지 %s 진행거리 %.1f m, 원점에서 %.1f m, 앞으로 보이는 길 %.0f m (충돌 지지 확인됨)"), *Actor->GetEdgeId(StartResult.EdgeIndex), StartResult.StationMm / 1000.0,
+		FVector::Dist2D(Start.GetLocation(), ActorLocation) / 100.0, StartResult.AheadToEndCm / 100.0);
+	return true;
+}
+
+void AWorldDriveGameMode::StopNetworkRoadSurface()
+{
+	if (ARoadNetworkSurfaceActor* Old = NetworkSurface)
+	{
+		SetNetworkRoadSurface(nullptr);
+		if (IsValid(Old))
+		{
+			Old->Destroy();
+		}
+	}
+}
+
+void AWorldDriveGameMode::SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurface)
+{
+	NetworkSurface = InSurface;
+	bHasNetworkStart = false;
+	NetworkRecoveryRetryAt = -1.0e9;
+	OffRoadRecovery.Reset();
+	LastAutoRecoveryTime = -1.0e9;
+	LastRecoveryRoadIndex = INDEX_NONE;
+	LastRecoveryEdgeId.Reset();
+	bNetworkRecoveryFailureLogged = false;
+	// v1 의 루트·과제는 한 길(Ocean Ave main) 전용이다. 새 주행면에서는 만들지 않는다 — 기록도 생기지 않는다.
+	ClearDriveRoute();
+	if (IsValid(NetworkSurface))
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트: 새 주행면에서는 자유 주행만 합니다 (루트·과제·최고 기록 없음 — 루트 그래프는 3단계)."));
+	}
+	else if (!IsValid(RoadSurface))
+	{
+		StartDriveRouteOnTestTrack();
+	}
+}
+
 void AWorldDriveGameMode::SetRoadSurface(ARoadSurfaceActor* InRoadSurface)
 {
+	if (InRoadSurface && IsValid(NetworkSurface))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면이 켜져 있어 v1 주행면을 넣지 않습니다 (두 주행면을 함께 켜지 않습니다)."));
+		return;
+	}
 	RoadSurface = InRoadSurface;
 	OffRoadRecovery.Reset();
 	LastAutoRecoveryTime = -1.0e9;
@@ -209,6 +432,21 @@ bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, F
 	OutSample.bUpright = Vehicle->GetActorUpVector().Z > 0.9;
 	int32 Road = INDEX_NONE;
 	OutSample.bReversing = Vehicle->GetForwardSpeedKmh() < -1.0f;
+	if (IsValid(NetworkSurface))
+	{
+		// 새 주행면: 삼각망 위치 검색으로 "면 안인가·가장자리 여유" 를 직접 묻는다 (중심선 반폭 근사 없음).
+		FRoadSurfaceLocation Where;
+		if (NetworkSurface->IsReady() && NetworkSurface->Locate(OutSample.Location, Where))
+		{
+			OutSample.bHasRoad = true;
+			OutSample.bSurfaceQuery = true;
+			OutSample.bInsideSurface = Where.bOnSurface;
+			OutSample.NearestRoadPoint = Where.SurfacePoint;
+			OutSample.SurfaceEdgeInsetCm = static_cast<float>(Where.EdgeInsetCm);
+			OutSample.RoadIndex = 0; // 이어진 주행면 전체가 한 덩어리: 엣지·교차로를 넘어가도 안정 주행 시간을 다시 세지 않는다
+		}
+		return OutSample.bHasRoad;
+	}
 	if (IsValid(RoadSurface) && RoadSurface->GetRoadCount() > 0 && RoadSurface->FindNearestSurfacePoint(OutSample.Location, OutSample.NearestRoadPoint, Road))
 	{
 		OutSample.bHasRoad = true;
@@ -228,6 +466,10 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, 
 	if (LastRecoveryFrame == GFrameCounter)
 	{
 		return true; // 같은 프레임에 R 과 자동 복귀가 겹치면 한 번만
+	}
+	if (Sample.bSurfaceQuery)
+	{
+		return RecoverVehicleOnNetworkSurface(Vehicle, bAutomatic, Sample);
 	}
 	// 주행면 위쪽에 있으면(도로 위에서 R) 지금 위치 기준. 아니면 마지막으로 도로 위에 있던 자세, 그것도 없으면 지금 위치에서 수평 거리로.
 	const bool bOverRoad = FOffRoadRecovery::IsOverRoad(Sample, OffRoadRecovery.Config);
@@ -291,6 +533,92 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, 
 	return true;
 }
 
+bool AWorldDriveGameMode::RecoverVehicleOnNetworkSurface(AWorldDriveVehiclePawn* Vehicle, bool bAutomatic, const FOffRoadSample& Sample)
+{
+	// 흐름은 v1(RecoverVehicleToRoad)과 같고, 도로 질의만 새 주행면의 위치 검색으로 한다.
+	const bool bOverRoad = FOffRoadRecovery::IsOverRoad(Sample, OffRoadRecovery.Config);
+	const bool bUseLast = !bOverRoad && OffRoadRecovery.HasLastOnRoad();
+	const FVector From = bUseLast ? OffRoadRecovery.GetLastOnRoadLocation() : Sample.Location;
+	const FVector Forward = bUseLast ? OffRoadRecovery.GetLastOnRoadForward() : Sample.Forward;
+	FRoadSurfaceRecoveryOptions Options = NetworkRecoveryOptions;
+	Options.bHorizontalDistanceOnly = !bOverRoad && !bUseLast;
+	Options.bAvoidEndAhead = bAutomatic || !bOverRoad;
+	if (bUseLast && OffRoadRecovery.WasLastOnRoadReversing())
+	{
+		Options.EndInsetCm = Options.EndTurnAroundCm;
+	}
+	FTransform Target;
+	FRoadSurfaceRecoveryResult Result;
+	bool bSupported = false;
+	bool bFound = NetworkSurface->FindRecoveryTransform(From, Forward, Options, Target, &Result, &bSupported);
+	const double Now = GetWorld()->GetTimeSeconds();
+	const bool bRepeated = bFound && bAutomatic && Now - LastAutoRecoveryTime < RepeatWindowSeconds && FVector::Dist2D(Target.GetLocation(), LastAutoRecoveryTarget) < 1500.0;
+	bool bEscalated = false;
+	if (bRepeated || (bFound && bAutomatic && !bSupported))
+	{
+		// 같은 자리로 되풀이되거나 지지를 확인하지 못했으면 근처 양방향 엣지로 (v1 과 같은 대체). 방금 실패한 자리 둘레 15 m 는 뺀다.
+		FRoadSurfaceRecoveryOptions TwoWay = Options;
+		TwoWay.bTwoWayOnly = true;
+		TwoWay.bHorizontalDistanceOnly = true;
+		TwoWay.EndInsetCm = TwoWay.EndTurnAroundCm;
+		TwoWay.AvoidLocation = Target.GetLocation();
+		TwoWay.AvoidRadiusCm = 1500.0;
+		bFound = bSupported = false; // 되풀이된 자리·받쳐지지 않는 자리는 다시 쓰지 않는다
+		FTransform Other;
+		FRoadSurfaceRecoveryResult OtherResult;
+		bool bOtherSupported = false;
+		if (NetworkSurface->FindRecoveryTransform(TwoWay.AvoidLocation, Forward, TwoWay, Other, &OtherResult, &bOtherSupported) && bOtherSupported)
+		{
+			Target = Other;
+			Result = OtherResult;
+			bFound = bSupported = true;
+			bEscalated = true;
+		}
+	}
+	bool bLastResort = false;
+	if (!bFound || !bSupported)
+	{
+		// 검증된 자리가 없다 (CONSULT-039 7.3, CONSULT-041 CR-046-04): 지지를 확인하지 못한 후보에도, 마지막으로 도로 위에 있던 자세에도 놓지 않는다
+		// — 그 자세는 "안정적으로 달리던 곳" 일 뿐 교차로 안·일방통행 역방향·끝 바로 앞일 수 있다. 시작할 때 검증해 둔 자리로 간다(지금도 받쳐지는지 다시 본다).
+		FTransform Start;
+		if (GetNetworkStartTransform(Start) && NetworkSurface->IsFootprintSupported(Start.GetLocation(), Start.GetRotation().GetForwardVector().GetSafeNormal2D(), Options.FootprintHalfCm))
+		{
+			Target = Start;
+			Result = FRoadSurfaceRecoveryResult();
+			FRoadSurfaceLocation Where;
+			Result.EdgeIndex = NetworkSurface->Locate(Start.GetLocation(), Where) ? Where.EdgeIndex : INDEX_NONE;
+			bFound = bSupported = bLastResort = true;
+		}
+	}
+	if (!bFound || !bSupported)
+	{
+		if (!bNetworkRecoveryFailureLogged)
+		{
+			bNetworkRecoveryFailureLogged = true;
+			UE_LOG(LogWorldDrive, Warning, TEXT("도로 복귀 실패: 새 주행면에서 바퀴 지지가 확인된 자리를 찾지 못했습니다 (차를 옮기지 않습니다)."));
+		}
+		NetworkRecoveryRetryAt = Now + 1.0;
+		return false;
+	}
+	bNetworkRecoveryFailureLogged = false;
+	LastRecoveryRoadIndex = Result.EdgeIndex;
+	LastRecoveryEdgeId = NetworkSurface->GetEdgeId(Result.EdgeIndex);
+	if (bAutomatic)
+	{
+		LastAutoRecoveryTime = Now;
+		LastAutoRecoveryTarget = Target.GetLocation();
+	}
+	Target.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
+	UE_LOG(LogWorldDrive, Display, TEXT("도로 복귀(새 주행면): 기준 %s, 엣지 %s%s%s%s"), bOverRoad ? TEXT("현재 위치") : (bUseLast ? TEXT("마지막 도로 위 자세") : TEXT("현재 위치(수평 거리)")),
+		LastRecoveryEdgeId.IsEmpty() ? TEXT("(교차로)") : *LastRecoveryEdgeId, Result.bRedirected ? TEXT(", 끝을 피해 방향·위치를 바꿈") : TEXT(""),
+		bEscalated ? TEXT(", 같은 자리 반복이라 양방향 엣지로 바꿈") : TEXT(""), bLastResort ? TEXT(", 검증된 후보가 없어 시작 자리로") : TEXT(""));
+	Vehicle->ResetVehicleTo(Target);
+	OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
+	HandleVehicleMovedByGame(TEXT("도로 복귀"));
+	LastRecoveryFrame = GFrameCounter;
+	return true;
+}
+
 void AWorldDriveGameMode::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -319,7 +647,7 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 	FOffRoadSample Sample;
 	if (SampleVehicle(Vehicle, Sample))
 	{
-		if (OffRoadRecovery.Update(Sample, GetWorld()->GetTimeSeconds()))
+		if (OffRoadRecovery.Update(Sample, GetWorld()->GetTimeSeconds()) && GetWorld()->GetTimeSeconds() >= NetworkRecoveryRetryAt)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("도로 이탈 감지: 노면보다 %.1f m 아래 — 자동 복귀"), FOffRoadRecovery::DropBelowRoadCm(Sample) / 100.0f);
 			RecoverVehicleToRoad(Vehicle, true);
@@ -327,7 +655,7 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 		return;
 	}
 	// 주행면이 없는 테스트 트랙: 바닥 밖으로 나가 계속 떨어지면 시작 지점으로.
-	if (!IsValid(RoadSurface))
+	if (!IsValid(RoadSurface) && !IsValid(NetworkSurface))
 	{
 		if (TActorIterator<ATestTrackActor> It(GetWorld()); It && Vehicle->GetActorLocation().Z < It->GetActorLocation().Z - OfflineFallLimitCm)
 		{
@@ -651,6 +979,13 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString
 
 const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, double FinishDistanceCm, double ClockStartS, double ElapsedSeconds)
 {
+	if (IsValid(NetworkSurface))
+	{
+		// 새 주행면의 주행은 v1 루트·과제 기록과 섞지 않는다 (CONSULT-039 7.4). 기록부도 파일도 건드리지 않는다.
+		RouteRecordLine.Reset();
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시)."), *DrillId);
+		return RouteRecordLine;
+	}
 	// 같은 과제·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
 	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
 	const FString Key = FDriveRouteRecordBook::MakeKey(DrillId, FinishDistanceCm, MakeVehicleRecordId());
@@ -672,6 +1007,12 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, d
 
 const FString& AWorldDriveGameMode::SubmitStopLineResult(const FString& DrillId, double LineDistanceCm, double RemainingCm)
 {
+	if (IsValid(NetworkSurface))
+	{
+		RouteRecordLine.Reset();
+		UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시)."), *DrillId);
+		return RouteRecordLine;
+	}
 	const FString Key = FDriveRouteRecordBook::MakeKey(DrillId, LineDistanceCm, MakeVehicleRecordId());
 	const double Meters = RemainingCm / 100.0;
 	const FDriveRouteRecordResult Result = RouteRecords.Submit(Key, Meters, WorldDriveBuildInfo::GetLabel(), EDriveRecordUnit::Meters);
@@ -911,11 +1252,11 @@ void AWorldDriveGameMode::ShowStopLineMarkers()
 
 FString AWorldDriveGameMode::GetDataAttribution() const
 {
-	return RoadSurface ? FRoadNetwork::ShortAttribution() : FString();
+	return (RoadSurface || NetworkSurface) ? FRoadNetwork::ShortAttribution() : FString();
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
-	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed)
+	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
 {
 	if (bForcedOffline)
 	{
@@ -923,6 +1264,10 @@ EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffl
 		if (!bHasFallbackHttp)
 		{
 			return EWorldDriveMapFallback::Requested;
+		}
+		if (bSurfaceFailed)
+		{
+			return EWorldDriveMapFallback::RoadSurfaceFailed;
 		}
 		if (bPrepareFailed)
 		{
@@ -990,15 +1335,17 @@ FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FStri
 	Out.bTimeout = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackTimeout")) == TEXT("1");
 	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
 	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
+	Out.bSurfaceFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackSurface")) == TEXT("1");
 	return Out;
 }
 
-FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed)
+FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
 {
-	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s"), OfflineOption, HttpStatus,
+	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s%s"), OfflineOption, HttpStatus,
 		bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""),
 		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""),
-		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""));
+		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""),
+		bSurfaceFailed ? TEXT("?WorldSourceFallbackSurface=1") : TEXT(""));
 }
 
 void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind Kind, int32 HttpStatus, const FString& Message, FString& OutReason, FString& OutOptions)
@@ -1010,9 +1357,9 @@ void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind K
 	OutOptions = ComposeFallbackOptions(HttpStatus, bTimeout, bStorm, bPrepare);
 }
 
-void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm)
+void AWorldDriveGameMode::FallBackToOffline(const FString& Reason, int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bSurfaceFailed)
 {
-	ReopenOffline(Reason, ComposeFallbackOptions(HttpStatus, bStartupTimeout, bRequestStorm));
+	ReopenOffline(Reason, ComposeFallbackOptions(HttpStatus, bStartupTimeout, bRequestStorm, false, bSurfaceFailed));
 }
 
 void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Options)

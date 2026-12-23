@@ -7,6 +7,10 @@ float FOffRoadRecovery::DropBelowRoadCm(const FOffRoadSample& Sample)
 
 bool FOffRoadRecovery::IsOverRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config)
 {
+	if (Sample.bSurfaceQuery)
+	{
+		return Sample.bHasRoad && Sample.bInsideSurface && DropBelowRoadCm(Sample) <= Config.OnRoadMaxHeightCm;
+	}
 	return Sample.bHasRoad
 		&& FVector::Dist2D(Sample.NearestRoadPoint, Sample.Location) <= Sample.RoadReachCm
 		&& DropBelowRoadCm(Sample) <= Config.OnRoadMaxHeightCm;
@@ -14,6 +18,12 @@ bool FOffRoadRecovery::IsOverRoad(const FOffRoadSample& Sample, const FOffRoadRe
 
 bool FOffRoadRecovery::IsStableOnRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config)
 {
+	if (Sample.bSurfaceQuery)
+	{
+		return Sample.bHasRoad && Sample.bAllWheelsContact && Sample.bUpright && Sample.bInsideSurface
+			&& Sample.SurfaceEdgeInsetCm >= Config.OnRoadEdgeMarginCm
+			&& FMath::Abs(DropBelowRoadCm(Sample)) <= Config.OnRoadMaxHeightCm;
+	}
 	return Sample.bHasRoad && Sample.bAllWheelsContact && Sample.bUpright
 		&& FVector::Dist2D(Sample.NearestRoadPoint, Sample.Location) <= Sample.RoadReachCm - Config.OnRoadEdgeMarginCm
 		&& FMath::Abs(DropBelowRoadCm(Sample)) <= Config.OnRoadMaxHeightCm;
