@@ -100,12 +100,12 @@ void ATestTrackActor::ApplyTrackMaterials()
 	const FVector Origin = GetActorLocation();
 	const FVector AxisX = GetActorForwardVector();
 	const FVector RampCenter = RampStart + FVector(RampLength + RampPlateauLength * 0.5f, 0.0f, 0.0f);
-	const FLinearColor Apron(RampCenter.X, RampCenter.Y, RampLength + RampPlateauLength * 0.5f + 2500.0f, RampWidth * 0.5f + 1700.0f);
+	const FLinearColor Apron(float(RampCenter.X), float(RampCenter.Y), RampLength + RampPlateauLength * 0.5f + 2500.0f, RampWidth * 0.5f + 1700.0f);
 	auto MakeInstance = [&](float Mode)
 	{
 		UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(TrackMaterial, this);
-		Mid->SetVectorParameterValue(TEXT("TrackOrigin"), FLinearColor(Origin.X, Origin.Y, Origin.Z, 0.0f));
-		Mid->SetVectorParameterValue(TEXT("TrackAxisX"), FLinearColor(AxisX.X, AxisX.Y, 0.0f, 0.0f));
+		Mid->SetVectorParameterValue(TEXT("TrackOrigin"), FLinearColor(float(Origin.X), float(Origin.Y), float(Origin.Z), 0.0f));
+		Mid->SetVectorParameterValue(TEXT("TrackAxisX"), FLinearColor(float(AxisX.X), float(AxisX.Y), 0.0f, 0.0f));
 		Mid->SetVectorParameterValue(TEXT("TrackDims"), FLinearColor(StraightHalfLength, CurveRadius, TrackWidth, 0.0f));
 		// R = 젖은 정도(겉모습만. 마찰은 그대로다), G = 모드(1 이면 전부 아스팔트), B = 출발 위치 X
 		Mid->SetVectorParameterValue(TEXT("TrackOpt"), FLinearColor(0.15f, Mode, -StraightHalfLength * 0.6f, 0.0f));
