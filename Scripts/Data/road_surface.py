@@ -2959,7 +2959,8 @@ def lane_keep_routes(nw):
       · 나가는 길이 그 차로 쪽으로 다가오면(차도가 갈라지는 곳: 갈라진 차도의 중심선은 넓은 길의 중심에서 시작한다)
         그 길의 바깥 차로에 들 때까지 곧게 간다,
       · 그렇지 않으면 나가는 길의 중심선에서 같은 거리를 지킨다(길이 굽으면 따라 굽는다).
-    곧, 나가는 길의 중심선 기준 오른쪽 거리 o(d) = max( min(o₀, 그 길의 바깥 차로), min(o₀, 곧게 간 선의 거리) ).
+    곧, 나가는 길의 중심선 기준 오른쪽 거리 o(d) = max( min(o₀, 그 길의 바깥 차로), min(o₀, 곧게 간 선의 거리), 그 길의 가장 안쪽 차로 ).
+    o₀ = 들어오는 엣지에서 **지키는 차로**(keep_lane_offset — 직진 가능한 가장 오른쪽 차로, 두 가정의 바깥쪽. WD-054 전에는 폭/2 − 차로 반 개).
     노드를 지난 뒤 lane_keep_after_m 까지 본다. 그 안에 다음 노드가 오면 가장 곧은 합법 출구로 같은 규칙을 이어 가고,
     곧은 출구가 없으면(T 자·끝) 거기서 멈춘다. 주행면의 끝(차수 1)에서는 0.5 m 앞에서 멈춘다(끝 단면은 경로에 수직이 아닐 수 있다).
     돌려주는 것: [{node, edge_in, edge_out, offset_m, pts, after_from}] — after_from = pts 에서 노드를 지난 뒤가 시작하는 번호."""
@@ -2988,6 +2989,11 @@ def lane_keep_routes(nw):
                 while True:
                     # 받는 길의 가장 바깥 차로 (WD-054 전과 같은 값: 폭/2 − 차로 반 개). 노드에서 멀어지는 방향: 노드가 from 쪽이면 forward
                     off_e = min(o_prev, max(lane_offset(e, at_a, "rightmost"), 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * 0.5))
+                    # 받는 길의 가장 안쪽 차로보다 안쪽(왼쪽)으로는 가지 않는다 (WD-054): 지키던 차로가 왼쪽의 직진 차로일 때(오른쪽이 회전 전용) 좁은
+                    # 길에서 그 거리를 그대로 지키면 왼쪽 가장자리로 나간다 — "안쪽으로 옮기지 않는다" 는 바깥으로 옮기는 것을 막지 않는다
+                    n_e, inner_e, _ = lane_layout(e, at_a)
+                    lim_e = max(0.0, e.width * 0.5 - P["lane_model_width_m"] * 0.5)
+                    off_in = max(-lim_e, min(lim_e, (inner_e + 0.5) * P["lane_model_width_m"]))   # 가장 안쪽 차로 한 개의 중심
                     far = e.b if at_a else e.a
                     reach = e.L - (0.5 if len(nw.inc[far]) <= 1 else 0.0)
                     length = min(left, max(0.0, reach))
@@ -2997,7 +3003,7 @@ def lane_keep_routes(nw):
                         c, u = _lane_frame(e, at_a, length * k / n)
                         den = u[0] * n_line[0] + u[1] * n_line[1]
                         t_line = ((p0[0] - c[0]) * n_line[0] + (p0[1] - c[1]) * n_line[1]) / den if forks and den > 0.2 else float("inf")
-                        o = max(off_e, min(o_prev, t_line))
+                        o = max(off_e, min(o_prev, t_line), off_in)
                         pt = (c[0] + u[0] * o, c[1] + u[1] * o)
                         # 나가는 길이 오른쪽으로 꺾이면 그 길의 첫 단면들은 지나온 자리(p0)보다 뒤에 놓인다: 뒤로 가는 점은 뺀다
                         if (pt[0] - p0[0]) * -n_line[1] + (pt[1] - p0[1]) * n_line[0] >= 0.0:
