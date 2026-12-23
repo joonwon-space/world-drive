@@ -379,6 +379,8 @@ namespace WorldDriveSurfaceIT
  *  - 놓는 차로(default_m) = RoadLaneModel::OffsetCm(Default, 차로 폭 3.5 m)
  *  - 지키는 차로(keep_m) = 어느 한 차로(가장 오른쪽 k = 0, 또는 직진 가능한 가장 오른쪽 k)의 자리를 두 가정으로 낸 것의 바깥쪽.
  *    차수 2 이하의 노드로 가는 방향은 반드시 k = 0 이다 (회전 전용 차로도 지킨다). 놓는 차로보다 안쪽이 아니다.
+ *  - D-20 보충 2 (WD-056): 놓는 차로는 방향별 차로가 있는 양방향 엣지에서 ① 한가운데 가정의 그 방향 차로 안 ② WD-054 전의 식보다 바깥이 아님
+ *    ③ WD-054 의 값(두 가정의 안쪽)보다 안쪽이 아님 ④ 양수(OSM 선의 오른쪽 — TD-42 의 D). 달라진 방향의 목록을 로그에 남긴다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveLaneModelGeneratorTableTest, "WorldDrive.Road.LaneModel.GeneratorTable",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -406,7 +408,9 @@ bool FWorldDriveLaneModelGeneratorTableTest::RunTest(const FString& Parameters)
 	}
 	TSet<FString> Seen;
 	int32 DefaultDiff = 0, KeepDiff = 0, DegreeDiff = 0, Inside = 0, KeepsTurnLane = 0, SkipsTurnLane = 0;
-	FString First;
+	int32 RuleBad = 0, NegativeTwoWay = 0, Directional = 0;
+	FString First, FirstRuleBad;
+	TArray<FString> Moved;
 	for (const FSurfaceRoutes::FLaneRow& Row : Routes.LaneTable)
 	{
 		const int32 Index = Graph.FindEdge(Row.Edge);
@@ -439,6 +443,35 @@ bool FWorldDriveLaneModelGeneratorTableTest::RunTest(const FString& Parameters)
 		DegreeDiff += EndDegree == Row.EndDegree ? 0 : 1;
 		Inside += KeepCm > Model + 1.0 ? 1 : 0;
 		if (Layout.ThroughFromRight > 0) { (bRightmost && !bThrough ? KeepsTurnLane : SkipsTurnLane) += 1; }
+		// D-20 보충 2: 놓는 차로의 자리 (차로 폭 3.5 m, 차도 안으로 자른 값끼리 견준다)
+		{
+			auto Clamped = [Limit](double LanesFromLine) { return FMath::Clamp(LanesFromLine * 350.0, -Limit, Limit); };
+			const double Half = Edge.Lanes * 0.5;
+			const double FromRight = Layout.ThroughFromRight;
+			const double Wd054 = Edge.Lanes <= 1 ? 0.0 : Clamped(FMath::Min(Layout.Inner + Layout.Count - FromRight - 0.5, Half - FromRight - 0.5));
+			const double Before054 = Edge.Lanes <= 1 ? 0.0 : WidthCm * 0.5 - WidthCm / Edge.Lanes * (FromRight + 0.5);
+			bool bRuleOk = Model <= Before054 + 0.01 && Model >= Wd054 - 0.01;
+			if (Layout.bDirectional)
+			{
+				++Directional;
+				bRuleOk = bRuleOk && Model >= Clamped(Half - Layout.Count + 0.5) - 0.01 && Model <= (Half - 0.5) * 350.0 + 0.01 && Model >= Clamped(Layout.Inner + 0.5) - 0.01 && Model > 0.0;
+			}
+			else
+			{
+				// 대칭·일방통행·한 차로는 WD-054 의 값 그대로
+				bRuleOk = bRuleOk && FMath::IsNearlyEqual(Model, Wd054, 0.01);
+			}
+			NegativeTwoWay += !Edge.bOneway && Model < -0.01 ? 1 : 0;
+			if (!bRuleOk)
+			{
+				++RuleBad;
+				if (FirstRuleBad.IsEmpty()) { FirstRuleBad = FString::Printf(TEXT("%s %s: %.2f m (WD-054 %.2f, 그 전 %.2f)"), *Row.Edge, Row.bForward ? TEXT("정방향") : TEXT("역방향"), Model / 100.0, Wd054 / 100.0, Before054 / 100.0); }
+			}
+			if (FMath::Abs(Model - Wd054) > 0.01)
+			{
+				Moved.Add(FString::Printf(TEXT("%s %s %s방향 (%d차로 f%d/b%d): %.2f → %.2f m"), *Edge.Name, *Row.Edge, Row.bForward ? TEXT("정") : TEXT("역"), Edge.Lanes, Edge.LanesForward, Edge.LanesBackward, Wd054 / 100.0, Model / 100.0));
+			}
+		}
 		if ((!bDefaultOk || !bKeepOk) && First.IsEmpty())
 		{
 			First = FString::Printf(TEXT("%s %s: 표 default %.3f · keep %.3f m, 게임 default %.3f m, keep 후보 %.3f(가장 오른쪽) · %.3f(직진) m, 닿는 노드의 차수 %d"), *Row.Edge, Row.bForward ? TEXT("정방향") : TEXT("역방향"),
@@ -452,6 +485,12 @@ bool FWorldDriveLaneModelGeneratorTableTest::RunTest(const FString& Parameters)
 	TestEqual(FString::Printf(TEXT("놓는 차로: 생성기와 게임이 다른 줄 (%s)"), *First), DefaultDiff, 0);
 	TestEqual(FString::Printf(TEXT("지키는 차로: 규칙 밖인 줄 (%s)"), *First), KeepDiff, 0);
 	TestEqual(TEXT("닿는 노드의 차수가 그래프와 같다"), DegreeDiff, 0);
+	Moved.Sort();
+	Log(*this, FString::Printf(TEXT("D-20 보충 2: 방향별 차로가 있는 (엣지, 방향) %d개. WD-054 의 값에서 달라진 방향 %d개 (모두 바깥으로), 규칙 밖 %d, 양방향인데 음수 %d"), Directional, Moved.Num(), RuleBad, NegativeTwoWay));
+	for (const FString& Line : Moved) { Log(*this, FString::Printf(TEXT("  달라진 방향: %s"), *Line)); }
+	TestEqual(FString::Printf(TEXT("놓는 차로: D-20 보충 2 의 규칙 밖인 줄 (%s)"), *FirstRuleBad), RuleBad, 0);
+	TestEqual(TEXT("놓는 차로: 양방향 엣지에서 음수(OSM 선의 왼쪽)인 줄 — TD-42 의 D"), NegativeTwoWay, 0);
+	TestEqual(TEXT("놓는 차로: WD-054 의 값에서 달라진 방향 20개 (계획 문서 15.12 의 목록)"), Moved.Num(), 20);
 	// Ocean Ave e13463299 (through|right) → 차수 2 노드: 오른쪽의 '회전 전용' 차로를 지킨다 (+1.75 m). 놓는 차로는 왼쪽 직진 차로 (−1.75 m)
 	const FSurfaceRoutes::FLaneRow* Ocean = Routes.LaneTable.FindByPredicate([](const FSurfaceRoutes::FLaneRow& Row) { return Row.Edge == TEXT("e13463299_0_0") && Row.bForward; });
 	TestTrue(TEXT("e13463299 정방향: 지키는 차로 +1.75 m · 놓는 차로 −1.75 m · 닿는 노드의 차수 2"), Ocean && FMath::IsNearlyEqual(Ocean->KeepM, 1.75, 1.0e-4) && FMath::IsNearlyEqual(Ocean->DefaultM, -1.75, 1.0e-4) && Ocean->EndDegree == 2);

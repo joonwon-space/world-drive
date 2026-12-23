@@ -333,8 +333,9 @@ namespace WorldDriveMapDrive
 
 	/**
 	 * 복귀 자리 확인 장면의 자리 (KI-51 의 화면 미검증분): 한 바퀴 과제의 구간 가운데 **달리는 방향의 차로가 하나뿐이고 반대 방향이 그보다 많은** 엣지 —
-	 * 차로 모델이 그 방향의 차를 OSM 선 바로 오른쪽(1.75 m)에 놓는 곳이다 (다운타운 한 바퀴 A 에서는 Wilshire Blvd 의 4차로 f1 / b3 두 조각과
-	 * 2nd St 를 거꾸로 가는 3차로 f2 / b1 조각). 자리는 그 구간(몸통)의 가운데, 그 엣지·그 방향의 기본 차로 (RoadLaneModel — 자동 복귀가 차를 놓는 옆 자리와 같은 식).
+	 * WD-054 의 차로 모델이 그 방향의 차를 OSM 선 바로 오른쪽(1.75 m)에 놓던 곳이다 (다운타운 한 바퀴 A 에서는 Wilshire Blvd 의 4차로 f1 / b3 두 조각과
+	 * 2nd St 를 거꾸로 가는 3차로 f2 / b1 조각). 실제 지도에서 그 자리가 반대 방향 차로였고(WD-055), D-20 보충 2(WD-056) 뒤로는
+	 * 한가운데 가정의 그 방향 차로(5.25 · 5.25 · 3.5 m)에 놓인다 — 이 장면은 그 새 자리를 찍는다. 자리는 그 구간(몸통)의 가운데, 그 엣지·그 방향의 기본 차로 (RoadLaneModel — 자동 복귀가 차를 놓는 옆 자리와 같은 식).
 	 * 엣지 id 나 좌표를 적지 않는다 — 과제와 그래프에서 고른다.
 	 */
 	inline void BuildLaneSpots(const ARoadNetworkSurfaceActor* Surface, const FSurfaceRoutes& Routes, const FRoadLoopPlan& Plan, const FSpotRules& Rules, TArray<FMapSpot>& Out, TArray<FString>& OutNotes)
