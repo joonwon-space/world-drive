@@ -6,6 +6,7 @@
 #include "DriveRouteRecords.h"
 #include "OffRoadRecovery.h"
 #include "WorldSourceSelection.h"
+#include "WorldDriveMapStatus.h"
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
@@ -32,6 +33,14 @@ public:
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+	/** 실제 지도가 아니라 연습 코스로 열린 이유 (WD-030, HUD 의 맵 표시). 실제 지도면 None. */
+	EWorldDriveMapFallback GetMapFallback() const { return MapFallback; }
+	/**
+	 * 시작 때의 사실들로 대체 이유를 정한다. 순수 함수.
+	 * bForcedOffline: ?WorldSource=Offline. bHasFallbackHttp: 실제 지도 실패로 다시 열린 것(옵션 WorldSourceFallbackHttp 있음).
+	 * Chosen: 자격·플러그인으로 고른 소스(직접 키 거부 전). bCesiumAvailable: 플러그인 사용 가능.
+	 */
+	static EWorldDriveMapFallback ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout, EWorldSource Chosen, bool bCesiumAvailable);
 
 	/**
 	 * 화면 위쪽에 잠깐 보여 줄 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 다시 열린 이유, 차량 설정이 거부된 것 등
@@ -142,6 +151,7 @@ private:
 	bool bFallingBack = false;
 	/** 이 월드가 실제 지도 실패로 다시 열린 것이면 그 이유 (InitGame 에서 채운다). */
 	FString StartupFallbackReason;
+	EWorldDriveMapFallback MapFallback = EWorldDriveMapFallback::Requested;
 	FString ScreenNotice;
 	double ScreenNoticeStartWorldTime = 0.0;
 	double ScreenNoticeDuration = ScreenNoticeSeconds;
