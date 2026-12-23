@@ -2020,8 +2020,9 @@ def check_topology(sf):
     for e in undirected:
         a, b = tuple(e)
         pa, pb = v[a], v[b]
-        for gx in range(min(pa[0], pb[0]) // cell, max(pa[0], pb[0]) // cell + 1):
-            for gy in range(min(pa[1], pb[1]) // cell, max(pa[1], pb[1]) // cell + 1):
+        # 변의 경계 상자를 1 mm 넓혀 찾는다 (바로 옆 칸에 있는 1 mm 안의 정점을 놓치지 않게)
+        for gx in range((min(pa[0], pb[0]) - 1) // cell, (max(pa[0], pb[0]) + 1) // cell + 1):
+            for gy in range((min(pa[1], pb[1]) - 1) // cell, (max(pa[1], pb[1]) + 1) // cell + 1):
                 for i in grid.get((gx, gy), ()):
                     if i != a and i != b and point_seg_dist2(v[i], pa, pb) <= 1.0:
                         tj += 1
@@ -2159,12 +2160,13 @@ def check_slopes(sf, nw):
     # 종단·횡단 성분을 잰다. 두 도로가 겹치는 곳에서는 한 도로의 종단 경사가 다른 도로의 횡단 경사다 — 도로마다 따로 센다.
     res["max_grade_junction"] = 0.0
     res["max_cross_slope_junction"] = 0.0
+    where = {}  # 최대값이 난 자리 (어느 엣지·군집인지 — 띠인지 전이인지 코어인지 구분해 읽게)
     segs = []
     for c in sf.doc["coverage"]["edges"]:
         e = nw.edges[c["edge"]]
         for i in range(len(e.pts) - 1):
             if e.cum[i + 1] >= c["from_mm"] / 1000.0 - 1e-6 and e.cum[i] <= c["to_mm"] / 1000.0 + 1e-6:
-                segs.append((e.pts[i], e.pts[i + 1], max(e.halves[i], e.halves[i + 1])))
+                segs.append((e.pts[i], e.pts[i + 1], max(e.halves[i], e.halves[i + 1]), e.id))
     for ti, k in enumerate(sf.kind):
         if k != KIND_JUNCTION:
             continue
@@ -2172,12 +2174,16 @@ def check_slopes(sf, nw):
         res["max_slope_junction"] = max(res["max_slope_junction"], math.hypot(*g))
         a, b, c = (sf.v[i] for i in sf.t[ti])
         px, py = (a[0] + b[0] + c[0]) / 3000.0, (a[1] + b[1] + c[1]) / 3000.0
-        for p0, p1, half in segs:
+        gid = sf.doc["junction_groups"][sf.doc["regions"][sf.doc["triangle_region"][ti]]["group"]]["id"]
+        for p0, p1, half, eid in segs:
             if point_seg_dist2((px, py), p0, p1) <= half * half:
                 ux, uy = p1[0] - p0[0], p1[1] - p0[1]
                 ln = math.hypot(ux, uy)
                 res["max_grade_junction"] = max(res["max_grade_junction"], abs(g[0] * ux + g[1] * uy) / ln)
-                res["max_cross_slope_junction"] = max(res["max_cross_slope_junction"], abs(-g[0] * uy + g[1] * ux) / ln)
+                cross = abs(-g[0] * uy + g[1] * ux) / ln
+                if cross > res["max_cross_slope_junction"]:
+                    res["max_cross_slope_junction"] = cross
+                    where["max_cross_slope_junction"] = (gid, "삼각형 %d" % ti, "이 엣지의 진행 방향에서 본 횡단", eid)
     for r in sf.doc["regions"]:
         if r["kind"] == "junction":
             continue
@@ -2192,79 +2198,134 @@ def check_slopes(sf, nw):
                 if run > 0:
                     res["max_grade_" + name] = max(res["max_grade_" + name], abs(n[2] - p[2]) / run)
             if name == "transition":
-                zs = [sf.v[i][2] / 1000.0 for i in ids]
-                lo, hi = min(zs[0], zs[-1]), max(zs[0], zs[-1])
-                over = max(max(z - hi for z in zs), max(lo - z for z in zs), 0.0)
+                # 저장된 높이는 정수 mm 다: 벗어난 양도 정수 mm 로 세고, 판정은 반올림하지 않은 값으로 한다
+                zi = [sf.v[i][2] for i in ids]
+                lo_i, hi_i = min(zi[0], zi[-1]), max(zi[0], zi[-1])
+                over = max(max(z - hi_i for z in zi), max(lo_i - z for z in zi), 0) / 1000.0
                 # 원래 중심선(DEM)이 같은 구간에서 양 끝 범위를 벗어나는 만큼은 지형이므로 뺀다
                 zc = [e.z(s) for s in st] + [e.pts[i][2] for i in range(len(e.cum)) if st[0] < e.cum[i] < st[-1]]
                 clo, chi = min(e.z(st[0]), e.z(st[-1])), max(e.z(st[0]), e.z(st[-1]))
                 natural = max(max(z - chi for z in zc), max(clo - z for z in zc), 0.0)
-                res["max_overshoot_m"] = max(res["max_overshoot_m"], over - natural)
+                if over - natural > res["max_overshoot_m"]:
+                    res["max_overshoot_m"] = over - natural
+                    where["max_overshoot_m"] = (r["edge"], side, r["stations_mm"][0], r["stations_mm"][-1])
         for k in range(len(st)):
             l, rr = sf.v[r["left"][k]], sf.v[r["right"][k]]
             w = math.hypot(l[0] - rr[0], l[1] - rr[1])
             res["max_cross_slope_" + name] = max(res["max_cross_slope_" + name], abs(l[2] - rr[2]) / w)
-    return collections.OrderedDict((k, round(v, 5)) for k, v in res.items())
+    out = collections.OrderedDict((k, round(v, 6)) for k, v in res.items())
+    out["worst_at"] = where
+    return out
 
 
-def group_coverage(nw, doc, g):
-    """도로망 전체 문서에서 군집 하나를 가로지르는 바퀴 경로가 쓸 범위: 군집 안의 엣지 전체 + 갈래마다 절단 단면에서
-    (전이 + stub) 만큼 — 형태 파일이 덮는 범위와 같은 생각이다."""
-    inner = set(g["nodes"])
-    cuts = {(a["edge"], a["node"]): a["cut_station_mm"] / 1000.0 for a in g["arms"]}
+def worst_locations(sf):
+    """최소 내각과 (일반 띠끼리가 아닌) 최대 법선 변화가 난 삼각형이 어느 면인지 — 일반 띠 / 전이 / 교차로 내부, 엣지 또는 군집."""
+    doc = sf.doc
+
+    def describe(ti):
+        r = doc["regions"][doc["triangle_region"][ti]]
+        return [r["kind"], r.get("edge") or doc["junction_groups"][r["group"]]["id"], ti]
+    ang, ti = min((min_angle_deg(sf.v[a], sf.v[b], sf.v[c]), ti) for ti, (a, b, c) in enumerate(sf.t))
+    em = {}
+    for tj, t in enumerate(sf.t):
+        for k in range(3):
+            em[(t[k], t[(k + 1) % 3])] = tj
+    worst = (0.0, None, None)
+    for (u, v), t1 in em.items():
+        if u < v and (v, u) in em:
+            t2 = em[(v, u)]
+            if sf.kind[t1] == KIND_STRIP and sf.kind[t2] == KIND_STRIP:
+                continue
+            n1, n2 = sf.normal(t1), sf.normal(t2)
+            d = math.degrees(math.acos(max(-1.0, min(1.0, n1[0] * n2[0] + n1[1] * n2[1] + n1[2] * n2[2]))))
+            if d > worst[0]:
+                worst = (d, t1, t2)
+    return collections.OrderedDict([
+        ("min_angle", [round(ang, 3)] + describe(ti)),
+        ("max_normal_change", [round(worst[0], 3)] + (describe(worst[1]) + describe(worst[2]) if worst[1] is not None else []))])
+
+
+def group_ports(nw, doc, g):
+    """군집 하나에 들어오는 진입부의 목록. 노드가 군집에 속하는지가 아니라 **면의 실제 단면과 끝**에서 뽑는다 (CONSULT-042 P1-1):
+     - 절단 단면(arms)마다 하나: 그 엣지의 몸통에서 들어온다. 양 끝 노드가 모두 군집에 묶인 엣지도 절단 단면이 있으면 진입부다.
+     - 군집 안의 주행면 끝(흡수된 엣지의 차수 1 끝)마다 하나: 그 끝에서 출발해 흡수된 엣지를 따라 들어온다.
+    항목 = {edge, node(군집 쪽에서 엣지가 닿는 노드), s_far, s_near(엣지 진행거리: 먼 쪽 → 노드 쪽), kind, inset_far}.
+    범위는 절단 단면에서 (전이 + stub) 까지 — 형태 파일이면 그 파일이 덮는 범위로 자른다. 형태를 자른 끝(open 경계)에서만
+    0.5 m 안쪽에서 시작한다: 자른 단면은 표본점의 이등분 방향이라 경로에 수직이 아닐 수 있고, 그 끝의 바퀴 표본 몇 개가
+    자른 단면 밖에 놓인다. 엣지의 실제 끝과 전체 면의 범위 끝(면이 이어지는 곳)은 줄이지 않는다."""
     reach = P["transition_m"] + P["stub_m"]
-    cov = {}
+    clip = None
+    if doc["coverage"]["kind"] != "network":
+        clip = {c["edge"]: (c["from_mm"], c["to_mm"]) for c in doc["coverage"]["edges"]}
+    internal = set(g["internal_edges"])
+    ports = []
+    for a in sorted(g["arms"], key=lambda x: (x["edge"], x["node"])):
+        e = nw.edges[a["edge"]]
+        at_a = a["node"] == e.a
+        sc = a["cut_station_mm"] / 1000.0
+        far = min(e.L, sc + reach) if at_a else max(0.0, sc - reach)
+        inset = False
+        if clip is not None:
+            f_mm, t_mm = clip[e.id]
+            # 형태가 이 엣지를 실제 끝보다 앞에서 잘랐는가 (저장된 진행거리는 mm 반올림이므로 mm 로 비교한다)
+            if at_a and t_mm < q(e.L):
+                far, inset = min(far, t_mm / 1000.0), far >= t_mm / 1000.0 - 1e-9
+            elif not at_a and f_mm > 0:
+                far, inset = max(far, f_mm / 1000.0), far <= f_mm / 1000.0 + 1e-9
+        ports.append({"edge": e.id, "node": a["node"], "s_far": far, "s_near": 0.0 if at_a else e.L, "kind": "arm", "inset_far": inset})
     for nid in g["nodes"]:
-        for e, at_a in nw.inc[nid]:
-            if (e.id, nid) not in cuts or (e.a in inner and e.b in inner):
-                cov[e.id] = (0.0, e.L)
-            elif at_a:
-                cov[e.id] = (0.0, min(e.L, cuts[(e.id, nid)] + reach))
-            else:
-                cov[e.id] = (max(0.0, cuts[(e.id, nid)] - reach), e.L)
-    return cov, inner
+        if len(nw.inc[nid]) == 1 and nw.inc[nid][0][0].id in internal:
+            e, at_a = nw.inc[nid][0]
+            ports.append({"edge": e.id, "node": e.b if at_a else e.a, "s_far": 0.0 if at_a else e.L, "s_near": e.L if at_a else 0.0,
+                          "kind": "surface_end", "inset_far": False})
+    return ports
 
 
-def wheel_paths(nw, doc, cov=None, inner=None):
-    """형태(또는 군집 하나)를 가로지르는 주행 경로(중심선, 교차로에서는 모깎기)의 목록. 진입부 쌍마다 하나."""
-    if cov is None:
-        cov = {c["edge"]: (c["from_mm"] / 1000.0, c["to_mm"] / 1000.0) for c in doc["coverage"]["edges"]}
-        inner = {n for g in doc["junction_groups"] for n in g["nodes"]}
+def wheel_paths(nw, doc, g):
+    """군집 하나를 가로지르는 주행 경로(중심선, 교차로에서는 모깎기). 진입부 쌍마다 하나.
+    돌려주는 것: (경로 [(진입부 a, 진입부 b, 점들)], 제외 {사유: [쌍]}). 제외 사유: sharp_turn(wheel_max_turn_deg 넘게 꺾는다),
+    unconnected(군집 안에서 그래프로 이어지지 않는다 — 나란한 분리 차도), same_edge(한 엣지의 양 끝 단면)."""
+    ports = group_ports(nw, doc, g)
+    inner = set(g["nodes"])
+    internal = [nw.edges[eid] for eid in sorted(g["internal_edges"])]
     adj = collections.defaultdict(list)
-    for eid in sorted(cov):
-        e = nw.edges[eid]
+    for e in internal:
         adj[e.a].append((e, e.b))
         adj[e.b].append((e, e.a))
-    ports = sorted(eid for eid, (s0, s1) in cov.items() if not (nw.edges[eid].a in inner and nw.edges[eid].b in inner))
-    paths, skipped = [], 0
+    paths = []
+    skipped = collections.OrderedDict([("sharp_turn", []), ("unconnected", []), ("same_edge", [])])
 
-    def leg(e, start_node, s_from, s_to):
-        s0, s1 = cov[e.id]
-        # 형태를 자른 끝(엣지의 실제 끝이 아닌 곳)에서는 0.5 m 안쪽까지만 간다: 자른 단면은 표본점의 이등분 방향이라
-        # 경로에 수직이 아닐 수 있고, 그 끝의 바퀴 표본 몇 개가 자른 단면 밖에 놓인다 (WD-044 의 4003135357 "접지 누락 10" 이 이것).
-        if s0 > 1e-6:
-            s0 += 0.5
-        if s1 < e.L - 1e-6:
-            s1 -= 0.5
-        a, b = max(s0, min(s1, s_from)), max(s0, min(s1, s_to))
-        n = max(1, int(abs(b - a) / 0.25))
-        return [e.section(a + (b - a) * k / n)[0][:2] for k in range(n + 1)]
+    def line(e, s_from, s_to):
+        n = max(1, int(abs(s_to - s_from) / 0.25))
+        return [e.section(s_from + (s_to - s_from) * k / n)[0][:2] for k in range(n + 1)]
+
+    def leg_in(pt):
+        e = nw.edges[pt["edge"]]
+        far = pt["s_far"]
+        if pt["inset_far"]:
+            far += -0.5 if pt["s_near"] < far else 0.5
+            far = far if (far - pt["s_near"]) * (pt["s_far"] - pt["s_near"]) > 0 else pt["s_far"]
+        return line(e, far, pt["s_near"])
 
     for i in range(len(ports)):
         for j in range(i + 1, len(ports)):
-            e1, e2 = nw.edges[ports[i]], nw.edges[ports[j]]
-            src = e1.a if e1.a in inner else e1.b
-            dst = e2.a if e2.a in inner else e2.b
-            # 군집 안의 최단 경로 (엣지 수가 적어 너비 우선으로 충분, 이웃은 id 순)
+            p1, p2 = ports[i], ports[j]
+            tag = ("%s@%s" % (p1["edge"], p1["node"]), "%s@%s" % (p2["edge"], p2["node"]))
+            if p1["edge"] == p2["edge"]:
+                skipped["same_edge"].append(tag)
+                continue
+            src, dst = p1["node"], p2["node"]
+            # 군집 안의 최단 경로: 흡수된 엣지만 따라간다 (엣지 수가 적어 너비 우선으로 충분, 이웃은 id 순)
             prev = {src: None}
             queue = [src]
             while queue:
                 u = queue.pop(0)
                 for e, w in sorted(adj[u], key=lambda it: it[0].id):
-                    if w in inner and w not in prev and e.id not in (e1.id, e2.id):
+                    if w in inner and w not in prev and e.id not in (p1["edge"], p2["edge"]):
                         prev[w] = (u, e)
                         queue.append(w)
             if dst not in prev:
+                skipped["unconnected"].append(tag)
                 continue
             chain = []
             u = dst
@@ -2272,10 +2333,10 @@ def wheel_paths(nw, doc, cov=None, inner=None):
                 chain.append((prev[u][1], prev[u][0]))
                 u = prev[u][0]
             chain.reverse()
-            legs = [leg(e1, None, e1.L if src == e1.b else 0.0, 0.0 if src == e1.b else e1.L)[::-1]]
+            legs = [leg_in(p1)]
             for e, frm in chain:
-                legs.append(leg(e, frm, 0.0 if frm == e.a else e.L, e.L if frm == e.a else 0.0))
-            legs.append(leg(e2, dst, 0.0 if dst == e2.a else e2.L, e2.L if dst == e2.a else 0.0))
+                legs.append(line(e, 0.0 if frm == e.a else e.L, e.L if frm == e.a else 0.0))
+            legs.append(leg_in(p2)[::-1])
             pts, ok = list(legs[0]), True
             for nxt in legs[1:]:
                 node = pts[-1]
@@ -2292,10 +2353,10 @@ def wheel_paths(nw, doc, cov=None, inner=None):
                           (1 - t) ** 2 * a_pt[1] + 2 * t * (1 - t) * node[1] + t * t * b_pt[1]) for t in [k / 24.0 for k in range(25)]]
                 pts = a_keep + curve + b_keep[::-1]
             if ok:
-                paths.append((ports[i], ports[j], pts))
+                paths.append((tag[0], tag[1], pts))
             else:
-                skipped += 1
-    return paths, skipped
+                skipped["sharp_turn"].append(tag)
+    return paths, skipped, ports
 
 
 def _plen(pts):
@@ -2361,31 +2422,37 @@ def _new_acc():
 
 
 def check_wheels(sf, nw):
-    """바퀴 궤적(경로 좌우 wheel_track/2)을 5 cm 간격으로 표본해 높이 단차·1 m 경사 변화·접지 누락을 잰다.
-    형태 파일: 형태를 가로지르는 진입부 쌍의 경로. 도로망 전체: 군집마다 그 군집을 가로지르는 경로(갈래는 절단 단면에서
-    전이 + stub 까지) — 그리고 엣지마다 중심선 전 구간(edge_lines: 일반 띠가 물려받은 DEM 꺾임이 여기서 드러난다)."""
+    """바퀴 궤적(경로 좌우 wheel_track/2)을 5 cm 간격으로 표본해 높이 차·1 m 경사 변화·접지 누락을 잰다.
+    군집마다 진입부(절단 단면·군집 안의 주행면 끝 — group_ports) 쌍의 경로를 모두 본다. 검사한 쌍과 제외한 쌍을 사유별로 적는다.
+    도로망 전체에서는 더: 엣지마다 중심선 전 구간(edge_lines: 일반 띠가 물려받은 DEM 꺾임이 여기서 드러난다).
+    "5 cm 단차" 는 5 cm 떨어진 두 표본의 높이 차다 — 면이 이어져 있으므로 수직 턱이 아니라 그 자리의 경사(+ 꺾임)다."""
     doc = sf.doc
+    network = doc["coverage"]["kind"] == "network"
     acc = _new_acc()
-    n_paths = skipped = 0
-    if doc["coverage"]["kind"] == "network":
-        for g in doc["junction_groups"]:
-            cov, inner = group_coverage(nw, doc, g)
-            paths, sk = wheel_paths(nw, doc, cov, inner)
-            n_paths += len(paths)
-            skipped += sk
-            for p1, p2, pts in paths:
-                _trace_wheels(sf, pts, acc, g["id"])
-    else:
-        paths, skipped = wheel_paths(nw, doc)
-        n_paths = len(paths)
+    n_paths = n_ports = 0
+    skipped = collections.OrderedDict([("sharp_turn", []), ("unconnected", []), ("same_edge", [])])
+    port_edges, by_group = set(), collections.OrderedDict()
+    for g in doc["junction_groups"]:
+        paths, sk, ports = wheel_paths(nw, doc, g)
+        n_paths += len(paths)
+        n_ports += len(ports)
+        port_edges.update(p["edge"] for p in ports)
+        for k, v in sk.items():
+            skipped[k] += [list(t) for t in v]
+        by_group[g["id"]] = [len(ports), len(paths)]
         for p1, p2, pts in paths:
-            _trace_wheels(sf, pts, acc, "%s>%s" % (p1, p2))
+            _trace_wheels(sf, pts, acc, g["id"])
     res = collections.OrderedDict([
-        ("paths", n_paths), ("paths_skipped_sharp_turn", skipped), ("samples", acc["samples"]), ("misses", acc["misses"]),
+        ("paths", n_paths), ("paths_skipped_sharp_turn", len(skipped["sharp_turn"])),
+        ("ports", n_ports), ("pairs_skipped", collections.OrderedDict((k, len(v)) for k, v in skipped.items())),
+        ("samples", acc["samples"]), ("misses", acc["misses"]),
         ("max_step_mm_per_5cm", round(acc["step"], 2)), ("max_step_xy_m", acc["step_at"]),
         ("max_grade_change_per_1m", round(acc["change"], 4)), ("max_grade_change_xy_m", acc["change_at"])])
-    if doc["coverage"]["kind"] == "network":
-        res["first_miss_xy_m"] = acc["miss_at"]
+    res["first_miss_xy_m"] = acc["miss_at"]
+    res["skipped_pairs"] = skipped
+    res["port_edges"] = sorted(port_edges)
+    if network:
+        res["groups_ports_paths"] = by_group
         res["groups_over_grade_change"] = dict(sorted(acc["over"].items()))
         lines = _new_acc()
         for c in doc["coverage"]["edges"]:
@@ -2412,39 +2479,53 @@ def _dev_stats(vals):
 
 
 def check_dem(sf, nw):
-    """교차로 면 안에서 삼각망 높이와 그래프(DEM) 중심선 높이의 차 (D-17). 문서의 군집 정보(through.edges, arms, internal_edges)로
-    엣지를 고르고, 중심선을 0.25 m 간격으로 표본한다.
+    """삼각망 높이와 그래프(DEM) 중심선 높이의 차 (D-17). 문서의 군집 정보(through.edges, arms, internal_edges)로
+    엣지를 고르고, 중심선을 0.25 m 간격으로 표본한다. 코어와 **모든 전이 구간**을 나눠 잰다:
      - through_core: 통과 도로의 중심선, 코어 안 (갈래는 노드~절단 단면, 흡수된 엣지는 전체). 합격 기준 20 mm.
-     - through_transition: 통과 도로 갈래의 전이 구간 (종단 형상을 지키므로 0 에 가까워야 한다).
-     - cross_core: 그 밖의 엣지가 코어 안에 있는 부분 (교차 도로 쪽 편차 — 보고용).
-     - no_through_core: 통과 도로가 없는 군집의 코어 안 전체 엣지."""
+     - cross_core: 통과 도로가 있는 군집에서 그 밖의 엣지가 코어 안에 있는 부분 (교차 도로 쪽 편차 — 보고용).
+     - no_through_core: 통과 도로가 없는 군집의 코어 안 전체 엣지.
+     - through_transition: 한쪽 끝이 군집의 절단 단면이고 그 군집에서 통과 도로인 갈래의 전이 (반대쪽은 일반 띠나 주행면 끝).
+       종단 형상을 지키므로 단면 위에서는 0, 단면 사이에서 비틀린 사각형의 대각선만큼 어긋난다.
+     - link_transition: **양쪽 끝이 모두 절단 단면**인 전이 (두 군집을 잇는 짧은 연결 — 일반 띠 없이 전이 하나).
+       양 끝의 높이 조건을 서로 다른 군집이 정하므로 한쪽에서 통과 도로여도 반대쪽 군집의 면에 맞추느라 DEM 에서 벗어난다.
+       links 에 연결마다 양 끝의 역할(through / cross)과 최대 편차를 적는다.
+     - cross_transition: 그 밖의 전이 (교차 갈래 — 코어의 높이에서 띠의 높이로 가는 Hermite).
+    형태 파일에서는 반대쪽 군집이 파일에 없으면 그 끝이 절단 단면인지 알 수 없어, 같은 구간이 through_transition(또는
+    cross_transition)으로 분류된다 — 전체 면과 형태별 결과가 다른 이유다. 수치는 전체 면의 것을 쓴다.
+    표본이 삼각형 위에 없으면 세지 않되 따로 센다: unsampled_endpoint(구간의 양 끝 — mm 반올림으로 경계 밖 1 mm 안에
+    놓일 수 있다), unsampled_interior(구간 안쪽 — 0 이어야 한다)."""
     doc = sf.doc
-    out = {"through_core": [], "through_transition": [], "cross_core": [], "no_through_core": []}
+    keys = ("through_core", "cross_core", "no_through_core", "through_transition", "link_transition", "cross_transition")
+    out = {k: [] for k in keys}
     worst_group = {}
-    trans = collections.defaultdict(list)
-    for r in doc["regions"]:
-        if r["kind"] == "transition":
-            trans[r["edge"]].append((r["stations_mm"][0] / 1000.0, r["stations_mm"][-1] / 1000.0))
+    unsampled = {"endpoint": 0, "interior": 0}
 
-    def sample(e, s0, s1, key, gid):
+    def sample(e, s0, s1, key, gid=None):
         if s1 - s0 < 1e-6:
-            return
+            return 0.0
         n = max(1, int((s1 - s0) / 0.25))
+        worst = 0.0
         for k in range(n + 1):
             s_ = s0 + (s1 - s0) * k / n
             c = e.section(s_)[0]
             z = sf.height(c[0], c[1])
             if z is None:
+                unsampled["endpoint" if k in (0, n) else "interior"] += 1
                 continue
             d = (z - c[2]) * 1000.0
             out[key].append((d, (e.id, round(s_, 2))))
-            if key != "through_transition" and abs(d) > abs(worst_group.get((gid, key), 0.0)):
+            if abs(d) > abs(worst):
+                worst = d
+            if gid and abs(d) > abs(worst_group.get((gid, key), 0.0)):
                 worst_group[(gid, key)] = round(d, 1)
+        return worst
 
-    all_cuts = collections.defaultdict(set)
+    cut_role = {}  # (엣지, 절단 진행거리 mm) → (군집 id, "through" | "cross")
     for g in doc["junction_groups"]:
+        thr = set(g.get("through", {}).get("edges", ()))
         for a in g["arms"]:
-            all_cuts[a["edge"]].add(a["cut_station_mm"])
+            cut_role[(a["edge"], a["cut_station_mm"])] = (g["id"], "fold" if g["height_model"] == "fold" else
+                                                          ("through" if a["edge"] in thr else "cross"))
     for g in doc["junction_groups"]:
         if g["height_model"] == "fold":
             continue
@@ -2461,12 +2542,26 @@ def check_dem(sf, nw):
                 elif (e.id, nid) in cuts:
                     sc = cuts[(e.id, nid)]
                     sample(e, 0.0 if at_a else sc, sc if at_a else e.L, key, g["id"])
-                    if e.id in thr:
-                        for t0, t1 in trans.get(e.id, ()):
-                            # 다른 쪽 끝도 어느 군집의 절단 단면인 전이(짧은 연결)는 뺀다 — 그쪽은 그 군집의 면에 맞춘다
-                            if abs((t0 if at_a else t1) - sc) < 1e-3 and round((t1 if at_a else t0) * 1000) not in all_cuts[e.id]:
-                                sample(e, t0, t1, "through_transition", g["id"])
-    res = collections.OrderedDict((k, _dev_stats(v)) for k, v in out.items())
+    links = []
+    for r in doc["regions"]:
+        if r["kind"] != "transition":
+            continue
+        e = nw.edges[r["edge"]]
+        st0, st1 = r["stations_mm"][0], r["stations_mm"][-1]
+        ends = [cut_role.get((e.id, st0)), cut_role.get((e.id, st1))]
+        ends = [x if x and x[1] != "fold" else None for x in ends]  # 단순 이음의 단면은 띠와 같은 높이다 (전이의 끝이 아니다)
+        if ends[0] and ends[1]:
+            worst = sample(e, st0 / 1000.0, st1 / 1000.0, "link_transition")
+            links.append(collections.OrderedDict([("edge", e.id), ("from_mm", st0), ("to_mm", st1),
+                                                  ("from_end", list(ends[0])), ("to_end", list(ends[1])), ("max_mm", round(worst, 1))]))
+        elif any(x and x[1] == "through" for x in ends):
+            sample(e, st0 / 1000.0, st1 / 1000.0, "through_transition")
+        else:
+            sample(e, st0 / 1000.0, st1 / 1000.0, "cross_transition")
+    res = collections.OrderedDict((k, _dev_stats(out[k])) for k in keys)
+    res["links"] = sorted(links, key=lambda x: (-abs(x["max_mm"]), x["edge"]))
+    res["unsampled_endpoint"] = unsampled["endpoint"]
+    res["unsampled_interior"] = unsampled["interior"]
     per = collections.defaultdict(dict)
     for (gid, key), d in worst_group.items():
         per[gid][key] = d
@@ -2489,6 +2584,7 @@ def check_all(doc, nw):
     res["slopes"] = check_slopes(sf, nw)
     res["wheels"] = check_wheels(sf, nw)
     res["dem"] = check_dem(sf, nw)
+    res["worst_at"] = worst_locations(sf)
     return res
 
 
@@ -2542,6 +2638,8 @@ def verdict(res):
     dem = res.get("dem")
     if dem and dem["through_core"]["n"] and dem["through_core"]["max_mm"] > LIMITS["through_dem_dev_mm"]:
         fails.append("통과 도로 중심선 DEM 편차 %.1f mm > %.0f mm" % (dem["through_core"]["max_mm"], LIMITS["through_dem_dev_mm"]))
+    if dem and dem["unsampled_interior"]:
+        fails.append("DEM 대조에서 삼각형 위에 없는 중심선 표본 %d (구간 안쪽)" % dem["unsampled_interior"])
     return fails, below_goal
 
 

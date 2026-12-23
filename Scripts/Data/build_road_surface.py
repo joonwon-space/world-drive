@@ -80,7 +80,7 @@ def main():
     if not args or "--surface" in args:
         doc = rs.build_network(an)
         text = rs.dumps(doc)
-        with open(rs.SURFACE_OUT, "w", encoding="utf-8") as f:
+        with open(rs.SURFACE_OUT, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
         print("씀 %s" % os.path.relpath(rs.SURFACE_OUT, rs.ROOT))
         print(json.dumps(surface_summary(doc, text), ensure_ascii=False))
@@ -111,7 +111,7 @@ def main():
         os.makedirs(rs.CASES_DIR, exist_ok=True)
         if "--check" in args:
             text = rs.dumps(rs.build_network(an))
-            same = os.path.exists(rs.SURFACE_OUT) and open(rs.SURFACE_OUT, encoding="utf-8").read() == text
+            same = os.path.exists(rs.SURFACE_OUT) and open(rs.SURFACE_OUT, "rb").read() == text.encode("utf-8")  # 바이트 비교 (줄바꿈 포함)
             print("%s %s" % ("같음 " if same else "다름 ", os.path.relpath(rs.SURFACE_OUT, rs.ROOT)))
             bad += 0 if same else 1
         for name, title, doc, err in built:
@@ -122,11 +122,11 @@ def main():
                 continue
             text = rs.dumps(doc)
             if "--check" in args:
-                same = os.path.exists(path) and open(path, encoding="utf-8").read() == text
+                same = os.path.exists(path) and open(path, "rb").read() == text.encode("utf-8")
                 print("%s %s" % ("같음 " if same else "다름 ", os.path.relpath(path, rs.ROOT)))
                 bad += 0 if same else 1
             else:
-                with open(path, "w", encoding="utf-8") as f:
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
                     f.write(text)
                 print("씀 %s (삼각형 %d, %d 바이트)" % (os.path.relpath(path, rs.ROOT), doc["triangle_count"], len(text.encode("utf-8"))))
         return 1 if bad else 0
