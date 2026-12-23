@@ -20,6 +20,11 @@ struct FWorldDriveHUDPreview
 	FString RouteNotice;
 	/** 조작 키캡을 시간과 관계없이 보이게 (키캡 자리를 함께 보려고). */
 	bool bForceControlsHint = false;
+	/**
+	 * 맵 표시(실제 지도인지)만 덮어쓰고 나머지(출처·장소 이름·길 이름·루트 문구)는 게임이 넣은 값을 그대로 둔다 (WD-048, 캡처 26~28:
+	 * 오프라인에서 새 주행면을 띄워 실제 게임 문구를 찍되, 맵 표시줄만 실제 지도 모드처럼 보이게).
+	 */
+	bool bMapFallbackOnly = false;
 };
 
 namespace WorldDriveHUDTestHooks

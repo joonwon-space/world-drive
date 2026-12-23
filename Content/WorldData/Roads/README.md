@@ -13,11 +13,12 @@
 | `Content/WorldData/Roads/santa_monica_network.json` | 도로망 그래프 (노드=교차점, 엣지=도로 구간, 차로 수·폭·이름·제한속도·신호·고도). 위 네 원본 캐시만으로 생성(Ocean Ave 범위 + 다운타운 블록), 게임은 아직 읽지 않음 (WD-031·WD-042, `docs/ROAD_NETWORK_PLAN.md`) | OSM 파생 데이터베이스 → **ODbL 1.0** |
 | `Data/Roads/SurfaceCases/*.json` | 도로망 주행면(충돌 삼각망)의 국소 시험 형태 7개 — 난제 교차로의 기하 검증용 고정 표본 (WD-044, 형식 `worlddrive-road-surface-v1`, `docs/ROAD_NETWORK_PLAN.md` 8장. WD-045 에서 높이 모델이 바뀌어 다시 생성). `santa_monica_network.json` 에서만 생성, 게임은 아직 읽지 않음 | OSM 파생 데이터베이스 → **ODbL 1.0** |
 | `Content/WorldData/Roads/santa_monica_surface.json` | 도로망 **전체** 주행면 — 한 장의 공유 정점 삼각망 (WD-045, 형식 `worlddrive-road-surface-v1`, `docs/ROAD_NETWORK_PLAN.md` 9장). 정점은 지오레퍼런스 원점의 ENU 정수 mm, 삼각형마다 엣지·교차로 대응, 가장자리·끝 경계, 만들지 않은 엣지와 사유(`excluded_edges`). `santa_monica_network.json` 에서만 생성(파일 안 `network.sha256` 으로 묶임), 게임은 아직 읽지 않음. 파일 안 `attribution` 에 아래 고지가 들어 있다 | OSM 파생 데이터베이스 → **ODbL 1.0** (고도는 USGS 3DEP) |
+| `Content/WorldData/Roads/santa_monica_drills.json` | 도로망 위의 과제 정의 (WD-048, 형식 `worlddrive-road-drills-v1`, `docs/ROAD_NETWORK_PLAN.md` 12장): 한 바퀴 과제의 시작 노드·엣지 열·출발선 진행거리. 손으로 쓴 파일이다(생성 도구 없음) — 엣지 열은 `test_road_network.py` 의 고리 후보 1번을 그래프에서 확인해 옮겼다. 그래프 파일의 SHA-256(`network.sha256`)으로 묶여 있어 그래프를 다시 만들면 이 파일의 해시와 엣지 열을 다시 확인해야 한다(다르면 게임이 과제를 걸지 않고 자유 주행). 게임은 읽을 때 방향·닫힘·주행면 위 연결을 검증한다 | OSM 파생 데이터베이스(노드·엣지 id) → **ODbL 1.0** |
 
 ## 라이선스 고지
 
 - 도로 기하·차로 수: © OpenStreetMap contributors. Open Database License(ODbL) 1.0 — https://www.openstreetmap.org/copyright , https://opendatacommons.org/licenses/odbl/1-0/
-- `ocean_ave_osm.json`, `santa_monica_downtown_osm.json`, `ocean_ave_roads.json`, `santa_monica_network.json`, `santa_monica_surface.json`, `SurfaceCases/*.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
+- `ocean_ave_osm.json`, `santa_monica_downtown_osm.json`, `ocean_ave_roads.json`, `santa_monica_network.json`, `santa_monica_surface.json`, `santa_monica_drills.json`, `SurfaceCases/*.json` 은 OSM 데이터 및 그 파생 데이터베이스이므로 **ODbL 1.0 으로 제공**한다 (저장소의 코드 라이선스와 별개).
 - 고도: U.S. Geological Survey, 3D Elevation Program. USGS 데이터는 미국 퍼블릭 도메인 (https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits).
 - 게임 화면에는 실제 지도 모드에서 "도로: © OpenStreetMap contributors (ODbL) · 고도: USGS 3DEP" 를 오른쪽 위에 표시한다 (Google 로고·크레딧과 겹치지 않게).
 

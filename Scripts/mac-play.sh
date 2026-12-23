@@ -61,7 +61,7 @@ done
 
 if [ "$MODE" = "map" ]; then
   MAP_URL="/Game/Maps/TestTrack${SURFACE:+?RoadSurface=$SURFACE}"
-  [ -z "$SURFACE" ] || echo "주행면: $SURFACE (새 주행면 — 자유 주행만. 데이터를 준비하지 못하면 연습 코스로 갑니다)"
+  [ -z "$SURFACE" ] || echo "주행면: $SURFACE (새 주행면 — 한 바퀴 과제 하나와 자유 주행. 데이터를 준비하지 못하면 연습 코스로 갑니다)"
   echo "실제 지도 모드: Cesium ion 토큰으로 Google 3D Tiles 를 불러옵니다 (무료 한도 사용). 토큰이 없거나 실패하면 테스트 트랙으로 열립니다."
 else
   MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"
