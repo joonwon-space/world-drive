@@ -9,6 +9,10 @@
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
 #include "UnrealClient.h"
+#include "ChaosWheeledVehicleMovementComponent.h"
+#include "Components/PrimitiveComponent.h"
+#include "Engine/OverlapResult.h"
+#include "Engine/World.h"
 
 /**
  * 실제 지도 전용 주행 캡처 (WD-055) 의 시험 전용 도구.
@@ -900,6 +904,15 @@ namespace WorldDriveMapDrive
 			{
 				return FailDrive(Now, FString::Printf(TEXT("차가 뒤집혔습니다 (롤 %.0f° · 피치 %.0f°) — %s"), V->GetActorRotation().Roll, V->GetActorRotation().Pitch, *DescribeStuck()));
 			}
+			// 멈춰 버림 (WD-062: 실제 지도에서 한 번, 차체가 내려앉은 채 멈춰 상한까지 서 있었다): 3초를 기다려도 움직이지 않으면
+			// 그 자리의 상태를 적고 바로 끝낸다. 상한까지 기다리지 않는다 — 까닭을 남기는 것이 먼저다.
+			TraceSample(V, Driver, Kmh);
+			StalledSeconds = Driver.TargetSpeedCm > 200.0 && FMath::Abs(Kmh) < 1.0 && RunWorldSeconds > 10.0 ? StalledSeconds + Dt : 0.0;
+			if (StalledSeconds > 3.0)
+			{
+				LogStall(V, Driver);
+				return FailDrive(Now, FString::Printf(TEXT("길 위에서 멈춰 움직이지 않습니다 — %s"), *DescribeStuck()));
+			}
 			if (Driver.Progress >= Path.Length() - 150.0)
 			{
 				bCompleted = true;
@@ -912,6 +925,62 @@ namespace WorldDriveMapDrive
 				return FailDrive(Now, FString::Printf(TEXT("상한 시간(예상 %.0f초 × %.1f = %.0f초)을 넘었습니다 — %s"), ExpectedSeconds, Options.RunCapFactor, RunCapSeconds, *DescribeStuck()));
 			}
 			return false;
+		}
+
+		/** 바퀴 넷의 상태 한 줄: 접지 · 서스펜션 길이(0~1) · 스프링 힘 · 구동/제동 토크 */
+		static FString DescribeWheels(const AWorldDriveVehiclePawn* V)
+		{
+			FString Out;
+			const UChaosWheeledVehicleMovementComponent* Move = V->GetChaosMovement();
+			for (int32 i = 0; Move && i < Move->GetNumWheels(); ++i)
+			{
+				const FWheelStatus& Wheel = Move->GetWheelState(i);
+				Out += FString::Printf(TEXT("[%d %s 길이 %.2f 힘 %.0f 구동 %.0f 제동 %.0f] "), i, Wheel.bInContact ? TEXT("닿음") : TEXT("뜸"), Wheel.NormalizedSuspensionLength, Wheel.SpringForce, Wheel.DriveTorque, Wheel.BrakeTorque);
+			}
+			return Out;
+		}
+		/** 0.1초마다 한 줄씩, 최근 60줄만 들고 있는다 (멈춰 버렸을 때만 로그에 쓴다). */
+		void TraceSample(const AWorldDriveVehiclePawn* V, const FRouteDriver& Driver, double Kmh)
+		{
+			if (RunWorldSeconds - LastTraceSeconds < 0.1) { return; }
+			LastTraceSeconds = RunWorldSeconds;
+			const FVector L = V->GetActorLocation();
+			const FRotator R = V->GetActorRotation();
+			UChaosWheeledVehicleMovementComponent* Move = V->GetChaosMovement();
+			Trace.Add(FString::Printf(TEXT("t %.2f | 경로 %.2f m | %.1f km/h (목표 %.0f) | 위치 %.1f %.1f %.1f | 피치 %.2f 롤 %.2f | 기어 %d→%d %.0f rpm | 액셀 %.2f 브레이크 %.2f 핸드브레이크 %d | %s"),
+				RunWorldSeconds, Driver.Progress / 100.0, Kmh, Driver.TargetSpeedCm * 0.036, L.X, L.Y, L.Z, R.Pitch, R.Roll,
+				Move ? Move->GetCurrentGear() : 0, Move ? Move->GetTargetGear() : 0, Move ? Move->GetEngineRotationSpeed() : 0.0f,
+				Move ? Move->GetThrottleInput() : 0.0f, Move ? Move->GetBrakeInput() : 0.0f, Move && Move->GetHandbrakeInput() ? 1 : 0, *DescribeWheels(V)));
+			if (Trace.Num() > 60) { Trace.RemoveAt(0, Trace.Num() - 60); }
+		}
+		/** 멈춘 까닭을 가를 자료: 멈추기 전 몇 초의 기록, 차체와 겹치거나 바퀴 아래에 있는 모든 충돌 물체 (막지 않는 것도). */
+		void LogStall(const AWorldDriveVehiclePawn* V, const FRouteDriver& Driver)
+		{
+			for (const FString& Line : Trace) { UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] %s"), *Line); }
+			UWorld* World = V->GetWorld();
+			const FVector L = V->GetActorLocation();
+			const FCollisionQueryParams Params(SCENE_QUERY_STAT(WDStall), /*bTraceComplex*/ true, V);
+			const FCollisionObjectQueryParams All(FCollisionObjectQueryParams::AllObjects);
+			TArray<FOverlapResult> Overlaps;
+			World->OverlapMultiByObjectType(Overlaps, L + FVector(0.0, 0.0, 60.0), V->GetActorQuat(), All, FCollisionShape::MakeBox(FVector(300.0, 130.0, 120.0)), Params);
+			for (const FOverlapResult& Each : Overlaps)
+			{
+				UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 겹친 물체: %s / %s"), *GetNameSafe(Each.GetActor()), *GetNameSafe(Each.GetComponent()));
+			}
+			for (int32 i = 0; i < 5; ++i)
+			{
+				const FVector Local = i == 4 ? FVector::ZeroVector : FVector(i < 2 ? 140.0 : -140.0, i % 2 == 0 ? -80.0 : 80.0, 0.0);
+				const FVector At = L + V->GetActorQuat().RotateVector(Local);
+				TArray<FHitResult> Hits;
+				World->LineTraceMultiByObjectType(Hits, At + FVector(0.0, 0.0, 200.0), At - FVector(0.0, 0.0, 300.0), All, Params);
+				if (Hits.IsEmpty()) { UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 아래로 쏨 %d: 닿은 것 없음"), i); }
+				for (const FHitResult& Hit : Hits)
+				{
+					UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 아래로 쏨 %d: %s / %s, 차 원점보다 %.1f cm, 법선 %s"), i, *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), Hit.ImpactPoint.Z - L.Z, *Hit.ImpactNormal.ToCompactString());
+				}
+			}
+			UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(V->GetRootComponent());
+			UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 물리 %s · 깨어 있음 %s · 목표 속도 %.0f km/h"), Body && Body->IsSimulatingPhysics() ? TEXT("켜짐") : TEXT("꺼짐"), Body && Body->IsAnyRigidBodyAwake() ? TEXT("예") : TEXT("아니오"), Driver.TargetSpeedCm * 0.036);
 		}
 
 		bool FailDrive(double Now, const FString& Why)
@@ -1050,6 +1119,9 @@ namespace WorldDriveMapDrive
 		TSharedPtr<FDriveSession> Drive;
 		FDriveCaptureOptions Options;
 		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		TArray<FString> Trace;
+		double LastTraceSeconds = -1.0;
+		double StalledSeconds = 0.0;
 		TWeakObjectPtr<AWorldDriveVehiclePawn> Vehicle;
 		TWeakObjectPtr<ARoadNetworkSurfaceActor> Surface;
 		TWeakObjectPtr<APlayerController> Controller;
