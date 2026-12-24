@@ -164,8 +164,8 @@ public:
 	 *    정방향으로 가로질러야 하고, 경로를 벗어나도 무효가 아니라 돌아오면 이어지며, 도로 복귀·리셋으로 차가 옮겨지면 그 바퀴는 무효다.
 	 *    무효인 동안에도 안내는 지금 자리에서 이어지고, 출발선을 정방향으로 지나면 새 바퀴(기록하지 않는 연습 바퀴)가 시작된다 (WD-058).
 	 *  - 과제 목록은 정의 파일의 한 바퀴 과제들(파일의 순서) + 자유 주행이다 (WD-059: [한 바퀴 A, 한 바퀴 B, 자유 주행]). Enter(다음 과제)는 이 순서로 돈다:
-	 *    자유 주행으로 바꿀 때는 차를 옮기지 않고, 한 바퀴로 바꿀 때는 그 과제의 출발선에 세운다. 자유 주행의 다시 시작(Backspace)은 시작 자리
-	 *    (걸 때 고른 과제 — 보통 `default_drill` — 의 출발선)로 돌아간다. 검증에 실패한 다른 과제는 경고를 남기고 목록에서 뺀다.
+	 *    자유 주행으로 바꿀 때는 차를 옮기지 않고, 한 바퀴로 바꿀 때는 그 과제의 출발선에 세운다. 자유 주행의 다시 시작(Backspace)은
+	 *    마지막으로 걸었던 한 바퀴의 출발선으로 돌아간다. 검증에 실패한 다른 과제는 경고를 남기고 목록에서 뺀다.
 	 *  - 기록은 이 과제가 **실제로 도착한** 주행에 한해 기존 기록 파일에 새 키(`<id>#c<체크포인트 수>-<배치 CRC>`)로 남긴다. 값은 루트의 시계·거리에서
 	 *    가져온다. 그 밖의 과제 id·대기 중·주행 중에 넣는 값은 새 주행면에서 받지 않는다 (CONSULT-044 P1-02·03).
 	 * StartNetworkRoadSurface 는 과제를 걸지 않는다 (WD-046 그대로) — 실제 지도 시작(StartCesiumWorld)과 시험이 이 함수를 따로 부른다.
@@ -373,7 +373,7 @@ private:
 	};
 	/** 정의 하나를 검증해 경로와 출발 자세를 만든다 (게임 상태를 바꾸지 않는다). 실패하면 false 와 이유. */
 	bool PrepareNetworkLoop(const FRoadLoopDrillDef& Def, FNetworkLoopEntry& Out, FString& OutError) const;
-	/** 준비한 한 바퀴 과제를 지금 과제로 삼는다: 루트를 걸고 경로·출발 자세를 그 과제의 것으로. 차는 옮기지 않는다. */
+	/** 준비한 한 바퀴 과제를 지금 과제로 삼는다: 루트를 걸고 경로·출발 자세를 그 과제의 것으로. 차는 옮기지 않는다. 루트를 만들 수 없으면 아무것도 바꾸지 않고 false. */
 	bool ActivateNetworkLoop(const FNetworkLoopEntry& Entry, const FDriveDrill& Drill);
 	void ClearNetworkDrills();
 
@@ -435,8 +435,6 @@ private:
 	TArray<FNetworkLoopEntry> NetworkLoops;
 	/** 새 주행면의 과제 목록: [한 바퀴 과제들…, 자유 주행]. 과제를 걸지 못했으면 비어 있다. */
 	TArray<FDriveDrill> NetworkDrills;
-	/** 자유 주행의 시작 자리 (걸 때 고른 과제의 출발 자세). */
-	FTransform NetworkFreeStart = FTransform::Identity;
 	bool bOffRoute = false;
 	double OffRouteSince = -1.0;
 	/** 마지막 복귀 안내와 그 시각 (한 바퀴 무효 안내와 한 줄로 합치려고). */

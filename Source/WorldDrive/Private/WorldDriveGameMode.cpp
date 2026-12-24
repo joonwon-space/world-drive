@@ -1187,12 +1187,12 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 	FTransform FreeStart;
 	if (Vehicle && CurrentDrill.Kind == EDriveDrillKind::FreeDrive && GetNetworkStartTransform(FreeStart))
 	{
-		// 새 주행면의 자유 주행 (WD-048): 다시 시작 = 시작 자리로. 루트·시계가 없으므로 차만 옮긴다.
-		UE_LOG(LogWorldDrive, Display, TEXT("자유 주행 다시 시작 — 시작 자리로"));
+		// 새 주행면의 자유 주행 (WD-048): 다시 시작 = 마지막으로 걸었던 한 바퀴의 출발선으로. 루트·시계가 없으므로 차만 옮긴다.
+		UE_LOG(LogWorldDrive, Display, TEXT("자유 주행 다시 시작 — %s 의 출발선으로"), *NetworkLoop.Def.Name);
 		FreeStart.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
 		Vehicle->ResetVehicleTo(FreeStart);
 		OffRoadRecovery.Reset();
-		ShowScreenNotice(TEXT("시작 자리로 돌아왔습니다 (자유 주행)"), RecoveryNoticeSeconds);
+		ShowScreenNotice(FString::Printf(TEXT("%s 의 출발선으로 돌아왔습니다 (자유 주행)"), *NetworkLoop.Def.Name), RecoveryNoticeSeconds);
 		return true;
 	}
 	if (!DriveRoute.IsValid() || !Vehicle)
@@ -1648,7 +1648,6 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	Free.RuleLine = FString::Printf(TEXT("과제 없이 달립니다. Enter 를 누르면 %s 의 출발선으로 갑니다."), *Drills[0].DisplayName);
 	Free.Kind = EDriveDrillKind::FreeDrive;
 	Drills.Add(MoveTemp(Free));
-	NetworkFreeStart = Loops[Chosen].Start;
 	NetworkLoops = MoveTemp(Loops);
 	NetworkDrills = MoveTemp(Drills);
 	return true;
@@ -1688,6 +1687,13 @@ bool AWorldDriveGameMode::PrepareNetworkLoop(const FRoadLoopDrillDef& Def, FNetw
 		return false;
 	}
 	Plan.Translate(SurfaceOrigin);
+	// 4) 판정기가 이 경로로 닫힌 루트를 만들 수 있는가. 전환할 때 처음 알게 되지 않도록 여기서 본다 (CONSULT-054 1-1).
+	FDriveRoute Probe;
+	if (!Probe.Build(Plan.Path, Def.Name) || !Probe.IsClosedLoop())
+	{
+		OutError = FString::Printf(TEXT("과제 %s: 루트를 만들지 못했습니다 (체크포인트 배치 또는 닫히지 않음)."), *Def.Id);
+		return false;
+	}
 	Out.Plan = MoveTemp(Plan);
 	Out.Start = Start;
 	return true;
@@ -1695,6 +1701,11 @@ bool AWorldDriveGameMode::PrepareNetworkLoop(const FRoadLoopDrillDef& Def, FNetw
 
 bool AWorldDriveGameMode::ActivateNetworkLoop(const FNetworkLoopEntry& Entry, const FDriveDrill& Drill)
 {
+	// BeginDriveRoute 는 지금 과제를 지운 뒤에 새 루트를 만든다 — 만들 수 없는 것이면 지우기 전에 그만둔다 (과제 없는 상태로 굳지 않게).
+	if (FDriveRoute Probe; !Probe.Build(Entry.Plan.Path, Entry.Plan.Def.Name))
+	{
+		return false;
+	}
 	FTransform Lifted = Entry.Start;
 	Lifted.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
 	if (!BeginDriveRoute(Entry.Plan.Path, Entry.Plan.Def.Name, Lifted, Drill))
@@ -1729,10 +1740,9 @@ bool AWorldDriveGameMode::SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn
 	const FDriveDrill Drill = NetworkDrills[Index];
 	if (Drill.Kind == EDriveDrillKind::FreeDrive)
 	{
-		// 자유 주행으로: 루트·시계·표식을 내리고 차는 그 자리에 둔다. 시작 자리는 게임이 시작한 과제의 출발선이다.
+		// 자유 주행으로: 루트·시계·표식을 내리고 차는 그 자리에 둔다. 다시 시작(Backspace)의 자리는 마지막으로 걸었던 한 바퀴의 출발선 그대로다 (WD-059, CTO 결정).
 		ClearDriveRoute();
 		CurrentDrill = Drill;
-		NetworkStartTransform = NetworkFreeStart;
 		bOffRoute = false;
 		OffRouteSince = -1.0;
 	}
@@ -1741,9 +1751,16 @@ bool AWorldDriveGameMode::SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn
 		// 한 바퀴로: 그 과제의 경로를 걸고 그 출발선에 세운다.
 		if (!NetworkLoops.IsValidIndex(Index) || !ActivateNetworkLoop(NetworkLoops[Index], Drill))
 		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("과제 %s 로 바꾸지 못했습니다 — 지금 과제를 그대로 둡니다."), *Drill.Id);
+			ShowScreenNotice(TEXT("다음 과제로 바꾸지 못했습니다 — 지금 과제를 이어 갑니다"), RecoveryNoticeSeconds);
 			return false;
 		}
 		RestartDriveRoute(Vehicle);
+		// 길 이름·끝 경고는 게임 모드의 틱에서만 갱신된다: 옮기기 전 자리의 것(막다른 길의 끝 경고 등)이 한 틱 남지 않게 새 자리에서 바로 다시 본다.
+		RoadGuide.Reset();
+		FRoadSurfaceLocation Where;
+		const bool bOnSurface = LocateOnNetwork(Vehicle, Where);
+		UpdateRoadGuide(Vehicle, bOnSurface ? &Where : nullptr);
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("다음 과제: %s (%d/%d)"), *Drill.Id, Index + 1, NetworkDrills.Num());
 	ShowScreenNotice(DriveDrillText::SwitchNotice(Drill, Index, NetworkDrills.Num()));
