@@ -19,7 +19,7 @@
 | 영어 줄에 있는 말 | 뜻 | 할 일 |
 |---|---|---|
 | `Finished - you were on the real map` | 실제 지도를 달렸음 | 그 줄의 `share` 폴더를 보냅니다 |
-| `the map NEVER SHOWED on the screen` | 실제 지도를 열었지만 지도가 화면에 들어온 적이 없음 | 인터넷을 확인한 뒤 다시. `share` 폴더도 보냅니다 |
+| `the game ENDED BEFORE THE MAP HAD COME IN` | 실제 지도를 열었지만 지도가 다 들어오기 전에 끝남 | 기다려도 안 나왔다면 인터넷을 확인한 뒤 다시. `share` 폴더도 보냅니다 |
 | `Cancelled` | 묻는 말에 `Y` 라고 하지 않아 켜지 않음 (지도 한도를 쓰지 않음) | 달리고 싶을 때 다시 켜고 `Y` |
 | `no map token file` · `token is empty` | 지도 열쇠가 없음 | `Config\Secrets.ini` 에 열쇠를 넣고 다시 |
 | `no packaged game yet` · `this package cannot be used` | 게임 패키지가 없거나 오래됨 | 그 줄이 말하는 대로 (대개 `Scripts\win-package.bat` 으로 다시 만들기) |
@@ -95,7 +95,7 @@ Windows 패키지 (저장소 체크아웃에서):
 | `Scripts\win-play-map.bat v1` (= `oceanave`) | 실제 지도 + 예전 한 길: Ocean Ave 띠와 드라이브 루트 (`?RoadSurface=v1`) |
 | `Scripts\win-play-map.bat offline` | 연습 코스 |
 
-- **창이 남는 규칙** (WD-070, Windows 미검증): 더블클릭하면 끝에서 키를 기다리고, 명령 프롬프트(cmd)·SSH·다른 배치에서 부르면 기다리지 않는다. **PowerShell 에서 치면 기다린다** — PowerShell 이 배치 파일을 `cmd.exe /c` 로 띄워 더블클릭과 구별되지 않는다. 직접 정하려면 `--pause` / `--no-pause` 또는 환경변수 `WD_PLAY_MAP_PAUSE=1` / `0`. 예약 작업처럼 `cmd /c win-play-map.bat` 꼴로 부르는 자동 실행은 더블클릭과 구별되지 않으므로 `--no-pause` 를 준다. 종료 코드는 어느 쪽이든 같다.
+- **창이 남는 규칙** (WD-070. 원격으로 확인한 것: SSH 는 기다리지 않음, 더블클릭과 같은 `cmd /c` 꼴은 기다림, `--pause`·`--no-pause`, 종료 코드. 탐색기의 실제 더블클릭과 창의 한국어는 미검증): 더블클릭하면 끝에서 키를 기다리고, 명령 프롬프트(cmd)·SSH·다른 배치에서 부르면 기다리지 않는다. **PowerShell 에서 치면 기다린다** — PowerShell 이 배치 파일을 `cmd.exe /c` 로 띄워 더블클릭과 구별되지 않는다. 직접 정하려면 `--pause` / `--no-pause` 또는 환경변수 `WD_PLAY_MAP_PAUSE=1` / `0`. 예약 작업처럼 `cmd /c win-play-map.bat` 꼴로 부르는 자동 실행은 더블클릭과 구별되지 않으므로 `--no-pause` 를 준다. 종료 코드는 어느 쪽이든 같다.
 - **기본 주행면** (WD-052): 게임을 옵션 없이 실제 지도로 열면 `Config/DefaultGame.ini` `[WorldDrive.World] RoadSurface=santa_monica_surface` 의 면(다운타운 블록 도로망)으로 시작한다. 시작 로그의 `주행면=` 줄이 어느 면인지와 누가 골랐는지(`기본 — 설정 …` / `URL 옵션`)를 말한다. 되돌리려면 그 줄을 주석 처리한다(재컴파일 없음, 패키지는 다시 만든다). 실행 도구는 설정과 무관하게 요청한 면을 명시해 연다.
 - 도로망 주행면을 준비하지 못하면(파일 없음·검증 실패·시작 자세 실패) **예전 한 길로 바꾸지 않고** 연습 코스로 간다. 도로망 주행면이 없거나 예전 것(차로 이음 이전)인 패키지는 `map` 실행을 **토큰을 읽기 전에 거부**한다 — 그 패키지로는 `v1` 만 된다.
 

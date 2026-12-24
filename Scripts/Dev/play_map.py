@@ -534,8 +534,8 @@ def closing_for_result(outcome, why, game_exit, share, drives, tiles=""):
                        "게임이 비정상으로 끝났습니다 (종료 코드 %d)" % game_exit, "마지막에 본 화면을 알려 주시고, " + send_ko)
     if outcome in MODES:
         if outcome != "offline" and tiles == "never":
-            return closing("The real map was opened, but the map NEVER SHOWED on the screen", "check the internet connection before you start again, and " + send,
-                           "실제 지도를 열었지만 지도가 화면에 들어오지 않았습니다", "다시 켜기 전에 인터넷 연결을 확인하세요. 그리고 " + send_ko)
+            return closing("The real map was opened, but the game ENDED BEFORE THE MAP HAD COME IN", "if you waited for it, check the internet connection before you start again, and " + send,
+                           "실제 지도를 열었지만 지도가 다 들어오기 전에 끝났습니다", "기다려도 나오지 않았다면 다시 켜기 전에 인터넷 연결을 확인하세요. 그리고 " + send_ko)
         test_track = outcome == "offline"
         return closing("Finished - you were on the %s" % ("test track" if test_track else "real map"), send,
                        "끝났습니다 — %s를 달렸습니다" % ("연습 코스" if test_track else "실제 지도"), send_ko)
@@ -681,7 +681,7 @@ def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
         outcome, code, why = "unknown", 4, "the log could not be read"
     summary += ["result: %s" % outcome] + (["reason: %s" % why] if why else [])
     if tiles:
-        summary.append("map tiles: %s" % {"arrived": "arrived", "never": "never arrived"}[tiles])
+        summary.append("map tiles: %s" % {"arrived": "arrived", "never": "not reported as arrived"}[tiles])
     # 공유 폴더를 만들지 못해도 게임의 결과(종료 코드)는 가리지 않는다.
     try:
         share, drives = collect_share(run_dir, summary)

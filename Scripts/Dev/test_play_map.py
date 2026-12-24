@@ -602,8 +602,8 @@ class RunTest(unittest.TestCase):
         make_package(self.root)
         self.write_token()
         for scenario, words, words_ko, tiles in (("tiles-arrived", "you were on the real map", "실제 지도를 달렸습니다", "map tiles: arrived"),
-                                                 ("tiles-never", "NEVER SHOWED", "화면에 들어오지 않았습니다", "map tiles: never arrived"),
-                                                 ("tiles-short", "NEVER SHOWED", "화면에 들어오지 않았습니다", "map tiles: never arrived"),
+                                                 ("tiles-never", "ENDED BEFORE THE MAP HAD COME IN", "다 들어오기 전에 끝났습니다", "map tiles: not reported as arrived"),
+                                                 ("tiles-short", "ENDED BEFORE THE MAP HAD COME IN", "다 들어오기 전에 끝났습니다", "map tiles: not reported as arrived"),
                                                  ("map", "you were on the real map", "실제 지도를 달렸습니다", "")):
             self.assertEqual(self.go(["map"], scenario=scenario), 0, scenario)
             self.assertIn(words, self.last())
