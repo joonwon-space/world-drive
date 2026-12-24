@@ -16,6 +16,7 @@ bool FStuckWatchConfig::Sanitize()
 	Fix(HoldSeconds, 1.0, 60.0, Defaults.HoldSeconds);
 	Fix(SpeedKmh, 0.1, 10.0, Defaults.SpeedKmh);
 	Fix(MoveM, 0.05, 10.0, Defaults.MoveM);
+	Fix(GapSeconds, 0.0, 10.0, Defaults.GapSeconds);
 	Fix(LingerSeconds, 0.0, 60.0, Defaults.LingerSeconds);
 	return bChanged;
 }
@@ -47,11 +48,23 @@ bool FStuckWatch::Update(const FStuckSample& Sample, double DeltaSeconds)
 		}
 		return false;
 	}
-	if (!bPushing || Sample.SpeedCmPerSec >= StillCmPerSec || (HeldSeconds > 0.0 && bMovedAway))
+	if (Sample.SpeedCmPerSec >= StillCmPerSec || (HeldSeconds > 0.0 && bMovedAway))
 	{
 		HeldSeconds = 0.0;
+		ReleasedSeconds = 0.0;
 		return false;
 	}
+	if (!bPushing)
+	{
+		// 서 있는 채 페달을 떼거나 바꿔 밟는 중: 짧은 틈이면 세던 시간을 그대로 둔다
+		ReleasedSeconds += Step;
+		if (ReleasedSeconds > Config.GapSeconds)
+		{
+			HeldSeconds = 0.0;
+		}
+		return false;
+	}
+	ReleasedSeconds = 0.0;
 	if (HeldSeconds <= 0.0)
 	{
 		Anchor = Sample.Location;

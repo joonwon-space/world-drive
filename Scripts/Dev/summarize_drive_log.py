@@ -315,6 +315,8 @@ def network_drive(events):
     """(도로망 기록인가, 확실하지 않을 때의 까닭). surface= 가 있으면 그것으로 (WD-065). 없으면: 도로망과 v1 은 둘 다 source=real_map 이라 과제 id 로 가른다."""
     start = start_fields(events)
     if "surface" in start:
+        if start["surface"] == "none" and start.get("source") == "real_map":
+            return False, "실제 지도인데 주행면이 없었다고 적혀 있습니다 (surface=none — 주행면을 만들지 못했거나 기록이 먼저 시작됨)"
         return start["surface"] == "network", ""
     source, drill = start.get("source"), start.get("drill")
     if source == "real_map":
@@ -443,7 +445,7 @@ def stuck_text(samples, events, roads):
         if "pitch" in f and "roll" in f:
             facts.append("앞뒤 기울기 %s° · 옆 기울기 %s°" % (f["pitch"], f["roll"]))
         if "touch" in f:
-            facts.append("차에 닿아 있던 것 " + ("없음" if f["touch"] == "none" else f["touch"].replace("|", ", ")))
+            facts.append("차에 닿아 있던 것 " + ("주행면 말고는 없음" if f["touch"] == "none" else f["touch"].replace("|", ", ")))
         before = [s for s in samples if s["world_s"] <= e["world_s"]] or samples
         out.append("  %d) %s  %s%s" % (i + 1, clock(max(0.0, e["world_s"] - samples[0]["world_s"])), place_text(before[-1], roads), " — " + ", ".join(facts) if facts else ""))
     return out
@@ -832,7 +834,9 @@ def network_self_test(check):
         s for s in reversed(samples) if s["world_s"] <= 60.0)[k] for k in ("x_m", "y_m", "yaw_deg")]) in line[0] and "바퀴 4개 접지, 기어 1, 차 원점이 노면 위 0.35 m" in line[0]
           and "차에 닿아 있던 것 TestTrackActor.Ground, Actor.X" in line[0])
     track = summarize(samples, [dict(events[0], text="map=TestTrack source=offline_test_track build=x drill=track.sprint surface=none"), dict(stuck, text="wheels=2 touch=none")], 0, 5.0)
-    check("연습 코스의 막힘: 길 이름 없이 자리만", "막혀서 움직이지 못한 자리: 1번" in track and "01:00.0  [x " in track and "차에 닿아 있던 것 없음" in track)
+    check("연습 코스의 막힘: 길 이름 없이 자리만", "막혀서 움직이지 못한 자리: 1번" in track and "01:00.0  [x " in track and "차에 닿아 있던 것 주행면 말고는 없음" in track)
+    lost = starting("map=TestTrack source=real_map build=x drill=none surface=none")
+    check("실제 지도인데 surface=none: 까닭 한 줄", lost.count("길별 요약은 내지 않습니다: 실제 지도인데 주행면이 없었다고") == 1 and "달린 길" not in lost)
     check("막힘이 없으면 줄도 없다", "막혀서" not in text)
     old = [e for e in events if e["event"] not in ("LAP_START", "LAP_VOID")]
     check("시작·무효 사건이 없던 기록도 도착을 말한다", "출발 기록 없음" in summarize(samples, old, 0, 5.0))

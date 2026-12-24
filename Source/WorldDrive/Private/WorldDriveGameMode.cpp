@@ -778,12 +778,33 @@ void AWorldDriveGameMode::UpdateStuckWatch(const AWorldDriveVehiclePawn* Vehicle
 	if (StuckWatch.Update(Sample, DeltaSeconds))
 	{
 		bStuckWithWheel = !bArcade;
-		bStuckAgain = LastStuckRecoveries >= 0 && VehicleRecoveryCount > LastStuckRecoveries && FVector::Dist2D(Sample.Location, LastStuckAt) < 1500.0;
-		LastStuckRecoveries = VehicleRecoveryCount;
+		bStuckAgain = bHasLastStuck && bReturnTriedSinceStuck && FVector::Dist2D(Sample.Location, LastStuckAt) < 1500.0;
+		bHasLastStuck = true;
+		bReturnTriedSinceStuck = bStuckAgain; // 같은 자리에서는 계속 Backspace 를 말한다
 		LastStuckAt = Sample.Location;
 		StuckDetail = DescribeStuck(Vehicle);
 		UE_LOG(LogWorldDrive, Display, TEXT("막힘 감지: 페달을 밟은 채 %.1f초 동안 움직이지 않음 (%s) — 안내만 띄운다"), StuckWatch.Config.HoldSeconds, *StuckDetail);
 	}
+}
+
+void AWorldDriveGameMode::NotifyRoadResetFailed(const AWorldDriveVehiclePawn* Vehicle)
+{
+	if (Vehicle)
+	{
+		bHasLastStuck = bReturnTriedSinceStuck = true;
+		LastStuckAt = Vehicle->GetActorLocation();
+	}
+}
+
+FString AWorldDriveGameMode::StuckTouchName(const FString& ActorClass, const FString& ComponentClass, const FString& ComponentName)
+{
+	const bool bCesium = ActorClass.Contains(TEXT("Cesium")) || ComponentClass.Contains(TEXT("Cesium"));
+	FString Name = bCesium ? (ActorClass.Contains(TEXT("Cesium")) ? ActorClass : ComponentClass) : ActorClass + TEXT(".") + ComponentName;
+	for (TCHAR& Letter : Name)
+	{
+		if (!FChar::IsAlnum(Letter) && Letter != TEXT('_') && Letter != TEXT('.')) { Letter = TEXT('_'); }
+	}
+	return Name.Left(48);
 }
 
 FString AWorldDriveGameMode::DescribeStuck(const AWorldDriveVehiclePawn* Vehicle) const
@@ -801,7 +822,7 @@ FString AWorldDriveGameMode::DescribeStuck(const AWorldDriveVehiclePawn* Vehicle
 	{
 		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - It->GetActorLocation().Z) / 100.0);
 	}
-	// 차체 둘레 5 cm 안에 있는 막는 것들 (차가 서 있는 주행면은 뺀다). 화면에 보이지 않는 충돌이 까닭일 때 이름이 남는다 (KI-53).
+	// 차체 둘레 5 cm 안에 있는 막는 것들. 차가 서 있는 바닥(주행면, 윗면이 차 원점보다 낮은 연습 코스 바닥)은 뺀다 — 바닥 판이 위나 옆에 있으면(KI-53) 남는다. 화면에 보이지 않는 충돌이 까닭일 때 이름이 남는다 (KI-53).
 	TArray<FString> Touching;
 	if (const USkeletalMeshComponent* Mesh = Vehicle->GetMesh())
 	{
@@ -814,9 +835,11 @@ FString AWorldDriveGameMode::DescribeStuck(const AWorldDriveVehiclePawn* Vehicle
 		{
 			const AActor* Other = Overlap.GetActor();
 			const UPrimitiveComponent* Part = Overlap.GetComponent();
-			if (Overlap.bBlockingHit && Other && Part && Other != NetworkSurface && Other != RoadSurface)
+			const ATestTrackActor* Track = Cast<ATestTrackActor>(Other);
+			const bool bFloorBelow = Track && Part == Track->GetGroundComponent() && Part->Bounds.GetBox().Max.Z <= At.Z + 10.0;
+			if (Overlap.bBlockingHit && Other && Part && !bFloorBelow && Other != NetworkSurface && Other != RoadSurface)
 			{
-				Touching.AddUnique(Other->GetClass()->GetName() + TEXT(".") + Part->GetName());
+				Touching.AddUnique(StuckTouchName(Other->GetClass()->GetName(), Part->GetClass()->GetName(), Part->GetName()));
 			}
 		}
 	}
@@ -1071,6 +1094,7 @@ bool AWorldDriveGameMode::MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehi
 void AWorldDriveGameMode::HandleVehicleMovedByGame(const TCHAR* Why, bool bRecovery)
 {
 	VehicleRecoveryCount += bRecovery ? 1 : 0;
+	bReturnTriedSinceStuck |= bRecovery;
 	StuckWatch.Reset();
 	DriveRoute.NotifyRecovered(); // 한 바퀴(닫힌 순환 루트)는 루트가 스스로 그 바퀴를 무효로 한다 (출발선을 지나면 새 바퀴)
 	if (StopLineJudge.Void())
@@ -1340,7 +1364,7 @@ void AWorldDriveGameMode::ClearDriveRoute()
 bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 {
 	StuckWatch.Reset();
-	LastStuckRecoveries = -1;
+	bHasLastStuck = bReturnTriedSinceStuck = false;
 	FTransform FreeStart;
 	if (Vehicle && CurrentDrill.Kind == EDriveDrillKind::FreeDrive && GetNetworkStartTransform(FreeStart))
 	{

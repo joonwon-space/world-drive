@@ -68,8 +68,39 @@ bool FWorldDriveStuckWatchTest::RunTest(const FString& Parameters)
 		FStuckWatch Watch;
 		int32 Started = Feed(Watch, Make(1.0, 0.0), 3.0) + Feed(Watch, Make(1.0, 3.0), 0.1) + Feed(Watch, Make(1.0, 0.0), 3.0);
 		TestEqual(TEXT("움직였다 다시 서면 처음부터"), Started, 0);
-		Started = Feed(Watch, Make(0.0, 0.0), 0.1) + Feed(Watch, Make(1.0, 0.0), 3.0);
-		TestEqual(TEXT("발을 뗐다 다시 밟으면 처음부터"), Started, 0);
+		// 앞에서 3초를 세었다. 틈 1.4초는 멈춰 두고(3 + 0.9초: 아직, + 0.2초: 막힘), 1.6초는 처음부터
+		FStuckWatch Long = Watch;
+		Started = Feed(Watch, Make(0.0, 0.0), 1.4) + Feed(Watch, Make(1.0, 0.0), 0.9);
+		TestEqual(TEXT("서 있는 채 1.4초 떼면 이어 센다: 3.9초는 아직"), Started, 0);
+		TestEqual(TEXT("4.1초: 막힘"), Feed(Watch, Make(1.0, 0.0), 0.2), 1);
+		Started = Feed(Long, Make(0.0, 0.0), 1.6) + Feed(Long, Make(1.0, 0.0), 3.9);
+		TestEqual(TEXT("1.6초 떼면 처음부터"), Started, 0);
+		TestEqual(TEXT("그 뒤 4초를 채우면 막힘"), Feed(Long, Make(1.0, 0.0), 0.2), 1);
+		// 떼고만 있으면 세지 않는다
+		FStuckWatch Resting;
+		TestEqual(TEXT("떼고만 있기"), Feed(Resting, Make(0.0, 0.0), 60.0), 0);
+		// 톡톡 밟기: 0.5초 밟고 0.5초 떼기 — 밟은 시간이 4초를 넘는 8초쯤에
+		FStuckWatch Tapping;
+		int32 Seconds = 0;
+		while (!Tapping.IsActive() && Seconds < 20)
+		{
+			Feed(Tapping, Make(1.0, 0.0), 0.5);
+			if (!Tapping.IsActive()) { Feed(Tapping, Make(0.0, 0.0), 0.5); }
+			++Seconds;
+		}
+		TestTrue(FString::Printf(TEXT("톡톡 밟기: %d번째에 막힘 (8 또는 9)"), Seconds), Tapping.IsActive() && (Seconds == 8 || Seconds == 9));
+		// W 2초 → 바꾸는 틈 0.4초(두 페달이 함께이거나 둘 다 약함) → S 2초 …
+		FStuckWatch Rocking;
+		FStuckSample Change = Make(0.3, 0.0);
+		Change.Oppose = 0.6;
+		Started = Feed(Rocking, Make(1.0, 0.0), 2.0) + Feed(Rocking, Change, 0.4) + Feed(Rocking, Make(1.0, 0.0), 1.9);
+		TestEqual(TEXT("W/S 교대: 3.9초는 아직"), Started, 0);
+		TestEqual(TEXT("W/S 교대: 4초를 넘으면 막힘"), Feed(Rocking, Make(1.0, 0.0), 0.2), 1);
+		// 교대할 때마다 조금이라도 움직이는 차(빠져나오는 중)는 막힌 것이 아니다
+		FStuckWatch Freeing;
+		Started = 0;
+		for (int32 i = 0; i < 10; ++i) { Started += Feed(Freeing, Make(1.0, 0.0), 1.5) + Feed(Freeing, Make(1.0, 3.0), 0.1) + Feed(Freeing, Make(0.0, 0.0), 0.3); }
+		TestEqual(TEXT("교대하며 움직이는 차"), Started, 0);
 		FStuckWatch Braked, Parked, Light;
 		FStuckSample Both = Make(1.0, 0.0);
 		Both.Oppose = 0.06;
@@ -137,8 +168,9 @@ bool FWorldDriveStuckWatchTest::RunTest(const FString& Parameters)
 		Config.HoldSeconds = FMath::Sqrt(-1.0);
 		Config.SpeedKmh = -1.0;
 		Config.MoveM = 3.0;
+		Config.GapSeconds = -0.1;
 		TestTrue(TEXT("쓸 수 없는 값을 고쳤다"), Config.Sanitize());
-		TestTrue(TEXT("그 항목만 기본값"), Config.PedalMin == 0.5 && Config.HoldSeconds == 4.0 && Config.SpeedKmh == 1.0 && Config.MoveM == 3.0);
+		TestTrue(TEXT("그 항목만 기본값"), Config.PedalMin == 0.5 && Config.HoldSeconds == 4.0 && Config.SpeedKmh == 1.0 && Config.MoveM == 3.0 && Config.GapSeconds == 1.5);
 	}
 	// 문구 (HUD 배치 시험이 가장 긴 것을 글자 그대로 쓴다)
 	TestEqual(TEXT("길 위 · 키보드"), StuckNoticeText::Compose(true, false, true), FString(TEXT("차가 움직이지 않나요? R 을 누르면 길 위로 되돌립니다")));

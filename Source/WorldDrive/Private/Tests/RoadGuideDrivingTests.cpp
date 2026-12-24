@@ -582,7 +582,7 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds"), TEXT("LaneWidthM") };
 	const TSet<FString>* World = Keys.Find(TEXT("WorldDrive.World"));
 	const TSet<FString>* Guidance = Keys.Find(TEXT("WorldDrive.Guidance"));
-	const TCHAR* const StuckKeys[] = { TEXT("PedalMin"), TEXT("HoldSeconds"), TEXT("SpeedKmh"), TEXT("MoveM"), TEXT("LingerSeconds") };
+	const TCHAR* const StuckKeys[] = { TEXT("PedalMin"), TEXT("HoldSeconds"), TEXT("SpeedKmh"), TEXT("MoveM"), TEXT("GapSeconds"), TEXT("LingerSeconds") };
 	const TSet<FString>* Stuck = Keys.Find(TEXT("WorldDrive.StuckNotice"));
 	if (!TestTrue(TEXT("[WorldDrive.World] · [WorldDrive.Guidance] · [WorldDrive.StuckNotice] 구역이 있다"), World && Guidance && Stuck))
 	{
@@ -610,12 +610,29 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 	// 막힘 안내 (WD-065): 그 구역에 그 항목만 있고, 게임이 읽는 값이 파일의 값이다 (코드 기본값과 같은 제안값이므로 GConfig 에서 직접 읽어 견준다).
 	TestEqual(TEXT("[WorldDrive.StuckNotice] 의 항목 수 (다른 구역의 항목이 끼어들지 않게)"), Stuck->Num(), static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)));
 	const FStuckWatchConfig StuckConfig = AWorldDriveGameMode::LoadStuckWatchConfig();
-	const double StuckValues[] = { StuckConfig.PedalMin, StuckConfig.HoldSeconds, StuckConfig.SpeedKmh, StuckConfig.MoveM, StuckConfig.LingerSeconds };
+	const double StuckValues[] = { StuckConfig.PedalMin, StuckConfig.HoldSeconds, StuckConfig.SpeedKmh, StuckConfig.MoveM, StuckConfig.GapSeconds, StuckConfig.LingerSeconds };
 	for (int32 i = 0; i < static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)); ++i)
 	{
 		double Value = -1.0;
 		TestTrue(FString::Printf(TEXT("%s 가 [WorldDrive.StuckNotice] 에 있고 그 값이 쓰인다"), StuckKeys[i]), Stuck->Contains(StuckKeys[i])
 			&& GConfig && GConfig->GetDouble(TEXT("WorldDrive.StuckNotice"), StuckKeys[i], Value, GGameIni) && FMath::IsNearlyEqual(Value, StuckValues[i], 1.0e-6));
+	}
+	// 파일의 값이 코드 기본값과 같으므로, 설정을 정말 읽는지는 값을 잠깐 바꿔 본다 (끝나면 되돌린다).
+	{
+		const double Other[] = { 0.75, 9.0, 2.5, 1.25, 2.25, 3.5 };
+		TArray<FString> Saved;
+		for (int32 i = 0; i < static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)); ++i)
+		{
+			GConfig->GetString(TEXT("WorldDrive.StuckNotice"), StuckKeys[i], Saved.AddDefaulted_GetRef(), GGameIni);
+			GConfig->SetString(TEXT("WorldDrive.StuckNotice"), StuckKeys[i], *FString::SanitizeFloat(Other[i]), GGameIni);
+		}
+		const FStuckWatchConfig Changed = AWorldDriveGameMode::LoadStuckWatchConfig();
+		for (int32 i = 0; i < Saved.Num(); ++i) { GConfig->SetString(TEXT("WorldDrive.StuckNotice"), StuckKeys[i], *Saved[i], GGameIni); }
+		TestTrue(TEXT("바꾼 설정 값을 읽는다 (항목마다 제자리에)"), Changed.PedalMin == Other[0] && Changed.HoldSeconds == Other[1] && Changed.SpeedKmh == Other[2] && Changed.MoveM == Other[3]
+			&& Changed.GapSeconds == Other[4] && Changed.LingerSeconds == Other[5]);
+		const FStuckWatchConfig Back = AWorldDriveGameMode::LoadStuckWatchConfig();
+		TestTrue(TEXT("되돌렸다"), Back.PedalMin == StuckConfig.PedalMin && Back.HoldSeconds == StuckConfig.HoldSeconds && Back.SpeedKmh == StuckConfig.SpeedKmh && Back.MoveM == StuckConfig.MoveM
+			&& Back.GapSeconds == StuckConfig.GapSeconds && Back.LingerSeconds == StuckConfig.LingerSeconds);
 	}
 	return true;
 }

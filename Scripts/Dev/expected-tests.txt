@@ -60,6 +60,8 @@ WorldDrive.Functional.ScreenNotice
 WorldDrive.Functional.Stuck.BlockedOnNetwork
 WorldDrive.Functional.Stuck.NormalStartNetwork
 WorldDrive.Functional.Stuck.NormalStartTrack
+WorldDrive.Functional.Stuck.RockingAndTapping
+WorldDrive.Functional.Stuck.RoofPlate
 WorldDrive.Functional.Stuck.WallOnTrack
 WorldDrive.Functional.Surface.Collision
 WorldDrive.Functional.Surface.DriveCross

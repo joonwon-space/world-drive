@@ -221,6 +221,10 @@ public:
 	const FString& GetStuckDetail() const { return StuckDetail; }
 	/** R 을 눌렀다: 안내를 바로 지우고 처음부터 센다 (컨트롤러가 부른다. 복귀·다시 시작은 게임 모드가 스스로 지운다). */
 	void ClearStuckNotice() { StuckWatch.Reset(); }
+	/** R 이 놓을 자리를 찾지 못했다 (컨트롤러가 부른다): 여기서 막히면 R 대신 Backspace 를 말한다. */
+	void NotifyRoadResetFailed(const AWorldDriveVehiclePawn* Vehicle);
+	/** STUCK 의 touch= 에 적을 이름: 클래스.부품. 글자를 거르고 길이를 자르며, Cesium 의 것은 클래스 이름만 (부품 이름에 주소가 들어갈 수 있다 — 기록은 share 폴더로 나간다). 순수 함수. */
+	static FString StuckTouchName(const FString& ActorClass, const FString& ComponentClass, const FString& ComponentName);
 	/** 문턱을 Config/DefaultGame.ini [WorldDrive.StuckNotice] 에서 읽는다 (없는 항목·말이 안 되는 값은 기본값). */
 	static FStuckWatchConfig LoadStuckWatchConfig();
 	/** 주행 기록 START 의 surface= 값: network(도로망) / v1(예전 한 길) / none(연습 코스 등 주행면 없음). */
@@ -431,8 +435,9 @@ private:
 	/** 되돌려진 뒤 같은 자리(15 m 안)에서 또 막혔는가 — 문구가 R 대신 Backspace 를 말한다. */
 	bool bStuckAgain = false;
 	FVector LastStuckAt = FVector::ZeroVector;
-	/** 지난 막힘 때의 VehicleRecoveryCount (막힌 적이 없거나 다시 시작했으면 음수). */
-	int32 LastStuckRecoveries = -1;
+	bool bHasLastStuck = false;
+	/** LastStuckAt 에서 막힌 뒤 되돌려졌다 (또는 R 이 놓을 자리를 찾지 못했다). */
+	bool bReturnTriedSinceStuck = false;
 	TWeakObjectPtr<AWorldDriveVehiclePawn> TrackedVehicle;
 	uint64 LastRecoveryFrame = 0;
 	double LastAutoRecoveryTime = -1.0e9;

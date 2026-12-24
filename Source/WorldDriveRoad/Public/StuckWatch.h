@@ -13,6 +13,12 @@ struct WORLDDRIVEROAD_API FStuckWatchConfig
 	double SpeedKmh = 1.0;
 	/** 세기 시작한 자리에서 이보다 멀리 옮겨졌으면 움직인 것이다 (m). 느리게 기어가는 차를 막혔다고 하지 않는다. */
 	double MoveM = 0.5;
+	/**
+	 * 움직이지 않은 채 페달을 뗐거나 바꿔 밟는 틈이 이 시간 안이면 세던 시간을 멈춰 둔다 (초). 넘으면 처음부터.
+	 * 막힌 사람은 W 와 S 를 번갈아 밟거나 톡톡 밟는다: 키보드 페달이 0.5 를 넘나들고 후진 기어로 바뀌는 틈(1초 안)은 이어 세고,
+	 * 신호를 기다리듯 발을 뗀 것은 끊는다. 움직이면 틈과 상관없이 바로 0 이다.
+	 */
+	double GapSeconds = 1.5;
 	/** 안내가 뜬 뒤 페달에서 발을 떼도 이 시간은 남긴다 (초) — 읽고 R 을 누를 시간. */
 	double LingerSeconds = 6.0;
 
@@ -51,7 +57,7 @@ public:
 	bool IsActive() const { return bActive; }
 	/** 막힘이 시작된 누적 횟수 (주행 기록의 STUCK 사건이 쓴다). */
 	int32 GetCount() const { return Count; }
-	/** 페달을 밟은 채 움직이지 않은 가장 긴 시간 (초). 정상 출발과 문턱의 거리를 재는 데 쓴다. */
+	/** 페달을 밟은 채 움직이지 않은 가장 긴 시간 (초, 짧은 틈의 앞뒤를 이은 것). 정상 출발과 문턱의 거리를 재는 데 쓴다. */
 	double GetLongestHeldSeconds() const { return LongestHeldSeconds; }
 	void ClearLongestHeld() { LongestHeldSeconds = 0.0; }
 
@@ -71,6 +77,7 @@ public:
 private:
 	bool bActive = false;
 	double HeldSeconds = 0.0;
+	/** 페달을 떼고 있는 시간: 세는 동안에는 틈(GapSeconds), 뜬 뒤에는 남기는 시간(LingerSeconds). */
 	double ReleasedSeconds = 0.0;
 	double LongestHeldSeconds = 0.0;
 	FVector Anchor = FVector::ZeroVector;

@@ -23,6 +23,8 @@ using namespace WorldDriveTest;
  * 막힘 안내 (WD-065)의 실제 차량 시험. 차는 키 입력(과 가짜 휠)으로만 움직인다.
  *  - NormalStartTrack / NormalStartNetwork: 정상 출발·후진 전환·오르막에서 안내가 뜨지 않고, 페달을 밟은 채 서 있던 가장 긴 시간이 문턱의 절반보다 짧다.
  *  - WallOnTrack: 연습 코스의 벽을 정면으로 밀 때 뜨고, 후진·R·발을 뗌으로 사라진다. 일시정지 중에는 세지 않는다.
+ *  - RockingAndTapping: 벽 앞에서 톡톡 밟거나, 앞뒤가 막힌 채 W·S 를 번갈아 밟아도 알아챈다.
+ *  - RoofPlate: KI-53 의 모양 그대로 — Ocean Ave 를 북쪽으로 오르다 지붕이 보이지 않는 판 밑에 낀다. 안내·기록의 이름·R·Backspace.
  *  - BlockedOnNetwork: 길 가운데의 보이지 않는 상자에 막힌 차 — 안내, 주행 기록의 STUCK, R 로 풀려 다시 달린다.
  * 문턱의 양쪽은 WorldDrive.Road.StuckWatch (순수 로직)가 본다.
  */
@@ -112,7 +114,7 @@ namespace WorldDriveStuckTest
 		return Best;
 	}
 
-	enum class EStuckDrive : uint8 { KeyW, KeyReverseThenW, KeyWThenReverse, WheelHalf, WheelHalfReverse, KeyBothPedals, KeyWithHandbrake, Idle };
+	enum class EStuckDrive : uint8 { KeyW, KeyReverseThenW, KeyWThenReverse, WheelHalf, WheelHalfReverse, KeyAlternate, KeyBothPedals, KeyWithHandbrake, Idle };
 
 	struct FStuckCase
 	{
@@ -201,6 +203,13 @@ namespace WorldDriveStuckTest
 			case EStuckDrive::KeyWThenReverse: Keys.Set(A->Throttle, T < 2.0); Keys.Set(A->Brake, T >= 2.0); break;
 			case EStuckDrive::WheelHalf: S->Wheel->State.ThrottleRaw = -700.0f; break; // 액셀 0.50: 문턱 바로 위
 			case EStuckDrive::WheelHalfReverse: S->Wheel->State.ThrottleRaw = T > 0.2 ? -700.0f : 32767.0f; break;
+			case EStuckDrive::KeyAlternate: // W 와 S 를 1.5초씩 번갈아 (좁은 곳에서 방향을 돌리듯)
+			{
+				const bool bForward = FMath::Fmod(T, 3.0) < 1.5;
+				Keys.Set(A->Throttle, bForward);
+				Keys.Set(A->Brake, !bForward);
+				break;
+			}
 			case EStuckDrive::KeyBothPedals: Keys.Set(A->Throttle, true); Keys.Set(A->Brake, true); break;
 			case EStuckDrive::KeyWithHandbrake: Keys.Set(A->Throttle, true); Keys.Set(A->Handbrake, true); break;
 			case EStuckDrive::Idle: break;
@@ -254,6 +263,7 @@ bool FWorldDriveStuckNormalTrackTest::RunTest(const FString& Parameters)
 		{ TEXT("W 로 달리다 S 를 계속 (제동 → 후진)"), EStuckDrive::KeyWThenReverse, At, Yaw },
 		{ TEXT("휠 액셀 0.50 출발"), EStuckDrive::WheelHalf, At, Yaw },
 		{ TEXT("휠 R 액셀 0.50 후진"), EStuckDrive::WheelHalfReverse, At, Yaw },
+		{ TEXT("W 와 S 를 1.5초씩 번갈아"), EStuckDrive::KeyAlternate, At, Yaw },
 		{ TEXT("W + S 함께"), EStuckDrive::KeyBothPedals, At, Yaw, true },
 		{ TEXT("W + 핸드브레이크"), EStuckDrive::KeyWithHandbrake, At, Yaw, true },
 		{ TEXT("아무것도 안 밟음"), EStuckDrive::Idle, At, Yaw, true },
@@ -287,6 +297,7 @@ bool FWorldDriveStuckNormalNetworkTest::RunTest(const FString& Parameters)
 		{ TEXT("오르막 W"), EStuckDrive::KeyW, Hill, Up },
 		{ TEXT("오르막 휠 액셀 0.50 (가장 느린 출발)"), EStuckDrive::WheelHalf, Hill, Up },
 		{ TEXT("오르막에서 S 로 후진하다 W"), EStuckDrive::KeyReverseThenW, Hill, Up },
+		{ TEXT("오르막에서 W 와 S 를 1.5초씩 번갈아"), EStuckDrive::KeyAlternate, Hill, Up },
 		{ TEXT("내리막을 보고 휠 R 액셀 0.50 (뒤로 오르기)"), EStuckDrive::WheelHalfReverse, Hill + Uphill * 2000.0 + FVector(0.0, 0.0, 2000.0 * Grade), Up + 180.0f },
 	}, TEXT("도로망"));
 	return true;
@@ -374,7 +385,7 @@ bool FWorldDriveStuckWallTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("안내 문구 (연습 코스)"), Gm->GetStuckNotice(), Expected);
 			TestEqual(TEXT("과제 안내 줄에 실린다"), Gm->DescribeDrill(WorldNow()).Notice, Expected);
 			TestTrue(TEXT("기록할 사실에 접지·기어·높이·닿은 것"), Gm->GetStuckDetail().StartsWith(TEXT("wheels=")) && Gm->GetStuckDetail().Contains(TEXT(" gear=1 ")) && Gm->GetStuckDetail().Contains(TEXT(" above_m="))
-				&& Gm->GetStuckDetail().Contains(TEXT("touch=TestTrackActor.")));
+				&& Gm->GetStuckDetail().EndsWith(TEXT("touch=TestTrackActor.InnerBarriers")));
 			R->MaxKmh = 0.0;
 			Go(5);
 			return false;
@@ -450,6 +461,7 @@ bool FWorldDriveStuckNetworkTest::RunTest(const FString& Parameters)
 		FVector At = FVector::ZeroVector, Dir = FVector::ForwardVector, After = FVector::ZeroVector;
 		FString LogDir, Road;
 		TWeakObjectPtr<AActor> Block;
+		FRoadSurfaceRecoveryOptions Options;
 		FDeadline Deadline;
 	};
 	TSharedRef<FRun> R = MakeShared<FRun>();
@@ -477,6 +489,12 @@ bool FWorldDriveStuckNetworkTest::RunTest(const FString& Parameters)
 		S->End();
 		return false;
 	}
+	// touch= 의 이름 (순수): 긴 이름·주소는 나가지 않는다
+	TestEqual(TEXT("보통 이름"), AWorldDriveGameMode::StuckTouchName(TEXT("Actor"), TEXT("BoxComponent"), TEXT("StuckBlock")), FString(TEXT("Actor.StuckBlock")));
+	TestEqual(TEXT("Cesium 액터는 클래스만"), AWorldDriveGameMode::StuckTouchName(TEXT("Cesium3DTileset"), TEXT("CesiumGltfPrimitiveComponent"), TEXT("https://tile.example/x?key=abc")), FString(TEXT("Cesium3DTileset")));
+	TestEqual(TEXT("Cesium 부품도 클래스만"), AWorldDriveGameMode::StuckTouchName(TEXT("Actor"), TEXT("CesiumGltfPrimitiveComponent"), TEXT("https://tile.example/x?key=abc")), FString(TEXT("CesiumGltfPrimitiveComponent")));
+	TestTrue(TEXT("글자를 거르고 48자까지"), AWorldDriveGameMode::StuckTouchName(TEXT("Actor"), TEXT("X"), TEXT("a b|c=") + FString::ChrN(200, TEXT('z'))).StartsWith(TEXT("Actor.a_b_c_zz"))
+		&& AWorldDriveGameMode::StuckTouchName(TEXT("Actor"), TEXT("X"), FString::ChrN(200, TEXT('z'))).Len() == 48);
 	R->LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("StuckDriveLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, R]()
 	{
@@ -488,14 +506,15 @@ bool FWorldDriveStuckNetworkTest::RunTest(const FString& Parameters)
 		auto Finish = [&]()
 		{
 			if (Pc) { Pc->StopDriveLog(); }
+			if (R->Phase == 6 && Gm) { Gm->NetworkRecoveryOptions = R->Options; }
 			IFileManager::Get().DeleteDirectory(*R->LogDir, false, true);
 			if (R->Block.IsValid()) { R->Block->Destroy(); }
 			S->End();
 			return true;
 		};
-		if (!V || !Gm || !Pc || !A || R->Deadline.Expired(60.0))
+		if (!V || !Gm || !Pc || !A || R->Deadline.Expired(90.0))
 		{
-			AddError(FString::Printf(TEXT("차량·게임 모드가 사라졌거나 60초 안에 끝나지 않음 (단계 %d, 가장 긴 시간 %.2f초)"), R->Phase, Gm ? Gm->GetStuckWatch().GetLongestHeldSeconds() : -1.0));
+			AddError(FString::Printf(TEXT("차량·게임 모드가 사라졌거나 90초 안에 끝나지 않음 (단계 %d, 가장 긴 시간 %.2f초)"), R->Phase, Gm ? Gm->GetStuckWatch().GetLongestHeldSeconds() : -1.0));
 			return Finish();
 		}
 		const FStuckWatch& Watch = Gm->GetStuckWatch();
@@ -591,6 +610,279 @@ bool FWorldDriveStuckNetworkTest::RunTest(const FString& Parameters)
 			if (!Watch.IsActive()) { return false; }
 			TestEqual(TEXT("되돌려진 뒤 같은 자리에서 또 막히면 Backspace"), Gm->GetStuckNotice(), FString(TEXT("차가 움직이지 않나요? Backspace 를 누르면 출발선으로 돌아갑니다")));
 			TestTrue(TEXT("Backspace: 바로 사라진다"), Gm->RestartDriveRoute(V) && Gm->GetStuckNotice().IsEmpty());
+			// 이번에는 R 이 놓을 자리를 찾지 못하게 하고 막히기 전에 누른다 (시작 자리의 대체까지 막으려고 주행면의 충돌 확인을 넓은 발자국으로 떨어뜨린다)
+			Keys.ReleaseAll();
+			PlaceVehicle(V, R->At + FVector(0.0, 0.0, 60.0), static_cast<float>(R->Dir.Rotation().Yaw));
+			R->Options = Gm->NetworkRecoveryOptions;
+			Gm->NetworkRecoveryOptions.FootprintHalfCm = FVector2D(1.0e5, 1.0e5);
+			Go(6);
+			return false;
+		case 6:
+			if (T < 1.0) { return false; }
+			Keys.Set(A->ResetVehicle, true);
+			if (++R->Frames < 3) { return false; }
+			Keys.Set(A->ResetVehicle, false);
+			Gm->NetworkRecoveryOptions = R->Options;
+			TestEqual(TEXT("전제: R 이 실패했다"), Gm->GetScreenNotice(), FString(TEXT("도로로 되돌릴 자리를 찾지 못했습니다")));
+			Go(7);
+			return false;
+		case 7:
+			Keys.Set(A->Throttle, true);
+			if (!Watch.IsActive()) { return false; }
+			TestEqual(TEXT("R 이 실패한 자리에서 막히면 Backspace"), Gm->GetStuckNotice(), FString(TEXT("차가 움직이지 않나요? Backspace 를 누르면 출발선으로 돌아갑니다")));
+			return Finish();
+		default:
+			return Finish();
+		}
+	}));
+	return true;
+}
+
+/**
+ * 막힌 사람이 실제로 하는 것: ① 벽 앞에서 W 를 톡톡 밟기 ② 앞은 벽, 뒤는 상자로 막힌 채 W 와 S 를 2초씩 번갈아 밟기. 둘 다 4초를 이어 밟지 않지만 안내가 떠야 한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveStuckRockingTest, "WorldDrive.Functional.Stuck.RockingAndTapping",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveStuckRockingTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveStuckTest;
+	TSharedPtr<FStuckScene> S = Begin(*this, false);
+	if (!S) { return false; }
+	struct FRun
+	{
+		int32 Phase = 0;
+		double Start = 0.0, MaxKmh = 0.0;
+		FVector At = FVector::ZeroVector;
+		float Yaw = 0.0f;
+		TWeakObjectPtr<AActor> Rear;
+		FDeadline Deadline;
+	};
+	TSharedRef<FRun> R = MakeShared<FRun>();
+	{
+		TActorIterator<ATestTrackActor> Track(S->Drive->Vehicle->GetWorld());
+		const double FaceY = Track->CurveRadius - Track->TrackWidth * 0.5 + 20.0;
+		R->At = Track->GetActorTransform().TransformPosition(FVector(0.0, FaceY + 350.0, 60.0));
+		R->Yaw = static_cast<float>(Track->GetActorRotation().Yaw) - 90.0f;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, R]()
+	{
+		AWorldDriveVehiclePawn* V = S->Drive->Vehicle.Get();
+		AWorldDriveGameMode* Gm = S->Gm.Get();
+		FVirtualKeyboard& Keys = S->Drive->Keys;
+		const UWorldDriveInputActions* A = Keys.Actions();
+		auto Finish = [&]()
+		{
+			if (R->Rear.IsValid()) { R->Rear->Destroy(); }
+			S->End();
+			return true;
+		};
+		if (!V || !Gm || !A || R->Deadline.Expired(90.0))
+		{
+			AddError(FString::Printf(TEXT("차량·게임 모드가 사라졌거나 90초 안에 끝나지 않음 (단계 %d)"), R->Phase));
+			return Finish();
+		}
+		const FStuckWatch& Watch = Gm->GetStuckWatch();
+		const double T = WorldNow() - R->Start;
+		auto Go = [&](int32 Phase) { R->Phase = Phase; R->Start = WorldNow(); R->MaxKmh = 0.0; };
+		switch (R->Phase)
+		{
+		case 0:
+			PlaceVehicle(V, R->At, R->Yaw);
+			Go(1);
+			return false;
+		case 1: // 내려앉은 뒤 벽까지 가서 2초 민다 (여기까지는 준비)
+			if (T < 1.5) { return false; }
+			Keys.Set(A->Throttle, true);
+			if (T < 5.0) { return false; }
+			Keys.ReleaseAll();
+			Gm->ClearStuckNotice();
+			Go(2);
+			return false;
+		case 2: // 발을 떼고 2초: 처음부터 센다
+			if (T < 2.0) { return false; }
+			TestFalse(TEXT("전제: 떠 있지 않다"), Watch.IsActive());
+			Go(3);
+			return false;
+		case 3: // 톡톡: 0.7초 밟고 0.7초 떼기
+			Keys.Set(A->Throttle, FMath::Fmod(T, 1.4) < 0.7);
+			R->MaxKmh = FMath::Max(R->MaxKmh, V->GetVelocity().Size() * 0.036);
+			if (!Watch.IsActive() && T < 25.0) { return false; }
+			Log(*this, FString::Printf(TEXT("톡톡 밟기: %.1f초 뒤 안내 %d, 그동안 최고 속력 %.2f km/h"), T, Watch.IsActive() ? 1 : 0, R->MaxKmh));
+			TestTrue(TEXT("벽 앞에서 톡톡 밟아도 안내가 뜬다"), Watch.IsActive());
+			Keys.ReleaseAll();
+			Gm->ClearStuckNotice();
+			{
+				// 뒤 범퍼에서 1 cm 뒤에 상자: 이제 앞뒤가 모두 막혔다
+				const FBox Box = V->GetMesh()->CalcBounds(FTransform::Identity).GetBox();
+				AActor* Rear = V->GetWorld()->SpawnActor<AActor>();
+				UBoxComponent* Block = NewObject<UBoxComponent>(Rear, TEXT("RearBlock"));
+				Block->SetBoxExtent(FVector(50.0, 150.0, 100.0));
+				Block->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+				Rear->SetRootComponent(Block);
+				Block->RegisterComponent();
+				Rear->SetActorLocationAndRotation(V->GetActorTransform().TransformPosition(FVector(Box.Min.X - 51.0, 0.0, 110.0)), FRotator(0.0, V->GetActorRotation().Yaw, 0.0));
+				R->Rear = Rear;
+			}
+			Go(4);
+			return false;
+		case 4:
+			if (T < 2.0) { return false; }
+			Go(5);
+			return false;
+		case 5: // W 2초, S 2초
+		{
+			const bool bForward = FMath::Fmod(T, 4.0) < 2.0;
+			Keys.Set(A->Throttle, bForward);
+			Keys.Set(A->Brake, !bForward);
+			R->MaxKmh = FMath::Max(R->MaxKmh, V->GetVelocity().Size() * 0.036);
+			if (!Watch.IsActive() && T < 30.0) { return false; }
+			Log(*this, FString::Printf(TEXT("앞뒤가 막힌 채 W/S 교대: %.1f초 뒤 안내 %d (기어 %d), 그동안 최고 속력 %.2f km/h (%s)"), T, Watch.IsActive() ? 1 : 0, V->GetDisplayGear(), R->MaxKmh, *Gm->GetStuckDetail()));
+			TestTrue(TEXT("W 와 S 를 번갈아 밟아도 안내가 뜬다"), Watch.IsActive() && T > 4.0);
+			return Finish();
+		}
+		default:
+			return Finish();
+		}
+	}));
+	return true;
+}
+
+/**
+ * KI-53 의 모양 그대로 (WD-063 앞의 결함): 실제 지도에서 높이 -1 ~ 0 m 에 남아 있던 사방 1.2 km 의 보이지 않는 판. 도로망을 500 m 위에 띄웠으므로 판도 그만큼 올린다.
+ * ocean.northbound 의 180 m 지점에서 북쪽으로 달리면 오르는 길에서 지붕이 판 밑에 낀다 (실제 지도에서는 228 m 에서 끼었다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveStuckRoofPlateTest, "WorldDrive.Functional.Stuck.RoofPlate",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveStuckRoofPlateTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveStuckTest;
+	TSharedPtr<FStuckScene> S = Begin(*this, true);
+	if (!S) { return false; }
+	struct FRun
+	{
+		int32 Phase = 0, Frames = 0;
+		double Start = 0.0, HeldMaxKmh = 0.0, StuckS = 0.0, StoppedAt = -1.0;
+		FVector From = FVector::ZeroVector;
+		TWeakObjectPtr<AActor> Plate;
+		FDeadline Deadline;
+	};
+	TSharedRef<FRun> R = MakeShared<FRun>();
+	FString Error;
+	if (!TestTrue(FString::Printf(TEXT("Ocean Ave 끝까지 (%s)"), *Error), S->Gm->StartNetworkDrill(Error, FString(), TEXT("ocean.northbound")) && S->Gm->RestartDriveRoute(S->Drive->Vehicle.Get())))
+	{
+		S->End();
+		return false;
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, R]()
+	{
+		AWorldDriveVehiclePawn* V = S->Drive->Vehicle.Get();
+		AWorldDriveGameMode* Gm = S->Gm.Get();
+		FVirtualKeyboard& Keys = S->Drive->Keys;
+		const UWorldDriveInputActions* A = Keys.Actions();
+		auto Finish = [&]()
+		{
+			if (R->Plate.IsValid()) { R->Plate->Destroy(); }
+			S->End();
+			return true;
+		};
+		if (!V || !Gm || !A || R->Deadline.Expired(120.0))
+		{
+			AddError(FString::Printf(TEXT("차량·게임 모드가 사라졌거나 120초 안에 끝나지 않음 (단계 %d)"), R->Phase));
+			return Finish();
+		}
+		const FStuckWatch& Watch = Gm->GetStuckWatch();
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		const double T = WorldNow() - R->Start, Kmh = V->GetVelocity().Size() * 0.036;
+		auto Go = [&](int32 Phase) { R->Phase = Phase; R->Start = WorldNow(); R->Frames = 0; };
+		auto Follow = [&](float TargetKmh)
+		{
+			FVector Target, Dir;
+			float Half = 0.0f;
+			Route.PointAtS(Route.GetProgressS() + 1500.0, Target, Dir, Half);
+			DriveTowards(*S->Drive, Target, TargetKmh);
+		};
+		switch (R->Phase)
+		{
+		case 0:
+		{
+			AActor* Plate = V->GetWorld()->SpawnActor<AActor>();
+			UBoxComponent* Box = NewObject<UBoxComponent>(Plate, TEXT("RoofPlate"));
+			Box->SetBoxExtent(FVector(60000.0, 60000.0, 50.0));
+			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Plate->SetRootComponent(Box);
+			Box->RegisterComponent();
+			Plate->SetActorLocation(Lift + FVector(0.0, 0.0, -50.0));
+			R->Plate = Plate;
+			Go(1);
+			return false;
+		}
+		case 1: // 출발선(노면 약 -4 m)에서 실제로 달려 올라간다
+			if (T < 2.0) { return false; }
+			Follow(40.0f);
+			if (Kmh >= Watch.Config.SpeedKmh || T < 5.0)
+			{
+				R->StoppedAt = -1.0;
+				R->HeldMaxKmh = 0.0;
+			}
+			else
+			{
+				R->StoppedAt = R->StoppedAt < 0.0 ? WorldNow() : R->StoppedAt;
+				R->HeldMaxKmh = FMath::Max(R->HeldMaxKmh, Kmh);
+			}
+			if (!Watch.IsActive()) { return false; }
+			R->StuckS = Route.GetProgressS();
+			R->From = V->GetActorLocation();
+			Log(*this, FString::Printf(TEXT("[판 밑에 낌] 진행 %.0f m, 멈춘 지 %.2f초 뒤 안내, 그동안 최고 속력 %.3f km/h, \"%s\" (%s)"), R->StuckS / 100.0, WorldNow() - R->StoppedAt, R->HeldMaxKmh, *Gm->GetStuckNotice(), *Gm->GetStuckDetail()));
+			TestTrue(TEXT("떨림으로 세는 것이 끊기지 않았다 (멈춘 지 4.5초 안에 뜸)"), R->StoppedAt > 0.0 && WorldNow() - R->StoppedAt < 4.5);
+			TestTrue(TEXT("판의 이름이 남는다"), Gm->GetStuckDetail().EndsWith(TEXT(" touch=Actor.RoofPlate")));
+			TestEqual(TEXT("처음에는 R"), Gm->GetStuckNotice(), FString(TEXT("차가 움직이지 않나요? R 을 누르면 길 위로 되돌립니다")));
+			R->HeldMaxKmh = 0.0;
+			Go(2);
+			return false;
+		case 2: // 3초 더 민다: 떠 있는 채로
+			Follow(40.0f);
+			R->HeldMaxKmh = FMath::Max(R->HeldMaxKmh, Kmh);
+			if (T < 3.0) { return false; }
+			Log(*this, FString::Printf(TEXT("[판 밑에 낌] 3초 더 미는 동안 최고 속력 %.3f km/h, 안내 %d"), R->HeldMaxKmh, Watch.IsActive() ? 1 : 0));
+			TestTrue(TEXT("깜박이지 않는다"), Watch.IsActive());
+			Keys.ReleaseAll();
+			Keys.Set(A->ResetVehicle, true);
+			Go(3);
+			return false;
+		case 3:
+			if (++R->Frames < 3) { return false; }
+			Keys.Set(A->ResetVehicle, false);
+			TestFalse(TEXT("R: 바로 사라진다"), Watch.IsActive());
+			Go(4);
+			return false;
+		case 4: // R 뒤에 다시 간다: 풀렸는가(20 m), 아니면 또 막혔는가
+		{
+			if (T < 2.0) { return false; }
+			Follow(40.0f);
+			const double Ahead = Route.GetProgressS() - R->StuckS;
+			if (!Watch.IsActive() && Ahead < 2000.0 && T < 25.0) { return false; }
+			Log(*this, FString::Printf(TEXT("[판 밑에 낌] R 뒤 %.1f초: 앞으로 %.1f m, 안내 \"%s\" (%s)"), T, Ahead / 100.0, *Gm->GetStuckNotice(), *Gm->GetStuckDetail()));
+			if (!Watch.IsActive())
+			{
+				TestTrue(TEXT("R 로 풀려 20 m 를 갔다"), Ahead >= 2000.0);
+				return Finish();
+			}
+			TestEqual(TEXT("R 로 풀리지 않으면 Backspace 를 말한다"), Gm->GetStuckNotice(), FString(TEXT("차가 움직이지 않나요? Backspace 를 누르면 출발선으로 돌아갑니다")));
+			Keys.ReleaseAll();
+			Keys.Set(A->RestartRoute, true);
+			Go(5);
+			return false;
+		}
+		case 5: // Backspace: 출발선에서 다시 달릴 수 있다
+			if (++R->Frames == 3) { Keys.Set(A->RestartRoute, false); }
+			if (T < 2.0) { return false; }
+			TestFalse(TEXT("Backspace: 안내가 사라졌다"), Watch.IsActive());
+			Follow(40.0f);
+			if (Route.GetProgressS() < 3000.0 && T < 20.0) { return false; }
+			Log(*this, FString::Printf(TEXT("[판 밑에 낌] Backspace 뒤 출발선에서 %.0f m 를 다시 달림"), Route.GetProgressS() / 100.0));
+			TestTrue(TEXT("Backspace 로 풀려 다시 달린다"), Route.GetProgressS() >= 3000.0 && Route.GetProgressS() < R->StuckS);
 			return Finish();
 		default:
 			return Finish();
