@@ -46,7 +46,7 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	double MissedTurnRoomCm = 3000.0;
 	/** 놓친 체크포인트까지의 거리를 다시 말하려면 통과로 치는 횡거리보다 이만큼 더 안쪽이어야 한다 (cm, WD-068 — 경계에서 거리가 깜박이지 않게). */
 	double MissedDistanceHysteresisCm = 100.0;
-	/** 그 안쪽에 이만큼 이어서 있어야 다시 말한다 (월드 초 — 폭이 바뀌는 모퉁이의 가장자리에서 한두 틱 떴다 사라지지 않게). 놓친 순간의 첫 안내는 기다리지 않는다. */
+	/** 그 안쪽에 이만큼 이어서 있어야 다시 말한다 (월드 초 — 폭이 바뀌는 모퉁이의 가장자리에서 한두 틱 떴다 사라지지 않게). 놓친 순간의 첫 안내는 이미 1 m 안쪽에 있을 때만 기다리지 않는다. */
 	double MissedDistanceSettleSeconds = 0.5;
 	/** 차가 루트의 앞·뒤 어느 쪽을 보는지 바꾸려면 진행 방향과의 코사인이 이 값을 넘어야 한다 (WD-068 — 가로로 선 채 도는 동안 문구가 깜박이지 않게. 0.25 ≈ 옆에서 14.5°). */
 	double FacingHysteresisCos = 0.25;

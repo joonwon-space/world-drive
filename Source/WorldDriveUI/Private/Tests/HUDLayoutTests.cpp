@@ -47,7 +47,7 @@ namespace WorldDriveHUDLayoutTest
 	const TCHAR* const NetworkRollingNotice = TEXT("출발선 통과 — 연습 바퀴 시작 (기록하려면 Backspace)");
 	const TCHAR* const NetworkTurnLine = TEXT("다음: Santa Monica Blvd 에서 우회전 · 240 m");
 	/** 끝 경고의 가장 긴 꼴 (WD-068, RoadGuideText::EndWarning + 경로 밖). */
-	const TCHAR* const NetworkEndWarning = TEXT("돌아가세요 · 110 m 뒤 길이 끝납니다 (지도 범위 끝) · 경로 밖");
+	const TCHAR* const NetworkEndWarning = TEXT("돌아가세요 · 110 m 앞에서 길이 끝납니다 (지도 범위 끝) · 경로 밖");
 	/** 체크포인트를 놓친 동안의 두 줄 (WD-067·068, DriveRouteText::Describe). */
 	const TCHAR* const NetworkMissedLine = TEXT("체크포인트 10 놓침 (통과 9/12) · 12:34 · 처음부터: Backspace");
 	const TCHAR* const NetworkMissedNotice = TEXT("체크포인트 10으로 돌아가세요 · 뒤로 12.4 km");

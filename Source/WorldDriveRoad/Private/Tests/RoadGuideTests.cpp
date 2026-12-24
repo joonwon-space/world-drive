@@ -115,7 +115,7 @@ bool FWorldDriveRoadGuideTextTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("거리 240 m"), FormatGuideDistance(24400.0), FString(TEXT("240 m")));
 	TestEqual(TEXT("거리의 가장 작은 값은 10 m"), FormatGuideDistance(120.0), FString(TEXT("10 m")));
 	TestEqual(TEXT("거리 1.2 km"), FormatGuideDistance(123000.0), FString(TEXT("1.2 km")));
-	TestEqual(TEXT("끝 경고"), EndWarning(8200.0), FString(TEXT("돌아가세요 · 80 m 뒤 길이 끝납니다 (지도 범위 끝)")));
+	TestEqual(TEXT("끝 경고"), EndWarning(8200.0), FString(TEXT("돌아가세요 · 80 m 앞에서 길이 끝납니다 (지도 범위 끝)")));
 	TestEqual(TEXT("복귀 안내"), RecoveryNotice(TEXT("Wilshire Boulevard")), FString(TEXT("Wilshire Blvd 로 복귀했습니다")));
 	TestEqual(TEXT("복귀 안내 (이름 없음)"), RecoveryNotice(TEXT("")), FString(TEXT("도로로 복귀했습니다")));
 	TestEqual(TEXT("경로 이탈 안내"), OffRouteNotice(TEXT("2nd Street")), FString(TEXT("경로를 벗어났습니다 · 2nd St 로 돌아가세요")));
@@ -282,7 +282,7 @@ bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
 	UpdateAt(8000.0, true);
 	TestTrue(TEXT("끝 80 m 앞: 켜진다"), Guide.IsEndWarningActive());
 	TestTrue(FString::Printf(TEXT("표시 거리 %.1f m 가 80 m 안팎"), Guide.GetEndDistanceCm() / 100.0), FMath::Abs(Guide.GetEndDistanceCm() - 8000.0) < 300.0);
-	TestEqual(TEXT("끝 경고 문구"), Guide.GetEndWarningLine(), FString(TEXT("돌아가세요 · 80 m 뒤 길이 끝납니다 (지도 범위 끝)")));
+	TestEqual(TEXT("끝 경고 문구"), Guide.GetEndWarningLine(), FString(TEXT("돌아가세요 · 80 m 앞에서 길이 끝납니다 (지도 범위 끝)")));
 	Note(*this, FString::Printf(TEXT("막다른 쪽: %s (엣지 %s, 몸통 %.0f m) 끝 80 m 앞 → \"%s\""), *Name, *W->Bundle.Graph.Edges[Chain.EdgeIndex].Id, Chain.LengthCm() / 100.0, *Guide.GetEndWarningLine()));
 	UpdateAt(10800.0, true);
 	TestTrue(TEXT("켜진 뒤 108 m: 버팀 거리(15 m) 안이라 그대로 켜져 있다"), Guide.IsEndWarningActive());

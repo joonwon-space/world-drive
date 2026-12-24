@@ -66,7 +66,8 @@ namespace RoadGuideText
 	/** "240 m" — 10 m 단위, 가장 작은 값은 10 m. 1 km 이상은 "1.2 km". */
 	WORLDDRIVEROAD_API FString FormatGuideDistance(double Cm);
 	/**
-	 * "돌아가세요 · 80 m 뒤 길이 끝납니다 (지도 범위 끝)" (제안값). 경고는 진행 방향으로 갈 수 있는 **모든** 갈래가 그 거리 안에 끝날 때만 켜지므로
+	 * "돌아가세요 · 80 m 앞에서 길이 끝납니다 (지도 범위 끝)" (제안값). "N m 뒤" 라고 하지 않는다 — 놓침 안내의 "뒤로 N m" 와 반대 뜻으로 읽힌다(CONSULT-063).
+	 * 경고는 진행 방향으로 합법적으로 들어설 수 있는 **모든** 갈래가 그 거리 안에 끝날 때만 켜지므로
 	 * 앞에 교차로가 있어도 돌아가는 것이 늘 맞는 말이다. "멈추세요" 는 교차로에서 차를 돌릴 수 있는 자리에서 틀리고, 도착 뒤의 StopAfterFinish 와도 섞인다.
 	 */
 	WORLDDRIVEROAD_API FString EndWarning(double DistanceCm);

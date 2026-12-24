@@ -208,7 +208,7 @@ FString RoadGuideText::FormatGuideDistance(double Cm)
 
 FString RoadGuideText::EndWarning(double DistanceCm)
 {
-	return FString::Printf(TEXT("돌아가세요 · %s 뒤 길이 끝납니다 (지도 범위 끝)"), *FormatGuideDistance(DistanceCm));
+	return FString::Printf(TEXT("돌아가세요 · %s 앞에서 길이 끝납니다 (지도 범위 끝)"), *FormatGuideDistance(DistanceCm));
 }
 
 FString RoadGuideText::StopAfterFinish(double DistanceCm)
