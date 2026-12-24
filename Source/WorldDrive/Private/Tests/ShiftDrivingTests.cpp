@@ -134,6 +134,7 @@ bool FWorldDriveShiftDrivingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("전제: 올려 변속하는 동안 물리의 현재 기어가 0 인 틱이 있다 (고치기 전 \"N\" 이 보이던 틱)"), Cr->RawNeutralTicks > 0);
 		TestEqual(TEXT("달리는 동안 표시용 기어가 중립인 틱 0"), Cr->DisplayNeutralTicks, 0);
 		TestEqual(TEXT("변속 중이 아니면 표시용 기어 = 현재 기어"), Cr->DisplayMismatchTicks, 0);
+		TestTrue(TEXT("화면의 기어 칸을 실제로 보았다 (HUD 가 없으면 아래 단언이 빈 채로 통과한다)"), Cr->HudTicks > 0);
 		TestEqual(TEXT("달리는 동안 화면의 기어 칸이 \"N\" 인 틱 0"), Cr->HudNeutralTicks, 0);
 		*GearBeforeKick = V->GetCurrentGear();
 		SetPedal(Fake->State.ThrottleRaw, 1.0f); // 2) 킥다운

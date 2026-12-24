@@ -1926,9 +1926,9 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		{
 			for (int32 t = 0; t < 4; ++t)
 			{
-				// 안내 지점(교차로의 가운데)을 지나는 틱에 "하고 있는 회전" 으로 바뀌고, 새 길의 띠에 올라서면 풀린다 (교차로의 나머지 절반 — 40 m 안).
+				// 안내 지점(교차로의 가운데)을 지나는 틱에 "하고 있는 회전" 으로 바뀌고, 새 길의 띠에 올라서면 풀린다 (교차로의 나머지 절반. 실측 5 ~ 7 m → 15 m 안, CONSULT-052).
 				TestTrue(FString::Printf(TEXT("회전 %d \"%s\": 안내 지점 %.1f m 을 지난 틱에 나옴 (%.1f m), 새 길에 올라서 풀림 (%.1f m)"), t + 1, *W->TurnNowText[t], W->TurnS[t] / 100.0, HoldAt[t] / 100.0, ReleaseAt[t] / 100.0),
-					HoldAt[t] > W->TurnS[t] && HoldAt[t] < W->TurnS[t] + 150.0 && ReleaseAt[t] > HoldAt[t] && ReleaseAt[t] < W->TurnS[t] + 4000.0);
+					HoldAt[t] > W->TurnS[t] && HoldAt[t] < W->TurnS[t] + 150.0 && ReleaseAt[t] > HoldAt[t] && ReleaseAt[t] < W->TurnS[t] + 1500.0);
 				// t 번째 "다음" 안내는 그 지점 300 m 앞에서, 또는 (앞 회전이 300 m 안이면) 앞 회전을 마쳐 새 길에 올라선 자리에서 나온다.
 				const bool bAfterPrevTurn = t > 0 && W->TurnS[t - 1] > W->TurnS[t] - 30000.0;
 				const double From = bAfterPrevTurn ? ReleaseAt[t - 1] : W->TurnS[t] - 30000.0;
