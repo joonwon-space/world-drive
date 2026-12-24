@@ -44,6 +44,7 @@
 | 31_network_left_turn | `WorldDrive.Capture.NetworkGuide` | 과제 B(WD-059)의 첫 회전 앞: 길 이름 `Ocean Ave · 남동`, "다음: Broadway 에서 좌회전 · 100 m", 체크포인트 0/11 |
 | 32_network_open_drill | `WorldDrive.Capture.NetworkGuide` | 열린 과제 "Ocean Ave 끝까지"(WD-062)의 180 m 부근: 윗줄 "남은 거리 2.6 km · 체크포인트 2/16", 안내 줄은 비어 있는 것이 맞다 |
 | 33_network_open_arrived | `WorldDrive.Capture.NetworkGuide` | 도착 직후: 도착 패널과 "멈추세요 · 길 끝까지 N m". 시험이 차를 옮겨 도착시킨 것이라 시간·평균 속도는 뜻이 없다 |
+| 34_network_stuck_notice | `WorldDrive.Capture.NetworkGuide` | 막힘 안내(WD-065): 루트 줄 아래 "차가 움직이지 않나요? R 을 누르면 길 위로 되돌립니다". 차를 막은 상자는 시험이 놓은 것이다 |
 | 27_network_end_warning | `WorldDrive.Capture.NetworkGuide` | 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 시험이 놓은 뒤 끝을 향해 20 km/h 로 가는 중: 위 가운데에 "이 길은 여기까지입니다 (지도 범위 끝) · N m" 한 줄(루트 줄 없음), 왼쪽 위에 그 길 이름·방위 |
 | 29_map_look_preset | `WorldDrive.Capture.TestTrackMapLookPreset` | **실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것** (WD-049). 실제 지도가 아니다 — 연습 코스의 화면에 프리셋(해 높이·그늘 밝기)을 시험이 잠깐 켜고 찍은 뒤 되돌린다 (`capture.log` 의 `[캡처] 29_map_look_preset` 줄). 건물·지형과의 어울림은 실제 지도 캡처에서만 확인된다 |
 
