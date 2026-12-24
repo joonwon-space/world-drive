@@ -115,7 +115,7 @@ bool FWorldDriveRoadGuideTextTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("거리 240 m"), FormatGuideDistance(24400.0), FString(TEXT("240 m")));
 	TestEqual(TEXT("거리의 가장 작은 값은 10 m"), FormatGuideDistance(120.0), FString(TEXT("10 m")));
 	TestEqual(TEXT("거리 1.2 km"), FormatGuideDistance(123000.0), FString(TEXT("1.2 km")));
-	TestEqual(TEXT("끝 경고"), EndWarning(8200.0), FString(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 80 m")));
+	TestEqual(TEXT("끝 경고"), EndWarning(8200.0), FString(TEXT("돌아가세요 · 80 m 뒤 길이 끝납니다 (지도 범위 끝)")));
 	TestEqual(TEXT("복귀 안내"), RecoveryNotice(TEXT("Wilshire Boulevard")), FString(TEXT("Wilshire Blvd 로 복귀했습니다")));
 	TestEqual(TEXT("복귀 안내 (이름 없음)"), RecoveryNotice(TEXT("")), FString(TEXT("도로로 복귀했습니다")));
 	TestEqual(TEXT("경로 이탈 안내"), OffRouteNotice(TEXT("2nd Street")), FString(TEXT("경로를 벗어났습니다 · 2nd St 로 돌아가세요")));
@@ -282,7 +282,7 @@ bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
 	UpdateAt(8000.0, true);
 	TestTrue(TEXT("끝 80 m 앞: 켜진다"), Guide.IsEndWarningActive());
 	TestTrue(FString::Printf(TEXT("표시 거리 %.1f m 가 80 m 안팎"), Guide.GetEndDistanceCm() / 100.0), FMath::Abs(Guide.GetEndDistanceCm() - 8000.0) < 300.0);
-	TestEqual(TEXT("끝 경고 문구"), Guide.GetEndWarningLine(), FString(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 80 m")));
+	TestEqual(TEXT("끝 경고 문구"), Guide.GetEndWarningLine(), FString(TEXT("돌아가세요 · 80 m 뒤 길이 끝납니다 (지도 범위 끝)")));
 	Note(*this, FString::Printf(TEXT("막다른 쪽: %s (엣지 %s, 몸통 %.0f m) 끝 80 m 앞 → \"%s\""), *Name, *W->Bundle.Graph.Edges[Chain.EdgeIndex].Id, Chain.LengthCm() / 100.0, *Guide.GetEndWarningLine()));
 	UpdateAt(10800.0, true);
 	TestTrue(TEXT("켜진 뒤 108 m: 버팀 거리(15 m) 안이라 그대로 켜져 있다"), Guide.IsEndWarningActive());
@@ -303,7 +303,7 @@ bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
 
 	// 2) 교차로를 지나 이어지는 길: 이어진 끝 10 m 앞에서 그 끝을 향해도, 한 갈래라도 100 m 넘게 이어지면 경고하지 않는다.
 	//    도로망 전체의 모든 몸통·두 방향을 훑어 "이어진 끝인데 경고가 나는" 자리를 센다 — 그런 자리는 그 너머가 모두 100 m 안에 끝나는 곳뿐이어야 한다.
-	int32 ConnectedEnds = 0, ConnectedWarned = 0, EndWarned = 0, EndTotal = 0;
+	int32 ConnectedEnds = 0, ConnectedWarned = 0, EndWarned = 0, EndTotal = 0, OnewayWarned = 0;
 	double ShortestBeyond = Limit;
 	for (int32 c = 0; c < Chains.Num(); ++c)
 	{
@@ -319,6 +319,7 @@ bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
 			double Mm = 0.0;
 			Each.PointAlong(bForward ? Each.LengthCm() - 1000.0 : 1000.0, P, D, &Mm);
 			const double Ahead = FRoadGuide::DistanceToEndCm(W->Bundle, W->Index, Each.EdgeIndex, Mm, bForward, Limit);
+			OnewayWarned += Ahead < Config.EndWarningCm && bForward && W->Bundle.Graph.Edges[Each.EdgeIndex].bOneway ? 1 : 0;
 			if (Kind == ERoadSurfaceChainEnd::Connected)
 			{
 				++ConnectedEnds;
@@ -340,6 +341,7 @@ bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
 	}
 	Note(*this, FString::Printf(TEXT("도로망 전체: 이어진 끝 %d곳 가운데 10 m 앞에서 경고가 나는 곳 %d (그 너머가 모두 100 m 안에 끝남, 가장 짧은 %.0f m), 실제 끝 %d곳은 %d곳 모두 경고"),
 		ConnectedEnds, ConnectedWarned, ShortestBeyond / 100.0, EndTotal, EndWarned));
+	Note(*this, FString::Printf(TEXT("그 가운데 일방통행을 제 방향으로 달려 닿는 곳 %d (\"돌아가세요\" 가 통행 방향과 어긋나는 자리)"), OnewayWarned));
 	TestEqual(TEXT("실제 끝 10 m 앞은 모두 경고"), EndWarned, EndTotal);
 	TestTrue(TEXT("이어진 끝의 대부분은 경고하지 않는다"), ConnectedEnds > 50 && ConnectedWarned * 2 < ConnectedEnds);
 
@@ -372,6 +374,38 @@ bool FWorldDriveRoadGuideJunctionWarningTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const TArray<FRoadSurfaceChain>& Chains = W->Index.GetChains();
+	// 경고를 이어 가는 범위(JunctionReachCm)는 가장 넓은 교차로보다 커야 한다 (WD-068). 이어진 교차로 삼각형들의 가장 먼 두 정점으로 잰다.
+	double WidestCm = 0.0;
+	{
+		const FRoadSurfaceData& Data = W->Bundle.Surface;
+		TMap<int32, TSet<int32>> VerticesOfGroup;
+		for (int32 t = 0; t < Data.NumTriangles(); ++t)
+		{
+			const FRoadSurfaceRegion& Region = Data.Regions[Data.TriangleRegion[t]];
+			if (Region.Kind == ERoadSurfaceRegionKind::Junction)
+			{
+				for (int32 k = 0; k < 3; ++k) { VerticesOfGroup.FindOrAdd(Region.Group).Add(Data.Triangles[t * 3 + k]); }
+			}
+		}
+		TestEqual(TEXT("교차로 군집을 모두 쟀다"), VerticesOfGroup.Num(), Data.JunctionGroups.Num());
+		// 군집끼리 정점을 나눠 갖지 않는다 — 나눠 가지면 두 교차로를 이어 달릴 수 있어 폭을 합쳐 재야 한다.
+		TSet<int32> Seen;
+		int32 Shared = 0;
+		for (const TPair<int32, TSet<int32>>& Each : VerticesOfGroup)
+		{
+			const TArray<int32> List = Each.Value.Array();
+			for (int32 i = 0; i < List.Num(); ++i)
+			{
+				Shared += Seen.Contains(List[i]) ? 1 : 0;
+				Seen.Add(List[i]);
+				for (int32 j = i + 1; j < List.Num(); ++j) { WidestCm = FMath::Max(WidestCm, FVector::Dist2D(Data.VertexCm(List[i]), Data.VertexCm(List[j]))); }
+			}
+		}
+		TestEqual(TEXT("교차로 군집이 서로 붙어 있지 않다"), Shared, 0);
+		const FRoadGuideConfig Defaults;
+		Note(*this, FString::Printf(TEXT("가장 넓은 교차로 %.1f m, 끝 경고를 이어 가는 범위 %.0f m"), WidestCm / 100.0, Defaults.JunctionReachCm / 100.0));
+		TestTrue(TEXT("이어 가는 범위가 가장 넓은 교차로보다 10 % 넘게 크다"), WidestCm > 5000.0 && Defaults.JunctionReachCm > WidestCm * 1.1);
+	}
 	int32 Cases = 0;
 	for (int32 c = 0; c < Chains.Num(); ++c)
 	{
@@ -425,6 +459,17 @@ bool FWorldDriveRoadGuideJunctionWarningTest::RunTest(const FString& Parameters)
 				Guide.Update(W->Bundle, W->Index, &Where, Dir.RotateAngleAxis(Turn, FVector::UpVector));
 				TestTrue(FString::Printf(TEXT("%s교차로 안에서 %.0f° 돌아도 켜져 있다"), *Tag, Turn), Guide.IsEndWarningActive());
 			}
+			// 끄는 거리는 경고 거리(100 m)가 아니라 JunctionReachCm 이다 (WD-068): 잰 자리에서 그 안이면 켜져 있고, 넘으면 다른 교차로로 보고 끈다. (면 위의 점만 지어낸다)
+			{
+				FRoadSurfaceLocation Far = Where;
+				Far.SurfacePoint = Where.SurfacePoint + Dir * (Guide.Config.JunctionReachCm - 1000.0 - Inside);
+				Guide.Update(W->Bundle, W->Index, &Far, Dir);
+				TestTrue(Tag + TEXT("경고 거리보다 넓은 교차로여도 범위 안이면 켜져 있다"), Guide.Config.JunctionReachCm - 1000.0 > Guide.Config.EndWarningCm && Guide.IsEndWarningActive());
+				Far.SurfacePoint = Where.SurfacePoint + Dir * (Guide.Config.JunctionReachCm + 1000.0);
+				Guide.Update(W->Bundle, W->Index, &Far, Dir);
+				TestFalse(Tag + TEXT("범위를 넘으면 그 교차로가 아니다"), Guide.IsEndWarningActive());
+				Guide.Update(W->Bundle, W->Index, &Where, Dir);
+			}
 			// 살짝 후진(진행 방향 = 뒤)했다가 다시 끝으로: 되살아난다.
 			Guide.Update(W->Bundle, W->Index, &Where, -Dir);
 			TestFalse(Tag + TEXT("후진하는 동안에는 온 길로 간다 — 꺼진다"), Guide.IsEndWarningActive());
@@ -442,6 +487,147 @@ bool FWorldDriveRoadGuideJunctionWarningTest::RunTest(const FString& Parameters)
 		}
 	}
 	TestTrue(FString::Printf(TEXT("경고가 켜진 채 교차로에 드는 자리가 있다 (%d곳)"), Cases), Cases > 0);
+	return true;
+}
+
+/**
+ * 놓친 체크포인트로 되돌아가는 안내의 거리·방향·문구를 도로망의 한 바퀴 두 경로에서 틱마다 (WD-068). 합성 궤적이다 (실제 차량 아님).
+ * 가운데 체크포인트 하나를 비켜 결승 5 m 앞까지 갔다가 되돌아온다. 옆 오프셋 0 · ±4 m · 폭의 경계를 넘나드는 물결에서:
+ * ① 거리 = 진행거리의 차 (직선거리가 아니다), 되돌아가는 동안 늘지 않는다 ② "뒤로" 는 등지고 있을 때만 ③ 거리가 한 틱만 떴다 사라지지 않는다
+ * ④ 선을 되넘은 뒤 거꾸로 보는 동안 내내 "돌아서 … 지나세요" ⑤ 돌아서면 보통의 안내.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadGuideMissedReturnTest, "WorldDrive.Road.Guide.MissedReturn", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadGuideMissedReturnTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	for (const FRoadLoopDrillDef& Def : W->Drills.Loops)
+	{
+		FRoadLoopPlan Plan;
+		FString Error;
+		if (Def.bOpen || !TestTrue(FString::Printf(TEXT("%s 의 경로 (%s)"), *Def.Id, *Error), RoadLoopDrill::BuildPlan(Def, W->Bundle, W->Index, FRoadGuideConfig(), -1.0, Plan, Error)))
+		{
+			continue;
+		}
+		for (const int32 Style : { 0, 1, 2, 3 })
+		{
+			FDriveRoute Route;
+			if (!TestTrue(TEXT("루트 생성"), Route.Build(Plan.Path, Def.Name))) { return false; }
+			const int32 Skip = 2;
+			const double LineS = Route.GetCheckpointS(Skip), Total = Route.GetTotalLengthCm();
+			double Clock = 0.0;
+			auto Put = [&](double S, double SideCm, bool bBack, double Kmh)
+			{
+				// 루트의 모퉁이는 한 점에서 꺾인다. 차는 그렇게 돌지 않으므로 앞뒤 12 m 를 평균해 둥글린 길을 따라 놓는다.
+				auto Smooth = [&](double Around)
+				{
+					FVector Sum = FVector::ZeroVector, Unused;
+					for (int32 k = -12; k <= 12; ++k)
+					{
+						FVector Each;
+						float Ignored = 0.0f;
+						Route.PointAtS(FMath::Clamp(Around + k * 100.0, 0.0, Total), Each, Unused, Ignored);
+						Sum += Each;
+					}
+					return Sum / 25.0;
+				};
+				const FVector Point = Smooth(S), Along = (Smooth(S + 50.0) - Smooth(S - 50.0)).GetSafeNormal2D();
+				FDriveRouteSample Tick;
+				Tick.bOnRoadNetwork = true;
+				Tick.Location = Point + FVector(-Along.Y, Along.X, 0.0) * SideCm;
+				Tick.Forward = bBack ? -Along : Along;
+				Tick.ForwardSpeedKmh = static_cast<float>(Kmh);
+				FRoadSurfaceLocation Where;
+				if (W->Index.Locate(Tick.Location, Where) && Where.bOnSurface) { Tick.RoadRangesS = Plan.RangesOfEdge(Where.EdgeIndex); }
+				Route.Update(Tick, Clock += 0.05);
+				return DriveRouteText::Describe(Route, Clock).Notice;
+			};
+			// 옆 오프셋 (cm): 가운데 / 오른쪽 4 m / 왼쪽 4 m / 통과 폭의 경계를 40 m 주기로 ±2.5 m 넘나들며 1.5 m 주기로 ±0.4 m 떤다.
+			auto SideAt = [&](double S)
+			{
+				if (Style < 3) { return Style == 0 ? 0.0 : Style == 1 ? 400.0 : -400.0; }
+				FVector Point, Along;
+				float Half = 0.0f;
+				Route.PointAtS(S, Point, Along, Half);
+				return Half + Route.Config.LateralMarginCm + 250.0 * FMath::Sin(S / 4000.0 * UE_DOUBLE_TWO_PI) + 40.0 * FMath::Sin(S / 150.0 * UE_DOUBLE_TWO_PI);
+			};
+			const FString Tag = FString::Printf(TEXT("%s · 궤적 %d: "), *Def.Id, Style);
+			for (double S = 0.0; S <= LineS + 3000.0; S += 100.0) { Put(S, 2500.0 * FMath::Clamp(FMath::Min(S - (LineS - 3000.0), LineS + 3000.0 - S) / 1500.0, 0.0, 1.0), false, 40.0); }
+			if (!TestTrue(Tag + TEXT("놓침"), Route.IsNextCheckpointMissed() && Route.GetPassedCount() == Skip)) { continue; }
+			const FString Head = FString::Printf(TEXT("체크포인트 %d으로 돌아가세요"), Skip + 1), Turn = FString::Printf(TEXT("돌아서 체크포인트 %d을 지나세요"), Skip + 1);
+			int32 WrongText = 0, WrongDistance = 0, Backwards = 0, Shown = 0, Hidden = 0, Toggles = 0, ShortRuns = 0, Run = 100;
+			double LargestStep = 0.0, Previous = -1.0;
+			bool bWasShown = true;
+			FString FirstWrong;
+			auto Look = [&](double S, bool bBack, const FString& Text)
+			{
+				double ReturnCm = 0.0;
+				const bool bShown = Route.GetMissedReturnCm(ReturnCm);
+				Shown += bShown ? 1 : 0;
+				Hidden += bShown ? 0 : 1;
+				const FString Expected = bShown ? FString::Printf(TEXT("%s · %s%s"), *Head, bBack ? TEXT("") : TEXT("뒤로 "), *RoadGuideText::FormatGuideDistance(ReturnCm)) : Head;
+				if (Text != Expected)
+				{
+					++WrongText;
+					FirstWrong = FirstWrong.IsEmpty() ? FString::Printf(TEXT("선에서 %.0f m \"%s\" (기대 \"%s\")"), (S - LineS) / 100.0, *Text, *Expected) : FirstWrong;
+				}
+				if (bShown != bWasShown)
+				{
+					++Toggles;
+					ShortRuns += Run < 5 ? 1 : 0;
+					if (Run < 5)
+					{
+						FVector Point, Along;
+						float Half = 0.0f;
+						Route.PointAtS(Route.GetProgressS(), Point, Along, Half);
+						Note(*this, FString::Printf(TEXT("%s%d틱 만에 바뀜: 놓은 자리 %.0f m, 진행거리 %.1f m, 횡거리 %.0f cm, 반폭 %.0f cm, 옆 %.0f cm"), *Tag, Run, S / 100.0, Route.GetProgressS() / 100.0, Route.GetLateralCm(), Half, SideAt(S)));
+					}
+					Run = 0;
+					bWasShown = bShown;
+				}
+				++Run;
+				if (!bShown) { Previous = -1.0; return; }
+				// 모퉁이의 안쪽·바깥쪽에서는 투영이 옆 오프셋(+ 둥글린 만큼)만큼 어긋날 수 있다 (두 다리의 가까운 쪽) — 그 이상은 튄 것이다.
+				WrongDistance += FMath::Abs(ReturnCm - (S - LineS)) > 2.0 * FMath::Abs(SideAt(S)) + 600.0 ? 1 : 0;
+				if (Previous >= 0.0)
+				{
+					LargestStep = FMath::Max(LargestStep, FMath::Abs(ReturnCm - Previous));
+					Backwards += (bBack ? ReturnCm > Previous + 1.0 : ReturnCm < Previous - 1.0) ? 1 : 0;
+				}
+				Previous = ReturnCm;
+			};
+			for (double S = LineS + 3100.0; S <= Total - 500.0; S += 100.0) { const FString Text = Put(S, SideAt(S), false, 40.0); Look(S, false, Text); }
+			Previous = -1.0;
+			for (double S = Total - 500.0; S > LineS + 100.0; S -= 100.0) { const FString Text = Put(S, SideAt(S), true, 40.0); Look(S, true, Text); }
+			Note(*this, FString::Printf(TEXT("%s거리를 말한 틱 %d · 말하지 않은 틱 %d · 바뀐 횟수 %d (5틱 안에 다시 바뀐 것 %d), 한 틱의 가장 큰 변화 %.1f m"), *Tag, Shown, Hidden, Toggles, ShortRuns, LargestStep / 100.0));
+			TestEqual(Tag + TEXT("문구가 다른 틱 — ") + FirstWrong, WrongText, 0);
+			TestEqual(Tag + TEXT("거리가 경로를 따라 잰 값과 다른 틱"), WrongDistance, 0);
+			TestEqual(Tag + TEXT("거리가 거꾸로 간 틱"), Backwards, 0);
+			TestEqual(Tag + TEXT("거리가 깜박인 횟수"), ShortRuns, 0);
+			TestTrue(Tag + TEXT("거리를 말하는 틱이 있다, 폭 안에서는 늘 말한다"), Shown > 100 && (Style == 3 || Hidden == 0));
+			TestTrue(Tag + TEXT("한 틱에 옆 오프셋의 두 배(+ 둥글린 몫 6 m)보다 크게 바뀌지 않는다"), LargestStep <= 2.0 * (Style == 0 ? 0.0 : Style < 3 ? 400.0 : 1700.0) + 600.0);
+			if (Style == 3) { continue; }
+			// 선을 되넘어 60 m 앞까지 거꾸로 (10 km/h 아래 — 반대 방향 안내가 켜지지 않는다): 내내 돌아서 지나라는 말.
+			int32 WrongTurn = 0;
+			FString FirstTurn;
+			auto LookTurn = [&](double S, const FString& Text, const FString& Expected)
+			{
+				if (Text != Expected) { ++WrongTurn; FirstTurn = FirstTurn.IsEmpty() ? FString::Printf(TEXT("선에서 %.1f m \"%s\""), (S - LineS) / 100.0, *Text) : FirstTurn; }
+			};
+			double At = LineS - 50.0;
+			for (; At >= LineS - 6000.0; At -= 50.0) { LookTurn(At, Put(At, SideAt(At), true, 8.0), Turn); }
+			TestEqual(Tag + TEXT("되넘은 뒤 거꾸로 보는 동안 다른 말을 한 틱 — ") + FirstTurn, WrongTurn, 0);
+			// 정방향으로 돌아서면 그 말은 없다 (게임에서는 회전 안내가 이 자리에 온다).
+			TestEqual(Tag + TEXT("돌아서면 보통의 안내"), Put(At, SideAt(At), false, 8.0), FString());
+			for (; At <= LineS + 200.0; At += 50.0) { Put(At, SideAt(At), false, 30.0); }
+			TestTrue(Tag + TEXT("지나면 통과 하나"), Route.GetPassedCount() == Skip + 1 && !Route.IsNextCheckpointMissed());
+		}
+	}
 	return true;
 }
 

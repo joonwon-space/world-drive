@@ -1059,7 +1059,8 @@ FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 	// 경로 밖이거나 도착 지점을 지나면(도착 화면 포함) 끝 경고가 다시 가장 먼저다 (WD-062).
 	// 도착 안내가 아직 뜨지 않을 만큼 멀면(TurnAnnounceCm 밖) 끝 경고를 가리지 않는다 — 아무 말도 없는 것보다 경고가 낫다.
 	// 한 바퀴에서 체크포인트를 놓쳤으면 회전·결승·이탈·반대 방향을 말하지 않는다: 할 일은 돌아가 지나는 것 하나고, 그 줄은 View.Notice 에 있다 (WD-067). 끝 경고만 그보다 먼저다.
-	const bool bMissed = bLoop && DriveRoute.IsNextCheckpointMissed();
+	// 되돌아와 돌아서야 하는 동안(NeedsTurnToMissed, WD-068)도 같다 — 반대 방향 안내가 켜지면 그 상태가 아니다.
+	const bool bMissed = bLoop && (DriveRoute.IsNextCheckpointMissed() || DriveRoute.NeedsTurnToMissed());
 	const FString GuideLine = bLoop && !bMissed ? NetworkLoop.GuideLine(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm, FinishName) : FString();
 	const bool bFinishFirst = bLoop && !bOffRoute && !DriveRoute.IsWrongWay() && !GuideLine.IsEmpty() && NetworkLoop.FinishBeforeEnd(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.GetEndDistanceCm());
 	View.Notice = RoadGuideText::ComposeNotice(bLoop && !bMissed && DriveRoute.IsWrongWay(), bLoop && !bMissed && bOffRoute, Leg ? Leg->Name : FString(), bFinishFirst ? FString() : RoadGuide.GetEndWarningLine(),
@@ -1464,7 +1465,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		// 한 바퀴: 체크포인트를 놓친 채 결승선을 지났다 — 왜 도착이 아닌지 한 번 알린다 (WD-067, 문구는 제안값). 규칙과 주행은 그대로다.
 		if (DriveRoute.GetMissedFinishCount() != MissedFinishBefore)
 		{
-			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 체크포인트 %d 을(를) 지나지 않은 채 결승선 통과 — 완주 아님"), DriveRoute.GetPassedCount() + 1);
+			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 체크포인트 %d%s 지나지 않은 채 결승선 통과 — 완주 아님"), DriveRoute.GetPassedCount() + 1, DriveRouteText::ObjectParticle(DriveRoute.GetPassedCount() + 1));
 			ShowScreenNotice(DriveRouteText::MissedAtFinish(DriveRoute.GetPassedCount() + 1), 6.0);
 		}
 		// 한 바퀴: 무효였던 차가 출발선을 정방향으로 지나 새 바퀴가 시작됐다 (WD-058, 문구는 제안값).

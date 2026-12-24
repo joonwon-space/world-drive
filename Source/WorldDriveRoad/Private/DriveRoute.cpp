@@ -1,4 +1,5 @@
 #include "DriveRoute.h"
+#include "RoadGuide.h"
 
 namespace
 {
@@ -213,7 +214,8 @@ void FDriveRoute::Restart()
 	LateralCm = 0.0;
 	GuideS = 0.0;
 	SetNextMissed(false);
-	bReturnedToMissed = false;
+	bReturnedToMissed = bTurnToMissed = bFacingBack = false;
+	MissedInsideSince = -1.0;
 	bHasProgress = false;
 	bReprojectAll = true;
 	bRecoveredPending = false;
@@ -396,6 +398,7 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		return;
 	}
 
+	const bool bWasMissed = bNextMissed;
 	// 통과: 진행거리가 체크포인트를 넘었고 도로 폭 안. 한 번 통과한 것은 취소되지 않는다.
 	FVector At, Direction;
 	float HalfWidth = 0.0f;
@@ -421,7 +424,7 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 			++PassedCount;
 			LastPassTime = WorldSeconds;
 			SetNextMissed(false);
-			bReturnedToMissed = false;
+			bReturnedToMissed = bTurnToMissed = false;
 		}
 		else if (PassedCount < CheckpointS.Num() - 1 && IsOnRouteAt(ProgressS, LateralCm))
 		{
@@ -433,7 +436,7 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 			else if (ProgressS <= CheckpointS[PassedCount] - MissedReleaseCm(PassedCount))
 			{
 				SetNextMissed(false);
-				bReturnedToMissed = true;
+				bReturnedToMissed = bTurnToMissed = true;
 			}
 		}
 	}
@@ -484,6 +487,10 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		return;
 	}
 
+	if (bClosedLoop)
+	{
+		UpdateMissedGuide(Sample, bWasMissed, WorldSeconds);
+	}
 	// 놓친 것을 지나러 되돌아가는 동안, 그리고 풀린 뒤 돌아설 자리(그 체크포인트의 앞 MissedTurnRoomCm)에서는 거꾸로 가는 것이 안내대로 하는 것이다:
 	// 반대 방향으로 세지 않는다. 그보다 더 물러나거나 루트를 벗어나면 그때부터 다시 센다.
 	bReturnedToMissed = bReturnedToMissed && !bNextMissed && IsOnRouteAt(ProgressS, LateralCm) && ProgressS >= CheckpointS[PassedCount] - Config.MissedTurnRoomCm;
@@ -500,6 +507,36 @@ void FDriveRoute::SetNextMissed(bool bMissed)
 {
 	bNextMissed = bMissed;
 	bMissedAtFinish = bMissedAtFinish && bMissed;
+	bMissedDistanceKnown = bMissedDistanceKnown && bMissed;
+}
+
+void FDriveRoute::UpdateMissedGuide(const FDriveRouteSample& Sample, bool bWasMissed, double WorldSeconds)
+{
+	FVector At, Along;
+	float Half = 0.0f;
+	if (!PointAtS(ProgressS, At, Along, Half))
+	{
+		return;
+	}
+	const double Cos = FVector::DotProduct(Sample.Forward.GetSafeNormal2D(), Along);
+	bFacingBack = bFacingBack ? Cos <= Config.FacingHysteresisCos : Cos < -Config.FacingHysteresisCos;
+	// 거리: 루트 위에서만 말한다. 폭의 경계에 걸쳐 달려도 깜박이지 않게, 다시 말하는 자리는 그만두는 자리보다 안쪽이고 잠깐 머물러야 한다.
+	const double Limit = Half + Config.LateralMarginCm;
+	const bool bInside = LateralCm <= Limit - Config.MissedDistanceHysteresisCm;
+	MissedInsideSince = !bInside ? -1.0 : MissedInsideSince < 0.0 ? WorldSeconds : MissedInsideSince;
+	const bool bSettled = bInside && (!bWasMissed || WorldSeconds - MissedInsideSince >= Config.MissedDistanceSettleSeconds);
+	bMissedDistanceKnown = bNextMissed && (bMissedDistanceKnown ? LateralCm <= Limit : bSettled);
+	bTurnToMissed = bTurnToMissed && !bNextMissed && LateralCm <= Limit && (bFacingBack || ProgressS >= CheckpointS[PassedCount] - Config.MissedTurnRoomCm);
+}
+
+bool FDriveRoute::GetMissedReturnCm(double& OutCm) const
+{
+	if (!IsNextCheckpointMissed() || !bMissedDistanceKnown || !CheckpointS.IsValidIndex(PassedCount))
+	{
+		return false;
+	}
+	OutCm = ProgressS - CheckpointS[PassedCount];
+	return true;
 }
 
 void FDriveRoute::UpdateWrongWay(const FDriveRouteSample& Sample, const FVector& Direction, double WorldSeconds)
@@ -774,6 +811,26 @@ const TCHAR* DriveRouteText::ObjectParticle(int32 Number)
 	return Last == 2 || Last == 4 || Last == 5 || Last == 9 ? TEXT("를") : TEXT("을");
 }
 
+FString DriveRouteText::TurnToMissed(int32 CheckpointNumber)
+{
+	return FString::Printf(TEXT("돌아서 체크포인트 %d%s 지나세요"), CheckpointNumber, ObjectParticle(CheckpointNumber));
+}
+
+FString DriveRouteText::ReturnToMissed(const FDriveRoute& Route)
+{
+	const int32 Number = Route.GetPassedCount() + 1;
+	double ReturnCm = 0.0;
+	const bool bKnown = Route.GetMissedReturnCm(ReturnCm);
+	if (bKnown && ReturnCm <= 0.0)
+	{
+		// 선을 이미 되넘었다: 체크포인트는 루트의 앞쪽이다. 더 돌아가라고 하지 않는다.
+		return Route.IsFacingBack() ? TurnToMissed(Number) : FString::Printf(TEXT("체크포인트 %d%s 지나세요"), Number, ObjectParticle(Number));
+	}
+	const FString Head = FString::Printf(TEXT("체크포인트 %d%s 돌아가세요"), Number, ToParticle(Number));
+	// "뒤로" 는 차가 체크포인트를 등지고 있을 때만. 되돌아가는 중에는 남은 거리만 말한다.
+	return !bKnown ? Head : FString::Printf(TEXT("%s · %s%s"), *Head, Route.IsFacingBack() ? TEXT("") : TEXT("뒤로 "), *RoadGuideText::FormatGuideDistance(ReturnCm));
+}
+
 FString DriveRouteText::MissedAtFinish(int32 CheckpointNumber)
 {
 	return FString::Printf(TEXT("체크포인트 %d%s 지나지 않아 완주가 아닙니다"), CheckpointNumber, ObjectParticle(CheckpointNumber));
@@ -808,9 +865,10 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 	case EDriveRouteState::Driving:
 		if (Route.IsNextCheckpointMissed())
 		{
-			// 한 바퀴에서 체크포인트를 놓쳤다 (WD-067, 문구는 제안값): 이대로 가면 결승선을 지나도 도착이 아니므로 남은 거리를 말하지 않는다. 할 일은 안내 줄 하나.
-			Out.Line = FString::Printf(TEXT("체크포인트 %d 놓침 (통과 %d/%d) · %s"), Route.GetPassedCount() + 1, Route.GetCrossedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
-			Out.Notice = FString::Printf(TEXT("체크포인트 %d%s 돌아가세요 (처음부터: Backspace)"), Route.GetPassedCount() + 1, ToParticle(Route.GetPassedCount() + 1));
+			// 한 바퀴에서 체크포인트를 놓쳤다 (WD-067, 문구는 제안값): 이대로 가면 결승선을 지나도 도착이 아니므로 남은 거리를 말하지 않는다. 할 일은 안내 줄 하나,
+			// 그만두고 다시 시작하는 키는 윗줄 끝에 (WD-068 — 안내 줄에는 되돌아갈 거리가 들어간다. 끝 경고가 안내 줄을 차지해도 남는다).
+			Out.Line = FString::Printf(TEXT("체크포인트 %d 놓침 (통과 %d/%d) · %s · 처음부터: Backspace"), Route.GetPassedCount() + 1, Route.GetCrossedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
+			Out.Notice = ReturnToMissed(Route);
 			break;
 		}
 		// 달리는 중: 결승이 다음 차례인 동안에는 "0 m" 로 쓰지 않는다 (WD-057 — 결승 5 m 앞에서 윗줄은 "남은 거리 0 m", 안내 줄은
@@ -823,6 +881,10 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		if (Route.IsWrongWay())
 		{
 			Out.Notice = TEXT("목적지는 반대 방향입니다");
+		}
+		else if (Route.NeedsTurnToMissed())
+		{
+			Out.Notice = TurnToMissed(Route.GetPassedCount() + 1);
 		}
 		else if (Route.IsPassedNoticeActive(WorldSeconds))
 		{

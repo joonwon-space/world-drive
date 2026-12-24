@@ -44,6 +44,12 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	 */
 	double MissedCheckpointReleaseCm = 500.0;
 	double MissedTurnRoomCm = 3000.0;
+	/** 놓친 체크포인트까지의 거리를 다시 말하려면 통과로 치는 횡거리보다 이만큼 더 안쪽이어야 한다 (cm, WD-068 — 경계에서 거리가 깜박이지 않게). */
+	double MissedDistanceHysteresisCm = 100.0;
+	/** 그 안쪽에 이만큼 이어서 있어야 다시 말한다 (월드 초 — 폭이 바뀌는 모퉁이의 가장자리에서 한두 틱 떴다 사라지지 않게). 놓친 순간의 첫 안내는 기다리지 않는다. */
+	double MissedDistanceSettleSeconds = 0.5;
+	/** 차가 루트의 앞·뒤 어느 쪽을 보는지 바꾸려면 진행 방향과의 코사인이 이 값을 넘어야 한다 (WD-068 — 가로로 선 채 도는 동안 문구가 깜박이지 않게. 0.25 ≈ 옆에서 14.5°). */
+	double FacingHysteresisCos = 0.25;
 	/** 같은 루트에서, 복귀·순간이동으로 앞쪽으로 옮겨진 거리의 합이 이보다 크면 기록에 넣지 않는다 (cm). */
 	double MovedAheadLimitCm = 3000.0;
 };
@@ -207,6 +213,18 @@ public:
 	 * 그 체크포인트의 5 m 앞(MissedReleaseCm)까지 되돌아가거나, 지나거나, 결승 자리를 지나 새로 돌기 시작하면 false. 루트 밖에서는 직전 값 그대로. 안내에만 쓴다.
 	 */
 	bool IsNextCheckpointMissed() const { return bNextMissed && State == EDriveRouteState::Driving; }
+	/**
+	 * 놓친 체크포인트까지 **루트를 따라** 되돌아갈 거리 (cm, WD-068. 직선거리가 아니다). 놓침이 아니거나 루트 밖이라 진행거리를 믿을 수 없으면 false.
+	 * 체크포인트의 선을 이미 되넘었으면(놓침이 풀리기 전의 마지막 5 m) 0 이하다.
+	 */
+	bool GetMissedReturnCm(double& OutCm) const;
+	/** 차의 앞이 루트의 반대쪽을 보고 있는가 (버팀이 있다 — FacingHysteresisCos). 움직이는 방향이 아니라 차의 방향이다. */
+	bool IsFacingBack() const { return bFacingBack; }
+	/**
+	 * 놓친 체크포인트의 앞까지 되돌아왔고 아직 거꾸로 보고 있다: 돌아서 지나야 한다 (WD-068, 안내에만 쓴다). 정방향으로 돌아서거나 루트를 벗어나면 false.
+	 * 돌아설 자리(MissedTurnRoomCm)를 지나 더 물러나도 거꾸로 보는 동안에는 이어지고, 반대 방향 안내(IsWrongWay)가 켜지면 그것이 먼저다.
+	 */
+	bool NeedsTurnToMissed() const { return bTurnToMissed && bFacingBack && !bWrongWay && State == EDriveRouteState::Driving; }
 	/** 놓친 채 결승선을 정방향으로 지난 횟수 (놓침 한 번에 한 번만 센다). 게임이 Update 앞뒤로 견줘 까닭을 알린다. 판정에는 쓰지 않는다. */
 	int32 GetMissedFinishCount() const { return MissedFinishCount; }
 	/**
@@ -276,6 +294,15 @@ private:
 	bool bNextMissed = false;
 	/** 놓침이 풀릴 만큼 되돌아왔고 아직 다시 지나지 않았다 (돌아설 자리 안). */
 	bool bReturnedToMissed = false;
+	/** 위와 같되 거꾸로 보는 동안에는 돌아설 자리 밖에서도 이어진다 (안내 문구에만 쓴다). */
+	bool bTurnToMissed = false;
+	bool bFacingBack = false;
+	/** 놓친 체크포인트까지의 거리를 말할 수 있다 (루트 위). */
+	bool bMissedDistanceKnown = false;
+	/** 거리를 다시 말할 만큼 안쪽에 있기 시작한 때 (월드 초, 아니면 음수). */
+	double MissedInsideSince = -1.0;
+	/** 위 셋을 갱신한다: 닫힌 순환 루트를 달리는 틱마다, 놓침 판정 뒤에. */
+	void UpdateMissedGuide(const FDriveRouteSample& Sample, bool bWasMissed, double WorldSeconds);
 	/** 지금의 놓침으로 결승선을 이미 지났다. */
 	bool bMissedAtFinish = false;
 	int32 MissedFinishCount = 0;
@@ -318,6 +345,10 @@ namespace DriveRouteText
 	WORLDDRIVEROAD_API const TCHAR* ToParticle(int32 Number);
 	/** 숫자 뒤의 조사 "을"/"를" (1을, 2를, 4를). */
 	WORLDDRIVEROAD_API const TCHAR* ObjectParticle(int32 Number);
+	/** 놓친 체크포인트로 되돌아가는 동안의 안내 줄 (WD-068, 제안값). Route.IsNextCheckpointMissed() 일 때만 뜻이 있다. */
+	WORLDDRIVEROAD_API FString ReturnToMissed(const FDriveRoute& Route);
+	/** 되돌아온 뒤 아직 거꾸로 볼 때 (WD-068, 제안값): "돌아서 체크포인트 3을 지나세요". */
+	WORLDDRIVEROAD_API FString TurnToMissed(int32 CheckpointNumber);
 	/** 놓친 채 결승선을 지났을 때의 알림 (제안값): "체크포인트 4를 지나지 않아 완주가 아닙니다". */
 	WORLDDRIVEROAD_API FString MissedAtFinish(int32 CheckpointNumber);
 	/** `03:12` (분:초, 초는 버림). */

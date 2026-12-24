@@ -1973,6 +1973,7 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
  *   판정기·기록·도착 패널을 지나게 한 것이다. 패널의 시간·평균 속도는 뜻이 없다. 실제 차량의 완주는 WD-047 의 운전자가 병합된 뒤의 주행 시험이 본다.
  * - 34_network_stuck_notice (WD-065): 한 바퀴 A 의 출발선에서 가다가 시험이 놓은 보이지 않는 상자에 막혀 4초 — 막힘 안내 한 줄.
  * - 35_network_missed_checkpoint (WD-067): 한 바퀴 A 에서 첫 체크포인트를 옆으로 비켜 지난 뒤 30 km/h 로 이어 달린다 — 놓침 안내 두 줄 (비켜 지나는 것은 시험이 차를 옮긴 것이다).
+ * - 36_network_missed_turn (WD-068): 35 에 이어, 시험이 차를 돌려 놓고 놓친 체크포인트 쪽으로 옮긴 뒤 25 km/h 로 되돌아가 선을 15 m 되넘은 자리 — "돌아서 체크포인트 1을 지나세요".
  * - 27_network_end_warning: 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 놓아 끝을 향해 천천히 갈 때 — 주행면 끝 경고.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkGuideCaptureTest, "WorldDrive.Capture.NetworkGuide",
@@ -2001,7 +2002,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 	const FString Dir = ResolveCaptureDir();
 	const TArray<FString> Files = { Dir / TEXT("26_network_hud.png"), Dir / TEXT("27_network_end_warning.png"), Dir / TEXT("28_network_loop_arrived.png"),
 		Dir / TEXT("30_network_lap_voided.png"), Dir / TEXT("31_network_left_turn.png"),
-		Dir / TEXT("34_network_stuck_notice.png"), Dir / TEXT("35_network_missed_checkpoint.png") };
+		Dir / TEXT("34_network_stuck_notice.png"), Dir / TEXT("35_network_missed_checkpoint.png"), Dir / TEXT("36_network_missed_turn.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -2423,7 +2424,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
 			if (ToEnd <= 5500.0)
 			{
-				if (!Gm->GetRoadGuide().IsEndWarningActive() || !Hud->GetRouteNoticeText().StartsWith(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · ")) || !Hud->GetRouteText().IsEmpty()
+				if (!Gm->GetRoadGuide().IsEndWarningActive() || !Hud->GetRouteNoticeText().StartsWith(TEXT("돌아가세요 · ")) || !Hud->GetRouteText().IsEmpty()
 					|| Hud->GetRoadLineText().IsEmpty())
 				{
 					return Fail(FString::Printf(TEXT("27: 끝 경고가 화면에 없습니다 (길 \"%s\", 루트 \"%s\", 안내 \"%s\")."), *Hud->GetRoadLineText(), *Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
@@ -2520,12 +2521,56 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
-			if (!Hud->GetRouteText().StartsWith(TEXT("체크포인트 1 놓침 (통과 0/8) · ")) || Hud->GetRouteNoticeText() != TEXT("체크포인트 1로 돌아가세요 (처음부터: Backspace)"))
+			if (!Hud->GetRouteText().StartsWith(TEXT("체크포인트 1 놓침 (통과 0/8) · ")) || !Hud->GetRouteText().EndsWith(TEXT(" · 처음부터: Backspace")) || Hud->GetRouteNoticeText() != TEXT("체크포인트 1로 돌아가세요 · 뒤로 60 m"))
 			{
 				return Fail(FString::Printf(TEXT("35: 화면의 글자가 기대와 다릅니다 (루트 \"%s\", 안내 \"%s\")."), *Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
 			}
 			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("35_network_missed_checkpoint"), true)) { return Fail(TEXT("35: 시점이 추적 카메라가 아닙니다.")); }
 			Shoot(TEXT("35_network_missed_checkpoint"));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	}
+	// ── 36: 되돌아가 놓친 체크포인트의 선을 15 m 되넘은 자리, 아직 거꾸로 — 돌아서 지나라는 안내 (WD-068) ──
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("36: 차량·게임모드·과제가 사라졌습니다.")); }
+			// 순간이동으로 보이면 바퀴가 무효가 된다: 지금 자리(25 m 안)에서 방향만 돌려 놓는다.
+			const FDriveRoute& Route = Gm->GetDriveRoute();
+			FVector Point, RouteDir;
+			float Half = 0.0f;
+			Route.PointAtS(Route.GetProgressS(), Point, RouteDir, Half);
+			PlaceVehicle(C->Vehicle.Get(), Point + FVector(0.0, 0.0, 60.0), (-RouteDir).Rotation().Yaw);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 36_network_missed_turn: 시험이 차를 제자리에서 돌려 놓은 뒤 25 km/h 로 실제로 되돌아간다."));
+			*Deadline = FDeadline();
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("36: 차량·게임모드·과제가 사라졌습니다.")); }
+			const FDriveRoute& Route = Gm->GetDriveRoute();
+			const double MissedS = Route.GetCheckpointS(0);
+			if (Route.GetProgressS() > MissedS - 1500.0)
+			{
+				if (Deadline->Expired(60.0)) { return Fail(FString::Printf(TEXT("36: 60초 안에 되돌아오지 못했습니다 (선에서 %.0f m)."), (Route.GetProgressS() - MissedS) / 100.0)); }
+				FVector Point, RouteDir;
+				float Half = 0.0f;
+				Route.PointAtS(FMath::Max(0.0, Route.GetProgressS() - 1500.0), Point, RouteDir, Half);
+				DriveTowards(*C, Point, 25.0f);
+				return false;
+			}
+			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+			if (!Hud->GetRouteText().StartsWith(TEXT("목적지 다운타운 한 바퀴 A · 남은 거리 ")) || Hud->GetRouteNoticeText() != TEXT("돌아서 체크포인트 1을 지나세요"))
+			{
+				return Fail(FString::Printf(TEXT("36: 화면의 글자가 기대와 다릅니다 (루트 \"%s\", 안내 \"%s\")."), *Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
+			}
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("36_network_missed_turn"), true)) { return Fail(TEXT("36: 시점이 추적 카메라가 아닙니다.")); }
+			Shoot(TEXT("36_network_missed_turn"));
 			return true;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
