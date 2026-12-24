@@ -70,7 +70,16 @@ if scenario != "nolog":
     with open(log, "w", encoding="utf-8") as f:
         f.write("\n".join(lines.get(scenario, lines["map"])) + "\n")
     with open(os.path.join(run_dir, "drive.csv"), "w") as f:
-        f.write("t,speed\n0,0\n")
+        if os.environ.get("FAKE_DRIVE") == "1":   # 진짜 형식의 짧은 기록 + 토큰이 섞인 게임 로그 (KI-40 을 흉내 낸다)
+            f.write("kind,world_s,real_s,dt_s,x_m,y_m,z_m,yaw_deg,speed_kmh,gear,rpm,throttle,brake,steer,handbrake,wheels_contact,input,camera,event,text\n")
+            f.write("E,0.000,0.000" + "," * 16 + "START,map=TestTrack source=real_map build=x drill=downtown.loop.a\n")
+            for i in range(20):
+                f.write("S,%.3f,%.3f,0.1,0.00,0.00,0.50,-45.0,36.00,2,2000,0.30,0.00,0.00,0,4,Keyboard,chase,,\n" % (i * 0.1, i * 0.1))
+        else:
+            f.write("t,speed\n0,0\n")
+    if os.environ.get("FAKE_DRIVE") == "1":
+        with open(log, "a", encoding="utf-8") as f:
+            f.write("LogCesium: Error: https://example.invalid/?access_token=" + str(tok) + "\n")
 sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 '''
 
@@ -520,6 +529,31 @@ class RunTest(unittest.TestCase):
         self.assertIn("-windowed", args)
         self.assertIn("downtown block network", self.all_output())
         self.assertNotIn(FAKE_TOKEN, "\n".join(args))
+
+    def test_drive_summary_is_made_from_the_shared_csv_only(self):
+        # WD-060: share 에 한국어 요약이 더해진다. 게임 로그의 글(여기서는 토큰 원문)은 들어가지 않는다.
+        make_package(self.root)
+        write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
+        self.assertEqual(self.go(["map"], env={"FAKE_DRIVE": "1"}), 0)
+        d = self.run_dir()
+        share = os.path.join(d, "share")
+        self.assertIn(FAKE_TOKEN, get(os.path.join(d, "play.log")))
+        self.assertEqual(sorted(os.listdir(share)), ["drive-summary.txt", "drive.csv", "summary.txt"])
+        for name in os.listdir(share):
+            self.assertNotIn(FAKE_TOKEN, get(os.path.join(share, name)), name)
+        text = get(os.path.join(share, "drive-summary.txt"))
+        self.assertIn("Ocean Ave", text)
+        self.assertIn("다운타운 한 바퀴 A", text)
+        self.assertNotIn(self.root, text)
+        self.assertIn("drive-summary.txt", self.all_output())
+
+    def test_drive_summary_failure_does_not_change_the_result(self):
+        # 읽을 수 없는 기록(가짜 게임의 기본 csv): 요약 파일은 없고, 종료 코드·기록 파일은 그대로다
+        make_package(self.root)
+        self.assertEqual(self.go(["offline"], scenario="offline"), 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(self.run_dir(), "share"))), ["drive.csv", "summary.txt"])
+        self.assertIn("could not be made", self.all_output())
+        self.assertFalse(play_map.write_drive_summary(os.path.join(self.root, "no-such-folder")))
 
     def test_yes_env_skips_question(self):
         make_package(self.root)
