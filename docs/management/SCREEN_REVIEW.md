@@ -41,6 +41,7 @@
 | 26_network_hud | `WorldDrive.Capture.NetworkGuide` | **도로망 위 안내 (WD-048)**. 오프라인에는 실제 지도가 없으므로 시험이 새 주행면(다운타운 블록)을 연습 코스 위 500 m 에 띄우고 한 바퀴 과제를 건다. **지형·건물이 없고 주행면은 보이지 않는 충돌이라 화면에는 허공의 차만 보인다 — HUD 만 보는 장면이다** (바닥·그림자·지면 항목 V6·V7·V24·V26 은 판정하지 않는다). 맵 표시줄의 "실제 지도" 만 시험용 덮어쓰기이고 나머지 글자는 게임이 만든 그대로다. 26 은 출발선에서 키 입력으로 실제로 달려 첫 회전 250 m 앞: 왼쪽 위 "맵: 실제 지도 · 산타모니카 다운타운 블록" 아래 "Ocean Ave · 북서", 위 가운데 한 바퀴 루트 줄 + "다음: Wilshire Blvd 에서 우회전 · 250 m" |
 | 28_network_loop_arrived | `WorldDrive.Capture.NetworkGuide` | 같은 장면의 도착 패널. **실제 완주가 아니다** — 시험이 차를 경로의 가운데 선을 따라 프레임마다 옮겨 판정기·기록·패널을 지나게 한 것이다 (`capture.log` 의 `28_network_loop_arrived: 실제 완주가 아니다` 줄). 실제 차량의 완주는 자동화 시험 `WorldDrive.Functional.Guide.LoopFullDrive` 가 본다(약 151초, 평균 35 km/h) — 캡처에서 그대로 달리면 조향 보정까지 4분 넘게 늘어 이 장면은 옮겨서 만든다. 패널의 시간·평균 속도 값은 뜻이 없다 — 구성과 문구만 본다 (찍는 순서는 26 → 28 → 27) |
 | 30_network_lap_voided | `WorldDrive.Capture.NetworkGuide` | 한 바퀴 도중 도로로 복귀한 뒤(WD-058). 시험이 R 과 같은 복귀를 부른 것이고 이탈 주행이 아니다. 윗줄 "이번 바퀴 무효 · 출발선까지 N · 지나면 연습 바퀴 시작", 회전 안내가 지금 자리 기준. 찍는 순서는 26 → 30 → 28 → 27 |
+| 31_network_left_turn | `WorldDrive.Capture.NetworkGuide` | 과제 B(WD-059)의 첫 회전 앞: 길 이름 `Ocean Ave · 남동`, "다음: Broadway 에서 좌회전 · 100 m", 체크포인트 0/11 |
 | 27_network_end_warning | `WorldDrive.Capture.NetworkGuide` | 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 시험이 놓은 뒤 끝을 향해 20 km/h 로 가는 중: 위 가운데에 "이 길은 여기까지입니다 (지도 범위 끝) · N m" 한 줄(루트 줄 없음), 왼쪽 위에 그 길 이름·방위 |
 | 29_map_look_preset | `WorldDrive.Capture.TestTrackMapLookPreset` | **실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것** (WD-049). 실제 지도가 아니다 — 연습 코스의 화면에 프리셋(해 높이·그늘 밝기)을 시험이 잠깐 켜고 찍은 뒤 되돌린다 (`capture.log` 의 `[캡처] 29_map_look_preset` 줄). 건물·지형과의 어울림은 실제 지도 캡처에서만 확인된다 |
 
@@ -243,6 +244,8 @@ python -I Scripts\Dev\check_drive_capture.py "<폴더>"
 - 실제 지도에서는 프레임 시간이 고르지 않아 운전자가 연습 실행처럼 달리지 못할 수 있다(운전자는 고정 30·60·120 fps 에서만 검증됐다). 그것도 결과다 — 실패 줄의 자리와 `drive-frames.csv` 의 그 부근 프레임 시간을 함께 본다.
 - 끝나면 차는 출발선, 시점은 추적 카메라, 입력 장치·자동 복귀 설정·기록은 시작 때 상태로 돌아간다(운전자의 완주는 개인 기록에 들어가지 않는다).
 - 시험은 타일셋의 속성을 바꾸지 않고, 타일에서 읽는 것은 로드 진행률뿐이다. 화면 위에 도로 데이터를 그리지 않는다. 조작감·물리·게임 카메라 값을 바꾸지 않는다.
+
+**과제 고르기 (WD-059)**: `-WDCaptureDriveDrill=downtown.loop.b` 를 더하면 과제 B 를 달린다(없으면 A). `=` 없이 주거나 없는 과제면 지도를 열기 전에 끝난다. 판정은 `check_drive_capture.py "<폴더>" --drill downtown.loop.b` — 복귀 자리는 A 3곳, B 5곳(Broadway 1 · 4th St 2 · Wilshire 2). 4th St 의 자리는 나무에 덮여 `_top` 으로 판정할 수 없다.
 
 ### 8.2 무엇이 남나
 

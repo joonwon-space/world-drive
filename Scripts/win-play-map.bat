@@ -5,7 +5,7 @@ REM which has no screen (the game's OWN exit code 3 - not the "3 fell back" resu
 REM NOT VERIFIED - a person has to check them at the monitor of that PC.
 REM Play WORLD DRIVE with the PACKAGED game in a window (a person drives - no -RenderOffscreen).
 REM   Scripts\win-play-map.bat                     real map + the downtown block network (the default driving surface since
-REM                                                WD-052: ?RoadSurface=santa_monica_surface - free driving and one loop drill)
+REM                                                WD-052: ?RoadSurface=santa_monica_surface - two loop drills, A and B, and free driving)
 REM   Scripts\win-play-map.bat map                 the same
 REM   Scripts\win-play-map.bat network             the same (old name, kept)
 REM   Scripts\win-play-map.bat v1                  real map + the OLD single road: Ocean Ave strip and its route
