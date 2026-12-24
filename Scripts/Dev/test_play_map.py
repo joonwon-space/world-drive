@@ -12,7 +12,9 @@ WD-052: 실제 지도의 기본이 다운타운 블록 도로망이 됐다 — m
 도로망 주행면이 없거나 예전 것인 패키지로 map 을 켜면 거부(v1 로 몰래 바꾸지 않는다)하는 것까지 본다.
 """
 import os
+import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -464,6 +466,7 @@ class RunTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = self.tmp.name
         self.msgs = []
+        self.seen = 0
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -483,7 +486,95 @@ class RunTest(unittest.TestCase):
             return subprocess.call([sys.executable, argv[0] + ".fake_game.py"] + argv[1:], env=env)
         code = play_map.run(self.root, mode, pkg, environ=e, ask=lambda _q: answer, out=self.msgs.append, launcher=fake_launcher)
         self.assertEqual(dict(os.environ), before, "이 프로세스의 환경은 바뀌지 않는다")
+        # 어떻게 끝나든 마지막 줄이 무슨 일인지와 다음 행동을 말한다 (WD-070). 이 줄은 하나뿐이고 ASCII 이며 토큰이 없다.
+        last = self.msgs[-1]
+        self.assertRegex(last, r"^==> [^\n]+\. NEXT: [^\n]+\.$")
+        self.assertFalse(any(m.startswith("==>") for m in self.msgs[self.seen:-1]))
+        self.seen = len(self.msgs)
+        self.assertTrue(last.isascii() or self.root in last, last)
+        self.assertNotIn(FAKE_TOKEN, self.all_output())
         return code
+
+    def last(self):
+        return self.msgs[-1]
+
+    def write_token(self):
+        write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
+
+    def test_closing_line_says_what_and_next(self):
+        # 시작하지 못한 끝
+        self.assertEqual(self.go(["map"]), 1)
+        self.assertIn("no packaged game yet. NEXT: run Scripts\\win-package.bat", self.last())
+        old = make_package(self.root, marker=False)
+        self.assertEqual(self.go(["map"]), 1)
+        self.assertIn("this package cannot be used. NEXT: run Scripts\\win-package.bat", self.last())
+        self.assertEqual(self.go(["map", old + "-nope"]), 1)
+        self.assertIn("check the folder name", self.last())
+        shutil.rmtree(old)
+        pkg = make_package(self.root)
+        self.assertEqual(self.go(["map"]), 2)
+        self.assertIn("no map token file. NEXT: make Config\\Secrets.ini", self.last())
+        write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=\n")
+        self.assertEqual(self.go(["map"]), 2)
+        self.assertIn("token is empty", self.last())
+        self.write_token()
+        self.assertEqual(self.go(["map"], answer="n"), 1)
+        self.assertIn("Cancelled, no map quota was used", self.last())
+        self.assertEqual(self.go(["cesium"]), 1)
+        self.assertIn("Nothing was started", self.last())
+        self.assertEqual(self.run_dir(), "", "여기까지 아무것도 띄우지 않았다")
+        # 게임이 돈 뒤의 끝: 보낼 폴더의 경로를 말한다
+        self.assertEqual(self.go(["map"]), 0)
+        self.assertIn("you were on the real map", self.last())
+        self.assertIn('"%s"' % os.path.join(self.run_dir(), "share"), self.last())
+        self.assertEqual(self.go(["offline"], scenario="offline"), 0)
+        self.assertIn("you were on the test track", self.last())
+        self.assertEqual(self.go(["map"], scenario="storm"), 3)
+        self.assertIn("TEST TRACK (the request storm breaker", self.last())
+        self.assertIn("do not start again yet", self.last())
+        self.assertEqual(self.go(["map"], scenario="v1"), 5)
+        self.assertIn("WRONG driving surface", self.last())
+        self.assertEqual(self.go(["map"], game_exit="7"), 7)
+        self.assertIn("ended abnormally (exit code 7)", self.last())
+        self.assertEqual(self.go(["map"], scenario="nolog"), 1)
+        self.assertIn("The game did not start", self.last())
+        os.makedirs(os.path.join(pkg, "WorldDrive", "Config"), exist_ok=True)
+        put(os.path.join(pkg, "WorldDrive", "Config", "Secrets.ini"), "x")
+        self.assertEqual(self.go(["map"]), 1)
+        self.assertIn("NEXT: delete ", self.last())
+
+    def test_closing_line_for_unusual_ends(self):
+        f = play_map.closing_for_result
+        self.assertIn("CesiumIonToken", f("fell_back", "the map service answered HTTP 401", 0, "s", 1))
+        self.assertIn("internet connection", f("fell_back", "the map did not answer in time", 0, "s", 1))
+        self.assertIn("NOT opened", f("not_map", "x", 0, "s", 1))
+        self.assertIn("not known", f("unknown", "x", 0, "s", 1))
+        self.assertIn("no drive log was recorded", f("map", "", 0, "s", 0))
+        self.assertIn("could not be made", f("map", "", 0, "", 0))
+        make_package(self.root)
+
+        def raising(error):
+            def launcher(_command, _env):
+                raise error
+            return launcher
+        for error, code, words in ((OSError("secret-path"), 1, "The game did not start"), (KeyboardInterrupt(), 1, "Ctrl+C"),
+                                   (RuntimeError("secret-path"), 1, "start script failed")):
+            msgs = []
+            self.assertEqual(play_map.run(self.root, "offline", "", environ={}, out=msgs.append, launcher=raising(error)), code)
+            self.assertRegex(msgs[-1], r"^==> .*NEXT: ")
+            self.assertIn(words, msgs[-1])
+            self.assertNotIn("secret-path", "\n".join(msgs))
+
+    def test_pause_switches_are_only_passed_through(self):
+        # 창을 붙들지는 배치가 정한다. 파이썬은 그 말을 모드나 패키지 폴더로 잘못 읽지 않는다. 저장소 경로는 그대로다.
+        tool = [sys.executable, "-I", os.path.join(HERE, "play_map.py"), "run", "--root", self.root]
+        for rest in (["--pause"], ["map", "--no-pause"], ["--PAUSE", "offline"], ["offline", "nope folder", "--no-pause"]):
+            r = subprocess.run(tool + rest, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+            self.assertEqual(r.returncode, 1, rest)
+            self.assertEqual(r.stderr, "", rest)
+            lines = r.stdout.strip().splitlines()
+            self.assertRegex(lines[-1], r"^==> .*NEXT: ")
+            self.assertIn("check the folder name" if "nope folder" in rest else "no packaged game yet", lines[-1])
 
     def run_dir(self):
         base = os.path.join(self.root, "Saved", "PlayLogs")
@@ -588,7 +679,7 @@ class RunTest(unittest.TestCase):
         # 도로망 주행면이 없는(또는 예전 면인) 패키지: map 은 토큰을 읽기 전에 거부하고 아무것도 띄우지 않는다. v1 은 열린다.
         for kwargs in ({"network": False}, {"surface_gen": 2}):
             with tempfile.TemporaryDirectory() as root:
-                self.root, self.msgs = root, []
+                self.root, self.msgs, self.seen = root, [], 0
                 make_package(root, **kwargs)
                 self.assertEqual(self.go(["map"]), 1)          # 토큰 파일이 없는데도 2 가 아니라 1 = 토큰을 찾기 전에 멈췄다
                 self.assertIn("REFUSED", self.all_output())
@@ -628,6 +719,39 @@ class RunTest(unittest.TestCase):
         write_secrets(self.root, "[WorldDrive.Secrets]\nCesiumIonToken=%s\n" % FAKE_TOKEN)
         self.assertEqual(self.go(["map"]), 0)
         self.assertTrue(os.path.isfile(os.path.join(self.run_dir(), "play.log")))
+
+
+class BatchFileTest(unittest.TestCase):
+    """더블클릭용 배치의 글자 검사 (WD-070). **cmd 로 실행해 본 것이 아니다** — 창이 남는지는 Windows 에서 사람이 본다."""
+
+    def read(self, name):
+        with open(os.path.join(os.path.dirname(HERE), name), "rb") as f:
+            raw = f.read()
+        self.assertTrue(raw.isascii(), name)
+        text = raw.decode("ascii").replace("\r\n", "\n")
+        return [ln for ln in text.split("\n") if ln.strip() and not ln.upper().startswith("REM")]
+
+    def test_every_way_out_goes_through_the_pause(self):
+        lines = self.read("win-play-map.bat")
+        finish = lines.index(":finish")
+        self.assertFalse([ln for ln in lines[:finish] if "exit" in ln.lower().split()], ":finish 앞에서 끝나는 길이 있다")
+        tail = lines[finish:]
+        self.assertEqual(tail[1], 'if not "%PAUSE_AT_END%"=="1" exit /b %RC%')
+        self.assertEqual(tail[-2:], ["pause", "exit /b %RC%"])
+        run = next(i for i, ln in enumerate(lines) if "play_map.py" in ln)
+        self.assertEqual(lines[run + 1:run + 3], ['set "RC=%ERRORLEVEL%"', "goto :finish"], "게임의 종료 코드를 바로 잡는다")
+        no_python = lines[lines.index(":no_python"):finish]
+        self.assertIn('set "RC=1"', no_python)
+        self.assertTrue(any(ln.startswith("echo ==^>") and "NEXT:" in ln for ln in no_python))
+        labels = {ln[1:] for ln in lines if ln.startswith(":")}
+        for ln in lines:
+            for target in re.findall(r"goto :(\w+)", ln):
+                self.assertIn(target, labels)
+
+    def test_shortcut_only_calls_the_other_file(self):
+        lines = self.read("PLAY_REAL_MAP.bat")
+        self.assertEqual(lines[-2:], ['call "%~dp0win-play-map.bat" map %*', "exit /b %ERRORLEVEL%"])
+        self.assertFalse(any("YES" in ln or "TOKEN" in ln.upper() for ln in lines), "확인 질문을 건너뛰거나 토큰을 만지지 않는다")
 
 
 if __name__ == "__main__":

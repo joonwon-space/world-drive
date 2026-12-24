@@ -38,6 +38,8 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
   5  실제 지도는 열렸지만 요청한 주행면이 아니다 (map 인데 도로망이 깔리지 않음 / v1 인데 도로망이 깔림)
   그 밖   게임이 비정상 종료했다 — 게임의 종료 코드를 그대로 돌려준다
 메시지는 ASCII 로만 쓴다 (Windows 콘솔 코드 페이지, win-test.bat 과 같은 이유).
+어떻게 끝나든 **마지막 줄**은 "==> <무슨 일>. NEXT: <다음에 할 일>" 이다 (WD-070). 정상으로 달린 뒤에는 보낼 share 폴더의 경로가 여기 있다.
+창을 붙들어 두는 일(--pause / --no-pause)은 배치 파일이 한다 — 여기서는 그 말을 받아 넘기기만 한다. 종료 코드는 바뀌지 않는다.
 """
 import argparse
 import datetime
@@ -458,20 +460,74 @@ def write_drive_summary(share):
         return False
 
 
+PACKAGE_AGAIN = "run Scripts\\win-package.bat, then start again"
+
+
+def closing_line(what, todo):
+    """어떻게 끝나든 화면에 남는 마지막 한 줄: 무슨 일인지와 다음에 할 일 (WD-070)."""
+    return "==> %s. NEXT: %s." % (what, todo)
+
+
+def closing_for_result(outcome, why, game_exit, share, drives):
+    """게임이 끝난 뒤의 마지막 한 줄. 결과 분류와 share 폴더의 경로만 쓴다 (로그의 글은 옮기지 않는다)."""
+    send = "send the files in \"%s\" with your notes" % share if share else "tell the developer that the share folder could not be made"
+    if share and not drives:
+        send = "tell the developer that no drive log was recorded and send \"%s\"" % share
+    if game_exit != 0:
+        return closing_line("The game ended abnormally (exit code %d)" % game_exit, send + " and say what was on the screen last")
+    if outcome in MODES:
+        return closing_line("Finished - you were on the %s" % ("test track" if outcome == "offline" else "real map"), send)
+    if outcome == "fell_back":
+        if "HTTP 401" in why or "HTTP 403" in why:
+            todo = "check the line CesiumIonToken= in Config\\Secrets.ini, then start again"
+        elif "HTTP" in why or "in time" in why:
+            todo = "check the internet connection, then start again"
+        else:
+            todo = "do not start again yet - " + send
+        return closing_line("The real map did not open, so you were on the TEST TRACK (%s)" % why, todo)
+    if outcome == "not_map":
+        return closing_line("The real map was NOT opened", "check the line CesiumIonToken= in Config\\Secrets.ini, or " + send)
+    if outcome in ("map_without_network", "v1_not_selected"):
+        return closing_line("The real map opened on the WRONG driving surface", send)
+    return closing_line("It is not known which world the game opened", send)
+
+
 def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=None):
+    """실행하고 종료 코드를 돌려준다. 예상하지 못한 오류도 마지막 한 줄로 끝낸다 (이유는 종류 이름만 — 토큰·경로가 섞이지 않게)."""
+    try:
+        return _run(root, mode, package_arg, environ, ask, out, launcher)
+    except KeyboardInterrupt:
+        out(closing_line("Stopped with Ctrl+C", "close the game window if it is still open, then start again if you want"))
+        return 1
+    except Exception as e:   # noqa: BLE001 — 창에 까닭 없는 traceback 만 남지 않게
+        out("FAILED: unexpected error in play_map.py (%s)." % e.__class__.__name__)
+        out(closing_line("The start script failed", "tell the developer the line above"))
+        return 1
+
+
+def _run(root, mode, package_arg, environ, ask, out, launcher):
     environ = dict(os.environ if environ is None else environ)
     mode = normalize_mode(mode)
     if not mode:
         out("FAILED: unknown mode. Use map (downtown block network), v1 (old single road) or offline (test track).")
+        out(closing_line("Nothing was started", "use one of the words above, or no word at all for the real map"))
         return 1
     package = os.path.abspath(package_arg) if package_arg else newest_package(root)
     if not package:
         out("FAILED: no finished package folder Build\\Win64-* (with %s) found. Run Scripts\\win-package.bat first." % PACKAGE_OK_NAME)
+        out(closing_line("Nothing was started - there is no packaged game yet", PACKAGE_AGAIN))
         return 1
     ok, why = check_package(package, mode)
     if not ok:
         out("REFUSED (%s): %s" % (mode, why))
         out("Package: \"%s\"" % package)
+        if not os.path.isdir(package):
+            todo = "check the folder name you gave (or give none to use the newest package)"
+        elif os.path.exists(os.path.join(package, PACKAGED_SECRETS_REL)):
+            todo = "delete %s inside that package, then start again" % PACKAGED_SECRETS_REL
+        else:
+            todo = PACKAGE_AGAIN
+        out(closing_line("Nothing was started - this package cannot be used", todo))
         return 1
     env = environ
     env.pop("WORLDDRIVE_GOOGLE_MAPS_KEY", None)   # 직접 키 경로는 구현되지 않았다 — 넘기지 않는다
@@ -481,11 +537,13 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
         if not os.path.isfile(secrets):
             out("FAILED: \"%s\" not found. Copy Config\\Secrets.ini.example to Config\\Secrets.ini and put the Cesium ion token" % secrets)
             out("on the line CesiumIonToken= - or use \"offline\" for the test track. Not starting the test track instead.")
+            out(closing_line("Nothing was started - there is no map token file", "make Config\\Secrets.ini as described above, then start again"))
             return 2
         token = read_ion_token(secrets)
         if not token:
             out("FAILED: the line CesiumIonToken= in \"%s\" is missing or empty (section [WorldDrive.Secrets])." % secrets)
             out("The real map needs a Cesium ion token. Not starting the test track instead - use \"offline\" for that.")
+            out(closing_line("Nothing was started - the map token is empty", "put the token on that line, save the file, then start again"))
             return 2
         if environ.get("WD_PLAY_MAP_YES", "") != "1":
             try:
@@ -494,6 +552,7 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
                 answer = ""
             if answer.strip().lower() not in ("y", "yes"):
                 out("Cancelled - nothing was started.")
+                out(closing_line("Cancelled, no map quota was used", "start again and answer Y when you want to drive"))
                 return 1
         env["WORLDDRIVE_CESIUM_ION_TOKEN"] = token   # 게임 프로세스의 환경에만 (os.environ 은 그대로)
         token = None
@@ -512,6 +571,7 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
             break
     if not run_dir:
         out("FAILED: could not create a new log folder under \"%s\"" % os.path.join(root, "Saved", "PlayLogs"))
+        out(closing_line("Nothing was started - the log folder could not be made", "check the free space and that you can write to that folder"))
         return 1
     out("Package: \"%s\"" % package)
     out("Mode: %s" % {"map": "map - real map, downtown block network (the default driving surface)",
@@ -522,6 +582,7 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
         game_exit = (launcher or launch)(game_command(os.path.join(package, GAME_REL), mode, run_dir), env)
     except OSError as e:
         out("FAILED: could not start the game (%s)" % e.__class__.__name__)
+        out(closing_line("The game did not start", "check that Windows or the virus scanner did not block WorldDrive.exe, then start again"))
         return 1
     finally:
         env.pop("WORLDDRIVE_CESIUM_ION_TOKEN", None)
@@ -529,6 +590,7 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
     summary = ["mode: %s" % mode, "game exit code: %d" % game_exit]
     if not os.path.isfile(log):
         out("FAILED: the game wrote no log (it did not start). Exit code %d." % game_exit)
+        out(closing_line("The game did not start (exit code %d)" % game_exit, "tell the developer this line and what was on the screen"))
         return game_exit if game_exit != 0 else 1
     try:
         outcome, code, why = classify_log(_read_text(log), mode)
@@ -562,10 +624,15 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
         if drives and not summarized:
             out("NOTE: the readable drive summary (drive-summary.txt) could not be made. The drive logs are enough - send them.")
     out("Do NOT send play.log or anything else from the log folder - it can contain the map token (KI-40).")
+    out(closing_for_result(outcome, why, game_exit, share, drives))
     return code
 
 
 def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["run"]:
+        # 배치 파일의 스위치 (창을 붙들지는 배치가 정한다). 저장소 경로(--root 의 값)는 건드리지 않는다.
+        argv = [a for i, a in enumerate(argv) if a.lower() not in ("--pause", "--no-pause") or argv[i - 1] == "--root"]
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
@@ -609,7 +676,8 @@ def main(argv=None):
     if rest and normalize_mode(rest[0]):
         mode = normalize_mode(rest.pop(0))
     if len(rest) > 1:
-        print("FAILED: too many arguments. Usage: win-play-map.bat [map, v1 or offline] [<package folder>]")
+        print("FAILED: too many arguments. Usage: win-play-map.bat [map, v1 or offline] [<package folder>] [--pause or --no-pause]")
+        print(closing_line("Nothing was started", "put a folder name with spaces between double quotes"))
         return 1
     return run(os.path.abspath(a.root), mode, rest[0] if rest else "")
 
