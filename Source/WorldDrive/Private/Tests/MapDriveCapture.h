@@ -90,19 +90,21 @@ namespace WorldDriveMapDrive
 		double PathEndInsetCm = 300.0;
 		/** 지점이 운전자의 기준 경로에서 이보다 멀면 잘못 짚은 것으로 본다 (cm): 차로 거리(최대 8.75 m) + 모서리를 도는 차이 */
 		double MaxOffPathCm = 2500.0;
+		/** 열린 과제에서 고르게 나눠 찍는 장면 수 (WD-062) */
+		int32 OpenScenes = 12;
 	};
 
-	enum class EDrivePointKind : uint8 { Before, Inside, After };
+	enum class EDrivePointKind : uint8 { Before, Inside, After, /** 열린 과제: 경로를 고르게 나눈 자리 */ Along };
 
 	/** 달리는 중에 찍는 지점 하나. */
 	struct FDrivePoint
 	{
 		/** 찍는 순서 (1 부터) */
 		int32 Number = 0;
-		/** 몇 번째 회전인가 (1 부터) */
+		/** 몇 번째 회전인가 (1 부터). 열린 과제의 고르게 나눈 자리는 0 */
 		int32 Turn = 0;
 		EDrivePointKind Kind = EDrivePointKind::Before;
-		/** 파일 이름에 들어가는 이름 (turn1_before · turn1_inside · turn1_after) */
+		/** 파일 이름에 들어가는 이름 (turn1_before · turn1_inside · turn1_after, 열린 과제는 at_0210m) */
 		FString Name;
 		/** 교차로 면에서의 거리 (cm): 진입 앞 지점은 들어서는 곳까지, 나온 뒤 지점은 나온 곳에서. 교차로 안은 0 */
 		double FromJunctionCm = 0.0;
@@ -120,6 +122,7 @@ namespace WorldDriveMapDrive
 		FString Where() const
 		{
 			if (Kind == EDrivePointKind::Inside) { return TEXT("교차로 안"); }
+			if (Kind == EDrivePointKind::Along) { return FString::Printf(TEXT("경로를 고르게 나눈 자리 %.0f m"), RouteS / 100.0); }
 			return Kind == EDrivePointKind::Before ? FString::Printf(TEXT("진입 %.0f m 앞"), FromJunctionCm / 100.0) : FString::Printf(TEXT("나온 뒤 %.0f m"), FromJunctionCm / 100.0);
 		}
 	};
@@ -187,7 +190,7 @@ namespace WorldDriveMapDrive
 
 	/**
 	 * 찍을 지점과 회전 구간을 만든다. 한 바퀴 과제의 회전(좌·우)마다 세 지점 — 앞 몸통의 끝에서 BeforeCm 앞, 안내 지점(교차로 안), 뒤 몸통의 시작에서 AfterCm 뒤
-	 * (결승선이 그보다 가까우면 결승선의 FinishInsetCm 앞).
+	 * (결승선이 그보다 가까우면 결승선의 FinishInsetCm 앞). 열린 과제(WD-062)는 회전 대신 경로를 고르게 나눈 OpenScenes 곳이고 회전 구간이 없다.
 	 * 지점마다 운전자의 기준 경로(Path — 주행면 액터 기준)에서 가장 가까운 곳의 길이를 앞에서부터 차례로 찾는다 (경로가 제 자리로 돌아와도 헷갈리지 않게).
 	 * 문제가 있으면 OutProblems 에 적는다 (하나라도 있으면 달리지 않는다). 앞당긴 지점 같은 알림은 OutNotes.
 	 */
@@ -205,6 +208,53 @@ namespace WorldDriveMapDrive
 		}
 		int32 TurnNumber = 0;
 		double PrevRef = 0.0, PrevS = 0.0;
+		// 지점 하나를 운전자의 기준 경로 위에 놓는다 (앞 지점 뒤에서 가장 가까운 곳).
+		auto PlacePoint = [&](FDrivePoint& Point)
+		{
+			if (Point.RouteS <= PrevS)
+			{
+				OutProblems.Add(FString::Printf(TEXT("%s: 과제 진행거리 %.0f m 가 앞 지점(%.0f m)보다 뒤가 아니다 (회전이 너무 가깝다)"), *Point.Name, Point.RouteS / 100.0, PrevS / 100.0));
+			}
+			// 앞 지점부터, 과제 경로로 간 거리보다 넉넉한 범위 안에서 찾는다
+			const double Window = FMath::Max(Point.RouteS - PrevS, 0.0) * 1.3 + 6000.0;
+			Point.RefS = Path.Line.Nearest(Point.At, PrevRef, FMath::Min(PrevRef + Window, Path.Length()));
+			const double Limit = Path.Length() - Rules.PathEndInsetCm;
+			if (Point.RefS > Limit)
+			{
+				OutNotes.Add(FString::Printf(TEXT("%s: 운전자의 기준 경로가 그 자리 전에 끝난다 — 끝에서 %.0f m 앞으로 앞당김 (%.0f → %.0f m)"), *Point.Name, Rules.PathEndInsetCm / 100.0, Point.RefS / 100.0, Limit / 100.0));
+				Point.RefS = Limit;
+			}
+			Point.RefAt = Path.Line.At(Point.RefS);
+			Point.OffPathCm = FVector2D::Distance(Point.RefAt, Point.At);
+			if (Point.RefS <= PrevRef + 1.0)
+			{
+				OutProblems.Add(FString::Printf(TEXT("%s: 기준 경로 위의 자리(%.0f m)가 앞 지점(%.0f m)보다 뒤가 아니다"), *Point.Name, Point.RefS / 100.0, PrevRef / 100.0));
+			}
+			if (Point.OffPathCm > Rules.MaxOffPathCm)
+			{
+				OutProblems.Add(FString::Printf(TEXT("%s: 지점이 운전자의 기준 경로에서 %.1f m 떨어져 있다 (잘못 짚었다)"), *Point.Name, Point.OffPathCm / 100.0));
+			}
+			PrevRef = Point.RefS;
+			PrevS = Point.RouteS;
+		};
+		if (Plan.Def.bOpen)
+		{
+			// 열린 과제 (WD-062): 회전이 없거나 적다 — 출발에서 도착까지를 고르게 나눈 자리에서 찍는다. 회전 구간은 만들지 않는다 (프레임 통계는 전체 = 직선).
+			const int32 Count = FMath::Max(1, Rules.OpenScenes);
+			for (int32 k = 1; k <= Count; ++k)
+			{
+				FDrivePoint Point;
+				Point.Number = k;
+				Point.Kind = EDrivePointKind::Along;
+				Point.RouteS = Plan.LengthCm * k / (Count + 1);
+				Point.Name = FString::Printf(TEXT("at_%04dm"), FMath::RoundToInt32(Point.RouteS / 100.0));
+				FVector2D Dir;
+				Point.At = Line.At(Point.RouteS, Dir);
+				PlacePoint(Point);
+				OutPoints.Add(MoveTemp(Point));
+			}
+			return;
+		}
 		for (const FRoadLoopTurn& Turn : Plan.Turns)
 		{
 			if (Turn.Kind == ERoadTurnKind::Straight) { continue; }
@@ -256,32 +306,8 @@ namespace WorldDriveMapDrive
 				Point.FromJunctionCm = From3[k];
 				FVector2D Dir;
 				Point.At = Line.At(Point.RouteS, Dir);
-				if (Point.RouteS <= PrevS)
-				{
-					OutProblems.Add(FString::Printf(TEXT("%s: 과제 진행거리 %.0f m 가 앞 지점(%.0f m)보다 뒤가 아니다 (회전이 너무 가깝다)"), *Point.Name, Point.RouteS / 100.0, PrevS / 100.0));
-				}
-				// 앞 지점부터, 과제 경로로 간 거리보다 넉넉한 범위 안에서 찾는다
-				const double Window = FMath::Max(Point.RouteS - PrevS, 0.0) * 1.3 + 6000.0;
-				Point.RefS = Path.Line.Nearest(Point.At, PrevRef, FMath::Min(PrevRef + Window, Path.Length()));
-				const double Limit = Path.Length() - Rules.PathEndInsetCm;
-				if (Point.RefS > Limit)
-				{
-					OutNotes.Add(FString::Printf(TEXT("%s: 운전자의 기준 경로가 그 자리 전에 끝난다 — 끝에서 %.0f m 앞으로 앞당김 (%.0f → %.0f m)"), *Point.Name, Rules.PathEndInsetCm / 100.0, Point.RefS / 100.0, Limit / 100.0));
-					Point.RefS = Limit;
-				}
-				Point.RefAt = Path.Line.At(Point.RefS);
-				Point.OffPathCm = FVector2D::Distance(Point.RefAt, Point.At);
-				if (Point.RefS <= PrevRef + 1.0)
-				{
-					OutProblems.Add(FString::Printf(TEXT("%s: 기준 경로 위의 자리(%.0f m)가 앞 지점(%.0f m)보다 뒤가 아니다"), *Point.Name, Point.RefS / 100.0, PrevRef / 100.0));
-				}
-				if (Point.OffPathCm > Rules.MaxOffPathCm)
-				{
-					OutProblems.Add(FString::Printf(TEXT("%s: 지점이 운전자의 기준 경로에서 %.1f m 떨어져 있다 (잘못 짚었다)"), *Point.Name, Point.OffPathCm / 100.0));
-				}
+				PlacePoint(Point);
 				Ref3[k] = Point.RefS;
-				PrevRef = Point.RefS;
-				PrevS = Point.RouteS;
 				OutPoints.Add(MoveTemp(Point));
 			}
 			Span.RefFrom = Ref3[0];
@@ -851,8 +877,10 @@ namespace WorldDriveMapDrive
 				Frame.Shot = Point.File();
 				ExcludeCountdown = FMath::Max(Options.FramesExcludedAfterShot, 0);
 				const FTurnSpan* Span = Spans.FindByPredicate([&Point](const FTurnSpan& Each) { return Each.Turn == Point.Turn; });
-				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 장면 %02d %s | 회전 %d (%s → %s) %s | 과제 진행거리 %.0f m · 운전자 경로 %.0f m | %s | 속도 %.0f km/h | 기준 경로에서 옆으로 %.0f cm · 차 중심에서 가장자리까지 %.0f cm | 타일 %.0f%%%s | 파일 %s"),
-					Point.Number, *Point.Name, Point.Turn, Span ? *Span->Node : TEXT("?"), Span ? *Span->ToName : TEXT("?"), *Point.Where(), Route.GetProgressS() / 100.0, Driver.Progress / 100.0,
+				const FString Which = Point.Kind == EDrivePointKind::Along ? Point.Where()
+					: FString::Printf(TEXT("회전 %d (%s → %s) %s"), Point.Turn, Span ? *Span->Node : TEXT("?"), Span ? *Span->ToName : TEXT("?"), *Point.Where());
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 장면 %02d %s | %s | 과제 진행거리 %.0f m · 운전자 경로 %.0f m | %s | 속도 %.0f km/h | 기준 경로에서 옆으로 %.0f cm · 차 중심에서 가장자리까지 %.0f cm | 타일 %.0f%%%s | 파일 %s"),
+					Point.Number, *Point.Name, *Which, Route.GetProgressS() / 100.0, Driver.Progress / 100.0,
 					*DescribeWhere(), Kmh, Driver.CrossTrackCm, bLocated ? Where.EdgeInsetCm : 0.0, Tile, Tile < 100.0f ? TEXT(" — 다 들어오지 않음") : TEXT(""), *Point.File());
 				++NextPoint;
 			}

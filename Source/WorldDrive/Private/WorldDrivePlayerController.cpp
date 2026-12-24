@@ -97,7 +97,8 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 	bDriveLogPaused = IsGamePaused();
 	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
 	{
-		DriveLogPassedCount = Gm->GetDriveRoute().GetPassedCount();
+		DriveLogPassedCount = Gm->GetDriveRoute().GetCrossedCount();
+		DriveLogMissedCount = Gm->GetDriveRoute().GetMissedCount();
 		DriveLogRecoveryCount = DriveLogRecoveryBase = Gm->GetVehicleRecoveryCount();
 		DriveLogVoidCount = Gm->GetDriveRoute().GetAttemptResetCount();
 		DriveLogLapStartCount = Gm->GetDriveRoute().GetLapStartCount();
@@ -214,7 +215,8 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 		{
 			// 과제가 바뀌면(Enter, 주행면 교체) 지난 과제의 상태와 비교하지 않는다.
 			DriveLogDrillId = Gm->GetCurrentDrill().Id;
-			DriveLogPassedCount = Route.GetPassedCount();
+			DriveLogPassedCount = Route.GetCrossedCount();
+			DriveLogMissedCount = Route.GetMissedCount();
 			DriveLogVoidCount = Route.GetAttemptResetCount();
 			DriveLogLapStartCount = Route.GetLapStartCount();
 			bDriveLogArrived = Route.GetState() == EDriveRouteState::Arrived;
@@ -229,7 +231,7 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 			LogDriveEvent(TEXT("RECOVERY"), FString::Printf(TEXT("count=%d"), Recoveries - DriveLogRecoveryBase));
 		}
 		DriveLogRecoveryCount = Recoveries;
-		const int32 Passed = Route.GetPassedCount();
+		const int32 Passed = Route.GetCrossedCount(); // 건너뛴 체크포인트는 세지 않는다 (열린 과제 밖에서는 GetPassedCount 와 같다)
 		// 한 바퀴 과제: 무효와 시작 (WD-058). 과제를 다시 걸면 횟수가 0 부터라 줄어들 수 있다 — 늘었을 때만 적는다.
 		if (Route.GetAttemptResetCount() > DriveLogVoidCount && !bStopDrill)
 		{
@@ -238,7 +240,10 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 		DriveLogVoidCount = Route.GetAttemptResetCount();
 		if (Route.GetLapStartCount() > DriveLogLapStartCount && !bStopDrill)
 		{
-			LogDriveEvent(TEXT("LAP_START"), FString::Printf(TEXT("rolling=%d clock_start_m=%.2f"), Route.IsRollingStart() ? 1 : 0, Route.GetClockStartS() / 100.0));
+			// 열린 과제(WD-062)의 출발은 RUN_START — 바퀴가 아니고 무효·연습 바퀴가 없다.
+			LogDriveEvent(Route.IsClosedLoop() ? TEXT("LAP_START") : TEXT("RUN_START"), Route.IsClosedLoop()
+				? FString::Printf(TEXT("rolling=%d clock_start_m=%.2f"), Route.IsRollingStart() ? 1 : 0, Route.GetClockStartS() / 100.0)
+				: FString::Printf(TEXT("clock_start_m=%.2f"), Route.GetClockStartS() / 100.0));
 		}
 		DriveLogLapStartCount = Route.GetLapStartCount();
 		if (Passed > DriveLogPassedCount && !bStopDrill)
@@ -246,6 +251,11 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 			LogDriveEvent(TEXT("CHECKPOINT"), FString::Printf(TEXT("%d/%d"), Passed, Route.GetCheckpointCount()));
 		}
 		DriveLogPassedCount = Passed;
+		if (Route.GetMissedCount() > DriveLogMissedCount && !bStopDrill)
+		{
+			LogDriveEvent(TEXT("CHECKPOINT_MISSED"), FString::Printf(TEXT("missed=%d passed=%d/%d"), Route.GetMissedCount(), Passed, Route.GetCheckpointCount()));
+		}
+		DriveLogMissedCount = Route.GetMissedCount();
 		const bool bArrived = Route.GetState() == EDriveRouteState::Arrived;
 		if (bArrived && !bDriveLogArrived && !bStopDrill)
 		{

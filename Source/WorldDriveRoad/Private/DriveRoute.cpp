@@ -191,6 +191,7 @@ bool FDriveRoute::Build(const FDriveRoutePath& Path, const FString& InDestinatio
 	}
 	DestinationName = InDestinationName;
 	bClosedLoop = FVector::Dist2D(Points[0], Points.Last()) <= Config.LoopJoinToleranceCm;
+	bTrackCrossings = Path.bTrackCrossings && !bClosedLoop;
 	return true;
 }
 
@@ -205,6 +206,8 @@ void FDriveRoute::Restart()
 {
 	State = EDriveRouteState::Waiting;
 	PassedCount = 0;
+	MissedCount = 0;
+	MovedAheadCm = 0.0;
 	ProgressS = 0.0;
 	LateralCm = 0.0;
 	GuideS = 0.0;
@@ -350,7 +353,14 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		MinS = (Next > 0 ? CheckpointS[Next - 1] : 0.0) - Config.ProjectionWindowCm;
 		MaxS = CheckpointS[Next] + Config.ProjectionWindowCm;
 	}
+	const double BeforeS = ProgressS;
+	const bool bMoved = bHasProgress && (bJumped || bRecovered);
 	Project(Sample.Location, MinS, MaxS, ProgressS, LateralCm);
+	if (bTrackCrossings && bMoved && State == EDriveRouteState::Driving)
+	{
+		// 차가 실제로 옮겨진 거리를 넘지 않는다: 경로 밖에서 복귀하면 투영 자리만 멀리 바뀔 수 있다 (옮긴 것이 아니다).
+		MovedAheadCm += FMath::Clamp(ProgressS - BeforeS, 0.0, FVector::Dist2D(Sample.Location, LastLocation));
+	}
 	bHasProgress = true;
 	bReprojectAll = false;
 	LastLocation = Sample.Location;
@@ -360,7 +370,7 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		State = EDriveRouteState::Driving;
 		ClockStart = WorldSeconds;
 		ClockStartS = ProgressS;
-		LapStartCount += bClosedLoop ? 1 : 0;
+		LapStartCount += bClosedLoop || bTrackCrossings ? 1 : 0;
 	}
 	if (State != EDriveRouteState::Driving)
 	{
@@ -381,6 +391,30 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		{
 			++PassedCount;
 			LastPassTime = WorldSeconds;
+		}
+	}
+	else if (bTrackCrossings)
+	{
+		// 통과를 따로 세는 열린 루트 (WD-062): 선을 가로지르면 통과, 가로지르지 않고 지나쳤으면 "놓침" 으로 세고 넘어간다 (도착은 막지 않는다).
+		const bool bOnRoute = LateralCm <= HalfWidth + Config.LateralMarginCm;
+		// 복귀가 체크포인트 바로 앞의 차를 바로 뒤로 옮길 수 있다 — 조금 옮긴 것은 놓침이 아니다.
+		const bool bNudged = bRecovered && ProgressS - BeforeS <= Config.MovedAheadLimitCm;
+		while (PassedCount < CheckpointS.Num())
+		{
+			const double S = CheckpointS[PassedCount];
+			if ((bHasPrevSample && CrossesCheckpoint(PassedCount, PrevLocation, Sample.Location)) || (bOnRoute && bNudged && S > BeforeS && S <= ProgressS))
+			{
+				LastPassTime = WorldSeconds;
+			}
+			else if (bOnRoute && ProgressS >= S + Config.MissedCheckpointMarginCm)
+			{
+				++MissedCount;
+			}
+			else
+			{
+				break;
+			}
+			++PassedCount;
 		}
 	}
 	else if (LateralCm <= HalfWidth + Config.LateralMarginCm)
@@ -626,14 +660,14 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		// 달리며 시작한 바퀴(기록하지 않는다)는 줄의 앞을 "연습 바퀴" 로 바꿔 기록 바퀴와 구별한다 (WD-059, 제안값).
 		Out.Line = FString::Printf(TEXT("%s · 남은 거리 %s · 체크포인트 %d/%d · %s"), Route.IsRollingStart() ? TEXT("연습 바퀴") : *(TEXT("목적지 ") + Route.GetDestinationName()),
 			*FormatRemaining(Route.GetRemainingCm() / 100.0, Route.GetPassedCount() + 1 >= Route.GetCheckpointCount()),
-			Route.GetPassedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
+			Route.GetCrossedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
 		if (Route.IsWrongWay())
 		{
 			Out.Notice = TEXT("목적지는 반대 방향입니다");
 		}
 		else if (Route.IsPassedNoticeActive(WorldSeconds))
 		{
-			Out.Notice = FString::Printf(TEXT("체크포인트 %d/%d 통과"), Route.GetPassedCount(), Route.GetCheckpointCount());
+			Out.Notice = FString::Printf(TEXT("체크포인트 %d/%d 통과"), Route.GetCrossedCount(), Route.GetCheckpointCount());
 		}
 		break;
 	case EDriveRouteState::Voided:

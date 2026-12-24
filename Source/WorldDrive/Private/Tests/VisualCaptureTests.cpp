@@ -1965,6 +1965,7 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
  * - 26_network_hud: 출발선에서 키 입력으로 실제로 달려 첫 회전 250 m 앞 — 길 이름·방위(왼쪽 위), 한 바퀴 루트 줄과 회전 안내(위 가운데).
  * - 30_network_lap_voided (WD-058): 26 에 이어 R 과 같은 도로 복귀를 부르고, 복귀·무효 알림(6초)이 사라진 뒤에도 달리는 중 — 윗줄은 무효, 안내 줄은 그 자리의 회전 안내.
  * - 31_network_left_turn (WD-059): 과제를 한 바퀴 B 로 바꿔 출발선에서 키 입력으로 달려 첫 회전 100 m 앞 — 좌회전 안내.
+ * - 32_network_open_drill (WD-062): 열린 과제 "Ocean Ave 끝까지" 의 출발선에서 키 입력으로 150 m — 안내 줄이 비어 있는 보통의 구간.
  * - 28_network_loop_arrived: 도착 패널. **실제 완주가 아니다** — 시험이 차를 경로의 가운데 선을 따라 프레임마다 4 m 씩 옮겨(40 km/h 의 속도 값을 주어)
  *   판정기·기록·도착 패널을 지나게 한 것이다. 패널의 시간·평균 속도는 뜻이 없다. 실제 차량의 완주는 WD-047 의 운전자가 병합된 뒤의 주행 시험이 본다.
  * - 27_network_end_warning: 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 놓아 끝을 향해 천천히 갈 때 — 주행면 끝 경고.
@@ -2269,6 +2270,50 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
 	}
+	// ── 32: 열린 과제 "Ocean Ave 끝까지" 로 바꿔 출발선에서 첫 체크포인트를 지나 150 m 까지 실제로 달린다 (WD-062) ──
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail]()
+		{
+			if (*bFailed) { return true; }
+			C->Keys.ReleaseAll();
+			if (!Alive() || !Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Id != TEXT("ocean.northbound"))
+			{
+				return Fail(TEXT("32: 열린 과제로 바꾸지 못했습니다."));
+			}
+			Gm->ShowScreenNotice(FString()); // 과제 바꿈 안내는 이 장면의 주제가 아니다
+			*Deadline = FDeadline();
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("32: 차량·게임모드·과제가 사라졌습니다.")); }
+			const FDriveRoute& Route = Gm->GetDriveRoute();
+			if (Route.GetProgressS() < 15000.0)
+			{
+				if (Deadline->Expired(60.0)) { return Fail(FString::Printf(TEXT("32: 60초 안에 150 m 를 가지 못했습니다 (%.0f m)."), Route.GetProgressS() / 100.0)); }
+				FVector Target, RouteDir;
+				float Half = 0.0f;
+				Route.PointAtS(Route.GetProgressS() + 1500.0, Target, RouteDir, Half);
+				DriveTowards(*C, Target, 30.0f);
+				return false;
+			}
+			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+			if (Hud->GetRoadLineText() != TEXT("Ocean Ave · 북서") || !Hud->GetRouteText().StartsWith(TEXT("목적지 Ocean Ave 끝까지 · 남은 거리 2.6 km · 체크포인트 1/")) || Route.GetMissedCount() != 0 || Route.GetRecoveryCount() != 0)
+			{
+				return Fail(FString::Printf(TEXT("32: 화면의 글자가 기대와 다릅니다 (길 \"%s\", 루트 \"%s\", 안내 \"%s\", 놓침 %d, 복귀 %d)."), *Hud->GetRoadLineText(), *Hud->GetRouteText(), *Hud->GetRouteNoticeText(), Route.GetMissedCount(),
+					Route.GetRecoveryCount()));
+			}
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("32_network_open_drill"), true))
+			{
+				return Fail(TEXT("32: 시점이 추적 카메라가 아닙니다."));
+			}
+			Shoot(TEXT("32_network_open_drill"));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	}
 	// ── 27: 자유 주행으로 바꾸고, 막다른 가지의 끝 70 m 앞에서 끝을 향해 천천히 간다 ──
 	{
 		TSharedRef<FVector> EndPoint = MakeShared<FVector>(FVector::ZeroVector);
@@ -2277,7 +2322,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 			if (*bFailed) { return true; }
 			if (!Alive()) { return Fail(TEXT("27: 차량·게임모드가 사라졌습니다.")); }
 			C->Keys.ReleaseAll();
-			if (!Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Kind != EDriveDrillKind::FreeDrive) // 31 이 한 바퀴 B 로 바꿔 놓았다
+			if (!Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Kind != EDriveDrillKind::FreeDrive) // 32 가 열린 과제로 바꿔 놓았다
 			{
 				return Fail(TEXT("27: 자유 주행으로 바꾸지 못했습니다."));
 			}

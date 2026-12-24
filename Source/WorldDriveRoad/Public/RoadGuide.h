@@ -40,6 +40,8 @@ struct WORLDDRIVEROAD_API FRoadGuideConfig
 	double LaneWidthCm = 350.0;
 	/** 과제 경로의 길이가 정의의 expected_length_m 과 이 비율 넘게 다르면 거부한다. */
 	double LengthTolerance = 0.05;
+	/** 열린 과제의 도착 지점에서 앞으로 주행면이 이만큼은 이어져야 한다 (cm, WD-062 — 도착한 뒤 멈출 거리). 설정 파일에는 없다. */
+	double FinishRunOutCm = 10000.0;
 
 	/** 말이 안 되는 값(유한하지 않음·음수)을 기본값으로 되돌린다. 바꾼 것이 있으면 true. */
 	bool Sanitize();
@@ -123,17 +125,24 @@ private:
 	double EndDistanceCm = 0.0;
 };
 
-/** 한 바퀴 과제의 정의 (데이터 파일 한 항목). 노드·엣지 id 는 코드에 없다 — 파일에서만 온다. */
+/**
+ * 도로망 과제의 정의 (데이터 파일 한 항목). 노드·엣지 id 는 코드에 없다 — 파일에서만 온다.
+ * 종류는 둘이다: 한 바퀴(`loop` — 출발선으로 돌아온다)와 열린 과제(`point_to_point`, WD-062 — 마지막 엣지 위의 도착 지점까지). 형식 이름의 "Loop" 는 처음 종류의 이름이다.
+ */
 struct WORLDDRIVEROAD_API FRoadLoopDrillDef
 {
 	/** 고정 ID (기록 키). 영문 소문자·숫자·점·밑줄·하이픈. */
 	FString Id;
 	FString Name;
 	FString Rule;
-	/** 고리가 지나는 첫 노드. 엣지 열은 이 노드에서 출발해 이 노드로 돌아온다. */
+	/** 열린 과제인가 (출발 ≠ 도착). */
+	bool bOpen = false;
+	/** 첫 엣지에 들어서는 노드. 엣지 열은 이 노드에서 출발한다 (한 바퀴면 이 노드로 돌아온다). */
 	FString StartNode;
 	/** 출발선: 첫 엣지의 진행거리 (m, 그 엣지의 from → to 기준). */
 	double StartStationM = 0.0;
+	/** 열린 과제의 도착 지점: 마지막 엣지의 진행거리 (m, from → to 기준). 한 바퀴에서는 쓰지 않는다. */
+	double EndStationM = 0.0;
 	/** 지나는 엣지 (순서대로). 방향은 StartNode 에서 따라가며 정해진다. */
 	TArray<FString> Edges;
 	/** 경로 길이를 이 값과 대조한다 (m). 정의 파일에서는 필수다 (0 은 시험이 만든 정의에서만 — 대조하지 않는다). */
@@ -209,7 +218,7 @@ struct WORLDDRIVEROAD_API FRoadLoopLeg
 struct WORLDDRIVEROAD_API FRoadLoopPlan
 {
 	FRoadLoopDrillDef Def;
-	/** 루트 선 (몸통의 가운데 선을 이은 것, 교차로는 곧게 건넌다). 체크포인트 포함. 끝점 = 시작점. */
+	/** 루트 선 (몸통의 가운데 선을 이은 것, 교차로는 곧게 건넌다). 체크포인트 포함. 한 바퀴는 끝점 = 시작점, 열린 과제는 도착 지점을 지나 마지막 몸통의 끝까지 이어진다. */
 	FDriveRoutePath Path;
 	TArray<FRoadLoopTurn> Turns;
 	TArray<FRoadLoopLeg> Legs;
@@ -219,9 +228,20 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	int32 StartEdgeIndex = INDEX_NONE;
 	bool bStartBackward = false;
 	double StartStationMm = 0.0;
+	/** 열린 과제의 도착 지점 (마지막 엣지의 진행거리). 한 바퀴는 StartStationMm 과 같다. */
+	double EndStationMm = 0.0;
 	FVector StartPoint = FVector::ZeroVector;
 	FVector StartDirection = FVector::ForwardVector;
+	/** 출발에서 도착까지 (cm). 열린 과제의 Path 는 이보다 길다. */
 	double LengthCm = 0.0;
+
+	/** 마지막 안내의 이름: 한 바퀴 "결승선", 열린 과제 "도착 지점" (제안값). */
+	const TCHAR* FinishName() const { return Def.bOpen ? TEXT("도착 지점") : TEXT("결승선"); }
+	/**
+	 * 열린 과제에서 끝 경고보다 도착 안내가 먼저인가 (WD-062): 차가 경로의 엣지 위에 있고, 도착 지점이 앞에 있으며 주행면의 끝보다 가깝다.
+	 * 그때는 도착 지점에 서는 것이 끝에 닿지 않는 길이기도 하다. 도착 지점을 지난 순간부터, 그리고 경로 밖에서는 끝 경고가 다시 가장 먼저다. 한 바퀴는 늘 false.
+	 */
+	bool FinishBeforeEnd(double S, int32 CurrentEdgeIndex, double EndDistanceCm) const;
 
 	/** 진행거리 S 다음의 안내 지점. 없으면(마지막 회전을 지났다) nullptr. */
 	const FRoadLoopTurn* NextTurn(double S) const;
@@ -271,7 +291,8 @@ namespace RoadLoopDrill
 	/**
 	 * 정의를 검증하고 경로를 만든다. 거부하는 것 (OutError 에 이유):
 	 *  - 그래프에 없는 노드·엣지, 같은 엣지 두 번, 주행면을 만들지 않은(excluded) 엣지
-	 *  - 앞 엣지와 노드로 이어지지 않는 엣지, 일방통행을 거스르는 방향, 시작 노드로 돌아오지 않는 열
+	 *  - 앞 엣지와 노드로 이어지지 않는 엣지, 일방통행을 거스르는 방향, (한 바퀴) 시작 노드로 돌아오지 않는 열
+	 *  - (열린 과제) 시작 노드로 돌아오는 열, 도착 지점이 마지막 엣지 몸통의 안쪽(양 끝에서 5 m)에 있지 않음, 도착 뒤 달릴 면이 FinishRunOutCm 보다 짧음
 	 *  - 주행면에 몸통이 없거나(군집에 흡수된 엣지는 빼고) 둘 이상으로 끊긴 엣지, 양 끝이 이어져 있지 않은 몸통,
 	 *    이음 자리에서 다음 몸통으로 넘어갈 수 없는 곳 (FRoadSurfaceIndex::CanTraverse)
 	 *  - 출발선이 첫 엣지 몸통의 안쪽(양 끝에서 5 m)에 있지 않음, 길이가 expected_length_m 과 다름

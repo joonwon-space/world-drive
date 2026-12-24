@@ -119,6 +119,8 @@ public:
 	static FString FormatExcludedLine();
 	/** 도착 화면 한 줄: 무효 뒤 출발선을 달리며 지나 시작한 바퀴라 기록에 넣지 않았다 (WD-058, 문구는 제안값). */
 	static FString FormatRollingStartLine();
+	/** 도착 화면 한 줄: 경로의 일부를 달리지 않아 기록에 넣지 않았다 (WD-062, 문구는 제안값). MissedCheckpoints 가 0 이면 앞쪽으로 옮겨진 것이다. */
+	static FString FormatSkippedLine(int32 MissedCheckpoints);
 
 	bool Find(const FString& Key, double& OutValue) const;
 	int32 Num() const { return Records.Num(); }

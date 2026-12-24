@@ -15,6 +15,7 @@
  *  - WorldDrive.MapDrive.FrameStats            : 프레임 시간 통계·구간 나누기·파일 이름·CSV 줄 (순수 계산)
  *  - WorldDrive.Functional.MapDrive.Plan       : 찍을 지점 12곳과 회전 구간, 복귀 자리 3곳이 과제·주행면·차로 모델에서 뽑히는지 (오프라인)
  *  - WorldDrive.Functional.MapDrive.PlanB      : 같은 것을 다운타운 한 바퀴 B(좌회전 넷, WD-059)로 — 과제를 골랐을 때의 지점·구간·복귀 자리
+ *  - WorldDrive.Functional.MapDrive.PlanOpen   : 열린 과제 "Ocean Ave 끝까지"(WD-062) — 회전 대신 경로를 고르게 나눈 12곳
  *  - WorldDrive.Functional.MapDrive.DryRun     : 진행기 전체를 화면·타일 없이 돌린다 — 조향 보정, 한 바퀴 완주, 달리는 중의 지점 통과, 통계·CSV, 복귀 자리, 되돌리기 (오프라인)
  *  - WorldDrive.Capture.MapDrive               : 실제 지도 + 새 주행면에서, `-WDCaptureDrive` 를 줬을 때만 달린다
  *  - WorldDrive.Capture.MapDriveRehearsal      : 같은 진행기를 **연습 코스에서 화면을 켜고** 돌린다 (`-WDCaptureDriveRehearsal` 을 줬을 때만) — 달리는 중의 스크린샷이
@@ -76,7 +77,7 @@ namespace WorldDriveMapDrive
 		return true;
 	}
 
-	/** 그 id 의 한 바퀴 과제가 정의 파일에 있는가 (지도·월드 없이 파일만 읽는다). */
+	/** 그 id 의 과제가 정의 파일에 있는가 (지도·월드 없이 파일만 읽는다). */
 	static bool DriveDrillExists(const FString& Id, FString& OutError)
 	{
 		FRoadDrillFile File;
@@ -86,7 +87,7 @@ namespace WorldDriveMapDrive
 		}
 		if (Id.IsEmpty() || !File.FindLoop(Id))
 		{
-			OutError = FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제 \"%s\" 가 없습니다"), *Id);
+			OutError = FString::Printf(TEXT("과제 정의 파일에 과제 \"%s\" 가 없습니다"), *Id);
 			return false;
 		}
 		return true;
@@ -570,6 +571,75 @@ bool FWorldDriveMapDrivePlanBTest::RunTest(const FString& Parameters)
 		}
 		TestTrue(TEXT("없는 과제 id"), !DriveDrillExists(TEXT("downtown.loop.c"), Why) && Why.Contains(TEXT("downtown.loop.c")));
 	}
+	return true;
+}
+
+/** 열린 과제 "Ocean Ave 끝까지" 의 찍을 지점·복귀 자리 (WD-062): 회전이 없으므로 출발 ~ 도착을 고르게 나눈 12곳, 회전 구간은 없다. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDrivePlanOpenTest, "WorldDrive.Functional.MapDrive.PlanOpen",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveMapDrivePlanOpenTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveMapDrive;
+	TSharedPtr<WorldDriveTest::FContext> Ctx = WorldDriveTest::Setup(*this);
+	AWorldDriveGameMode* Gm = Ctx ? Ctx->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임 모드"), Gm))
+	{
+		return false;
+	}
+	AWorldDriveVehiclePawn* Vehicle = Ctx->Vehicle.Get();
+	FDriveSession S;
+	S.Dims = FVehicleDims::Read(Vehicle);
+	FString Error;
+	FRefPath Path;
+	if (!DriveLoadRoutes(*this, S.Routes) || !SpotStartSurface(*this, Gm) || !TestTrue(FString::Printf(TEXT("열린 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error, FString(), TEXT("ocean.northbound")))
+		|| !DriveBuildPath(*this, S, Gm->GetNetworkRoadSurface(), *Gm->GetNetworkLoopPlan(), Path))
+	{
+		SpotBackToTrack(Gm, Vehicle);
+		return false;
+	}
+	const ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
+	const FRoadLoopPlan* Plan = Gm->GetNetworkLoopPlan();
+	const FVector Origin = Surface->GetActorLocation();
+	TArray<FDrivePoint> Points;
+	TArray<FTurnSpan> Spans;
+	TArray<FString> Notes, Problems;
+	BuildDrivePlan(*Plan, Origin, Path, FDriveRules(), Points, Spans, Notes, Problems);
+	for (const FString& Problem : Problems) { AddError(FString::Printf(TEXT("주행 계획의 문제: %s"), *Problem)); }
+	WorldDriveTest::Log(*this, FString::Printf(TEXT("주행 계획: 과제 %s %.0f m, 운전자의 기준 경로 %.0f m, 예상 %.0f초, 지점 %d곳"), *Plan->Def.Id, Plan->LengthCm / 100.0, Path.Length() / 100.0, ExpectedDriveSeconds(Path), Points.Num()));
+	TestEqual(TEXT("앞당긴 지점이 없다"), Notes.Num(), 0);
+	TestEqual(TEXT("회전 구간이 없다"), Spans.Num(), 0);
+	TestTrue(TEXT("운전자의 경로는 도착 지점을 지나 이어진다 (도착 판정이 나게)"), Path.Length() > Plan->LengthCm + 1000.0 && Path.Length() < Plan->LengthCm + 6000.0);
+	if (TestEqual(TEXT("주행 장면 12곳"), Points.Num(), 12))
+	{
+		TSet<FString> Names;
+		for (int32 i = 0; i < Points.Num(); ++i)
+		{
+			const FDrivePoint& P = Points[i];
+			Names.Add(P.File());
+			FRoadSurfaceLocation OnRef;
+			TestTrue(FString::Printf(TEXT("%s (%s): 차가 지날 자리가 면 위 (경로 선에서 %.1f m)"), *P.File(), *P.Where(), P.OffPathCm / 100.0), Surface->Locate(FVector(P.RefAt.X, P.RefAt.Y, 0.0) + Origin, OnRef) && OnRef.bOnSurface && P.OffPathCm < 1000.0);
+			TestTrue(FString::Printf(TEXT("%s: 고른 간격, 도착 지점 앞"), *P.Name), FMath::IsNearlyEqual(P.RouteS, Plan->LengthCm * (i + 1) / 13.0, 1.0) && P.Kind == EDrivePointKind::Along && P.Turn == 0 && SegmentOf(Spans, P.RefS) == 0);
+		}
+		TestEqual(TEXT("파일 이름이 모두 다르다"), Names.Num(), 12);
+		TestEqual(TEXT("첫 장면의 파일 이름"), Points[0].File(), FString(TEXT("cesium_drive_01_at_0210m.png")));
+	}
+	FSpotRules SpotRules;
+	SpotRules.LaneWidthCm = Gm->NetworkRecoveryOptions.LaneWidthCm;
+	TArray<FMapSpot> LaneSpots;
+	TArray<FString> LaneNotes;
+	BuildLaneSpots(Surface, S.Routes, *Plan, SpotRules, LaneSpots, LaneNotes);
+	for (const FString& Note : LaneNotes) { AddError(FString::Printf(TEXT("복귀 자리의 문제: %s"), *Note)); }
+	TArray<FString> LaneNames;
+	for (const FMapSpot& Spot : LaneSpots)
+	{
+		WorldDriveTest::Log(*this, DescribeSpot(Spot));
+		LaneNames.Add(Spot.ShortName + TEXT("=") + Spot.LaneEdge);
+		TestTrue(FString::Printf(TEXT("%s: 그 엣지의 띠 위, 네 바퀴가 면 위"), *Spot.ShortName), Spot.AtEdge == Spot.LaneEdge && Spot.bCenterOn && AreWheelsOnSurface(Surface->GetIndex(), S.Dims, Spot.At, Spot.Dir));
+	}
+	// 달리는 방향이 1차로이고 반대 방향이 더 많은 조각: California Ave 북쪽의 4차로(f3/b1) 하나 (그래프 파일에서 손으로 센 것)
+	TestEqual(TEXT("복귀 자리 1곳"), FString::Join(LaneNames, TEXT(" ")), FString(TEXT("ocean_ave_1=e397470298_0_0")));
+	SpotBackToTrack(Gm, Vehicle);
 	return true;
 }
 
