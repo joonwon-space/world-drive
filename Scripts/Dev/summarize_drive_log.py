@@ -20,6 +20,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 
 COLUMNS = ["kind", "world_s", "real_s", "dt_s", "x_m", "y_m", "z_m", "yaw_deg", "speed_kmh", "gear", "rpm", "throttle",
@@ -421,10 +422,14 @@ def recovery_text(samples, events, roads):
     return out
 
 
+# ARRIVED 의 excluded= (FDriveRouteRecordBook::ExclusionTag, WD-062). missed 는 개수와 함께 따로 적는다
+EXCLUDED_TEXT = {"rolling": "달리며 시작한 바퀴 (기록 안 함)", "start": "출발선 밖에서 시계가 시작됨 (기록 안 함)", "moved": "차가 앞쪽으로 옮겨짐 (기록 안 함)"}
+
+
 def drill_text(samples, events, names):
     """과제마다: 보낸 시간·거리와 시도 하나에 한 줄 (출발 → 도착 / 무효 / 그만둠)."""
     t0, drill = samples[0]["world_s"], start_fields(events).get("drill", "none")
-    spans, attempts, current = [(-1e9, drill)], {}, None
+    spans, attempts, current, missed = [(-1e9, drill)], {}, None, 0
 
     def close(how):
         nonlocal current
@@ -446,6 +451,14 @@ def drill_text(samples, events, names):
             close("%s 새 바퀴 시작" % at)
             current = [at, "연습 바퀴 (달리며 시작 — 기록 안 함)" if fields.get("rolling") == "1" else "정지 출발", "결과 기록 없음"]
             attempts.setdefault(drill, []).append(current)
+            missed = 0
+        elif kind == "RUN_START":   # 열린 과제 (WD-062): 바퀴가 아니라 출발에서 도착까지. 복귀해도 이어진다
+            close("%s 다시 출발" % at)
+            current = [at, "정지 출발" if float(fields.get("clock_start_m", 0) or 0) <= 3.0 else "출발선 밖에서 시작 (기록 안 함)", "결과 기록 없음"]
+            attempts.setdefault(drill, []).append(current)
+            missed = 0
+        elif kind == "CHECKPOINT_MISSED":
+            missed = int(fields.get("missed", missed + 1))
         elif kind in ("LAP_VOID", "ARRIVED"):
             if kind == "LAP_VOID":
                 how = "%s 무효 (체크포인트 %s 통과 뒤, 차가 도로로 되돌려짐)" % (at, fields.get("passed", "?"))
@@ -454,6 +467,13 @@ def drill_text(samples, events, names):
                     how = "%s 도착 — %s초 (평균 %s km/h)" % (at, "%d분 %04.1f" % divmod(float(fields["seconds"]), 60.0), fields.get("avg_kmh", "?"))
                 except (KeyError, ValueError):
                     how = "%s 도착 — 시간 기록 없음" % at
+                why = EXCLUDED_TEXT.get(fields.get("excluded", ""), "기록에서 빠짐: %s" % fields["excluded"] if "excluded" in fields else "")
+                if fields.get("excluded") == "missed" or (missed and "excluded" not in fields):   # 뒤쪽은 excluded= 가 없던 때의 기록
+                    why = "체크포인트 %s를 지나지 않음 (기록 안 함)" % ("%d개" % missed if missed else "일부")
+                if fields.get("excluded") in ("missed", "moved"):   # 전체 길이로 낸 평균이라 부풀려진다
+                    how = re.sub(r" \(평균 [^)]*\)", "", how)
+                if why:
+                    how += ", " + why
             if current is None:   # LAP_START 가 없던 때의 기록 (WD-058 이전)
                 current = ["?", "출발 기록 없음", ""]
                 attempts.setdefault(drill, []).append(current)
@@ -468,7 +488,7 @@ def drill_text(samples, events, names):
     out = ["", "과제"]
     for d, (t, m) in used.items():
         out.append("  %s: %s, %s%s" % (names.get(d, "과제 표시 없음" if d == "none" else d), duration(t), distance(m),
-                                      "" if d in (FREE_DRILL, "none") or d in attempts else " — 출발한 바퀴 없음"))
+                                      "" if d in (FREE_DRILL, "none") or d in attempts else " — 출발하지 않음"))
         out += ["    %s 출발, %s → %s" % tuple(a) for a in attempts.get(d, ())]
     return out
 
@@ -596,9 +616,10 @@ def summarize(samples, events, bad, window, roads_path=ROADS_FILE, force_network
     return "\n".join(out)
 
 
-def fake_network_drive(graph, drills):
+def fake_network_drive(graph, drills, open_run=False):
     """합성 기록 (사람이 달린 것이 아니다): 정의 파일의 한 바퀴 A 를 가운데 선의 오른쪽 3 m 로 36 km/h 에 돈다 — 표시 하나, 완주.
-    이어 무효가 되는 바퀴(길 밖으로 떨어져 복귀), 연습 바퀴 도중의 과제 B 전환, B 에서 멈춤, R."""
+    이어 무효가 되는 바퀴(길 밖으로 떨어져 복귀), 연습 바퀴 도중의 과제 B 전환, B 에서 멈춤, R.
+    open_run: 열린 과제(WD-062)를 두 번 — 도중에 복귀하고도 이어서 도착, 체크포인트 하나를 놓치고 도착."""
     edges = {e["id"]: e for e in graph["edges"]}
 
     def path(drill):
@@ -634,6 +655,22 @@ def fake_network_drive(graph, drills):
 
     def event(name, text=""):   # 사건은 그 프레임의 줄보다 먼저, 같은 시각으로 남는다
         events.append({"kind": "E", "world_s": clock_s[0], "real_s": clock_s[0], "event": name, "text": text})
+    if open_run:
+        run = path(drills["drills"][2])
+        event("START", "map=TestTrack source=real_map build=abc123 win64 2026-12-24 drill=ocean.northbound")
+        for attempt in range(2):
+            event("RUN_START", "clock_start_m=0.02")
+            for i, p in enumerate(walk(run, 1.0)):
+                if i == 900:
+                    event(*(("RECOVERY", "count=1") if attempt == 0 else ("CHECKPOINT_MISSED", "missed=1 passed=5/17")))
+                put(*p, 36.0)
+            event("ARRIVED", "seconds=275.0 avg_kmh=36" + (" excluded=missed" if attempt else ""))
+            event("ROUTE_RESTART")
+        event("RUN_START", "clock_start_m=0.02")
+        event("DRILL", "network.free")
+        put(*p, 0.0)
+        event("END", "samples=%d" % len(samples))
+        return samples, events
     loop_a, loop_b = (path(d) for d in drills["drills"][:2])
     event("START", "map=TestTrack source=real_map build=abc123 win64 2026-12-24 drill=downtown.loop.a")
     first = next(walk(loop_a, 1.0))
@@ -720,10 +757,26 @@ def network_self_test(check):
     task = text.split("\n과제\n")[1]
     check("A 의 시도 셋", "정지 출발 → " in task and "도착 — 2분 28.4초 (평균 36 km/h)" in task and "무효 (체크포인트 0/9" in task
           and "연습 바퀴 (달리며 시작 — 기록 안 함) → " in task and "다른 과제로 바꿈" in task)
-    check("B 는 출발한 바퀴 없음", "다운타운 한 바퀴 B: " in task and "출발한 바퀴 없음" in task)
+    check("B 는 출발한 바퀴 없음", "다운타운 한 바퀴 B: " in task and "출발하지 않음" in task)
     check("표시의 길 이름", "    자리: " in text.split("표시 1개")[1])
     check("예전 한 바퀴 줄과 겹치지 않는다", "한 바퀴 downtown.loop.a: 시작" not in text)
     check("길 이름의 출처", "OpenStreetMap" in text)
+
+    open_samples, open_events = fake_network_drive(graph, read(DRILLS_NAME), open_run=True)
+    open_text = summarize(open_samples, open_events, 0, 5.0)
+    open_task = open_text.split("\n과제\n")[1]
+    check("열린 과제의 이름과 시도 셋", "  Ocean Ave 끝까지: " in open_task and open_task.count("정지 출발 → ") == 3 and open_task.count("도착 — 4분 35.0초") == 2
+          and open_task.count("(평균 36 km/h)") == 1)   # 제외된 주행의 평균 속도는 적지 않는다
+    check("열린 과제: 복귀가 있어도 도착으로 이어진다 (무효라고 하지 않는다)", "무효" not in open_text and "되돌려진 자리: 1번" in open_text)
+    check("열린 과제: 놓친 체크포인트는 그 시도에만", open_task.count("체크포인트 1개를 지나지 않음 (기록 안 함)") == 1)
+    def excluded(tag):   # 까닭 표시만 바꿔 본다. None = 표시가 없던 때의 기록
+        changed = [dict(e, text="seconds=275.0 avg_kmh=36" + (" excluded=" + tag if tag else "")) if e["event"] == "ARRIVED" else e for e in open_events]
+        return summarize(open_samples, changed, 0, 5.0).split("\n과제\n")[1]
+    check("옛 기록(excluded 없음)도 놓친 것을 말한다", excluded(None).count("체크포인트 1개를 지나지 않음 (기록 안 함)") == 1 and excluded(None).count("(평균 36 km/h)") == 2)
+    check("앞쪽으로 옮겨진 주행", excluded("moved").count("차가 앞쪽으로 옮겨짐 (기록 안 함)") == 2 and "평균" not in excluded("moved"))
+    check("출발선 밖·연습 바퀴·모르는 까닭", "출발선 밖에서 시계가 시작됨" in excluded("start") and "달리며 시작한 바퀴" in excluded("rolling") and "기록에서 빠짐: later" in excluded("later"))
+    check("열린 과제: 도중에 바꾼 시도", "다른 과제로 바꿈" in open_task and "한 바퀴" not in open_text.split("\n과제\n")[1])
+    check("열린 과제: 길은 Ocean Ave 하나", "  Ocean Ave: " in open_text and "  Broadway: " not in open_text)
 
     blind = summarize(samples, events, 0, 5.0, os.path.join(ROOT, "없는 폴더", "없음.json"))
     check("도로망 파일이 없으면 길별 절만 빠진다", "찾지 못해 건너뜁니다" in blind and "Ocean Ave" not in blind and "\n과제\n" in blind

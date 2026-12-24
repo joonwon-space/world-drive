@@ -137,6 +137,8 @@ private:
 	int32 DriveLogMarkCount = 0;
 	// 사건을 찾기 위해 지난 프레임의 상태를 기억한다
 	int32 DriveLogPassedCount = 0;
+	/** 건너뛴 체크포인트 수 (열린 과제, WD-062). */
+	int32 DriveLogMissedCount = 0;
 	int32 DriveLogRecoveryCount = 0;
 	/** 기록을 시작할 때의 누적 복귀 횟수 (RECOVERY 의 count 는 이 기록 안에서 센 값). */
 	int32 DriveLogRecoveryBase = 0;

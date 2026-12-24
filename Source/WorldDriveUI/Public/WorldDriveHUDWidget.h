@@ -174,6 +174,8 @@ enum class EWorldDriveHUDPart : uint8
 	SystemNotice,
 	ControlsHint,
 	Gauge,
+	/** 도착·결과 패널 (화면 가운데). */
+	Arrival,
 };
 
 /**

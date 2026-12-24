@@ -127,6 +127,8 @@ bool FRoadGuideConfig::Sanitize()
 	Fix(StartMaxShiftCm, Defaults.StartMaxShiftCm, 0.0, 10000.0);
 	Fix(OffRouteSeconds, Defaults.OffRouteSeconds, 0.0, 60.0);
 	Fix(LengthTolerance, Defaults.LengthTolerance, 0.0, 1.0);
+	Fix(FinishRunOutCm, Defaults.FinishRunOutCm, 0.0, 100000.0);
+	Fix(OpenFinishGapCm, Defaults.OpenFinishGapCm, 0.0, 100000.0);
 	Fix(LaneWidthCm, Defaults.LaneWidthCm, RoadLaneModel::MinLaneWidthCm, RoadLaneModel::MaxLaneWidthCm);
 	return bChanged;
 }
@@ -206,6 +208,11 @@ FString RoadGuideText::FormatGuideDistance(double Cm)
 FString RoadGuideText::EndWarning(double DistanceCm)
 {
 	return FString::Printf(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · %s"), *FormatGuideDistance(DistanceCm));
+}
+
+FString RoadGuideText::StopAfterFinish(double DistanceCm)
+{
+	return FString::Printf(TEXT("멈추세요 · 길 끝까지 %s"), *FormatGuideDistance(DistanceCm));
 }
 
 FString RoadGuideText::RecoveryNotice(const FString& RoadName)
@@ -415,11 +422,12 @@ bool FRoadDrillFile::LoadFromString(const FString& Json, FRoadDrillFile& Out, FS
 		}
 		FString Kind;
 		(*Obj)->TryGetStringField(TEXT("kind"), Kind);
-		if (Kind != TEXT("loop"))
+		if (Kind != TEXT("loop") && Kind != TEXT("point_to_point"))
 		{
 			continue; // 모르는 종류는 건너뛴다 (형식에 종류가 더해질 수 있다)
 		}
 		FRoadLoopDrillDef Def;
+		Def.bOpen = Kind == TEXT("point_to_point");
 		if (!(*Obj)->TryGetStringField(TEXT("id"), Def.Id) || !IsValidDrillId(Def.Id))
 		{
 			return FailDrill(OutError, TEXT("과제의 id 가 없거나 허용하지 않는 글자가 있습니다 (영문 소문자·숫자·점·밑줄·하이픈, 64자)."));
@@ -446,6 +454,10 @@ bool FRoadDrillFile::LoadFromString(const FString& Json, FRoadDrillFile& Out, FS
 		{
 			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: start_station_m 이 없거나 범위를 벗어났습니다."), *Def.Id));
 		}
+		if (Def.bOpen && (!(*Obj)->TryGetNumberField(TEXT("end_station_m"), Def.EndStationM) || !FMath::IsFinite(Def.EndStationM) || Def.EndStationM < 0.0 || Def.EndStationM > 100000.0))
+		{
+			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 열린 과제인데 end_station_m 이 없거나 범위를 벗어났습니다."), *Def.Id));
+		}
 		if (!(*Obj)->TryGetNumberField(TEXT("expected_length_m"), Def.ExpectedLengthM) || !FMath::IsFinite(Def.ExpectedLengthM) || Def.ExpectedLengthM <= 0.0)
 		{
 			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: expected_length_m 이 없거나 양수가 아닙니다."), *Def.Id));
@@ -470,7 +482,7 @@ bool FRoadDrillFile::LoadFromString(const FString& Json, FRoadDrillFile& Out, FS
 	// 시작할 때 걸 과제를 id 로 적는다 (파일 안의 순서·모르는 종류의 건너뜀에 기대지 않는다).
 	if (!Root->TryGetStringField(TEXT("default_drill"), R.DefaultDrillId) || !R.Loops.ContainsByPredicate([&R](const FRoadLoopDrillDef& Each) { return Each.Id == R.DefaultDrillId; }))
 	{
-		return FailDrill(OutError, TEXT("과제 정의 파일에 default_drill 이 없거나 그 id 의 한 바퀴 과제가 없습니다."));
+		return FailDrill(OutError, TEXT("과제 정의 파일에 default_drill 이 없거나 그 id 의 과제가 없습니다."));
 	}
 	Out = MoveTemp(R);
 	return true;
@@ -515,6 +527,12 @@ const FRoadLoopLeg* FRoadLoopPlan::LegAt(double S) const
 		}
 	}
 	return Found;
+}
+
+bool FRoadLoopPlan::FinishBeforeEnd(double S, int32 CurrentEdgeIndex, double EndDistanceCm) const
+{
+	const double ToFinish = LengthCm - S;
+	return Def.bOpen && ToFinish > 0.0 && ToFinish <= EndDistanceCm && EdgeSet.Contains(CurrentEdgeIndex);
 }
 
 FString RoadLoopDrill::DescribeTurn(const FRoadLoopTurn& Turn)
@@ -670,7 +688,7 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 		return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 엣지가 3개보다 적습니다."), *Def.Id));
 	}
 
-	// 1) 방향을 지켜 닫히는가: 시작 노드에서 엣지를 차례로 따라간다.
+	// 1) 방향을 지켜 이어지는가 (한 바퀴는 닫히는가): 시작 노드에서 엣지를 차례로 따라간다.
 	FRoadLoopPlan Plan;
 	Plan.Def = Def;
 	TArray<FLoopStep> Steps;
@@ -715,7 +733,14 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 		Current = Step.ExitNode;
 		Steps.Add(MoveTemp(Step));
 	}
-	if (Current != Def.StartNode)
+	if (Def.bOpen)
+	{
+		if (Current == Def.StartNode)
+		{
+			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 열린 과제인데 엣지 열이 시작 노드로 돌아옵니다."), *Def.Id));
+		}
+	}
+	else if (Current != Def.StartNode)
 	{
 		return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 엣지 열이 시작 노드로 돌아오지 않습니다 (닫히지 않음)."), *Def.Id));
 	}
@@ -756,6 +781,10 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 	{
 		return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 첫 엣지에 주행면 몸통이 없습니다 (출발선을 둘 수 없음)."), *Def.Id));
 	}
+	if (Def.bOpen && Steps.Last().Chain == INDEX_NONE)
+	{
+		return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 마지막 엣지에 주행면 몸통이 없습니다 (도착 지점을 둘 수 없음)."), *Def.Id));
+	}
 	TArray<int32> Bodies; // 몸통이 있는 단계 번호
 	for (int32 i = 0; i < Steps.Num(); ++i)
 	{
@@ -766,7 +795,7 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 	}
 	auto ExitNodeOf = [&](int32 StepIndex) { const FRoadSurfaceChain& C = Chains[Steps[StepIndex].Chain]; return Steps[StepIndex].bBackward ? C.StartNode : C.EndNode; };
 	auto EntryNodeOf = [&](int32 StepIndex) { const FRoadSurfaceChain& C = Chains[Steps[StepIndex].Chain]; return Steps[StepIndex].bBackward ? C.EndNode : C.StartNode; };
-	for (int32 b = 0; b < Bodies.Num(); ++b)
+	for (int32 b = 0; b < (Def.bOpen ? Bodies.Num() - 1 : Bodies.Num()); ++b) // 한 바퀴는 마지막에서 처음으로도 이어져야 한다
 	{
 		const int32 A = Bodies[b], B = Bodies[(b + 1) % Bodies.Num()];
 		if (!Index.CanTraverse(ExitNodeOf(A), EntryNodeOf(B)))
@@ -787,8 +816,22 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 	}
 	double StartAlong = 0.0;
 	FRoadGuide::FindChain(Index, Steps[0].EdgeIndex, StartStationMm, &StartAlong);
+	// 열린 과제의 도착 지점: 마지막 엣지 몸통의 안쪽 (도착한 뒤 멈출 거리는 4) 에서 본다).
+	const double EndStationMm = Def.bOpen ? Def.EndStationM * 1000.0 : StartStationMm;
+	double EndAlong = 0.0;
+	if (Def.bOpen)
+	{
+		const FRoadSurfaceChain& LastChain = Chains[Steps.Last().Chain];
+		if (EndStationMm < LastChain.StationsMm[0] + StartEndMarginMm || EndStationMm > LastChain.StationsMm.Last() - StartEndMarginMm)
+		{
+			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 도착 지점(진행거리 %.1f m)이 마지막 엣지 몸통의 안쪽(%.1f ~ %.1f m 에서 5 m 안쪽)에 있지 않습니다."), *Def.Id,
+				EndStationMm / 1000.0, LastChain.StationsMm[0] / 1000.0, LastChain.StationsMm.Last() / 1000.0));
+		}
+		FRoadGuide::FindChain(Index, Steps.Last().EdgeIndex, EndStationMm, &EndAlong);
+	}
 
-	// 4) 경로: 몸통의 가운데 선을 진행 방향으로 잇는다. 첫 엣지는 출발선에서 둘로 갈린다 (앞 조각으로 출발해 뒤 조각으로 돌아온다).
+	// 4) 경로: 몸통의 가운데 선을 진행 방향으로 잇는다. 한 바퀴의 첫 엣지는 출발선에서 둘로 갈린다 (앞 조각으로 출발해 뒤 조각으로 돌아온다).
+	//    열린 과제는 도착 지점을 지나 곧장 주행면의 끝까지 잇는다 — 도착 지점 뒤에도 선이 있어야 지나친 차의 진행거리가 도착 지점에 붙어 있지 않는다.
 	TArray<FLoopPiece> Pieces;
 	for (int32 b = 0; b < Bodies.Num(); ++b)
 	{
@@ -800,6 +843,7 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 		Piece.ToAlong = Step.bBackward ? 0.0 : Length;
 		Pieces.Add(Piece);
 	}
+	if (!Def.bOpen)
 	{
 		FLoopPiece Last;
 		Last.Step = 0;
@@ -818,6 +862,7 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 		Path.HalfWidthCm.Add(HalfWidth);
 	};
 	TArray<FVector> PieceEntryDir, PieceExitDir;
+	int32 FinishPoint = INDEX_NONE; // 열린 과제의 도착 지점이 있는 점
 	for (FLoopPiece& Piece : Pieces)
 	{
 		const FLoopStep& Step = Steps[Piece.Step];
@@ -831,29 +876,117 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 		Path.Points.Add(Point);
 		Path.HalfWidthCm.Add(HalfWidth);
 		Piece.FirstPoint = Path.Points.Num() - 1;
+		const bool bHoldsFinish = Def.bOpen && &Piece == &Pieces.Last();
+		auto AddFinish = [&]()
+		{
+			FVector Finish, FinishDir;
+			Chain.PointAlong(EndAlong, Finish, FinishDir);
+			AddPoint(Finish, HalfWidth);
+			FinishPoint = Path.Points.Num() - 1;
+		};
 		const double Lo = FMath::Min(Piece.FromAlong, Piece.ToAlong), Hi = FMath::Max(Piece.FromAlong, Piece.ToAlong);
 		for (int32 k = 0; k < Chain.Center.Num(); ++k)
 		{
 			const int32 i = Step.bBackward ? Chain.Center.Num() - 1 - k : k;
 			if (Chain.AlongCm[i] > Lo + 1.0 && Chain.AlongCm[i] < Hi - 1.0)
 			{
+				if (bHoldsFinish && FinishPoint == INDEX_NONE && (Chain.AlongCm[i] - EndAlong) * Sign >= 0.0)
+				{
+					AddFinish();
+				}
 				AddPoint(Chain.Center[i], HalfWidth);
 			}
+		}
+		if (bHoldsFinish && FinishPoint == INDEX_NONE)
+		{
+			AddFinish();
 		}
 		Chain.PointAlong(Piece.ToAlong, Point, Dir);
 		PieceExitDir.Add(Dir * Sign);
 		AddPoint(Point, HalfWidth);
 		Piece.LastPoint = Path.Points.Num() - 1;
 	}
-	// 끝점을 시작점과 정확히 같게 (닫힌 순환 루트).
-	Path.Points.Last() = Path.Points[0];
+	if (Def.bOpen)
+	{
+		// 도착 지점 뒤의 곧은 길 (CONSULT-056 4-1): 이음 자리마다 합법으로 들어설 수 있는 몸통 가운데 가장 덜 꺾이는 것으로. 회전(TurnAngleDeg)보다 크게 꺾이는 것뿐이면 거기가 끝이다.
+		const double WantCm = FMath::Max(FRoadLoopPlan::MaxRunOutCm, Config.FinishRunOutCm);
+		TSet<int32> Seen = { Steps.Last().Chain };
+		const FRoadSurfaceChain& FinishChain = Chains[Steps.Last().Chain];
+		double RunOut = Steps.Last().bBackward ? EndAlong : FinishChain.LengthCm() - EndAlong;
+		ERoadSurfaceChainEnd ExitKind = Steps.Last().bBackward ? FinishChain.StartKind : FinishChain.EndKind;
+		int32 ExitNode = Steps.Last().bBackward ? FinishChain.StartNode : FinishChain.EndNode;
+		FVector ExitDir = PieceExitDir.Last();
+		Plan.bRunOutEnds = false;
+		while (RunOut < WantCm)
+		{
+			int32 Next = INDEX_NONE;
+			bool bNextBackward = false;
+			double BestCos = FMath::Cos(FMath::DegreesToRadians(Config.TurnAngleDeg));
+			for (int32 c = 0; ExitKind == ERoadSurfaceChainEnd::Connected && ExitNode != INDEX_NONE && c < Chains.Num(); ++c)
+			{
+				const FRoadSurfaceChain& Other = Chains[c];
+				if (Seen.Contains(c) || Other.Center.Num() < 2)
+				{
+					continue;
+				}
+				const bool bOneway = Graph.Edges.IsValidIndex(Other.EdgeIndex) && Graph.Edges[Other.EdgeIndex].bOneway;
+				for (const bool bBack : { false, true })
+				{
+					const int32 Entry = bBack ? Other.EndNode : Other.StartNode;
+					if ((bBack && bOneway) || Entry == INDEX_NONE || !Index.CanTraverse(ExitNode, Entry))
+					{
+						continue;
+					}
+					FVector EntryPoint, EntryDir;
+					Other.PointAlong(bBack ? Other.LengthCm() : 0.0, EntryPoint, EntryDir);
+					const double Cos = FVector::DotProduct(ExitDir.GetSafeNormal2D(), (bBack ? -EntryDir : EntryDir).GetSafeNormal2D());
+					if (Cos > BestCos)
+					{
+						BestCos = Cos;
+						Next = c;
+						bNextBackward = bBack;
+					}
+				}
+			}
+			if (Next == INDEX_NONE)
+			{
+				Plan.bRunOutEnds = true;
+				break;
+			}
+			Seen.Add(Next);
+			const FRoadSurfaceChain& Chain = Chains[Next];
+			const float HalfWidth = FMath::Max(100.0f, Graph.Edges[Chain.EdgeIndex].WidthM * 50.0f);
+			for (int32 k = 0; k < Chain.Center.Num(); ++k)
+			{
+				const FVector& Point = Chain.Center[bNextBackward ? Chain.Center.Num() - 1 - k : k];
+				RunOut += FVector::Dist(Path.Points.Last(), Point);
+				AddPoint(Point, HalfWidth);
+			}
+			ExitKind = bNextBackward ? Chain.StartKind : Chain.EndKind;
+			ExitNode = bNextBackward ? Chain.StartNode : Chain.EndNode;
+			FVector Unused;
+			Chain.PointAlong(bNextBackward ? 0.0 : Chain.LengthCm(), Unused, ExitDir);
+			ExitDir *= bNextBackward ? -1.0 : 1.0;
+		}
+		if (Plan.bRunOutEnds && RunOut < Config.FinishRunOutCm)
+		{
+			return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 도착 지점에서 곧장 주행면의 끝까지 %.0f m 뿐입니다 (%.0f m 이상이어야 합니다 — 도착한 뒤 멈출 거리)."), *Def.Id,
+				RunOut / 100.0, Config.FinishRunOutCm / 100.0));
+		}
+	}
+	else
+	{
+		// 끝점을 시작점과 정확히 같게 (닫힌 순환 루트).
+		Path.Points.Last() = Path.Points[0];
+	}
 	TArray<double> Cum;
 	Cum.Add(0.0);
 	for (int32 i = 0; i + 1 < Path.Points.Num(); ++i)
 	{
 		Cum.Add(Cum.Last() + FVector::Dist(Path.Points[i], Path.Points[i + 1]));
 	}
-	Plan.LengthCm = Cum.Last();
+	Plan.LengthCm = Def.bOpen ? Cum[FinishPoint] : Cum.Last();
+	Plan.RunOutCm = Cum.Last() - Plan.LengthCm; // 한 바퀴는 0
 	if (Def.ExpectedLengthM > 0.0 && FMath::Abs(Plan.LengthCm / 100.0 - Def.ExpectedLengthM) > Def.ExpectedLengthM * Config.LengthTolerance)
 	{
 		return FailDrill(OutError, FString::Printf(TEXT("과제 %s: 경로 길이 %.0f m 가 정의의 %.0f m 와 %.0f%% 넘게 다릅니다."), *Def.Id,
@@ -917,7 +1050,8 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 			{
 				const double S = Leg.StartS + FMath::Min(Config.CheckpointAfterJunctionCm, (Leg.EndS - Leg.StartS) * 0.5);
 				const double PrevS = Checkpoints.IsEmpty() ? 0.0 : Checkpoints.Last();
-				const bool bSpaced = S - PrevS >= Config.CheckpointMinGapCm && Plan.LengthCm - S >= Config.CheckpointMinGapCm;
+				const double FinishGap = Def.bOpen ? FMath::Max(Config.CheckpointMinGapCm, Config.OpenFinishGapCm) : Config.CheckpointMinGapCm;
+				const bool bSpaced = S - PrevS >= Config.CheckpointMinGapCm && Plan.LengthCm - S >= FinishGap;
 				if (bSpaced || (bAfterTurn && S - PrevS >= 100.0 && Plan.LengthCm - S >= 2000.0))
 				{
 					Checkpoints.Add(S);
@@ -926,10 +1060,11 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 		}
 		Plan.Legs.Add(MoveTemp(Leg));
 	}
-	Checkpoints.Add(Plan.LengthCm); // 결승 = 출발선
+	Checkpoints.Add(Plan.LengthCm); // 결승 (한 바퀴는 출발선)
 	Path.CheckpointSCm = MoveTemp(Checkpoints);
 	Path.CheckpointCount = Path.CheckpointSCm.Num();
-	Path.FinishInsetCm = 0.0;
+	Path.FinishInsetCm = Plan.RunOutCm;
+	Path.bTrackCrossings = Def.bOpen;
 	// 통과 지점이 모자란 경로는 과제로 만들지 않는다.
 	if (!ValidateCheckpoints(Plan, OutError))
 	{
@@ -939,6 +1074,7 @@ bool RoadLoopDrill::BuildPlan(const FRoadLoopDrillDef& Def, const FRoadSurfaceBu
 	Plan.StartEdgeIndex = Steps[0].EdgeIndex;
 	Plan.bStartBackward = Steps[0].bBackward;
 	Plan.StartStationMm = StartStationMm;
+	Plan.EndStationMm = EndStationMm;
 	Plan.StartPoint = Path.Points[0];
 	Plan.StartDirection = PieceEntryDir[0];
 	Out = MoveTemp(Plan);

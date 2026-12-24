@@ -1742,10 +1742,12 @@ namespace WorldDriveSurfaceIT
 		bool bDrillStarted = false, bArrived = false, bRecordFound = false, bEligible = false;
 		FString DrillError, DrillId, DrillName, RecordLine, RecordKey;
 		double LengthCm = 0.0, Elapsed = 0.0, AverageKmh = 0.0, RecordValue = -1.0, ClockStartS = -1.0, StartLateralCm = 0.0;
-		int32 Checkpoints = 0, Passed = 0, RecordCount = 0, AttemptResets = 0, RecoveriesAtArrival = 0, RecoveriesBefore = 0;
+		int32 Checkpoints = 0, Passed = 0, Missed = 0, RecordCount = 0, AttemptResets = 0, RecoveriesAtArrival = 0, RecoveriesBefore = 0;
 		/** 출발 직전(차를 출발선에 놓고 2초 뒤)의 무효 횟수와 루트 상태. 과제를 건 뒤 진행기가 차를 평지 패드에서 출발선으로 옮기는 것은 시험 준비다 — 그때의 무효는 세지 않는다. */
 		int32 ResetsAtStart = 0;
 		bool bWaitingAtStart = false;
+		/** 열린 과제: 출발 직전에 과제를 다시 시작했다 (시험 준비) */
+		bool bPrepared = false;
 		int32 Ticks = 0, OffRouteTicks = 0, WrongWayTicks = 0;
 		/** 주행면 끝 경고 (CONSULT-044 재심 P2-c): 켜진 틱, 그 가운데 교차로 안·면 밖이었던 틱, 회전 안내가 있어야 할 때 가린 틱, 처음 켜진 자리 */
 		int32 EndWarningTicks = 0, EndWarningHeldTicks = 0, EndWarningHidTurnTicks = 0;
@@ -1784,6 +1786,12 @@ namespace WorldDriveSurfaceIT
 		const TCHAR* Heads;
 		/** 기록 키 (판정 조건이 모르고 바뀌지 않게 글자로 고정한다) */
 		const TCHAR* RecordKey;
+		/** 회전(안내 지점)의 수. 열린 과제(WD-062)는 0 */
+		int32 Turns = 4;
+		/** 마지막 안내의 이름 */
+		const TCHAR* Finish = TEXT("결승선");
+		/** 열린 과제: 달리는 동안 끝 경고가 한 번도 켜지지 않아야 한다 (도착 안내를 가리지 않게) */
+		bool bOpen = false;
 	};
 
 	/** 한 바퀴 과제 하나를 실제 차량으로 완주하는 시험의 몸통 (과제 A·B 가 같이 쓴다). */
@@ -1826,6 +1834,18 @@ bool FWorldDriveGuideLoopBFullDriveTest::RunTest(const FString& Parameters)
 	return RunLoop({ TEXT("downtown.loop.b"), TEXT("Ocean Ave → Broadway → 4th St → Wilshire Blvd → Ocean Ave"),
 		TEXT("다음: Broadway 에서 좌회전 / 다음: 4th St 에서 좌회전 / 다음: Wilshire Blvd 에서 좌회전 / 다음: Ocean Ave 에서 좌회전 / 다음: 결승선"),
 		TEXT("downtown.loop.b#c11-2a7ebe0f|1970m|f6c7cf03|r2") });
+}
+
+/**
+ * 열린 과제 "Ocean Ave 끝까지" (WD-062): Pico Blvd 앞에서 북쪽 끝 가까이까지 2.7 km 를 실제 차량으로. 회전 안내가 없으므로 도착 300 m 앞까지 안내 줄이 비어 있고,
+ * 갈라진 차도(Vicente Terrace · Olympic Dr)와 흡수된 엣지들을 지나면서 경로 이탈·끝 경고·복귀·놓친 체크포인트가 없어야 한다.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideOceanNorthFullDriveTest, WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase, "WorldDrive.Functional.Guide.OceanNorthFullDrive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveGuideOceanNorthFullDriveTest::RunTest(const FString& Parameters)
+{
+	return RunLoop({ TEXT("ocean.northbound"), TEXT("Ocean Ave"), TEXT("다음: 도착 지점"), TEXT("ocean.northbound#c16-bba67993|2730m|f6c7cf03|r2"), 0, TEXT("도착 지점"), true });
 }
 
 bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopExpectation& Want)
@@ -1943,10 +1963,15 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 			}
 		}
 		TArray<FString> Expected = W->TurnText;
-		Expected.Add(TEXT("다음: 결승선"));
+		Expected.Add(FString(TEXT("다음: ")) + Want.Finish);
 		TestEqual(TEXT("회전 안내의 순서"), FString::Join(Heads, TEXT(" / ")), FString::Join(Expected, TEXT(" / ")));
 		TestEqual(TEXT("회전 안내의 문구 (좌·우와 길 이름)"), FString::Join(Heads, TEXT(" / ")), FString(Want.Heads));
-		TestEqual(TEXT("회전 안내 넷"), W->TurnText.Num(), 4);
+		TestEqual(TEXT("회전 안내의 수"), W->TurnText.Num(), Want.Turns);
+		if (Want.bOpen)
+		{
+			TestEqual(TEXT("열린 과제: 달리는 동안 끝 경고가 켜진 틱 0"), W->EndWarningTicks, 0);
+			TestEqual(TEXT("열린 과제: 놓친 체크포인트 0"), W->Missed, 0);
+		}
 		TestTrue(FString::Printf(TEXT("틱마다: \"다음\" 안내의 지점과 거리가 진행거리와 맞는다 (어긋난 틱 %d) %s"), W->WrongTargetTicks, *W->FirstWrongTarget), W->WrongTargetTicks == 0);
 		// 회전 중의 안내 (WD-057): 안내 지점을 지나면 "하고 있는 회전" 으로 바뀌어 새 길에 올라설 때까지 남는다.
 		// HoldAt[t] = 그 문구가 나온 진행거리, ReleaseAt[t] = 그 문구가 다른 것으로 바뀐 진행거리 (= 길 이름이 새 길로 바뀐 틱).
@@ -1966,9 +1991,9 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 			W->FirstAhead.IsEmpty() ? TEXT("") : *(TEXT(" (처음: ") + W->FirstAhead + TEXT(")")), W->StaleTicks));
 		TestTrue(TEXT("안내 지점을 지났고 길 이름이 아직 앞 길인 동안에는 하고 있는 회전을 말한다 (비거나 앞질러 간 틱 0) — ") + W->FirstAhead, W->AheadTicks == 0);
 		TestEqual(TEXT("새 길에 올라선 뒤에는 지난 회전의 문구가 남지 않는다"), W->StaleTicks, 0);
-		if (Heads.Num() == Expected.Num() && W->TurnS.Num() == 4 && HoldAt.Num() == 4)
+		if (Heads.Num() == Expected.Num() && W->TurnS.Num() == Want.Turns && HoldAt.Num() == Want.Turns)
 		{
-			for (int32 t = 0; t < 4; ++t)
+			for (int32 t = 0; t < Want.Turns; ++t)
 			{
 				// 안내 지점(교차로의 가운데)을 지나는 틱에 "하고 있는 회전" 으로 바뀌고, 새 길의 띠에 올라서면 풀린다 (교차로의 나머지 절반. 실측 5 ~ 7 m → 15 m 안, CONSULT-052).
 				TestTrue(FString::Printf(TEXT("회전 %d \"%s\": 안내 지점 %.1f m 을 지난 틱에 나옴 (%.1f m), 새 길에 올라서 풀림 (%.1f m)"), t + 1, *W->TurnNowText[t], W->TurnS[t] / 100.0, HoldAt[t] / 100.0, ReleaseAt[t] / 100.0),
@@ -1978,9 +2003,9 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 			// t 번째 "다음" 안내(마지막은 결승선)는 그 지점 300 m 앞에서, 또는 (앞 회전이나 출발선이 300 m 안이면) 앞 회전을 마쳐 새 길에 올라선 자리·출발선에서 나온다.
 			// 앞 회전을 마친 자리와 300 m 앞 사이가 벌어진 구간에는 회전 안내가 없다 — 빈 구간은 거기뿐이다.
 			TArray<FVector2D> Gaps;
-			for (int32 t = 0; t <= 4; ++t)
+			for (int32 t = 0; t <= Want.Turns; ++t)
 			{
-				const double Target = t < 4 ? W->TurnS[t] : W->LengthCm;
+				const double Target = t < Want.Turns ? W->TurnS[t] : W->LengthCm;
 				const double Free = t > 0 ? ReleaseAt[t - 1] : 0.0;
 				const bool bFar = Target - 30000.0 > Free;
 				const double From = bFar ? Target - 30000.0 : Free;
@@ -2017,7 +2042,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		TestEqual(TEXT("반대 방향 안내 없음"), W->WrongWayTicks, 0);
 	};
 	// 진행기의 한 틱 뒤에, 완주 과제를 달리는 동안의 게임 쪽 상태를 본다 (관측만).
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, W]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, W, Want]()
 	{
 		const bool bDone = TickSession(*this, *S);
 		AWorldDriveGameMode* Gm = S->Gm.Get();
@@ -2031,6 +2056,18 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		const double Now = WorldNow();
 		if (S->Phase == ESessionPhase::Settle)
 		{
+			if (Want.bOpen && !W->bPrepared)
+			{
+				// 시험 준비: 과제를 건 뒤에 진행기가 평지 패드에서 달렸으므로 열린 과제의 시계가 이미 켜져 있다 (한 바퀴는 출발선에 놓이면 스스로 대기로 돌아간다 —
+				// 열린 과제는 옮겨져도 이어 가는 규칙이다). 과제를 다시 시작하고 차를 진행기가 놓은 자리에 다시 놓는다.
+				W->bPrepared = true;
+				AWorldDriveVehiclePawn* Mutable = S->Drive->Vehicle.Get();
+				const FVector At = Mutable->GetActorLocation();
+				const float Yaw = static_cast<float>(Mutable->GetActorRotation().Yaw);
+				Gm->RestartDriveRoute(Mutable);
+				PlaceVehicle(Mutable, At, Yaw);
+				return false;
+			}
 			double StartS = 0.0;
 			Route.Project(V->GetActorLocation(), 0.0, 3000.0, StartS, W->StartLateralCm);
 			W->ResetsAtStart = Route.GetAttemptResetCount();
@@ -2082,7 +2119,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		if (View.Notice.StartsWith(TEXT("다음: ")))
 		{
 			const int32 NextTurn = W->TurnS.IndexOfByPredicate([Progress](double TurnAt) { return TurnAt >= Progress; });
-			const FString WantNotice = FString::Printf(TEXT("%s · %s"), NextTurn != INDEX_NONE ? *W->TurnText[NextTurn] : TEXT("다음: 결승선"),
+			const FString WantNotice = FString::Printf(TEXT("%s · %s"), NextTurn != INDEX_NONE ? *W->TurnText[NextTurn] : *(FString(TEXT("다음: ")) + Want.Finish),
 				*RoadGuideText::FormatGuideDistance((NextTurn != INDEX_NONE ? W->TurnS[NextTurn] : W->LengthCm) - Progress));
 			if (View.Notice != WantNotice)
 			{
@@ -2127,6 +2164,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 			W->MinLateralSlackCm = FMath::Min(W->MinLateralSlackCm, Half + Gm->GetDriveRouteConfig().LateralMarginCm - Route.GetLateralCm());
 		}
 		W->Passed = Route.GetPassedCount();
+		W->Missed = Route.GetMissedCount();
 		W->AttemptResets = Route.GetAttemptResetCount() - W->ResetsAtStart;
 		if (Route.GetState() == EDriveRouteState::Arrived)
 		{

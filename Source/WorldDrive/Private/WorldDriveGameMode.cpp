@@ -893,10 +893,21 @@ FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 	const bool bLoop = IsNetworkLoopActive() && !View.bResult;
 	// 무효가 된 바퀴에서도 안내는 지금 자리(GetGuideS)를 따라 이어지고, 마지막 안내는 "출발선" 이다 — 지나면 새 바퀴다 (WD-058).
 	const double GuideS = DriveRoute.GetGuideS();
-	const TCHAR* const FinishName = DriveRoute.GetState() == EDriveRouteState::Voided ? TEXT("출발선") : TEXT("결승선");
+	// 열린 과제는 도착 지점이 출발선이 아니므로 "도착 지점" 이라 한다 (WD-062).
+	const TCHAR* const FinishName = DriveRoute.GetState() == EDriveRouteState::Voided ? TEXT("출발선") : NetworkLoop.FinishName();
 	const FRoadLoopLeg* Leg = bLoop ? NetworkLoop.LegAt(GuideS) : nullptr;
-	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), RoadGuide.GetEndWarningLine(),
-		bLoop ? NetworkLoop.GuideLine(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm, FinishName) : FString(), View.Notice);
+	// 열린 과제에서 도착 지점이 주행면의 끝보다 앞에 있는 동안에는 도착 안내가 끝 경고보다 먼저다 — 끝 경고의 거리만 보면 도착 전에 서게 된다.
+	// 경로 밖이거나 도착 지점을 지나면(도착 화면 포함) 끝 경고가 다시 가장 먼저다 (WD-062).
+	// 도착 안내가 아직 뜨지 않을 만큼 멀면(TurnAnnounceCm 밖) 끝 경고를 가리지 않는다 — 아무 말도 없는 것보다 경고가 낫다.
+	const FString GuideLine = bLoop ? NetworkLoop.GuideLine(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm, FinishName) : FString();
+	const bool bFinishFirst = bLoop && !bOffRoute && !DriveRoute.IsWrongWay() && !GuideLine.IsEmpty() && NetworkLoop.FinishBeforeEnd(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.GetEndDistanceCm());
+	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), bFinishFirst ? FString() : RoadGuide.GetEndWarningLine(),
+		GuideLine, View.Notice);
+	// 열린 과제에 도착한 뒤 그대로 달리는 동안: 곧장 갔을 때 길 끝까지의 거리로 멈추라고 말한다 (CONSULT-056 4-1). 위의 끝 경고는 옆길까지 세어 끝 바로 앞에서야 켜진다.
+	if (View.bResult && !RunOutLine.IsEmpty())
+	{
+		View.Notice = RunOutLine;
+	}
 	return View;
 }
 
@@ -1078,11 +1089,11 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, d
 	if (IsValid(NetworkSurface))
 	{
 		// 새 주행면의 주행은 v1 루트·과제 기록과 섞지 않는다 (CONSULT-039 7.4). 기록부도 파일도 건드리지 않는다.
-		// 받는 것은 하나뿐이다 (WD-048, CONSULT-044 P1-03): 지금 걸려 있는 새 주행면의 한 바퀴 과제가 **실제로 도착한** 주행.
+		// 받는 것은 하나뿐이다 (WD-048, CONSULT-044 P1-03): 지금 걸려 있는 새 주행면의 과제(한 바퀴·열린 과제)가 **실제로 도착한** 주행.
 		if (!(IsNetworkLoopActive() && DrillId == NetworkLoop.Def.Id && DriveRoute.GetState() == EDriveRouteState::Arrived))
 		{
 			RouteRecordLine.Reset();
-			UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시 — 걸려 있는 한 바퀴 과제가 도착한 주행만 받습니다)."), *DrillId);
+			UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면에서는 최고 기록을 남기지 않습니다 (요청 과제 %s 무시 — 걸려 있는 도로망 과제가 도착한 주행만 받습니다)."), *DrillId);
 			return RouteRecordLine;
 		}
 		// 값은 호출자가 준 것이 아니라 루트(시계·거리)에서 가져온다. 키에는 체크포인트 배치가 들어간다 (판정 조건이 다른 주행과 견주지 않는다).
@@ -1104,6 +1115,13 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, d
 	{
 		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
 		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 시계가 %.1f m 지점에서 시작됨 [%s]"), ClockStartS / 100.0, *Key);
+	}
+	else if (DriveRoute.HasSkippedAhead())
+	{
+		// 열린 과제 (WD-062): 옆길로 돌아 체크포인트를 건너뛰었거나 차가 앞쪽으로 옮겨진 주행. 도착은 맞지만 같은 길을 달린 것이 아니다.
+		RouteRecordLine = FDriveRouteRecordBook::FormatSkippedLine(DriveRoute.GetMissedCount());
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 지나지 않은 체크포인트 %d개, 앞쪽으로 옮겨진 거리 %.1f m (%.3f초) [%s]"), DriveRoute.GetMissedCount(),
+			DriveRoute.GetMovedAheadCm() / 100.0, ElapsedSeconds, *Key);
 	}
 	else
 	{
@@ -1171,6 +1189,7 @@ void AWorldDriveGameMode::ClearDriveRoute()
 	StopLineJudge.Clear();
 	CurrentDrill = FDriveDrill();
 	RouteRecordLine.Reset();
+	RunOutLine.Reset();
 	MarkedCheckpoint = INDEX_NONE;
 	if (IsValid(RouteMarkers))
 	{
@@ -1192,7 +1211,7 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 		FreeStart.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
 		Vehicle->ResetVehicleTo(FreeStart);
 		OffRoadRecovery.Reset();
-		ShowScreenNotice(FString::Printf(TEXT("%s 의 출발선으로 돌아왔습니다 (자유 주행)"), *NetworkLoop.Def.Name), RecoveryNoticeSeconds);
+		ShowScreenNotice(FString::Printf(TEXT("\"%s\" 출발선으로 돌아왔습니다 (자유 주행)"), *NetworkLoop.Def.Name), RecoveryNoticeSeconds);
 		return true;
 	}
 	if (!DriveRoute.IsValid() || !Vehicle)
@@ -1232,6 +1251,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		}
 		const double Now = GetWorld()->GetTimeSeconds();
 		const EDriveRouteState Before = DriveRoute.GetState();
+		const bool bSkippedBefore = DriveRoute.HasSkippedAhead();
 		DriveRoute.Update(Sample, Now);
 		if (!bStopLine && Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
 		{
@@ -1239,6 +1259,25 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
 				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
 			SubmitRouteArrival(CurrentDrill.IsValid() ? CurrentDrill.Id : DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
+		}
+		RunOutLine.Reset();
+		if (IsNetworkLoopActive() && NetworkLoop.bRunOutEnds && DriveRoute.GetState() == EDriveRouteState::Arrived)
+		{
+			FVector At, Along;
+			float HalfWidth = 0.0f;
+			// 서 있거나 돌아섰거나 옆길로 빠진 차에는 말하지 않는다.
+			if (DriveRoute.PointAtS(DriveRoute.GetProgressS(), At, Along, HalfWidth) && DriveRoute.GetLateralCm() <= HalfWidth + DriveRoute.Config.LateralMarginCm
+				&& FVector::DotProduct(Vehicle->GetVelocity(), Along) * 0.036 > DriveRoute.Config.StartSpeedKmh)
+			{
+				RunOutLine = RoadGuideText::StopAfterFinish(DriveRoute.GetTotalLengthCm() - DriveRoute.GetProgressS());
+			}
+		}
+		// 열린 과제: 이번 주행이 기록에서 빠지게 된 순간 한 번 알린다 (WD-062, 문구는 제안값). 주행은 이어진다 — 도착 화면이 까닭을 다시 말한다.
+		if (!bSkippedBefore && DriveRoute.HasSkippedAhead() && DriveRoute.GetState() == EDriveRouteState::Driving)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("열린 과제: 이번 주행은 기록하지 않음 (지나지 않은 체크포인트 %d개, 앞쪽으로 옮겨진 거리 %.1f m)"), DriveRoute.GetMissedCount(), DriveRoute.GetMovedAheadCm() / 100.0);
+			ShowScreenNotice(DriveRoute.GetMissedCount() > 0 ? TEXT("체크포인트를 건너뛰었습니다 — 이번 주행은 기록하지 않습니다 (처음부터: Backspace)")
+				: TEXT("차가 앞쪽으로 옮겨져 이번 주행은 기록하지 않습니다 (처음부터: Backspace)"), 6.0);
 		}
 		// 한 바퀴: 무효였던 차가 출발선을 정방향으로 지나 새 바퀴가 시작됐다 (WD-058, 문구는 제안값).
 		if (Before == EDriveRouteState::Voided && DriveRoute.GetState() == EDriveRouteState::Driving)
@@ -1611,9 +1650,9 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	const FRoadLoopDrillDef* Def = File.FindLoop(DrillId);
 	if (!Def)
 	{
-		return Fail(FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제(%s)가 없습니다: %s"), DrillId.IsEmpty() ? TEXT("default_drill") : *DrillId, *Path));
+		return Fail(FString::Printf(TEXT("과제 정의 파일에 과제(%s)가 없습니다: %s"), DrillId.IsEmpty() ? TEXT("default_drill") : *DrillId, *Path));
 	}
-	// 파일의 한 바퀴 과제를 모두 준비한다 (Enter 로 돌아가며 고른다). 고른 과제가 실패하면 과제 없이 자유 주행이고, 다른 과제의 실패는 그 과제만 뺀다.
+	// 파일의 과제(한 바퀴·열린 과제)를 모두 준비한다 (Enter 로 돌아가며 고른다). 고른 과제가 실패하면 과제 없이 자유 주행이고, 다른 과제의 실패는 그 과제만 뺀다.
 	TArray<FNetworkLoopEntry> Loops;
 	TArray<FDriveDrill> Drills;
 	int32 Chosen = INDEX_NONE;
@@ -1645,7 +1684,7 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	FDriveDrill Free;
 	Free.Id = NetworkFreeDriveId;
 	Free.DisplayName = TEXT("자유 주행");
-	Free.RuleLine = FString::Printf(TEXT("과제 없이 달립니다. Enter 를 누르면 %s 의 출발선으로 갑니다."), *Drills[0].DisplayName);
+	Free.RuleLine = FString::Printf(TEXT("과제 없이 달립니다. Enter 를 누르면 \"%s\" 출발선으로 갑니다."), *Drills[0].DisplayName);
 	Free.Kind = EDriveDrillKind::FreeDrive;
 	Drills.Add(MoveTemp(Free));
 	NetworkLoops = MoveTemp(Loops);
@@ -1655,7 +1694,7 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 
 bool AWorldDriveGameMode::PrepareNetworkLoop(const FRoadLoopDrillDef& Def, FNetworkLoopEntry& Out, FString& OutError) const
 {
-	// 1) 정의의 출발선으로 경로를 만들어 본다 (방향·닫힘·면 위 연결 검증).
+	// 1) 정의의 출발선으로 경로를 만들어 본다 (방향·닫힘 또는 도착 지점·면 위 연결 검증).
 	FRoadLoopPlan Plan;
 	if (!RoadLoopDrill::BuildPlan(Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, -1.0, Plan, OutError))
 	{
@@ -1687,11 +1726,11 @@ bool AWorldDriveGameMode::PrepareNetworkLoop(const FRoadLoopDrillDef& Def, FNetw
 		return false;
 	}
 	Plan.Translate(SurfaceOrigin);
-	// 4) 판정기가 이 경로로 닫힌 루트를 만들 수 있는가. 전환할 때 처음 알게 되지 않도록 여기서 본다 (CONSULT-054 1-1).
+	// 4) 판정기가 이 경로로 그 종류(한 바퀴는 닫힌, 열린 과제는 열린)의 루트를 만들 수 있는가. 전환할 때 처음 알게 되지 않도록 여기서 본다 (CONSULT-054 1-1).
 	FDriveRoute Probe;
-	if (!Probe.Build(Plan.Path, Def.Name) || !Probe.IsClosedLoop())
+	if (!Probe.Build(Plan.Path, Def.Name) || Probe.IsClosedLoop() == Def.bOpen)
 	{
-		OutError = FString::Printf(TEXT("과제 %s: 루트를 만들지 못했습니다 (체크포인트 배치 또는 닫히지 않음)."), *Def.Id);
+		OutError = FString::Printf(TEXT("과제 %s: 루트를 만들지 못했습니다 (체크포인트 배치 또는 %s)."), *Def.Id, Def.bOpen ? TEXT("출발과 도착이 같은 자리") : TEXT("닫히지 않음"));
 		return false;
 	}
 	Out.Plan = MoveTemp(Plan);
@@ -1748,7 +1787,7 @@ bool AWorldDriveGameMode::SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn
 	}
 	else
 	{
-		// 한 바퀴로: 그 과제의 경로를 걸고 그 출발선에 세운다.
+		// 한 바퀴·열린 과제로: 그 과제의 경로를 걸고 그 출발선에 세운다.
 		if (!NetworkLoops.IsValidIndex(Index) || !ActivateNetworkLoop(NetworkLoops[Index], Drill))
 		{
 			UE_LOG(LogWorldDrive, Warning, TEXT("과제 %s 로 바꾸지 못했습니다 — 지금 과제를 그대로 둡니다."), *Drill.Id);
@@ -1798,7 +1837,7 @@ void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle,
 	const double ForwardKmh = FVector::DotProduct(Vehicle->GetVelocity(), Forward) * 0.036;
 	RoadGuide.Update(NetworkSurface->GetBundle(), Index, OnSurface, ForwardKmh < -2.0 ? -Forward : Forward);
 
-	// 경로 이탈 (안내만): 한 바퀴를 달리는 중에(무효가 된 바퀴도, WD-058) 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
+	// 경로 이탈 (안내만): 도로망의 과제를 달리는 중에(무효가 된 바퀴도, WD-058) 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
 	if (!IsNetworkLoopActive() || (DriveRoute.GetState() != EDriveRouteState::Driving && DriveRoute.GetState() != EDriveRouteState::Voided))
 	{
 		bOffRoute = false;

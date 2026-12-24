@@ -275,6 +275,10 @@ void ATestTrackActor::UseAsSafetyFloor(float FloorZ)
 	FVector L = GetActorLocation();
 	L.Z = FloorZ;
 	SetActorLocation(L);
+	// 바닥은 Static 이라 움직일 수 있는 루트에 붙지 않는다(엔진이 거부한다) — 액터만 내리면 바닥의 충돌은 Z = -1 ~ 0 m 에 그대로 남아,
+	// 그보다 낮은 길에서 올라오던 차가 보이지 않는 판 밑에 끼었다 (WD-063). 바닥 자체를 움직인다. 실제 지도에서만 부르므로 연습 코스의 바닥은 Static 그대로다.
+	Ground->SetMobility(EComponentMobility::Movable);
+	Ground->SetWorldLocation(FVector(L.X, L.Y, FloorZ - 50.0f), /*bSweep*/ false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void ATestTrackActor::UseAsInvisibleFlatGround()

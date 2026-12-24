@@ -119,6 +119,14 @@ public:
 	static FString FormatExcludedLine();
 	/** 도착 화면 한 줄: 무효 뒤 출발선을 달리며 지나 시작한 바퀴라 기록에 넣지 않았다 (WD-058, 문구는 제안값). */
 	static FString FormatRollingStartLine();
+	/** 도착 화면 한 줄: 경로의 일부를 달리지 않아 기록에 넣지 않았다 (WD-062, 문구는 제안값). MissedCheckpoints 가 0 이면 앞쪽으로 옮겨진 것이다. */
+	static FString FormatSkippedLine(int32 MissedCheckpoints);
+	/**
+	 * 도착한 주행을 기록에 넣지 않는 까닭의 표시 (주행 기록 ARRIVED 의 excluded=, WD-062). 넣는 주행이면 빈 문자열.
+	 * rolling = 달리며 시작한 연습 바퀴, start = 출발 구역 밖에서 시계가 시작됨, missed = 지나지 않은 체크포인트가 있음, moved = 차가 앞쪽으로 옮겨짐.
+	 * 게임 모드가 도착 줄을 고르는 순서와 같다 (AWorldDriveGameMode::SubmitRouteArrival).
+	 */
+	static const TCHAR* ExclusionTag(const class FDriveRoute& Route);
 
 	bool Find(const FString& Key, double& OutValue) const;
 	int32 Num() const { return Records.Num(); }

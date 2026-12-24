@@ -631,7 +631,7 @@ namespace WorldDriveSurfaceIT
 	/**
 	 * 한 바퀴 과제의 구간(엣지·방향) → 운전자의 다리 (WD-048 의 완주 시험과 WD-055 의 실제 지도 주행 캡처가 같은 것을 쓴다).
 	 * 첫 다리는 출발선 BeforeStartCm 앞에서 시작하고(기준 경로는 3.5 m 안쪽에서 시작 → 차는 출발선 0.5 m 앞),
-	 * 마지막 다리는 결승선(= 출발선)을 지나 PastFinishCm 더 간다 (그 엣지의 끝을 넘지 않는다). 과제의 엣지가 경로 목록에 없으면 false.
+	 * 마지막 다리는 결승선(한 바퀴는 출발선, 열린 과제는 도착 지점 — WD-062)을 지나 PastFinishCm 더 간다 (그 엣지의 끝을 넘지 않는다). 과제의 엣지가 경로 목록에 없으면 false.
 	 */
 	inline bool LoopLegsFromPlan(const FRoadLoopPlan& Plan, const FRoadGraphInfo& Graph, const FSurfaceRoutes& Routes, TArray<FLeg>& OutLegs, double BeforeStartCm = 400.0, double PastFinishCm = 3000.0)
 	{
@@ -646,6 +646,7 @@ namespace WorldDriveSurfaceIT
 				return false;
 			}
 			const double StartStationCm = Plan.StartStationMm / 10.0;
+			const double EndStationCm = Plan.EndStationMm / 10.0; // 한 바퀴는 출발선과 같다
 			const double Sign = PlanLeg.bBackward ? -1.0 : 1.0;
 			FLeg Leg;
 			Leg.Edge = EdgeId;
@@ -657,7 +658,7 @@ namespace WorldDriveSurfaceIT
 			}
 			if (i == Plan.Legs.Num() - 1)
 			{
-				Leg.ToCm = FMath::Clamp(StartStationCm + Sign * PastFinishCm, 0.0, Edge->LengthCm);
+				Leg.ToCm = FMath::Clamp(EndStationCm + Sign * PastFinishCm, 0.0, Edge->LengthCm);
 			}
 			OutLegs.Add(Leg);
 		}
