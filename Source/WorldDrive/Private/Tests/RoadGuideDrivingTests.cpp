@@ -539,6 +539,7 @@ bool FWorldDriveGuideLoopFirstLegTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("차가 바로 서 있다"), IsUpright(V));
 		return Finish();
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
@@ -581,7 +582,9 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds"), TEXT("LaneWidthM") };
 	const TSet<FString>* World = Keys.Find(TEXT("WorldDrive.World"));
 	const TSet<FString>* Guidance = Keys.Find(TEXT("WorldDrive.Guidance"));
-	if (!TestTrue(TEXT("[WorldDrive.World] 와 [WorldDrive.Guidance] 구역이 있다"), World && Guidance))
+	const TCHAR* const StuckKeys[] = { TEXT("PedalMin"), TEXT("HoldSeconds"), TEXT("SpeedKmh"), TEXT("MoveM"), TEXT("LingerSeconds") };
+	const TSet<FString>* Stuck = Keys.Find(TEXT("WorldDrive.StuckNotice"));
+	if (!TestTrue(TEXT("[WorldDrive.World] · [WorldDrive.Guidance] · [WorldDrive.StuckNotice] 구역이 있다"), World && Guidance && Stuck))
 	{
 		return false;
 	}
@@ -603,6 +606,16 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("[WorldDrive.Guidance] 의 %s 는 안내 항목이다"), *Key), UE_ARRAY_COUNT(GuidanceKeys) > 0
 			&& Algo::FindByPredicate(GuidanceKeys, [&Key](const TCHAR* Known) { return Key == Known; }) != nullptr);
+	}
+	// 막힘 안내 (WD-065): 그 구역에 그 항목만 있고, 게임이 읽는 값이 파일의 값이다 (코드 기본값과 같은 제안값이므로 GConfig 에서 직접 읽어 견준다).
+	TestEqual(TEXT("[WorldDrive.StuckNotice] 의 항목 수 (다른 구역의 항목이 끼어들지 않게)"), Stuck->Num(), static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)));
+	const FStuckWatchConfig StuckConfig = AWorldDriveGameMode::LoadStuckWatchConfig();
+	const double StuckValues[] = { StuckConfig.PedalMin, StuckConfig.HoldSeconds, StuckConfig.SpeedKmh, StuckConfig.MoveM, StuckConfig.LingerSeconds };
+	for (int32 i = 0; i < static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)); ++i)
+	{
+		double Value = -1.0;
+		TestTrue(FString::Printf(TEXT("%s 가 [WorldDrive.StuckNotice] 에 있고 그 값이 쓰인다"), StuckKeys[i]), Stuck->Contains(StuckKeys[i])
+			&& GConfig && GConfig->GetDouble(TEXT("WorldDrive.StuckNotice"), StuckKeys[i], Value, GGameIni) && FMath::IsNearlyEqual(Value, StuckValues[i], 1.0e-6));
 	}
 	return true;
 }
@@ -1021,6 +1034,7 @@ bool FWorldDriveGuideVoidedLapDriveTest::RunTest(const FString& Parameters)
 			return Finish();
 		}
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
@@ -1796,6 +1810,7 @@ bool FWorldDriveGuideOpenDrillRecoveryTest::RunTest(const FString& Parameters)
 			return Finish();
 		}
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 

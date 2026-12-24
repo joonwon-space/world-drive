@@ -49,6 +49,8 @@ namespace WorldDriveHUDLayoutTest
 	const TCHAR* const NetworkEndWarning = TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 100 m");
 	/** 열린 과제에 도착한 뒤 (WD-062, RoadGuideText::StopAfterFinish 와 같은 문구). */
 	const TCHAR* const NetworkStopLine = TEXT("멈추세요 · 길 끝까지 150 m");
+	/** 막힘 안내의 가장 긴 문구 (WD-065, StuckNoticeText::Compose 와 같은 글자 — WorldDrive.Road.StuckWatch 가 그쪽을 지킨다). */
+	const TCHAR* const StuckNotice = TEXT("차가 움직이지 않나요? 키보드 Backspace 를 누르면 출발선으로 돌아갑니다");
 	const TCHAR* const NetworkRecoveryNotice = TEXT("Santa Monica Blvd 로 복귀했습니다 · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)");
 	/** 크레딧 줄 (1280x720 실제 지도 캡처: 폭 약 520 px, 높이 약 30 px = 780 × 45 단위). */
 	const FVector2D CreditsSize(780.0, 45.0);
@@ -427,6 +429,11 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	NetworkRunOut.ArrivalRecordLine = TEXT("기록 제외 — 체크포인트 12개를 지나지 않았습니다");
 	NetworkRunOut.ArrivalStats = TEXT("도로 복귀 12회");
 	NetworkRunOut.bArrivalHasNextDrill = true;
+	// 막힘 안내 (WD-065): 루트 줄 아래에 긴 한 줄, 그 아래 복귀 알림까지. 도착 패널이 떠 있을 때도.
+	FWorldDriveHUDData NetworkStuck = NetworkVoided;
+	NetworkStuck.RouteNotice = StuckNotice;
+	FWorldDriveHUDData NetworkStuckArrived = NetworkRunOut;
+	NetworkStuckArrived.RouteNotice = StuckNotice;
 	const FScenario Scenarios[] = {
 		{ TEXT("실제 지도·긴 루트+통과 알림"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT("")) },
 		{ TEXT("실제 지도·출발 전"), MakeData(EWorldDriveMapFallback::None, Attribution, WaitingLine, TEXT(""), TEXT("")) },
@@ -441,6 +448,8 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·무효 줄+회전 안내+복귀 안내"), NetworkVoided },
 		{ TEXT("새 주행면·연습 바퀴 줄+연습 바퀴 알림"), NetworkRolling },
 		{ TEXT("새 주행면·열린 과제 도착 패널+멈추세요"), NetworkRunOut },
+		{ TEXT("새 주행면·무효 줄+막힘 안내+복귀 안내"), NetworkStuck },
+		{ TEXT("새 주행면·도착 패널+막힘 안내"), NetworkStuckArrived },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 

@@ -11,7 +11,8 @@
 다운타운 블록 도로망을 달린 기록이면 (WD-060) 길마다의 시간·거리·속도, 도로로 되돌려진 자리, 과제마다의 시도, 길을 벗어난 시간·멈춘 시간을
 더하고 표시마다 길 이름을 붙인다. 길 이름은 기록에 없다 — 위치를 도로망 그래프(Content/WorldData/Roads/santa_monica_network.json, OSM ODbL)에
 맞춰 낸다(글자만. 지도로 그리지 않는다). 그래프를 못 찾으면 길 이름이 필요한 것만 빠진다.
-도로망 기록인지는 START 사건의 source= 와 drill= 로 안다. 확실하지 않으면 내지 않고 까닭을 적는다 (--network 로 강제).
+길에 막혀 움직이지 못한 것(STUCK, WD-065)은 어느 기록에서나 한 줄씩 적는다 (도로망이면 길 이름과 함께).
+도로망 기록인지는 START 사건의 surface= 로, 그것이 없던 때의 기록은 source= 와 drill= 로 안다. 확실하지 않으면 내지 않고 까닭을 적는다 (--network 로 강제).
 값을 제안하지 않는다 — 있었던 일만 적는다. 표준 라이브러리만 쓴다. 네트워크 요청 없음.
 """
 import argparse
@@ -311,8 +312,10 @@ def start_fields(events):
 
 
 def network_drive(events):
-    """(도로망 기록인가, 확실하지 않을 때의 까닭). 도로망과 v1 은 둘 다 source=real_map 이라 과제 id 로 가른다."""
+    """(도로망 기록인가, 확실하지 않을 때의 까닭). surface= 가 있으면 그것으로 (WD-065). 없으면: 도로망과 v1 은 둘 다 source=real_map 이라 과제 id 로 가른다."""
     start = start_fields(events)
+    if "surface" in start:
+        return start["surface"] == "network", ""
     source, drill = start.get("source"), start.get("drill")
     if source == "real_map":
         if drill and drill != "none":
@@ -422,6 +425,30 @@ def recovery_text(samples, events, roads):
     return out
 
 
+def stuck_text(samples, events, roads):
+    """페달을 밟은 채 움직이지 못한 자리 (STUCK, WD-065). 없으면 빈 목록."""
+    spots = [e for e in events if e["event"] == "STUCK"]
+    if not spots:
+        return []
+    out = ["", "막혀서 움직이지 못한 자리: %d번 (페달을 밟은 채 몇 초 동안 서 있었다 — 화면에 안내가 떴다)" % len(spots)]
+    for i, e in enumerate(spots):
+        f = dict(w.split("=", 1) for w in e["text"].split() if "=" in w)
+        facts = []
+        if "wheels" in f:
+            facts.append("바퀴 %s개 접지" % f["wheels"])
+        if "gear" in f:
+            facts.append("기어 %s" % f["gear"])
+        if "above_m" in f:
+            facts.append("차 원점이 노면 위 %s m" % f["above_m"])
+        if "pitch" in f and "roll" in f:
+            facts.append("앞뒤 기울기 %s° · 옆 기울기 %s°" % (f["pitch"], f["roll"]))
+        if "touch" in f:
+            facts.append("차에 닿아 있던 것 " + ("없음" if f["touch"] == "none" else f["touch"].replace("|", ", ")))
+        before = [s for s in samples if s["world_s"] <= e["world_s"]] or samples
+        out.append("  %d) %s  %s%s" % (i + 1, clock(max(0.0, e["world_s"] - samples[0]["world_s"])), place_text(before[-1], roads), " — " + ", ".join(facts) if facts else ""))
+    return out
+
+
 # ARRIVED 의 excluded= (FDriveRouteRecordBook::ExclusionTag, WD-062). missed 는 개수와 함께 따로 적는다
 EXCLUDED_TEXT = {"rolling": "달리며 시작한 바퀴 (기록 안 함)", "start": "출발선 밖에서 시계가 시작됨 (기록 안 함)", "moved": "차가 앞쪽으로 옮겨짐 (기록 안 함)"}
 
@@ -500,6 +527,7 @@ def network_text(samples, events, roads, names):
     else:
         out = ["", "달린 길: 길 이름 자료(santa_monica_network.json)를 찾지 못해 건너뜁니다"]
     out.append(stopped_text(samples))
+    out += stuck_text(samples, events, roads)
     out += recovery_text(samples, events, roads)
     out += drill_text(samples, events, names)
     if roads:
@@ -598,6 +626,8 @@ def summarize(samples, events, bad, window, roads_path=ROADS_FILE, force_network
         out.append(network_text(samples, events, roads, load_drill_names(roads_path)))
     elif unsure:
         out.append("  (길별 요약은 내지 않습니다: %s)" % unsure)
+    if not network:
+        out += stuck_text(samples, events, None)
     notable = [e for e in events if e["event"] not in ("START", "END", "MARK")]
     if notable:
         out.append("")
@@ -789,6 +819,21 @@ def network_self_test(check):
         check("%s 기록에는 길별 절이 없다" % label, "달린 길" not in other and "길별 요약" not in other and "자리: " not in other)
     check("과제 표시가 없는 실제 지도: 까닭을 적는다", "예전 한 길(v1)인지 알 수 없습니다" in starting("map=TestTrack source=real_map build=x drill=none"))
     check("--network 로 강제", "달린 길" in summarize(samples, [dict(events[0], text="map=TestTrack")] + events[1:], 0, 5.0, force_network=True))
+    # surface= (WD-065) 가 있으면 과제와 상관없이 그것으로 가른다
+    check("surface=network: 과제가 없어도 도로망", "달린 길" in starting("map=TestTrack source=real_map build=x drill=none surface=network"))
+    for label, start in (("v1", "source=real_map build=x drill=downtown.loop.a surface=v1"), ("없음", "source=offline_test_track build=x drill=track.sprint surface=none")):
+        other = starting("map=TestTrack " + start)
+        check("surface=%s: 길별 절도 까닭도 없다" % label, "달린 길" not in other and "길별 요약" not in other)
+    # 막힘 (WD-065): 한 바퀴 A 를 달리던 60초 지점
+    stuck = {"kind": "E", "world_s": 60.0, "real_s": 60.0, "event": "STUCK", "text": "wheels=4 gear=1 z_m=-1.62 above_m=0.35 pitch=1 roll=0 touch=TestTrackActor.Ground|Actor.X"}
+    jammed = summarize(samples, events + [stuck], 0, 5.0)
+    line = [x for x in jammed.split("\n") if x.startswith("  1) 01:00.0  ")]
+    check("막힘 한 줄: 길 이름과 사실 %s" % line, "막혀서 움직이지 못한 자리: 1번" in jammed and len(line) == 1 and "교차로에서" in line[0] and roads.locate(*[next(
+        s for s in reversed(samples) if s["world_s"] <= 60.0)[k] for k in ("x_m", "y_m", "yaw_deg")]) in line[0] and "바퀴 4개 접지, 기어 1, 차 원점이 노면 위 0.35 m" in line[0]
+          and "차에 닿아 있던 것 TestTrackActor.Ground, Actor.X" in line[0])
+    track = summarize(samples, [dict(events[0], text="map=TestTrack source=offline_test_track build=x drill=track.sprint surface=none"), dict(stuck, text="wheels=2 touch=none")], 0, 5.0)
+    check("연습 코스의 막힘: 길 이름 없이 자리만", "막혀서 움직이지 못한 자리: 1번" in track and "01:00.0  [x " in track and "차에 닿아 있던 것 없음" in track)
+    check("막힘이 없으면 줄도 없다", "막혀서" not in text)
     old = [e for e in events if e["event"] not in ("LAP_START", "LAP_VOID")]
     check("시작·무효 사건이 없던 기록도 도착을 말한다", "출발 기록 없음" in summarize(samples, old, 0, 5.0))
 

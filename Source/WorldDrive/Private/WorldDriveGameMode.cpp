@@ -15,6 +15,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/OverlapResult.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -136,6 +137,7 @@ void AWorldDriveGameMode::BeginPlay()
 	// 새 주행면에서도 기록 파일을 연다 (WD-048): 한 바퀴 과제의 기록을 같은 파일에 새 키(과제 id)로 남긴다.
 	// v1·연습 코스의 키와 섞이지 않고, 새 주행면에서 그 밖의 과제 id 는 여전히 받지 않는다 (SubmitRouteArrival).
 	RoadGuide.Config = LoadRoadGuideConfig();
+	StuckWatch.Config = LoadStuckWatchConfig();
 	// 차로 모델의 차로 폭 (WD-054): 새 주행면에서 차를 놓는 차로의 자리. 충돌면의 폭과 별개다.
 	NetworkRecoveryOptions.LaneWidthCm = RoadGuide.Config.LaneWidthCm;
 	if (!FMath::IsNearlyEqual(RoadGuide.Config.LaneWidthCm, FRoadGuideConfig().LaneWidthCm))
@@ -702,6 +704,7 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 	{
 		UpdateAutoRecovery(Vehicle);
 	}
+	UpdateStuckWatch(Vehicle, DeltaSeconds);
 	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다. 주행면 위의 자리는 한 번만 찾아 둘이 나눠 쓴다 (둘 다 차를 옮기지 않는다).
 	FRoadSurfaceLocation Where;
 	const FRoadSurfaceLocation* const OnSurface = LocateOnNetwork(Vehicle, Where) ? &Where : nullptr;
@@ -720,6 +723,7 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 		// 차량이 바뀌었으면(재스폰 등) 예전 차의 기억을 쓰지 않는다.
 		TrackedVehicle = Vehicle;
 		OffRoadRecovery.Reset();
+		StuckWatch.Reset();
 	}
 	if (!Vehicle)
 	{
@@ -752,6 +756,114 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 			HandleVehicleMovedByGame(TEXT("낙하 복귀"), true);
 		}
 	}
+}
+
+void AWorldDriveGameMode::UpdateStuckWatch(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds)
+{
+	if (!Vehicle || !Vehicle->HasValidVehicleMesh())
+	{
+		StuckWatch.Reset();
+		return;
+	}
+	const FVehicleControlInput& In = Vehicle->GetLastAppliedInput();
+	const bool bArcade = In.Direction == EVehicleDriveDirection::Arcade;
+	FStuckSample Sample;
+	Sample.Location = Vehicle->GetActorLocation();
+	Sample.SpeedCmPerSec = Vehicle->GetVelocity().Size();
+	FStuckWatch::MakePedals(In.Throttle, In.Brake, bArcade, Vehicle->GetDisplayGear(), Sample.Drive, Sample.Oppose);
+	Sample.bHandbrake = In.bHandbrake;
+	// 가장자리 걸림 자동 복귀(3초)가 세는 중이면 그것이 먼저다. 그 시간이 지났는데도 복귀하지 못했으면(놓을 자리 없음) 더 미루지 않는다.
+	const double EdgeSince = OffRoadRecovery.GetStuckSince();
+	Sample.bDefer = bAutoRecoveryEnabled && EdgeSince >= 0.0 && GetWorld()->GetTimeSeconds() - EdgeSince < OffRoadRecovery.Config.StuckSeconds + 0.5;
+	if (StuckWatch.Update(Sample, DeltaSeconds))
+	{
+		bStuckWithWheel = !bArcade;
+		bStuckAgain = LastStuckRecoveries >= 0 && VehicleRecoveryCount > LastStuckRecoveries && FVector::Dist2D(Sample.Location, LastStuckAt) < 1500.0;
+		LastStuckRecoveries = VehicleRecoveryCount;
+		LastStuckAt = Sample.Location;
+		StuckDetail = DescribeStuck(Vehicle);
+		UE_LOG(LogWorldDrive, Display, TEXT("막힘 감지: 페달을 밟은 채 %.1f초 동안 움직이지 않음 (%s) — 안내만 띄운다"), StuckWatch.Config.HoldSeconds, *StuckDetail);
+	}
+}
+
+FString AWorldDriveGameMode::DescribeStuck(const AWorldDriveVehiclePawn* Vehicle) const
+{
+	const FVector At = Vehicle->GetActorLocation();
+	const FRotator Pose = Vehicle->GetActorRotation();
+	// 노면 위 높이: 주행면이 있으면 그 노면, 연습 코스면 바닥. 어느 쪽도 아니면 적지 않는다.
+	FString Above;
+	FOffRoadSample Road;
+	if (SampleVehicle(Vehicle, Road))
+	{
+		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - Road.NearestRoadPoint.Z) / 100.0);
+	}
+	else if (TActorIterator<ATestTrackActor> It(GetWorld()); It && !It->IsHidden())
+	{
+		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - It->GetActorLocation().Z) / 100.0);
+	}
+	// 차체 둘레 5 cm 안에 있는 막는 것들 (차가 서 있는 주행면은 뺀다). 화면에 보이지 않는 충돌이 까닭일 때 이름이 남는다 (KI-53).
+	TArray<FString> Touching;
+	if (const USkeletalMeshComponent* Mesh = Vehicle->GetMesh())
+	{
+		const FBox Box = Mesh->CalcBounds(FTransform::Identity).GetBox();
+		const FTransform& Body = Mesh->GetComponentTransform();
+		TArray<FOverlapResult> Overlaps;
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(WorldDriveStuck), false, Vehicle);
+		GetWorld()->OverlapMultiByChannel(Overlaps, Body.TransformPosition(Box.GetCenter()), Body.GetRotation(), ECC_Vehicle, FCollisionShape::MakeBox(Box.GetExtent() + FVector(5.0)), Params);
+		for (const FOverlapResult& Overlap : Overlaps)
+		{
+			const AActor* Other = Overlap.GetActor();
+			const UPrimitiveComponent* Part = Overlap.GetComponent();
+			if (Overlap.bBlockingHit && Other && Part && Other != NetworkSurface && Other != RoadSurface)
+			{
+				Touching.AddUnique(Other->GetClass()->GetName() + TEXT(".") + Part->GetName());
+			}
+		}
+	}
+	const int32 Shown = FMath::Min(Touching.Num(), 3);
+	FString Touch = FString::Join(TArrayView<const FString>(Touching.GetData(), Shown), TEXT("|"));
+	if (Touching.Num() > Shown)
+	{
+		Touch += FString::Printf(TEXT("|+%d"), Touching.Num() - Shown);
+	}
+	return FString::Printf(TEXT("wheels=%d gear=%d z_m=%.2f%s pitch=%d roll=%d touch=%s"), Vehicle->GetWheelsInContactCount(), Vehicle->GetDisplayGear(), At.Z / 100.0, *Above,
+		FMath::RoundToInt32(Pose.Pitch), FMath::RoundToInt32(Pose.Roll), Touch.IsEmpty() ? TEXT("none") : *Touch);
+}
+
+FString AWorldDriveGameMode::GetStuckNotice() const
+{
+	if (!StuckWatch.IsActive())
+	{
+		return FString();
+	}
+	// R 이 길 위로 되돌리는 곳은 주행면이 있을 때뿐이다 (연습 코스의 R 은 제자리 세우기 — 벽 앞에서는 그대로 벽 앞이다).
+	const bool bRoad = IsValid(NetworkSurface) || IsValid(RoadSurface);
+	const bool bCanRestart = DriveRoute.IsValid() || (CurrentDrill.Kind == EDriveDrillKind::FreeDrive && IsValid(NetworkSurface) && bHasNetworkStart);
+	return StuckNoticeText::Compose(bRoad, bStuckWithWheel, bCanRestart, bStuckAgain);
+}
+
+const TCHAR* AWorldDriveGameMode::GetSurfaceTag() const
+{
+	return IsValid(NetworkSurface) ? TEXT("network") : IsValid(RoadSurface) ? TEXT("v1") : TEXT("none");
+}
+
+FStuckWatchConfig AWorldDriveGameMode::LoadStuckWatchConfig()
+{
+	FStuckWatchConfig Config;
+	if (GConfig)
+	{
+		const TCHAR* Section = TEXT("WorldDrive.StuckNotice");
+		GConfig->GetDouble(Section, TEXT("PedalMin"), Config.PedalMin, GGameIni);
+		GConfig->GetDouble(Section, TEXT("HoldSeconds"), Config.HoldSeconds, GGameIni);
+		GConfig->GetDouble(Section, TEXT("SpeedKmh"), Config.SpeedKmh, GGameIni);
+		GConfig->GetDouble(Section, TEXT("MoveM"), Config.MoveM, GGameIni);
+		GConfig->GetDouble(Section, TEXT("LingerSeconds"), Config.LingerSeconds, GGameIni);
+	}
+	if (Config.Sanitize())
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("막힘 안내 설정 [WorldDrive.StuckNotice] 에 쓸 수 없는 값이 있어 그 항목은 기본값을 씁니다."));
+	}
+	return Config;
 }
 
 bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FString& DestinationName, const FTransform& StartTransform, const FDriveDrill& Drill)
@@ -896,6 +1008,15 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 {
 	FDrillHudView View = DriveDrillText::MakeView(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
+	// 막힘 안내 (WD-065)는 이 자리의 어떤 안내보다 먼저다: 페달을 밟는데 몇 초째 서 있는 때에만 뜨고 움직이면 바로 사라진다.
+	// 끝 경고·회전·이탈·"멈추세요" 는 모두 움직이는 차에 하는 말이라, 서 있는 동안 가려도 잃는 것이 없다.
+	// 시스템 안내(복귀 알림 등)는 따로 한 판이라 서로 가리지 않는다.
+	const FString StuckNotice = GetStuckNotice();
+	if (!StuckNotice.IsEmpty())
+	{
+		View.Notice = StuckNotice;
+		return View;
+	}
 	if (!IsValid(NetworkSurface))
 	{
 		return View;
@@ -950,6 +1071,7 @@ bool AWorldDriveGameMode::MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehi
 void AWorldDriveGameMode::HandleVehicleMovedByGame(const TCHAR* Why, bool bRecovery)
 {
 	VehicleRecoveryCount += bRecovery ? 1 : 0;
+	StuckWatch.Reset();
 	DriveRoute.NotifyRecovered(); // 한 바퀴(닫힌 순환 루트)는 루트가 스스로 그 바퀴를 무효로 한다 (출발선을 지나면 새 바퀴)
 	if (StopLineJudge.Void())
 	{
@@ -1217,6 +1339,8 @@ void AWorldDriveGameMode::ClearDriveRoute()
 
 bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 {
+	StuckWatch.Reset();
+	LastStuckRecoveries = -1;
 	FTransform FreeStart;
 	if (Vehicle && CurrentDrill.Kind == EDriveDrillKind::FreeDrive && GetNetworkStartTransform(FreeStart))
 	{

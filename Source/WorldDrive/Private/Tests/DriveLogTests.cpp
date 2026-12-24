@@ -350,8 +350,8 @@ bool FDriveLogDrivingTest::RunTest(const FString&)
 		for (const FString& Line : Lines) { bStartHasBuild |= Line.Contains(TEXT(",START,")) && Line.Contains(FString::Printf(TEXT(" build=%s"), *WorldDriveBuildInfo::GetLabel())); }
 		TestTrue(TEXT("START 에 빌드 표시"), bStartHasBuild);
 		bool bStartHasDrill = false;
-		for (const FString& Line : Lines) { bStartHasDrill |= Line.Contains(TEXT(",START,")) && Line.Contains(TEXT(" drill=track.sprint")); }
-		TestTrue(TEXT("START 에 처음 과제 ID (WD-035)"), bStartHasDrill);
+		for (const FString& Line : Lines) { bStartHasDrill |= Line.Contains(TEXT(",START,")) && Line.Contains(TEXT(" drill=track.sprint surface=none")); }
+		TestTrue(TEXT("START 에 처음 과제 ID (WD-035)와 주행면 (WD-065)"), bStartHasDrill);
 		TestEqual(TEXT("RESET 1"), CountEvents(Lines, TEXT("RESET")), 1);
 		TestEqual(TEXT("END 1"), CountEvents(Lines, TEXT("END")), 1);
 		TestTrue(TEXT("끝 줄은 END"), Lines.Last().Contains(TEXT(",END,")));

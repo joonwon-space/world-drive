@@ -111,6 +111,8 @@ namespace WorldDriveSurfaceIT
 		TFunction<void(FDriveSession&)> BuildJobs;
 		/** 다 돈 뒤 (정리까지 끝난 뒤) 판정 */
 		TFunction<void(FDriveSession&)> Judge;
+		/** 주행 전체(면 밖으로 나가는 과제의 자동 복귀 포함)에서 막힘 안내가 뜨지 않았는지 (WD-065). MakeSession 이 넣는다 */
+		TFunction<void()> CheckNoStuck;
 		/** 주행 중 위치 검색 한 번의 시간 (µs) — 게임이 틱마다 하는 질의와 같다 */
 		TArray<float> LocateMicros;
 		double FrameSeconds = 0.0;
@@ -250,6 +252,7 @@ namespace WorldDriveSurfaceIT
 		if (S.Pad.IsValid()) { S.Pad->Destroy(); }
 		if (S.Drive.IsValid()) { ReturnToTrack(S.Drive->Vehicle.Get()); }
 		S.Phase = ESessionPhase::Done;
+		if (S.CheckNoStuck) { S.CheckNoStuck(); }
 		if (S.Judge) { S.Judge(S); }
 		return true;
 	}
@@ -682,6 +685,7 @@ namespace WorldDriveSurfaceIT
 		UWorld* World = S->Drive->Vehicle->GetWorld();
 		S->Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
 		if (!Test.TestTrue(TEXT("게임 모드"), S->Gm.IsValid())) { return nullptr; }
+		S->CheckNoStuck = [&Test, Guard = FNoStuckGuard()]() { Guard.Check(Test); };
 		S->Dims = FVehicleDims::Read(S->Drive->Vehicle.Get());
 		S->Driver.Attach(S->Drive->Controller.Get(), S->Drive->Vehicle.Get());
 		return S;
