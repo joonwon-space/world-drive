@@ -828,11 +828,13 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(1.0f));
-	// 도중에 멈추는 실행: 둘째 자리의 추적까지 넉 장을 찍은 뒤 멈출 이유가 생긴다 — 그때까지의 기록이 로그에 남아 있어야 한다
-	AddExpectedError(TEXT("자리 캡처를 멈춥니다"), EAutomationExpectedErrorFlags::Contains, 1);
+	// 도중에 멈추는 실행: 둘째 자리의 추적까지 넉 장을 찍은 뒤 멈출 이유가 생긴다 — 그때까지의 기록이 로그에 남아 있어야 한다.
+	// 사진을 쓰는 연습(bRehearsal)에서는 돌리지 않는다: 같은 꼴의 "[캡처] 접지 NN" 줄이 한 로그에 두 번 남아 판정 도구(check_spot_capture.py --contact)가 막는다.
+	if (!bRehearsal) { AddExpectedError(TEXT("자리 캡처를 멈춥니다"), EAutomationExpectedErrorFlags::Contains, 1); }
 	const TSharedRef<TSharedPtr<FSpotSession>> Stopped = MakeShared<TSharedPtr<FSpotSession>>();
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Stopped, Plain, Spots, Gm, Vehicle]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Stopped, Plain, Spots, Gm, Vehicle, bRehearsal]()
 	{
+		if (bRehearsal) { return true; }
 		if (!Stopped->IsValid())
 		{
 			if (!Gm.IsValid() || !Vehicle.IsValid()) { return true; }
@@ -845,7 +847,7 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 		return (*Stopped)->Tick();
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(1.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Session, Stopped, Spots, Gm, Vehicle, Cesium, CleanUp]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Session, Stopped, Spots, Gm, Vehicle, Cesium, CleanUp, bRehearsal]()
 	{
 		if (!Gm.IsValid() || !Vehicle.IsValid() || !Cesium.IsValid())
 		{
@@ -902,7 +904,7 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 			return Files;
 		};
 		TestTrue(FString::Printf(TEXT("로그 줄 %d = 자리 25 + 장 75"), Session->GetContactLines().Num()), Session->GetContactLines().Num() == 100 && LoggedFiles(*Session) == Expected);
-		if (const FSpotSession* Half = Stopped->Get(); TestNotNull(TEXT("도중에 멈춘 실행"), Half))
+		if (const FSpotSession* Half = Stopped->Get(); !bRehearsal && TestNotNull(TEXT("도중에 멈춘 실행"), Half))
 		{
 			TestTrue(FString::Printf(TEXT("도중에 멈춰도 찍은 넉 장의 줄이 남아 있다 (줄 %d, 찍은 수 %d)"), Half->GetContactLines().Num(), Half->GetShotFiles().Num()),
 				Half->HasFailed() && Half->WasRestored() && Half->GetShotFiles().Num() == 4 && LoggedFiles(*Half) == Half->GetShotFiles() && Half->GetContactLines().Num() == 6);
