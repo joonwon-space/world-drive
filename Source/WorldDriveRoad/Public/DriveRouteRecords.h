@@ -117,6 +117,8 @@ public:
 	static bool IsEligible(double ClockStartS) { return FMath::IsFinite(ClockStartS) && ClockStartS <= StartZoneCm; }
 	/** 도착 화면 한 줄: 출발 지점에서 시작하지 않아 기록에 넣지 않은 주행. */
 	static FString FormatExcludedLine();
+	/** 도착 화면 한 줄: 무효 뒤 출발선을 달리며 지나 시작한 바퀴라 기록에 넣지 않았다 (WD-058, 문구는 제안값). */
+	static FString FormatRollingStartLine();
 
 	bool Find(const FString& Key, double& OutValue) const;
 	int32 Num() const { return Records.Num(); }

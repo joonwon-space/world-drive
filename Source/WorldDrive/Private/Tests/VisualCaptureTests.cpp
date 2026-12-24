@@ -1067,6 +1067,7 @@ namespace
 		{
 		case EDriveRouteState::Waiting: return TEXT("대기");
 		case EDriveRouteState::Driving: return TEXT("주행");
+		case EDriveRouteState::Voided: return TEXT("무효");
 		case EDriveRouteState::Arrived: return TEXT("도착");
 		default: return TEXT("?");
 		}
@@ -1962,6 +1963,7 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
  * HUD 만 확인하는 장면이다.** 맵 표시줄의 "실제 지도" 만 시험용 덮어쓰기(bMapFallbackOnly)이고, 장소 이름·길 이름·방위·루트 줄·안내·출처·도착 패널은
  * 게임이 만든 글자 그대로다. 실제 지도 위의 모습(크레딧 줄과의 겹침, 건물과 글자의 대비)은 실제 지도 캡처에서만 확인된다.
  * - 26_network_hud: 출발선에서 키 입력으로 실제로 달려 첫 회전 250 m 앞 — 길 이름·방위(왼쪽 위), 한 바퀴 루트 줄과 회전 안내(위 가운데).
+ * - 30_network_lap_voided (WD-058): 26 에 이어 R 과 같은 도로 복귀를 부르고, 복귀·무효 알림(6초)이 사라진 뒤에도 달리는 중 — 윗줄은 무효, 안내 줄은 그 자리의 회전 안내.
  * - 28_network_loop_arrived: 도착 패널. **실제 완주가 아니다** — 시험이 차를 경로의 가운데 선을 따라 프레임마다 4 m 씩 옮겨(40 km/h 의 속도 값을 주어)
  *   판정기·기록·도착 패널을 지나게 한 것이다. 패널의 시간·평균 속도는 뜻이 없다. 실제 차량의 완주는 WD-047 의 운전자가 병합된 뒤의 주행 시험이 본다.
  * - 27_network_end_warning: 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 놓아 끝을 향해 천천히 갈 때 — 주행면 끝 경고.
@@ -1990,7 +1992,8 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FString Dir = ResolveCaptureDir();
-	const TArray<FString> Files = { Dir / TEXT("26_network_hud.png"), Dir / TEXT("27_network_end_warning.png"), Dir / TEXT("28_network_loop_arrived.png") };
+	const TArray<FString> Files = { Dir / TEXT("26_network_hud.png"), Dir / TEXT("27_network_end_warning.png"), Dir / TEXT("28_network_loop_arrived.png"),
+		Dir / TEXT("30_network_lap_voided.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -2113,10 +2116,54 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
 	}
+	// ── 30: 달리던 바퀴가 도로 복귀로 무효가 된 뒤 (WD-058). 알림이 사라질 때까지 천천히 이어 달린다 ──
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || Gm->GetDriveRoute().GetState() != EDriveRouteState::Driving || !Gm->RecoverVehicleToRoad(C->Vehicle.Get()))
+			{
+				return Fail(TEXT("30: 달리는 중에 도로 복귀를 하지 못했습니다."));
+			}
+			*Deadline = FDeadline();
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 30_network_lap_voided: 26 의 자리에서 R 과 같은 도로 복귀를 부른 뒤 30 km/h 로 이어 달린다 (실제 이탈이 아니라 시험이 부른 복귀)."));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("30: 차량·게임모드·과제가 사라졌습니다.")); }
+			const FDriveRoute& Route = Gm->GetDriveRoute();
+			const bool bLate = Deadline->Expired(30.0);
+			if (!bLate && (!Gm->GetScreenNotice().IsEmpty() || C->Vehicle->GetForwardSpeedKmh() < 20.0f || !C->Controller->GetHUDWidget()->GetSystemNoticeText().IsEmpty()))
+			{
+				FVector Target, RouteDir;
+				float Half = 0.0f;
+				Route.PointAtS(Route.GetGuideS() + 2000.0, Target, RouteDir, Half);
+				DriveTowards(*C, Target, 30.0f);
+				return false;
+			}
+			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+			if (bLate || Route.GetState() != EDriveRouteState::Voided || !Hud->GetRouteText().StartsWith(TEXT("이번 바퀴 무효 · 출발선까지 1."))
+				|| !Hud->GetRouteNoticeText().StartsWith(TEXT("다음: Wilshire Blvd 에서 우회전 · ")))
+			{
+				return Fail(FString::Printf(TEXT("30: 화면의 글자가 기대와 다릅니다 (상태 %s, 루트 \"%s\", 안내 \"%s\")."), CapRouteStateName(Route.GetState()), *Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
+			}
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("30_network_lap_voided"), true))
+			{
+				return Fail(TEXT("30: 시점이 추적 카메라가 아닙니다."));
+			}
+			Shoot(TEXT("30_network_lap_voided"));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	}
 	// ── 28: 도착 패널. 다시 시작한 뒤, 시험이 차를 경로의 가운데 선을 따라 프레임마다 옮긴다 (실제 완주 아님 — 위 설명) ──
 	{
 		TSharedRef<double> PuppetS = MakeShared<double>(0.0);
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Fail, PuppetS]()
+		TSharedRef<int32> ResetsBefore = MakeShared<int32>(0); // 앞 장면(30)의 무효는 세지 않는다
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Fail, PuppetS, ResetsBefore]()
 		{
 			if (*bFailed) { return true; }
 			if (!Gm.IsValid() || !Gm->RestartDriveRoute(C->Vehicle.Get()) || Gm->GetDriveRoute().GetState() != EDriveRouteState::Waiting)
@@ -2124,12 +2171,13 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 				return Fail(TEXT("28: 다시 시작 뒤 대기 상태가 아닙니다."));
 			}
 			*PuppetS = 0.0;
+			*ResetsBefore = Gm->GetDriveRoute().GetAttemptResetCount();
 			*Deadline = FDeadline();
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 28_network_loop_arrived: 실제 완주가 아니다 — 시험이 차를 경로의 가운데 선을 따라 프레임마다 4 m 씩 옮긴다(속도 값 40 km/h). 도착 패널의 시간·평균 속도는 뜻이 없다."));
 			return true;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail, PuppetS]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail, PuppetS, ResetsBefore]()
 		{
 			if (*bFailed) { return true; }
 			if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("28: 차량·게임모드·과제가 사라졌습니다.")); }
@@ -2138,7 +2186,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 			{
 				return true;
 			}
-			if (Route.GetAttemptResetCount() > 0 || Deadline->Expired(60.0))
+			if (Route.GetAttemptResetCount() > *ResetsBefore || Deadline->Expired(60.0))
 			{
 				return Fail(FString::Printf(TEXT("28: 도착하지 못했습니다 (통과 %d/%d, 무효 %d회)."), Route.GetPassedCount(), Route.GetCheckpointCount(), Route.GetAttemptResetCount()));
 			}

@@ -232,8 +232,9 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	 * 마지막 회전을 지났으면 "다음: 결승선 · 30 m" (가장 작은 값 10 m — 정상 완주에서는 윗줄의 "남은 거리" 도 같은 값을 쓴다: DriveRouteText::FormatRemaining.
 	 * 체크포인트를 놓친 채 결승 자리에 닿으면 윗줄은 "0 m" 라 둘이 어긋날 수 있다 — TD-41).
 	 * 진행거리만 본다 — 안내 지점(교차로의 가운데)을 지나는 순간 다음 것으로 넘어간다. 화면에는 GuideLine 을 쓴다.
+	 * FinishName: 마지막 안내의 이름. 무효 상태에서는 "출발선" 을 준다 (WD-058 — 윗줄의 "출발선까지 N m" 와 같은 말).
 	 */
-	FString TurnLine(double S, double AnnounceCm) const;
+	FString TurnLine(double S, double AnnounceCm, const TCHAR* FinishName = TEXT("결승선")) const;
 	/**
 	 * 지금 하고 있는 회전 (WD-057). 안내 지점(교차로의 가운데)을 진행거리로는 지났지만 **아직 새 길에 올라서지 않은** 동안 그 안내 지점:
 	 *  - S 가 그 안내 지점을 지났고 (S > Turn.S), 그 뒤 구간의 끝은 넘지 않았고,
@@ -246,7 +247,9 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	 * 화면의 안내 한 줄 (WD-057): 하고 있는 회전이 있으면 "Wilshire Blvd 로 우회전" (거리 없음 — RoadLoopDrill::DescribeTurnNow),
 	 * 없으면 TurnLine. 교차로 안에서 안내가 비거나 다음 회전을 앞질러 말하지 않게 한다.
 	 */
-	FString GuideLine(double S, int32 CurrentEdgeIndex, double AnnounceCm) const;
+	FString GuideLine(double S, int32 CurrentEdgeIndex, double AnnounceCm, const TCHAR* FinishName = TEXT("결승선")) const;
+	/** 엣지 EdgeIndex 가 경로에서 차지하는 진행거리 구간들 (첫 엣지는 출발선 앞·뒤의 둘). 경로에 없으면 비어 있다 (WD-058). */
+	TArray<FVector2D, TInlineAllocator<2>> RangesOfEdge(int32 EdgeIndex) const;
 	/** 좌표를 통째로 옮긴다 (주행면 액터 기준 → 월드). */
 	void Translate(const FVector& Offset);
 	/**

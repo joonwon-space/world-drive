@@ -51,6 +51,7 @@ bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("결승 앞에서 시작한 주행은 제외"), FDriveRouteRecordBook::IsEligible(15000.0));
 	TestFalse(TEXT("유한하지 않은 값은 제외"), FDriveRouteRecordBook::IsEligible(static_cast<double>(std::numeric_limits<float>::infinity())));
 	TestTrue(TEXT("제외 문구"), FDriveRouteRecordBook::FormatExcludedLine().StartsWith(TEXT("기록 제외")));
+	TestTrue(TEXT("달리며 시작한 바퀴의 제외 문구는 따로다"), FDriveRouteRecordBook::FormatRollingStartLine().StartsWith(TEXT("기록 제외 — 달리며 시작한")) && FDriveRouteRecordBook::FormatRollingStartLine() != FDriveRouteRecordBook::FormatExcludedLine());
 	// 잘못된 시간은 기록을 바꾸지 않고 문구도 없다
 	for (double Bad : { 0.0, -3.0, static_cast<double>(std::numeric_limits<float>::infinity()), 1.0e9 })
 	{

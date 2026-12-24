@@ -207,6 +207,7 @@ void FDriveRoute::Restart()
 	PassedCount = 0;
 	ProgressS = 0.0;
 	LateralCm = 0.0;
+	GuideS = 0.0;
 	bHasProgress = false;
 	bReprojectAll = true;
 	bRecoveredPending = false;
@@ -215,6 +216,8 @@ void FDriveRoute::Restart()
 	WrongWaySince = -1.0;
 	bWrongWay = false;
 	RecoveryCount = 0;
+	bRollingStart = false;
+	bHadLapBeforeVoid = false;
 }
 
 void FDriveRoute::NotifyRecovered()
@@ -287,15 +290,56 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 	const bool bRecovered = bRecoveredPending;
 	bRecoveredPending = false;
 	bLastUpdateJumped = bJumped;
-	// 닫힌 순환 루트: 달리는 도중의 복귀·순간이동은 그 바퀴를 무효로 하고 처음부터 센다 (CR-032-01). 복귀한 자리로는 바퀴를 이어 가지 않는다.
-	if (bClosedLoop && State == EDriveRouteState::Driving && (bJumped || bRecovered))
+	// 닫힌 순환 루트: 달리는 도중의 복귀·순간이동은 그 바퀴를 무효로 한다 (CR-032-01). 복귀한 자리로는 바퀴를 이어 가지 않는다.
+	// 옮겨진 자리가 출발 구역이면 대기, 아니면 무효 상태로 — 그 자리에서 시계를 켜지 않고 안내만 이어 간다 (WD-058).
+	if (bClosedLoop && State != EDriveRouteState::Arrived && (bJumped || bRecovered))
 	{
-		Restart();
-		++AttemptResetCount;
+		const bool bLapVoided = State == EDriveRouteState::Driving;
+		if (!IsInStartArea(Sample))
+		{
+			const bool bHadLap = bLapVoided || bHadLapBeforeVoid; // 무효 중에 또 옮겨져도 처음의 까닭을 잊지 않는다
+			Restart();
+			State = EDriveRouteState::Voided;
+			bHadLapBeforeVoid = bHadLap;
+		}
+		else if (State != EDriveRouteState::Waiting)
+		{
+			Restart();
+		}
+		AttemptResetCount += bLapVoided ? 1 : 0;
 	}
 	// 체크포인트 통과의 근거가 되는 직전 표본: 처음·다시 시작·복귀·순간이동 직후에는 없다.
 	const bool bHasPrevSample = bHasProgress && !bJumped && !bRecovered;
 	const FVector PrevLocation = LastLocation;
+	if (State == EDriveRouteState::Voided)
+	{
+		if (!bHasPrevSample || !CrossesCheckpoint(CheckpointS.Num() - 1, PrevLocation, Sample.Location))
+		{
+			// 무효 상태: 안내만 한다. 통과·시계·도착 판정으로 내려가지 않는다.
+			UpdateGuide(Sample, !bHasPrevSample);
+			bHasProgress = true;
+			bReprojectAll = false;
+			LastLocation = Sample.Location;
+			FVector GuideAt, GuideDirection;
+			float GuideHalfWidth = 0.0f;
+			PointAtS(GuideS, GuideAt, GuideDirection, GuideHalfWidth);
+			UpdateWrongWay(Sample, GuideDirection, WorldSeconds);
+			return;
+		}
+		// 출발선(= 결승선)을 정방향으로 가로질렀다: 무효가 끝나고 새 바퀴. 통과 0 에서 시작하고 시계는 지금 켠다 (진행거리 0 부근).
+		// 정지 출발이 아니므로 기록에는 넣지 않는 바퀴로 표시한다.
+		Restart();
+		State = EDriveRouteState::Driving;
+		bRollingStart = true;
+		++LapStartCount;
+		ClockStart = WorldSeconds;
+		Project(Sample.Location, 0.0, CheckpointS[0], ProgressS, LateralCm);
+		ClockStartS = ProgressS;
+		bHasProgress = true;
+		bReprojectAll = false;
+		LastLocation = Sample.Location;
+		return;
+	}
 	const bool bAll = bReprojectAll || !bHasProgress || bJumped;
 	double MinS = bAll ? 0.0 : ProgressS - Config.ProjectionWindowCm;
 	double MaxS = bAll ? Cumulative.Last() : ProgressS + Config.ProjectionWindowCm;
@@ -316,6 +360,7 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		State = EDriveRouteState::Driving;
 		ClockStart = WorldSeconds;
 		ClockStartS = ProgressS;
+		LapStartCount += bClosedLoop ? 1 : 0;
 	}
 	if (State != EDriveRouteState::Driving)
 	{
@@ -355,6 +400,11 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		return;
 	}
 
+	UpdateWrongWay(Sample, Direction, WorldSeconds);
+}
+
+void FDriveRoute::UpdateWrongWay(const FDriveRouteSample& Sample, const FVector& Direction, double WorldSeconds)
+{
 	// 반대 방향: 루트 진행 방향 성분이 -WrongWaySpeedKmh 이하인 상태가 WrongWaySeconds 이어질 때
 	const float AlongKmh = Sample.ForwardSpeedKmh * static_cast<float>(FVector::DotProduct(Sample.Forward.GetSafeNormal2D(), Direction));
 	if (AlongKmh <= -Config.WrongWaySpeedKmh)
@@ -370,6 +420,106 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		WrongWaySince = -1.0;
 		bWrongWay = false;
 	}
+}
+
+bool FDriveRoute::IsOnRouteAt(double S, double InLateralCm) const
+{
+	FVector At, Direction;
+	float HalfWidth = 0.0f;
+	return PointAtS(S, At, Direction, HalfWidth) && InLateralCm <= HalfWidth + Config.LateralMarginCm;
+}
+
+bool FDriveRoute::IsInStartArea(const FDriveRouteSample& Sample) const
+{
+	FVector At, Direction;
+	float HalfWidth = 0.0f;
+	if (!PointAtS(0.0, At, Direction, HalfWidth) || FVector::DotProduct(Sample.Forward, Direction) <= 0.0)
+	{
+		return false;
+	}
+	const FVector Delta = Sample.Location - At;
+	const double Along = FVector::DotProduct(Delta, Direction); // Direction 은 수평 단위 벡터
+	const double Side = FMath::Abs(Delta.X * Direction.Y - Delta.Y * Direction.X);
+	return Along >= -Config.StartAreaBehindCm && Along <= Config.StartAreaAheadCm && Side <= HalfWidth + Config.LateralMarginCm;
+}
+
+bool FDriveRoute::ProjectAnywhere(const FDriveRouteSample& Sample, double& OutS, double& OutLateralCm) const
+{
+	const FVector Forward = Sample.Forward.GetSafeNormal2D();
+	double Best = TNumericLimits<double>::Max(), BestAlong = TNumericLimits<double>::Max();
+	double BestS = 0.0, BestAlongS = 0.0;
+	bool bBestAgrees = false;
+	for (int32 i = 0; i + 1 < Points.Num(); ++i)
+	{
+		const double Len = Cumulative[i + 1] - Cumulative[i];
+		if (Len <= UE_DOUBLE_SMALL_NUMBER)
+		{
+			continue;
+		}
+		double Distance = 0.0;
+		const double T = ProjectOnSegment2D(Sample.Location, Points[i], Points[i + 1], Distance);
+		const bool bAgrees = FVector::DotProduct(Forward, (Points[i + 1] - Points[i]).GetSafeNormal2D()) >= 0.0;
+		if (Distance < Best)
+		{
+			Best = Distance;
+			BestS = Cumulative[i] + Len * T;
+			bBestAgrees = bAgrees;
+		}
+		if (bAgrees && Distance < BestAlong)
+		{
+			BestAlong = Distance;
+			BestAlongS = Cumulative[i] + Len * T;
+		}
+	}
+	if (Best >= TNumericLimits<double>::Max())
+	{
+		return false;
+	}
+	const bool bUseAlong = !bBestAgrees && BestAlong <= Best + Config.GuideDirectionSlackCm;
+	OutS = bUseAlong ? BestAlongS : BestS;
+	OutLateralCm = bUseAlong ? BestAlong : Best;
+	return true;
+}
+
+void FDriveRoute::UpdateGuide(const FDriveRouteSample& Sample, bool bAnywhere)
+{
+	double Best = TNumericLimits<double>::Max(), BestS = GuideS;
+	auto Consider = [&](double MinS, double MaxS)
+	{
+		double S = 0.0, Distance = 0.0;
+		if (Project(Sample.Location, MinS, MaxS, S, Distance) && Distance < Best)
+		{
+			Best = Distance;
+			BestS = S;
+		}
+	};
+	// 1) 지금 선 길을 안다: 그 길의 구간에서만 찾는다 (나란한 길·모퉁이 건너편에 붙지 않는다). 첫 길은 구간이 둘(출발선 앞·뒤)이고 가까운 쪽이다.
+	for (const FVector2D& Range : Sample.RoadRangesS)
+	{
+		Consider(Range.X, Range.Y);
+	}
+	// 2) 모르면 직전 자리 둘레의 창에서. 고리이므로 이음매 너머도 본다.
+	if (Best >= TNumericLimits<double>::Max() && !bAnywhere)
+	{
+		const double Total = Cumulative.Last();
+		const double Lo = GuideS - Config.ProjectionWindowCm, Hi = GuideS + Config.ProjectionWindowCm;
+		Consider(Lo, Hi);
+		if (Lo < 0.0) { Consider(Total + Lo, Total); }
+		if (Hi > Total) { Consider(0.0, Hi - Total); }
+	}
+	// 3) 방금 옮겨졌거나 창 안에서는 루트 밖이다: 루트 전체에서. 창의 값이 있으면 다른 곳에서 실제로 루트 위일 때만 옮겨 간다.
+	const bool bHave = Best < TNumericLimits<double>::Max();
+	if (!bHave || (Sample.RoadRangesS.IsEmpty() && !IsOnRouteAt(BestS, Best)))
+	{
+		double S = 0.0, Distance = 0.0;
+		if (ProjectAnywhere(Sample, S, Distance) && (!bHave || IsOnRouteAt(S, Distance)))
+		{
+			BestS = S;
+			Best = Distance;
+		}
+	}
+	GuideS = BestS;
+	LateralCm = Best;
 }
 
 bool FDriveRoute::CrossesCheckpoint(int32 Index, const FVector& From, const FVector& To) const
@@ -398,7 +548,7 @@ double FDriveRoute::GetRemainingCm() const
 	{
 		return 0.0;
 	}
-	return FMath::Max(0.0, GetFinishS() - ProgressS);
+	return FMath::Max(0.0, GetFinishS() - GetGuideS());
 }
 
 double FDriveRoute::GetElapsedSeconds(double WorldSeconds) const
@@ -483,6 +633,15 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		else if (Route.IsPassedNoticeActive(WorldSeconds))
 		{
 			Out.Notice = FString::Printf(TEXT("체크포인트 %d/%d 통과"), Route.GetPassedCount(), Route.GetCheckpointCount());
+		}
+		break;
+	case EDriveRouteState::Voided:
+		// WD-058: 시계 대신, 이 바퀴가 무효라는 것과 어떻게 끝나는지를 계속 말한다. 문구는 제안값이다 (사람이 읽어 보기 전).
+		// 지나면 시작되는 것은 기록하지 않는 "연습 바퀴" 다. 대기 중에 옮겨졌으면 무효가 된 바퀴가 없으므로 "무효" 라고 하지 않는다 (CONSULT-053).
+		Out.Line = FString::Printf(TEXT("%s출발선까지 %s · 지나면 연습 바퀴 시작"), Route.WasLapVoided() ? TEXT("이번 바퀴 무효 · ") : TEXT(""), *FormatRemaining(Route.GetRemainingCm() / 100.0, true));
+		if (Route.IsWrongWay())
+		{
+			Out.Notice = TEXT("출발선은 반대 방향입니다");
 		}
 		break;
 	case EDriveRouteState::Arrived:

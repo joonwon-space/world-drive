@@ -39,6 +39,10 @@ namespace WorldDriveHUDLayoutTest
 	const TCHAR* const NetworkPlace = TEXT("산타모니카 다운타운 블록");
 	const TCHAR* const NetworkRoadLine = TEXT("Santa Monica Blvd · 북동");
 	const TCHAR* const NetworkRouteLine = TEXT("목적지 다운타운 한 바퀴 A · 남은 거리 1.5 km · 체크포인트 10/12 · 12:34");
+	/** 무효가 된 한 바퀴의 줄 (WD-058, DriveRouteText::Describe 의 Voided 와 같은 문구 — UI 모듈은 도로 모듈을 모르므로 그대로 적는다). */
+	const TCHAR* const NetworkVoidedLine = TEXT("이번 바퀴 무효 · 출발선까지 12.4 km · 지나면 연습 바퀴 시작");
+	/** 무효 뒤 출발선을 지나 연습 바퀴가 시작될 때의 알림 (게임 모드의 문구). */
+	const TCHAR* const NetworkRollingNotice = TEXT("출발선 통과 — 연습 바퀴 시작 (기록은 Backspace 로 출발)");
 	const TCHAR* const NetworkTurnLine = TEXT("다음: Santa Monica Blvd 에서 우회전 · 240 m");
 	const TCHAR* const NetworkEndWarning = TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 100 m");
 	const TCHAR* const NetworkRecoveryNotice = TEXT("Santa Monica Blvd 로 복귀했습니다 · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)");
@@ -395,6 +399,11 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	FWorldDriveHUDData NetworkRecovered = NetworkLoop;
 	NetworkRecovered.RouteNotice = NetworkEndWarning;
 	NetworkRecovered.SystemNotice = NetworkRecoveryNotice;
+	FWorldDriveHUDData NetworkVoided = NetworkLoop;
+	NetworkVoided.RouteLine = NetworkVoidedLine;
+	NetworkVoided.SystemNotice = NetworkRecoveryNotice;
+	FWorldDriveHUDData NetworkRolling = NetworkLoop;
+	NetworkRolling.SystemNotice = NetworkRollingNotice;
 	FWorldDriveHUDData NetworkFree = MakeData(EWorldDriveMapFallback::None, Attribution, TEXT(""), NetworkEndWarning, TEXT(""));
 	NetworkFree.MapPlaceName = NetworkPlace;
 	NetworkFree.RoadLine = NetworkRoadLine;
@@ -409,6 +418,8 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·길 이름+한 바퀴 줄+회전 안내"), NetworkLoop },
 		{ TEXT("새 주행면·끝 경고+복귀 안내"), NetworkRecovered },
 		{ TEXT("새 주행면·자유 주행(끝 경고만)"), NetworkFree },
+		{ TEXT("새 주행면·무효 줄+회전 안내+복귀 안내"), NetworkVoided },
+		{ TEXT("새 주행면·한 바퀴 줄+연습 바퀴 알림"), NetworkRolling },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 
