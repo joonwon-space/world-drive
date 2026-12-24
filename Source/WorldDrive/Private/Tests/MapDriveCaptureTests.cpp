@@ -858,7 +858,7 @@ bool FWorldDriveMapDriveDryRunTest::RunTest(const FString& Parameters)
  * 달린 뒤 복귀 자리 확인 장면 (cesium_drive_lane_<번호>_<길>_<N>_chase|top.png — 차를 차로 모델의 기본 차로에 놓는다. KI-51 의 화면 미검증분).
  * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게). 타일셋의 속성을 바꾸지 않는다.
  * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다. 운전자가 완주하지 못하면 어디서 멈췄는지 적고 실패로 끝낸다.
- * 실제 지도로는 Windows 에서 과제 A 를 돌려 봤다 (2026-12-24, WD-055 · WD-056). Mac 의 cesium-drive 모드는 실제 지도로 돌려 보지 않았다.
+ * 실제 지도로는 Windows 에서 과제 A 와 B 를 돌려 봤다 (2026-12-24, WD-055 · WD-056 · WD-059). Mac 의 cesium-drive 모드는 실제 지도로 돌려 보지 않았다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDriveCaptureTest, "WorldDrive.Capture.MapDrive",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

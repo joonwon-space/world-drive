@@ -30,7 +30,7 @@
 #     길이는 어림으로 5 ~ 7분 (실제 지도로 돌려 본 적이 없다). Google 루트 요청을 1회 쓰고, 차가 달리는 만큼 타일 요청이 더 나간다. 타일셋을 다시 만들지는 않는다 —
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 운전자가 완주하지 못해도 실패다 (어디서 멈췄는지 capture.log 에 남는다).
 #     프레임 시간은 이 창(1280x720)에서 잰 값이다 — 무엇을 잰 것인지는 capture.log 의 "주행 프레임 시간의 뜻" 줄. 판정: Scripts/Dev/check_drive_capture.py (Windows 도 같은 것).
-#     화면 위에 도로 데이터를 그리지 않는다. (이 모드는 Mac 에서도 Windows 에서도 실제 지도로 돌려 보지 않았다 — 화면 없는 연습 실행 WorldDrive.Functional.MapDrive.DryRun 으로만 확인.)
+#     화면 위에 도로 데이터를 그리지 않는다. (실제 지도로는 Windows 에서 에디터 명령으로 과제 A·B 를 돌렸다 — SCREEN_REVIEW.md 8절. 이 스크립트의 cesium-drive 모드 자체는 Mac 에서 실제 지도로 돌려 보지 않았다.)
 #     과제 고르기 (WD-059): 두 번째 인자로 과제 id — 예: … mac-capture.sh cesium-drive downtown.loop.b (다운타운 한 바퀴 B, 약 2 km, 좌회전 넷. 복귀 자리는 다섯 곳이라
 #     장면 12 + 10장). 없으면 A 그대로. 게임에는 -WDCaptureDriveDrill=<id> 로 넘어간다. drive-rehearsal 도 같다.
 #   ./Scripts/mac-capture.sh drive-rehearsal [과제 id]   # 주행 캡처의 화면 켠 연습 (WD-055): 같은 진행기를 연습 코스에서 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
