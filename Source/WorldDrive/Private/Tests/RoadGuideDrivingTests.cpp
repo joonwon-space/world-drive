@@ -466,6 +466,12 @@ bool FWorldDriveGuideLoopFirstLegTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("출발 전: 길 이름·방위"), Gm->GetRoadLine(), FString(TEXT("Ocean Ave · 북서")));
 			TestTrue(TEXT("출발 전: 도착 전, 네 바퀴 접지"), Route.GetState() != EDriveRouteState::Arrived && V->AreAllWheelsInContact());
 			TestTrue(TEXT("출발 전: 끝 경고 없음, 회전 안내 없음 (첫 회전이 300 m 보다 멀다)"), !Gm->GetRoadGuide().IsEndWarningActive() && Gm->DescribeDrill(Now).Notice.IsEmpty());
+			// 지도가 아직 보이지 않는 동안 (WD-070): 안내 줄은 지도 안내, 대기 줄에서 출발을 권하는 말만 빠진다.
+			const FString Waiting = Gm->DescribeDrill(Now).Line;
+			Gm->SetMapLoadNoticeForTest(0.0, []() { return FMapTileSignal(); });
+			TestEqual(TEXT("새 주행면: 지도 안내가 안내 줄에"), Gm->DescribeDrill(Now).Notice, Gm->GetMapLoadNotice());
+			TestEqual(TEXT("새 주행면: 출발을 권하는 말만 빠짐"), Gm->DescribeDrill(Now).Line + DriveRouteText::StartInvitation, Waiting);
+			Gm->SetMapLoadNoticeForTest(0.0, nullptr);
 			C->Phase = 1;
 			return false;
 		}
@@ -857,6 +863,10 @@ bool FWorldDriveGuideLoopRecordTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("무효 상태로 주행 중·경로 이탈·끝 경고가 함께 켜진 상태"), Route.GetState() == EDriveRouteState::Voided && Gm->IsOffNetworkRoute() && Gm->GetRoadGuide().IsEndWarningActive());
 			TestTrue(FString::Printf(TEXT("경로 이탈 안내가 끝 경고를 가리지 않는다 (\"%s\")"), *View.Notice), View.Notice.StartsWith(TEXT("돌아가세요 · ")));
 			TestTrue(FString::Printf(TEXT("경로 밖이라는 것도 같은 줄에 있다 (\"%s\")"), *View.Notice), View.Notice.Contains(TEXT("경로 밖")));
+			// 지도가 아직 보이지 않아도 길 끝 경고가 먼저다 (WD-070). 타일 상태는 시험이 넣는다.
+			Gm->SetMapLoadNoticeForTest(0.0, []() { return FMapTileSignal(); });
+			TestEqual(TEXT("지도 안내가 끝 경고를 가리지 않는다"), Gm->DescribeDrill(Now).Notice, View.Notice);
+			Gm->SetMapLoadNoticeForTest(0.0, nullptr);
 			return Finish();
 		}
 		default:

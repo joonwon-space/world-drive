@@ -11,8 +11,8 @@
 ## 2. 캡처
 
 ```bash
-./Scripts/mac-build.sh && ./Scripts/mac-capture.sh   # 오프라인 테스트 트랙, 36장
-# Windows: Scripts\win-capture.bat (같은 36장, 창 없는 GPU 렌더링)
+./Scripts/mac-build.sh && ./Scripts/mac-capture.sh   # 오프라인 테스트 트랙, 38장
+# Windows: Scripts\win-capture.bat (같은 38장, 창 없는 GPU 렌더링)
 ```
 
 결과는 `Saved/Screenshots/WorldDrive/<시각>-<PID>-offline/` 의 PNG 와 `capture.log`. 장면은 결정론적으로 만든다(차량 위치·입력을 시험이 직접 정한다). `capture.log` 의 `[캡처] <장면>: 속도 … 조향 입력 … 접지 바퀴 …` 줄이 그 장면의 차량 상태다 — 그림과 대조한다. 14~24 의 줄에는 스로틀·브레이크·핸드브레이크 입력, 기어 표시 문자(HUD 와 같은 변환, 예: `기어 R(-1)`), 후미등 밝기(0 평소 ~ 1 제동)와 머티리얼 발광 배율, 과제·루트·정지선 상태가 더 있다. 20~22 는 `결과 화면 문구 "…"` 줄도 남긴다 (줄바꿈은 ` / `). 23·24 는 `카메라 …, 앞끝에서 선까지 … m, 위 가운데 줄 "…"` 줄을 남긴다. 각 장면은 촬영 직전에 시점(뷰 타깃)이 그 장면의 카메라인지 확인하고, 아니면 찍지 않고 실패한다.
@@ -47,6 +47,8 @@
 | 34_network_stuck_notice | `WorldDrive.Capture.NetworkGuide` | 막힘 안내(WD-065): 루트 줄 아래 "차가 움직이지 않나요? R 을 누르면 길 위로 되돌립니다". 차를 막은 상자는 시험이 놓은 것이다 |
 | 35_network_missed_checkpoint | `WorldDrive.Capture.NetworkGuide` | 체크포인트를 놓친 뒤(WD-067·068): 윗줄 "체크포인트 1 놓침 (통과 0/8) · 시각 · 처음부터: Backspace", 안내 줄 "체크포인트 1로 돌아가세요 · 뒤로 N m". 시험이 차를 놓은 것이라 지면·그림자는 보지 않는다 |
 | 36_network_missed_turn | `WorldDrive.Capture.NetworkGuide` | 놓친 체크포인트의 선을 되넘고 아직 거꾸로 보는 중(WD-068): 안내 줄 "돌아서 체크포인트 1을 지나세요". 윗줄은 평소의 루트 줄이다(놓침 표시가 없는 것이 맞다). 그림과 로그의 거리는 10 m 반올림 경계에서 한 칸 다를 수 있다 |
+| 37_map_loading | `WorldDrive.Capture.NetworkGuide` | 실제 지도의 첫 타일을 기다리는 중(WD-070): 루트 줄 아래 주황 "지도를 불러오는 중입니다 · 잠시 기다려 주세요". 루트 줄에 "출발하면 시간이 시작됩니다" 가 없는 것이 맞다. 타일 상태는 시험이 만들어 넣은 것이라 바다·지형이 보인다 |
+| 38_map_no_response | `WorldDrive.Capture.NetworkGuide` | 지도 서버의 무응답(WD-070): "지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요". 상태와 시간(5초)은 시험용이다 |
 | 27_network_end_warning | `WorldDrive.Capture.NetworkGuide` | 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 시험이 놓은 뒤 끝을 향해 20 km/h 로 가는 중: 위 가운데에 "돌아가세요 · N m 앞에서 길이 끝납니다 (지도 범위 끝)" 한 줄(루트 줄 없음), 왼쪽 위에 그 길 이름·방위 |
 | 29_map_look_preset | `WorldDrive.Capture.TestTrackMapLookPreset` | **실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것** (WD-049). 실제 지도가 아니다 — 연습 코스의 화면에 프리셋(해 높이·그늘 밝기)을 시험이 잠깐 켜고 찍은 뒤 되돌린다 (`capture.log` 의 `[캡처] 29_map_look_preset` 줄). 건물·지형과의 어울림은 실제 지도 캡처에서만 확인된다 |
 
@@ -236,7 +238,7 @@ REM 판정 (Mac 과 같은 것): 첫 줄이 OK / FAILED, 그 아래 구간별 �
 python -I Scripts\Dev\check_drive_capture.py "<폴더>"
 ```
 
-- **`-WDCaptureDrive` 가 있어야 달린다.** 없으면 그 시험은 아무것도 하지 않는다 — 오프라인 캡처(36장)와 평소의 `cesium` 캡처는 길어지지 않고 지도 요청도 늘지 않는다. 필터도 그 시험 하나(`WorldDrive.Capture.MapDrive`)로 준다.
+- **`-WDCaptureDrive` 가 있어야 달린다.** 없으면 그 시험은 아무것도 하지 않는다 — 오프라인 캡처(38장)와 평소의 `cesium` 캡처는 길어지지 않고 지도 요청도 늘지 않는다. 필터도 그 시험 하나(`WorldDrive.Capture.MapDrive`)로 준다.
 - 실제 지도 + 새 주행면(다운타운 블록 도로망, 기본)에서만 달린다. 연습 코스·예전 한 길(`?RoadSurface=v1`)이면 실패로 끝난다.
 - 순서와 길이 (**어림이다 — 실제 지도로 재 본 적이 없다**. 잰 것은 화면 없는 연습 실행의 월드 시간뿐):
   1. 처음 타일 100% (10초 이상, 못 하면 120초에서 실패).

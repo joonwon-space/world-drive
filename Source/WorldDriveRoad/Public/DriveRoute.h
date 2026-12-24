@@ -331,6 +331,8 @@ struct WORLDDRIVEROAD_API FDriveRouteHudText
 
 namespace DriveRouteText
 {
+	/** 출발 전 줄의 끝에 붙는, 출발을 권하는 말. 지도가 아직 보이지 않는 동안에는 게임 모드가 이 말만 뺀다 (WD-070). */
+	inline constexpr const TCHAR* StartInvitation = TEXT(" — 출발하면 시간이 시작됩니다");
 	/** 1 km 이상은 `1.8 km`, 그 아래는 10 m 단위 `640 m`. */
 	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
 	/** 도착 화면의 보조 줄: "평균 속도 39 km/h · 도로 복귀 0회". 경로의 일부를 달리지 않은 주행(HasSkippedAhead)은 전체 길이로 낸 평균이 부풀려지므로 평균 속도를 뺀다. */

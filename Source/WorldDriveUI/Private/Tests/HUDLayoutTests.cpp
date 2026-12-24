@@ -58,6 +58,10 @@ namespace WorldDriveHUDLayoutTest
 	/** 막힘 안내의 가장 긴 문구 (WD-065, StuckNoticeText::Compose 와 같은 글자 — WorldDrive.Road.StuckWatch 가 그쪽을 지킨다). */
 	const TCHAR* const StuckNotice = TEXT("차가 움직이지 않나요? 키보드 Backspace 를 누르면 출발선으로 돌아갑니다");
 	const TCHAR* const NetworkRecoveryNotice = TEXT("Santa Monica Blvd 로 복귀했습니다 · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)");
+	/** 지도가 들어오는 동안의 안내 줄과 그때의 대기 줄 (WD-070, FMapLoadNotice::GetText · DescribeDrill 과 같은 글자). */
+	const TCHAR* const MapLoading = TEXT("지도를 불러오는 중입니다 · 잠시 기다려 주세요");
+	const TCHAR* const MapNoResponse = TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요");
+	const TCHAR* const MapWaitingLine = TEXT("목적지: 다운타운 한 바퀴 A · 1.5 km");
 	/** 크레딧 줄 (1280x720 실제 지도 캡처: 폭 약 520 px, 높이 약 30 px = 780 × 45 단위). */
 	const FVector2D CreditsSize(780.0, 45.0);
 
@@ -448,6 +452,19 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	NetworkTurnBack.RouteNotice = NetworkTurnBackNotice;
 	FWorldDriveHUDData NetworkMissedEnd = NetworkMissed;
 	NetworkMissedEnd.RouteNotice = NetworkEndWarning;
+	// 지도가 들어오는 동안 (WD-070, 루트 판의 둘째 줄): 출발 전, 지도가 오기 전에 출발, 응답 없음 + 가장 긴 과제 바꿈 안내 · + 복귀 안내, 자유 주행(루트 줄 없음).
+	FWorldDriveHUDData MapLoadingStart = NetworkLoop;
+	MapLoadingStart.RouteLine = MapWaitingLine;
+	MapLoadingStart.RouteNotice = MapLoading;
+	FWorldDriveHUDData MapLoadingDriving = NetworkLoop;
+	MapLoadingDriving.RouteNotice = MapLoading;
+	FWorldDriveHUDData MapSilentSwitch = NetworkLoop;
+	MapSilentSwitch.RouteNotice = MapNoResponse;
+	MapSilentSwitch.SystemNotice = LongNotice;
+	FWorldDriveHUDData MapSilentVoided = NetworkVoided;
+	MapSilentVoided.RouteNotice = MapNoResponse;
+	FWorldDriveHUDData MapSilentFree = NetworkFree;
+	MapSilentFree.RouteNotice = MapNoResponse;
 	const FScenario Scenarios[] = {
 		{ TEXT("실제 지도·긴 루트+통과 알림"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT("")) },
 		{ TEXT("실제 지도·출발 전"), MakeData(EWorldDriveMapFallback::None, Attribution, WaitingLine, TEXT(""), TEXT("")) },
@@ -467,6 +484,11 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·놓침 줄+되돌아갈 거리+복귀 안내"), NetworkMissed },
 		{ TEXT("새 주행면·한 바퀴 줄+돌아서 지나세요"), NetworkTurnBack },
 		{ TEXT("새 주행면·놓침 줄+끝 경고(경로 밖)+복귀 안내"), NetworkMissedEnd },
+		{ TEXT("새 주행면·출발 전+지도 불러오는 중"), MapLoadingStart },
+		{ TEXT("새 주행면·지도 불러오는 중에 출발"), MapLoadingDriving },
+		{ TEXT("새 주행면·지도 응답 없음+과제 바꿈 안내"), MapSilentSwitch },
+		{ TEXT("새 주행면·무효 줄+지도 응답 없음+복귀 안내"), MapSilentVoided },
+		{ TEXT("새 주행면·자유 주행+지도 응답 없음"), MapSilentFree },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 

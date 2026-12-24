@@ -166,6 +166,9 @@ void AWorldDriveGameMode::BeginPlay()
 		}
 		else
 		{
+			MapLoadNotice.Start(FMapLoadNotice::ReadNoResponseSeconds());
+			// 이 줄은 있는데 "들어옴" 줄이 끝내 없으면 지도가 화면에 들어온 적이 없는 실행이다 (Scripts/Dev/play_map.py 가 읽는다 — 글자를 바꾸면 함께 고친다)
+			UE_LOG(LogWorldDrive, Display, TEXT("지도 불러오기 안내: 시작"));
 			// 실제 지도 화면 프리셋 (WD-049): 시작이 성공했을 때만. 실패해 연습 코스로 가는 길에서는 켜지 않는다.
 			TArray<FString> Warnings;
 			const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
@@ -705,6 +708,7 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 		UpdateAutoRecovery(Vehicle);
 	}
 	UpdateStuckWatch(Vehicle, DeltaSeconds);
+	UpdateMapLoadNotice(Vehicle, DeltaSeconds);
 	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다. 주행면 위의 자리는 한 번만 찾아 둘이 나눠 쓴다 (둘 다 차를 옮기지 않는다).
 	FRoadSurfaceLocation Where;
 	const FRoadSurfaceLocation* const OnSurface = LocateOnNetwork(Vehicle, Where) ? &Where : nullptr;
@@ -713,6 +717,58 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 	// 실제 지도 화면 프리셋이 타일 그림자를 끄는 동안: 스트리밍으로 새로 생긴 타일 부품도 끈다 (WD-051). 아니면 아무것도 안 한다.
 	WorldDriveMapLook::SweepTileShadows(MapLookSnapshot);
 }
+
+void AWorldDriveGameMode::UpdateMapLoadNotice(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds)
+{
+	if (!MapLoadNotice.IsActive())
+	{
+		return;
+	}
+	FMapTileSignal Signal;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (MapTileProbeForTest)
+	{
+		Signal = MapTileProbeForTest();
+	}
+	else
+#endif
+	{
+		const bool bHasMap = IsValid(CesiumWorld);
+		Signal.bFailed = bFallingBack || !bHasMap || CesiumWorld->HasLoadFailed();
+		if (bHasMap)
+		{
+			Signal.bRootAvailable = CesiumWorld->IsRootTilesetAvailable();
+			Signal.LoadProgress = CesiumWorld->GetTilesetLoadProgress();
+			FMapLoadNotice::ReadTileParts(CesiumWorld->GetTilesetActor(), Vehicle ? Vehicle->GetActorLocation() : FVector::ZeroVector, Signal);
+		}
+	}
+	if (!MapLoadNotice.Update(DeltaSeconds, Signal))
+	{
+		return;
+	}
+	const TCHAR* What = TEXT("새 타일을 받음");
+	switch (MapLoadNotice.GetState())
+	{
+	case EMapLoadNoticeState::Arrived: What = Signal.bTileShownAtCar ? TEXT("들어옴 — 차 주변의 타일이 보임") : TEXT("들어옴 — 지금 시점의 타일을 다 받음"); break;
+	case EMapLoadNoticeState::NoResponse: What = TEXT("응답 없음 — 안내만 바꾸고 계속 기다림"); break;
+	case EMapLoadNoticeState::Stopped: What = TEXT("실패가 확정되어 끝냄"); break;
+	default: break;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 불러오기 안내: %s (%.1f초, 루트 %d, 타일 부품 %d개, 로드율 %.0f)"), What, MapLoadNotice.GetElapsedSeconds(),
+		Signal.bRootAvailable ? 1 : 0, Signal.TileParts, Signal.LoadProgress);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void AWorldDriveGameMode::SetMapLoadNoticeForTest(double NoResponseSeconds, TFunction<FMapTileSignal()> Probe)
+{
+	MapTileProbeForTest = MoveTemp(Probe);
+	MapLoadNotice = FMapLoadNotice();
+	if (MapTileProbeForTest)
+	{
+		MapLoadNotice.Start(NoResponseSeconds);
+	}
+}
+#endif
 
 void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 {
@@ -1030,6 +1086,22 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 }
 
 FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
+{
+	FDrillHudView View = DescribeDrillGuidance(WorldSeconds);
+	const FString MapLine = GetMapLoadNotice();
+	if (MapLine.IsEmpty() || View.bResult)
+	{
+		return View;
+	}
+	// 지도가 아직 보이지 않는다 (WD-070): 안내 줄은 그 말을 한다. 길 끝 경고만 먼저다 — 막혀 서 있는 차에는 그 경고가 할 말이 아니므로 지도 안내를 보인다.
+	const FString EndLine = IsValid(NetworkSurface) && GetStuckNotice().IsEmpty() ? RoadGuide.GetEndWarningLine() : FString();
+	View.Notice = FMapLoadNotice::PickRouteNotice(MapLine, !EndLine.IsEmpty() && View.Notice.StartsWith(EndLine) ? View.Notice : EndLine, View.Notice);
+	// 보이지 않는 길로 출발을 권하지 않는다. 글자만 뺀다 — 이때 출발해도 시계와 기록은 평소와 같다.
+	View.Line.RemoveFromEnd(DriveRouteText::StartInvitation);
+	return View;
+}
+
+FDrillHudView AWorldDriveGameMode::DescribeDrillGuidance(double WorldSeconds) const
 {
 	FDrillHudView View = DriveDrillText::MakeView(CurrentDrill, DriveRoute, StopLineJudge, WorldSeconds, RouteRecordLine, GetDrillCount() > 1);
 	// 막힘 안내 (WD-065)는 이 자리의 어떤 안내보다 먼저다: 페달을 밟는데 몇 초째 서 있는 때에만 뜨고 움직이면 바로 사라진다.

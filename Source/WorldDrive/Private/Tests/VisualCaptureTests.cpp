@@ -1974,6 +1974,8 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
  * - 34_network_stuck_notice (WD-065): 한 바퀴 A 의 출발선에서 가다가 시험이 놓은 보이지 않는 상자에 막혀 4초 — 막힘 안내 한 줄.
  * - 35_network_missed_checkpoint (WD-067): 한 바퀴 A 에서 첫 체크포인트를 옆으로 비켜 지난 뒤 30 km/h 로 이어 달린다 — 놓침 안내 두 줄 (비켜 지나는 것은 시험이 차를 옮긴 것이다).
  * - 36_network_missed_turn (WD-068): 35 에 이어, 시험이 차를 돌려 놓고 놓친 체크포인트 쪽으로 옮긴 뒤 25 km/h 로 되돌아가 선을 15 m 되넘은 자리 — "돌아서 체크포인트 1을 지나세요".
+ * - 37_map_loading · 38_map_no_response (WD-070): 26 의 출발 전, 출발선에 선 채 — 지도가 들어오는 동안의 안내와 무응답 안내. **실제로 기다린 것이 아니다**:
+ *   시험이 "아직 아무것도 받지 못했다" 는 타일 상태를 만들어 넣었다 (문구·판정·자리는 게임의 것 그대로).
  * - 27_network_end_warning: 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 놓아 끝을 향해 천천히 갈 때 — 주행면 끝 경고.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkGuideCaptureTest, "WorldDrive.Capture.NetworkGuide",
@@ -2002,7 +2004,8 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 	const FString Dir = ResolveCaptureDir();
 	const TArray<FString> Files = { Dir / TEXT("26_network_hud.png"), Dir / TEXT("27_network_end_warning.png"), Dir / TEXT("28_network_loop_arrived.png"),
 		Dir / TEXT("30_network_lap_voided.png"), Dir / TEXT("31_network_left_turn.png"),
-		Dir / TEXT("34_network_stuck_notice.png"), Dir / TEXT("35_network_missed_checkpoint.png"), Dir / TEXT("36_network_missed_turn.png") };
+		Dir / TEXT("34_network_stuck_notice.png"), Dir / TEXT("35_network_missed_checkpoint.png"), Dir / TEXT("36_network_missed_turn.png"),
+		Dir / TEXT("37_map_loading.png"), Dir / TEXT("38_map_no_response.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -2022,6 +2025,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		}
 		if (Gm.IsValid())
 		{
+			Gm->SetMapLoadNoticeForTest(0.0, nullptr);
 			Gm->StopNetworkRoadSurface();
 			Gm->ShowScreenNotice(FString());
 		}
@@ -2086,6 +2090,42 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+	// ── 37 · 38: 지도가 들어오는 동안 (WD-070). 시험이 "아무것도 받지 못했다" 를 넣는다. 출발선에 선 채로 찍고 26 앞에서 끈다 ──
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Gm]()
+	{
+		if (Gm.IsValid())
+		{
+			Gm->SetMapLoadNoticeForTest(FMapLoadNotice::MinNoResponseSeconds, []() { return FMapTileSignal(); });
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 37·38 지도 안내: 시험이 타일 상태(받은 것 없음)를 만들어 넣은 장면이다 — 실제로 지도를 기다린 것이 아니다. 무응답까지의 시간도 시험용(%.0f초)."), FMapLoadNotice::MinNoResponseSeconds);
+		}
+		return true;
+	}));
+	for (const bool bSilent : { false, true })
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(bSilent ? 6.0f : 1.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot, bSilent]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("37·38: 차량·게임모드가 사라졌습니다.")); }
+			const FString Shown = C->Controller->GetHUDWidget()->GetRouteNoticeText();
+			if (Shown != (bSilent ? TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요") : TEXT("지도를 불러오는 중입니다 · 잠시 기다려 주세요")))
+			{
+				return Fail(FString::Printf(TEXT("%d: 지도 안내가 기대와 다릅니다 (\"%s\")."), bSilent ? 38 : 37, *Shown));
+			}
+			if (C->Controller->GetHUDWidget()->GetRouteText().Contains(TEXT("출발하면")))
+			{
+				return Fail(TEXT("37·38: 지도가 보이지 않는데 루트 줄이 출발을 권합니다."));
+			}
+			Shoot(bSilent ? TEXT("38_map_no_response") : TEXT("37_map_loading"));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Gm]()
+	{
+		if (Gm.IsValid()) { Gm->SetMapLoadNoticeForTest(0.0, nullptr); }
+		return true;
+	}));
 	// ── 26: 출발선에서 실제로 달려 첫 회전 250 m 앞까지 ──
 	{
 		TSharedRef<double> TargetS = MakeShared<double>(2000.0);

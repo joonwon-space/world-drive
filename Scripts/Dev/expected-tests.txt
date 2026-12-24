@@ -47,6 +47,7 @@ WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan
 WorldDrive.Functional.MapDrive.PlanB
 WorldDrive.Functional.MapDrive.PlanOpen
+WorldDrive.Functional.MapLoadNotice
 WorldDrive.Functional.MapSpots.ContactDryRun
 WorldDrive.Functional.MapSpots.DatumDryRun
 WorldDrive.Functional.MapSpots.DryRun
@@ -204,6 +205,8 @@ WorldDrive.World.DefaultRoadSurface
 WorldDrive.World.GeoOrigin
 WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog
+WorldDrive.World.MapLoadNotice
+WorldDrive.World.MapLoadSignal
 WorldDrive.World.MapLookPreset
 WorldDrive.World.MapLookSettings
 WorldDrive.World.MapLookTileShadows

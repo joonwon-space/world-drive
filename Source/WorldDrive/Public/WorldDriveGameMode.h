@@ -9,6 +9,7 @@
 #include "RoadGuide.h"
 #include "RoadSurfaceData.h"
 #include "RoadSurfaceIndex.h"
+#include "MapLoadNotice.h"
 #include "StuckWatch.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveMapStatus.h"
@@ -105,6 +106,13 @@ public:
 	FString GetScreenNotice() const;
 	/** 안내를 (다시) 띄운다. 빈 문자열이면 지운다. 시간은 지금부터 다시 센다. */
 	void ShowScreenNotice(const FString& Text, double Seconds = ScreenNoticeSeconds);
+	/** 실제 지도가 처음 들어올 때까지의 한 줄 (WD-070). 연습 코스이거나 이미 들어왔거나 실패가 확정됐으면 빈 문자열. */
+	FString GetMapLoadNotice() const { return bFallingBack ? FString() : MapLoadNotice.GetText(); }
+	const FMapLoadNotice& GetMapLoadNoticeState() const { return MapLoadNotice; }
+#if WITH_DEV_AUTOMATION_TESTS
+	/** 시험·캡처용: 실제 지도 없이 안내를 켜고, 타일셋 대신 Probe 가 준 사실로 판정한다. 빈 함수를 넣으면 끈다. */
+	void SetMapLoadNoticeForTest(double NoResponseSeconds, TFunction<FMapTileSignal()> Probe);
+#endif
 	/** 시작할 때 띄울 안내를 만든다. 둘 다 해당 없으면 빈 문자열. 순수 함수. */
 	static FString ComposeStartupNotice(const FString& FallbackReason, bool bVehicleTuningRejected);
 	/** 안내가 떠 있는 기본 시간 (초, 월드 시간 — 일시정지 중에는 흐르지 않는다). */
@@ -382,6 +390,10 @@ private:
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
 	/** 막힘 감시 한 틱 (자동 복귀 뒤에 부른다. 차를 옮기지 않는다). */
 	void UpdateStuckWatch(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds);
+	/** 지도 안내를 뺀 과제 줄과 안내 줄. DescribeDrill 이 그 위에 지도 안내를 얹는다 (WD-070). */
+	FDrillHudView DescribeDrillGuidance(double WorldSeconds) const;
+	/** 실제 지도가 들어오는 동안의 안내 한 틱 (WD-070). 관측만 한다 — 차를 묶거나 맵을 바꾸지 않는다. */
+	void UpdateMapLoadNotice(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds);
 	/** 막힌 순간의 사실: 접지 바퀴 수, 기어, 높이, 자세, 차체에 닿아 있는 것의 이름. */
 	FString DescribeStuck(const AWorldDriveVehiclePawn* Vehicle) const;
 	/** OnSurface: 차가 선 새 주행면의 자리 (모르거나 새 주행면이 없으면 nullptr — 무효 상태의 안내가 기하만으로 찾는다). */
@@ -429,6 +441,10 @@ private:
 	FString ScreenNotice;
 	double ScreenNoticeStartWorldTime = 0.0;
 	double ScreenNoticeDuration = ScreenNoticeSeconds;
+	FMapLoadNotice MapLoadNotice;
+#if WITH_DEV_AUTOMATION_TESTS
+	TFunction<FMapTileSignal()> MapTileProbeForTest;
+#endif
 	FOffRoadRecovery OffRoadRecovery;
 	FStuckWatch StuckWatch;
 	FString StuckDetail;
