@@ -918,6 +918,7 @@ UWidget* UWorldDriveHUDWidget::GetPartWidget(EWorldDriveHUDPart Part) const
 	case EWorldDriveHUDPart::SystemNotice: return SystemNoticeBox;
 	case EWorldDriveHUDPart::ControlsHint: return ControlsHintRow ? ControlsHintRow->GetParent() : nullptr;
 	case EWorldDriveHUDPart::Gauge: return GaugePanel;
+	case EWorldDriveHUDPart::Arrival: return ArrivalPanel;
 	}
 	return nullptr;
 }

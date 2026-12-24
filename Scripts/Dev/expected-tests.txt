@@ -35,6 +35,7 @@ WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.NetworkDrill
 WorldDrive.Functional.Guide.OceanNorthFullDrive
 WorldDrive.Functional.Guide.OpenDrill
+WorldDrive.Functional.Guide.OpenDrillRecovery
 WorldDrive.Functional.Guide.RollingLapNotRecorded
 WorldDrive.Functional.Guide.SwitchDuringLap
 WorldDrive.Functional.Guide.VoidedLapContinues

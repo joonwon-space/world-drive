@@ -234,7 +234,7 @@ FDrillHudView DriveDrillText::MakeView(const FDriveDrill& Drill, const FDriveRou
 			V.ResultValueLabel = TEXT("걸린 시간");
 			V.ResultValue = DriveRouteText::FormatClockTenths(Route.GetElapsedSeconds(WorldSeconds));
 			V.RecordLine = RecordLine;
-			V.ResultStats = FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::RoundToInt32(Route.GetAverageSpeedKmh()), Route.GetRecoveryCount());
+			V.ResultStats = DriveRouteText::ArrivalStats(Route);
 		}
 		return V;
 	}

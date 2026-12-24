@@ -4,6 +4,7 @@
 
 #include <limits>
 #include "DriveRoute.h"
+#include "DriveRouteRecords.h"
 #include "Misc/Paths.h"
 #include "RoadGuide.h"
 #include "RoadLaneModel.h"
@@ -745,8 +746,8 @@ bool FWorldDriveRoadDrillOceanNorthTest::RunTest(const FString& Parameters)
 		Layout.Num(), *FString::Join(Layout, TEXT(",")), *Plan.RecordId()));
 	TestTrue(TEXT("열린 과제, 통과를 따로 센다"), Def->bOpen && Plan.Path.bTrackCrossings);
 	TestEqual(TEXT("길이 (정의의 값, 1 m 안)"), Plan.LengthCm / 100.0, Def->ExpectedLengthM, 1.0);
-	TestEqual(TEXT("체크포인트 배치"), FString::Join(Layout, TEXT(",")), FString(TEXT("76,139,363,509,606,813,1020,1223,1440,1650,1856,2063,2271,2404,2546,2708,2734")));
-	TestEqual(TEXT("기록 id"), Plan.RecordId(), FString(TEXT("ocean.northbound#c17-30c51a06")));
+	TestEqual(TEXT("체크포인트 배치"), FString::Join(Layout, TEXT(",")), FString(TEXT("76,139,363,509,606,813,1020,1223,1440,1650,1856,2063,2271,2404,2546,2734")));
+	TestEqual(TEXT("기록 id"), Plan.RecordId(), FString(TEXT("ocean.northbound#c16-bba67993")));
 	TestEqual(TEXT("엣지 34개"), Plan.EdgeSet.Num(), 34);
 	TestEqual(TEXT("경로의 점이 모두 면 위"), OffSurface, 0);
 	TestEqual(TEXT("안내할 회전·이름 바뀜이 없다"), Plan.Turns.Num(), 0);
@@ -808,9 +809,12 @@ bool FWorldDriveRoadDrillOceanNorthTest::RunTest(const FString& Parameters)
 		}
 		Note(*this, FString::Printf(TEXT("끝까지의 거리: 표본 %d개에서 끝 경고 %d, 갈 수 있는 가장 먼 길의 최소 %.0f m, 도착 지점에서 Ocean Ave 북쪽 끝까지 곧은 거리 %.0f m"), Samples, Warned, Nearest / 100.0, Straight / 100.0));
 		TestEqual(TEXT("출발에서 도착까지 끝 경고가 켜지지 않는다"), Warned, 0);
+		TestTrue(FString::Printf(TEXT("계획의 곧은 거리 %.1f m = 길 끝의 자리까지 (1 m 안), 끝이 있다"), Plan.RunOutCm / 100.0), Plan.bRunOutEnds && FMath::Abs(Plan.RunOutCm - Straight) < 100.0 && FMath::IsNearlyEqual(Cum.Last() - Plan.LengthCm, Plan.RunOutCm, 0.01));
 		TestTrue(TEXT("도착 지점에서 길 끝까지 곧은 거리가 끝 경고 거리(버팀 포함)보다 멀다"), Straight > Config.EndWarningCm + Config.EndWarningHysteresisCm);
 	}
 	// 안내: 도착 300 m 앞까지는 비어 있고, 그 뒤 "도착 지점". 우선순위.
+	TestEqual(TEXT("도착한 뒤의 문구"), RoadGuideText::StopAfterFinish(15800.0), FString(TEXT("멈추세요 · 길 끝까지 160 m")));
+	TestTrue(TEXT("마지막 체크포인트는 도착 60 m 앞보다 앞에 있다"), Plan.LengthCm - Plan.Path.CheckpointSCm.Last(1) >= Config.OpenFinishGapCm);
 	TestEqual(TEXT("도착 이름"), FString(Plan.FinishName()), FString(TEXT("도착 지점")));
 	TestTrue(TEXT("멀면 안내가 비어 있다"), Plan.TurnLine(Plan.LengthCm - 30100.0, Config.TurnAnnounceCm, Plan.FinishName()).IsEmpty());
 	TestEqual(TEXT("도착 앞의 안내"), Plan.GuideLine(Plan.LengthCm - 24000.0, INDEX_NONE, Config.TurnAnnounceCm, Plan.FinishName()), FString(TEXT("다음: 도착 지점 · 240 m")));
@@ -865,7 +869,7 @@ bool FWorldDriveRoadDrillOceanNorthTest::RunTest(const FString& Parameters)
 		Bad.EndStationM = 5.0;
 		Rejects(TEXT("흡수된 엣지에서 끝남"), Bad, Config, TEXT("마지막 엣지에 주행면 몸통이 없습니다"));
 		FRoadGuideConfig Long = Config;
-		Long.FinishRunOutCm = 60000.0;
+		Long.FinishRunOutCm = 20000.0; // 옆길(Georgina Ave)까지 세면 250 m 넘게 갈 수 있지만 곧장은 158 m 다
 		Rejects(TEXT("도착 뒤 멈출 거리가 모자람"), *Def, Long, TEXT("도착한 뒤 멈출 거리"));
 	}
 	{
@@ -967,7 +971,15 @@ bool FWorldDriveRoadDrillOceanNorthJudgeTest::RunTest(const FString& Parameters)
 
 	const FResult Nudged = Run({ Cps[3] - 200.0, 500.0, true });
 	Say(TEXT("복귀가 체크포인트를 3 m 넘겨 놓음"), Nudged);
-	TestTrue(TEXT("조금 넘겨 놓은 것은 통과로 친다"), Arrived(Nudged) && Nudged.Route.GetCrossedCount() == Cps.Num() && !Nudged.Route.HasSkippedAhead());
+	TestTrue(TEXT("조금 넘겨 놓은 것은 통과로 친다 (기록 자격 그대로)"), Arrived(Nudged) && Nudged.Route.GetCrossedCount() == Cps.Num() && !Nudged.Route.HasSkippedAhead());
+
+	// 끝에서는 옮겨진 것이 곧 완주다: 마지막 체크포인트·결승을 복귀 이동으로 넘으면 도착은 하되 기록 제외 (CONSULT-056 1-1).
+	for (const int32 Index : { Cps.Num() - 2, Cps.Num() - 1 })
+	{
+		const FResult Last = Run({ Cps[Index] - 200.0, 500.0, true });
+		Say(Index == Cps.Num() - 1 ? TEXT("복귀가 결승을 3 m 넘겨 놓음") : TEXT("복귀가 마지막 체크포인트를 3 m 넘겨 놓음"), Last);
+		TestTrue(TEXT("도착 · 놓침 0 · 기록 제외(moved)"), Arrived(Last) && Last.Route.GetMissedCount() == 0 && Last.Route.HasSkippedAhead() && FString(FDriveRouteRecordBook::ExclusionTag(Last.Route)) == TEXT("moved"));
+	}
 
 	const FResult Side = Run({ -1.0, 0.0, false, 1, Cps[4] - 4000.0, Cps[4] + 4000.0 });
 	Say(TEXT("체크포인트 5 를 옆으로 돌아 감"), Side);
@@ -982,6 +994,12 @@ bool FWorldDriveRoadDrillOceanNorthJudgeTest::RunTest(const FString& Parameters)
 	const FResult Hop = Run({ Cps[5] + 1500.0, 6000.0, true });
 	Say(TEXT("체크포인트 사이에서 60 m 앞으로 복귀"), Hop);
 	TestTrue(TEXT("체크포인트를 건너뛰지 않아도 30 m 넘게 앞으로 옮겨지면 기록 제외"), Arrived(Hop) && Hop.Route.GetMissedCount() == 0 && Hop.Route.HasSkippedAhead());
+	// 30 m 문턱의 양쪽 (한 번에. 옮기는 틱에는 달린 한 걸음이 함께 들어간다).
+	const FResult Under = Run({ Cps[5] + 1500.0, 2900.0 - Step, true }), Over = Run({ Cps[5] + 1500.0, 3100.0 - Step, true });
+	Say(TEXT("29 m 앞으로 복귀"), Under);
+	Say(TEXT("31 m 앞으로 복귀"), Over);
+	TestTrue(TEXT("29 m 는 기록 자격 유지, 31 m 는 제외"), Arrived(Under) && Arrived(Over) && FMath::IsNearlyEqual(Under.Route.GetMovedAheadCm(), 2900.0, 20.0) && FMath::IsNearlyEqual(Over.Route.GetMovedAheadCm(), 3100.0, 20.0)
+		&& !Under.Route.HasSkippedAhead() && Over.Route.HasSkippedAhead());
 	const FResult Creep = Run({ Mid, 800.0, true, 6 });
 	Say(TEXT("8 m 씩 여섯 번 앞으로 복귀 (R 을 되풀이)"), Creep);
 	TestTrue(TEXT("조금씩 되풀이해도 합이 30 m 를 넘으면 기록 제외"), Arrived(Creep) && Creep.Route.GetRecoveryCount() == 6 && Creep.Route.HasSkippedAhead());
@@ -989,6 +1007,72 @@ bool FWorldDriveRoadDrillOceanNorthJudgeTest::RunTest(const FString& Parameters)
 	const FResult Wide = Run({ -1.0, 0.0, false, 1, Plan.LengthCm - 2000.0, Plan.LengthCm + 1000.0 }); // 바로 앞(26 m)의 체크포인트는 지난 뒤
 	Say(TEXT("도착 지점을 옆으로 비켜 감"), Wide);
 	TestTrue(TEXT("도착 지점을 비켜 가도 길로 돌아오면 도착으로 끝나되 기록 제외"), Arrived(Wide) && Wide.Route.GetMissedCount() == 1 && Wide.Route.HasSkippedAhead());
+
+	// 제외 표시와 도착 화면의 보조 줄: 건너뛴 주행은 평균 속도를 말하지 않는다 (전체 길이로 낸 값이 부풀려진다).
+	TestTrue(TEXT("제외 표시: 없음 · missed · moved"), FString(FDriveRouteRecordBook::ExclusionTag(Recovered.Route)).IsEmpty() && FString(FDriveRouteRecordBook::ExclusionTag(Side.Route)) == TEXT("missed")
+		&& FString(FDriveRouteRecordBook::ExclusionTag(Hop.Route)) == TEXT("moved"));
+	TestTrue(FString::Printf(TEXT("보조 줄: \"%s\" / \"%s\""), *DriveRouteText::ArrivalStats(Recovered.Route), *DriveRouteText::ArrivalStats(Teleport.Route)),
+		DriveRouteText::ArrivalStats(Recovered.Route).StartsWith(TEXT("평균 속도 ")) && DriveRouteText::ArrivalStats(Recovered.Route).EndsWith(TEXT("도로 복귀 1회")) && DriveRouteText::ArrivalStats(Teleport.Route) == TEXT("도로 복귀 0회"));
+
+	// 놓침 여유의 양쪽: 옆으로 비켜 체크포인트를 지난 차가 9.8 m 뒤에서 길로 돌아오면 아직 놓침이 아니고, 10.2 m 에서 놓침이다.
+	auto MissAt = [&](const FDriveRoutePath& Path, double CheckpointS, double BackS)
+	{
+		FDriveRoute R;
+		R.Build(Path, TEXT("시험"));
+		FDriveRouteSample Sample;
+		Sample.ForwardSpeedKmh = 40.0f;
+		double Time = 0.0;
+		auto Put = [&](double S, double Side)
+		{
+			FVector Dir;
+			float Half = 0.0f;
+			R.PointAtS(S, Sample.Location, Dir, Half);
+			Sample.Forward = Dir;
+			Sample.Location += FVector(Dir.Y, -Dir.X, 0.0) * Side;
+			R.Update(Sample, Time += 0.1);
+		};
+		for (double S = 0.0; S < CheckpointS - 2000.0; S += 200.0) { Put(S, 0.0); }
+		Put(CheckpointS - 600.0, 2400.0);
+		Put(CheckpointS + 100.0, 2400.0);
+		Put(CheckpointS + BackS, 0.0);
+		return R.GetMissedCount();
+	};
+	TestEqual(TEXT("9.8 m 뒤: 아직 놓침이 아니다"), MissAt(Plan.Path, Cps[0], 980.0), 0);
+	TestEqual(TEXT("10.2 m 뒤: 놓침"), MissAt(Plan.Path, Cps[0], 1020.0), 1);
+	{
+		// 간격이 좁은 배치 (8 m): 여유는 간격의 절반(4 m). 하나를 놓쳐도 다음 것까지 놓침이 되지 않는다.
+		FDriveRoutePath Tight;
+		Tight.Points = { FVector::ZeroVector, FVector(20000.0, 0.0, 0.0) };
+		Tight.HalfWidthCm = { 350.0f, 350.0f };
+		Tight.CheckpointSCm = { 6000.0, 6800.0, 15000.0 };
+		Tight.FinishInsetCm = 5000.0;
+		Tight.bTrackCrossings = true;
+		TestEqual(TEXT("좁은 간격: 3.8 m 뒤 0"), MissAt(Tight, 6000.0, 380.0), 0);
+		TestEqual(TEXT("좁은 간격: 4.2 m 뒤 1"), MissAt(Tight, 6000.0, 420.0), 1);
+	}
+	{
+		// 경로 밖 옆길에서 복귀 (DriveRoute 의 상한): 모퉁이 안쪽의 이등분선을 2 m 넘어 놓이면 투영 자리는 앞 길에서 뒷길로 120 m 뛰지만 차는 2 m 옮겨졌을 뿐이다 — 옮긴 거리로 세지 않는다.
+		FDriveRoutePath Corner;
+		Corner.Points = { FVector::ZeroVector, FVector(100000.0, 0.0, 0.0), FVector(100000.0, 100000.0, 0.0) };
+		Corner.HalfWidthCm = { 350.0f, 350.0f, 350.0f };
+		Corner.CheckpointSCm = { 50000.0, 150000.0, 190000.0 };
+		Corner.FinishInsetCm = 10000.0;
+		Corner.bTrackCrossings = true;
+		FDriveRoute R;
+		R.Build(Corner, TEXT("모퉁이"));
+		FDriveRouteSample Sample;
+		Sample.ForwardSpeedKmh = 40.0f;
+		double Time = 0.0;
+		auto At = [&](double X, double Y) { Sample.Location = FVector(X, Y, 0.0); R.Update(Sample, Time += 0.1); };
+		for (double X = 0.0; X <= 94000.0; X += 400.0) { At(X, 0.0); }
+		for (double Y = 400.0; Y <= 5900.0; Y += 400.0) { At(94000.0, Y); }
+		At(94000.0, 5900.0);
+		const double Before = R.GetProgressS();
+		R.NotifyRecovered();
+		At(94200.0, 5900.0);
+		Note(*this, FString::Printf(TEXT("경로 밖 옆길에서 복귀: 투영 자리 %.0f → %.0f m, 센 거리 %.1f m"), Before / 100.0, R.GetProgressS() / 100.0, R.GetMovedAheadCm() / 100.0));
+		TestTrue(TEXT("투영은 100 m 넘게 뛰었고 센 거리는 차가 옮겨진 2 m 뿐, 기록 자격 그대로"), R.GetProgressS() - Before > 10000.0 && FMath::IsNearlyEqual(R.GetMovedAheadCm(), 200.0, 1.0) && !R.HasSkippedAhead() && R.GetMissedCount() == 0);
+	}
 
 	{
 		FResult Again = Side;

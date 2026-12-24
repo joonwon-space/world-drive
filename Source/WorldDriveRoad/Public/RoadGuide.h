@@ -40,8 +40,10 @@ struct WORLDDRIVEROAD_API FRoadGuideConfig
 	double LaneWidthCm = 350.0;
 	/** 과제 경로의 길이가 정의의 expected_length_m 과 이 비율 넘게 다르면 거부한다. */
 	double LengthTolerance = 0.05;
-	/** 열린 과제의 도착 지점에서 앞으로 주행면이 이만큼은 이어져야 한다 (cm, WD-062 — 도착한 뒤 멈출 거리). 설정 파일에는 없다. */
+	/** 열린 과제의 도착 지점에서 **곧장** 앞으로 주행면이 이만큼은 이어져야 한다 (cm, WD-062 — 도착한 뒤 멈출 거리. 옆길은 세지 않는다). 설정 파일에는 없다. */
 	double FinishRunOutCm = 10000.0;
+	/** 열린 과제에서만: 결승 앞 이 거리 안에는 (회전 뒤의 것이 아니면) 체크포인트를 두지 않는다 (cm, CONSULT-056 — 기둥 둘이 잇따라 서지 않게). 설정 파일에는 없다. */
+	double OpenFinishGapCm = 6000.0;
 
 	/** 말이 안 되는 값(유한하지 않음·음수)을 기본값으로 되돌린다. 바꾼 것이 있으면 true. */
 	bool Sanitize();
@@ -60,6 +62,8 @@ namespace RoadGuideText
 	WORLDDRIVEROAD_API FString FormatGuideDistance(double Cm);
 	/** "이 길은 여기까지입니다 (지도 범위 끝) · 80 m" */
 	WORLDDRIVEROAD_API FString EndWarning(double DistanceCm);
+	/** 열린 과제에 도착한 뒤 계속 달리는 차에게 (WD-062, 제안값): "멈추세요 · 길 끝까지 150 m" */
+	WORLDDRIVEROAD_API FString StopAfterFinish(double DistanceCm);
 	/** "Wilshire Blvd 로 복귀했습니다" (이름이 없으면 "도로로 복귀했습니다") */
 	WORLDDRIVEROAD_API FString RecoveryNotice(const FString& RoadName);
 	/** "경로를 벗어났습니다 · 2nd St 로 돌아가세요" */
@@ -218,7 +222,7 @@ struct WORLDDRIVEROAD_API FRoadLoopLeg
 struct WORLDDRIVEROAD_API FRoadLoopPlan
 {
 	FRoadLoopDrillDef Def;
-	/** 루트 선 (몸통의 가운데 선을 이은 것, 교차로는 곧게 건넌다). 체크포인트 포함. 한 바퀴는 끝점 = 시작점, 열린 과제는 도착 지점을 지나 마지막 몸통의 끝까지 이어진다. */
+	/** 루트 선 (몸통의 가운데 선을 이은 것, 교차로는 곧게 건넌다). 체크포인트 포함. 한 바퀴는 끝점 = 시작점, 열린 과제는 도착 지점을 지나 곧장 주행면의 끝까지(최대 MaxRunOutCm 쯤) 이어진다. */
 	FDriveRoutePath Path;
 	TArray<FRoadLoopTurn> Turns;
 	TArray<FRoadLoopLeg> Legs;
@@ -234,6 +238,14 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	FVector StartDirection = FVector::ForwardVector;
 	/** 출발에서 도착까지 (cm). 열린 과제의 Path 는 이보다 길다. */
 	double LengthCm = 0.0;
+
+	/**
+	 * 열린 과제: 도착 지점에서 곧장 갔을 때 주행면의 끝까지 (cm). 이음 자리마다 가장 곧은 길을 고른다 (옆길로 갈라지는 길이는 세지 않는다 — FRoadGuide 의 끝 경고와 다르다).
+	 * Path 도 거기까지 이어진다: 도착한 뒤의 남은 거리 = 루트의 전체 길이 − 진행거리. bRunOutEnds 가 false 면 MaxRunOutCm 안에 끝이 없다 (말할 것이 없다).
+	 */
+	double RunOutCm = 0.0;
+	bool bRunOutEnds = false;
+	static constexpr double MaxRunOutCm = 30000.0;
 
 	/** 마지막 안내의 이름: 한 바퀴 "결승선", 열린 과제 "도착 지점" (제안값). */
 	const TCHAR* FinishName() const { return Def.bOpen ? TEXT("도착 지점") : TEXT("결승선"); }
@@ -292,7 +304,7 @@ namespace RoadLoopDrill
 	 * 정의를 검증하고 경로를 만든다. 거부하는 것 (OutError 에 이유):
 	 *  - 그래프에 없는 노드·엣지, 같은 엣지 두 번, 주행면을 만들지 않은(excluded) 엣지
 	 *  - 앞 엣지와 노드로 이어지지 않는 엣지, 일방통행을 거스르는 방향, (한 바퀴) 시작 노드로 돌아오지 않는 열
-	 *  - (열린 과제) 시작 노드로 돌아오는 열, 도착 지점이 마지막 엣지 몸통의 안쪽(양 끝에서 5 m)에 있지 않음, 도착 뒤 달릴 면이 FinishRunOutCm 보다 짧음
+	 *  - (열린 과제) 시작 노드로 돌아오는 열, 도착 지점이 마지막 엣지 몸통의 안쪽(양 끝에서 5 m)에 있지 않음, 도착 뒤 곧장 달릴 면이 FinishRunOutCm 보다 짧음
 	 *  - 주행면에 몸통이 없거나(군집에 흡수된 엣지는 빼고) 둘 이상으로 끊긴 엣지, 양 끝이 이어져 있지 않은 몸통,
 	 *    이음 자리에서 다음 몸통으로 넘어갈 수 없는 곳 (FRoadSurfaceIndex::CanTraverse)
 	 *  - 출발선이 첫 엣지 몸통의 안쪽(양 끝에서 5 m)에 있지 않음, 길이가 expected_length_m 과 다름

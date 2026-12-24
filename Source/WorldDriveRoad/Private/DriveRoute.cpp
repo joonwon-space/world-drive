@@ -208,6 +208,7 @@ void FDriveRoute::Restart()
 	PassedCount = 0;
 	MissedCount = 0;
 	MovedAheadCm = 0.0;
+	bMovedOverFinish = false;
 	ProgressS = 0.0;
 	LateralCm = 0.0;
 	GuideS = 0.0;
@@ -402,11 +403,17 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		while (PassedCount < CheckpointS.Num())
 		{
 			const double S = CheckpointS[PassedCount];
-			if ((bHasPrevSample && CrossesCheckpoint(PassedCount, PrevLocation, Sample.Location)) || (bOnRoute && bNudged && S > BeforeS && S <= ProgressS))
+			if (bHasPrevSample && CrossesCheckpoint(PassedCount, PrevLocation, Sample.Location))
 			{
 				LastPassTime = WorldSeconds;
 			}
-			else if (bOnRoute && ProgressS >= S + Config.MissedCheckpointMarginCm)
+			else if (bOnRoute && bNudged && S > BeforeS && S <= ProgressS)
+			{
+				LastPassTime = WorldSeconds;
+				// 끝에서는 옮겨진 것이 곧 완주가 된다: 도착은 인정하고 기록에서만 뺀다 (CONSULT-056 1-1).
+				bMovedOverFinish |= PassedCount >= CheckpointS.Num() - 2;
+			}
+			else if (bOnRoute && ProgressS >= S + MissedMarginCm(PassedCount))
 			{
 				++MissedCount;
 			}
@@ -454,6 +461,13 @@ void FDriveRoute::UpdateWrongWay(const FDriveRouteSample& Sample, const FVector&
 		WrongWaySince = -1.0;
 		bWrongWay = false;
 	}
+}
+
+double FDriveRoute::MissedMarginCm(int32 Index) const
+{
+	// 간격이 여유보다 좁은 배치에서 하나를 놓쳤을 때 다음 것까지 놓침으로 겹치지 않게 (CONSULT-056 1-2).
+	const double NextS = CheckpointS.IsValidIndex(Index + 1) ? CheckpointS[Index + 1] : Cumulative.Last();
+	return FMath::Min(Config.MissedCheckpointMarginCm, FMath::Max(0.0, NextS - CheckpointS[Index]) * 0.5);
 }
 
 bool FDriveRoute::IsOnRouteAt(double S, double InLateralCm) const
@@ -622,6 +636,12 @@ FString DriveRouteText::FormatDistance(double Meters)
 	return FString::Printf(TEXT("%d.%d km"), Tenths / 10, Tenths % 10);
 }
 
+FString DriveRouteText::ArrivalStats(const FDriveRoute& Route)
+{
+	return Route.HasSkippedAhead() ? FString::Printf(TEXT("도로 복귀 %d회"), Route.GetRecoveryCount())
+		: FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::RoundToInt32(Route.GetAverageSpeedKmh()), Route.GetRecoveryCount());
+}
+
 FString DriveRouteText::FormatRemaining(double Meters, bool bFinishIsNext)
 {
 	return FormatDistance(Meters > 0.0 || bFinishIsNext ? FMath::Max(10.0, Meters) : 0.0);
@@ -688,7 +708,7 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		{
 			Out.ArrivalLines.Add(RecordLine);
 		}
-		Out.ArrivalLines.Add(FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::RoundToInt32(Route.GetAverageSpeedKmh()), Route.GetRecoveryCount()));
+		Out.ArrivalLines.Add(ArrivalStats(Route));
 		Out.ArrivalLines.Add(TEXT("다시 시작: Backspace"));
 		break;
 	}

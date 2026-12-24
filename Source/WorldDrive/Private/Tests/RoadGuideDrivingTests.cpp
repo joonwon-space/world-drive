@@ -328,7 +328,7 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("자유 주행: 화면의 루트 줄이 비어 있다"), Gm->DescribeDrill(WorldNow()).Line.IsEmpty() && !Gm->DescribeDrill(WorldNow()).bResult);
 	TestTrue(TEXT("자유 주행에서는 한 바퀴 기록도 받지 않는다"), Gm->SubmitRouteArrival(LoopId, LengthA, 0.0, 100.0).IsEmpty());
 	TestTrue(TEXT("자유 주행의 다시 시작 = 마지막으로 걸었던 과제(열린 과제)의 출발선"), Gm->RestartDriveRoute(Vehicle) && FVector::Dist2D(Vehicle->GetActorLocation(), StartOpen.GetLocation()) < 1.0
-		&& Gm->GetScreenNotice() == TEXT("Ocean Ave 끝까지 의 출발선으로 돌아왔습니다 (자유 주행)"));
+		&& Gm->GetScreenNotice() == TEXT("\"Ocean Ave 끝까지\" 출발선으로 돌아왔습니다 (자유 주행)"));
 	PlaceVehicle(Vehicle, Elsewhere, StartForward.Rotation().Yaw);
 	TestTrue(TEXT("다음 과제: 한 바퀴 A 로"), Gm->NextDrill(Vehicle));
 	Plan = Gm->GetNetworkLoopPlan();
@@ -1196,6 +1196,7 @@ bool FWorldDriveGuideRollingLapTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("LAP_VOID 1"), CountPrefix(Events, TEXT("LAP_VOID ")), 1);
 				TestTrue(TEXT("LAP_START: 정지 출발 2, 달리며 시작 1"), CountPrefix(Events, TEXT("LAP_START rolling=0 ")) == 2 && CountPrefix(Events, TEXT("LAP_START rolling=1 ")) == 1);
 				TestEqual(TEXT("ARRIVED 2"), CountPrefix(Events, TEXT("ARRIVED ")), 2);
+				TestEqual(TEXT("연습 바퀴의 도착에만 excluded=rolling"), Events.FilterByPredicate([](const FString& E) { return E.StartsWith(TEXT("ARRIVED ")) && E.EndsWith(TEXT(" excluded=rolling")); }).Num(), 1);
 			}
 			return Finish();
 		default:
@@ -1507,7 +1508,7 @@ bool FWorldDriveGuideOpenDrillTest::RunTest(const FString& Parameters)
 			TestEqual(Tag + TEXT("기록하지 않는다는 알림이 떴는가"), C->bSkipNotice, bExcluded);
 			TestEqual(Tag + TEXT("무효 없음 (열린 과제)"), Route.GetAttemptResetCount(), 0);
 			TestEqual(Tag + TEXT("복귀 횟수"), Route.GetRecoveryCount(), Kind == ERun::Recovered ? 1 : 0);
-			TestTrue(Tag + TEXT("도착 화면의 복귀 횟수"), View.ResultStats.EndsWith(FString::Printf(TEXT("도로 복귀 %d회"), Kind == ERun::Recovered ? 1 : 0)));
+			TestTrue(Tag + TEXT("도착 화면의 복귀 횟수, 제외된 주행에는 평균 속도가 없다"), View.ResultStats.Contains(TEXT("평균 속도")) != bExcluded && View.ResultStats.EndsWith(FString::Printf(TEXT("도로 복귀 %d회"), Kind == ERun::Recovered ? 1 : 0)));
 			if (bExcluded)
 			{
 				TestTrue(Tag + TEXT("기록이 그대로이고 까닭을 말한다"), Gm->GetRouteRecords().Num() == C->RecordsBefore && Line == FDriveRouteRecordBook::FormatSkippedLine(Route.GetMissedCount()) && Route.GetMissedCount() >= 1);
@@ -1550,6 +1551,8 @@ bool FWorldDriveGuideOpenDrillTest::RunTest(const FString& Parameters)
 				TestEqual(TEXT("ARRIVED 5"), CountPrefix(Events, TEXT("ARRIVED ")), 5);
 				TestEqual(TEXT("RECOVERY 1"), CountPrefix(Events, TEXT("RECOVERY ")), 1);
 				TestTrue(TEXT("CHECKPOINT_MISSED: 돌아 간 것(1개)과 순간이동한 것(한 틱에 여럿일 수 있다)"), CountPrefix(Events, TEXT("CHECKPOINT_MISSED missed=1 ")) >= 1 && CountPrefix(Events, TEXT("CHECKPOINT_MISSED missed=")) >= 2);
+				TestEqual(TEXT("ARRIVED 의 제외 표시: missed 둘, 나머지 셋은 없음"), Events.FilterByPredicate([](const FString& E) { return E.StartsWith(TEXT("ARRIVED ")) && E.EndsWith(TEXT(" excluded=missed")); }).Num() * 10
+					+ Events.FilterByPredicate([](const FString& E) { return E.StartsWith(TEXT("ARRIVED ")) && E.Contains(TEXT("excluded")); }).Num(), 22);
 				return Finish();
 			}
 			// 다음 과제로 한 바퀴 돌아온다: 자유 주행 → A → B → 열린 과제.
@@ -1581,6 +1584,217 @@ bool FWorldDriveGuideOpenDrillTest::RunTest(const FString& Parameters)
 			Gm->GetRoadGuideConfig().EndWarningCm = 60000.0; // 도착 지점에서 갈 수 있는 가장 먼 길보다 크게 (기본 100 m 로는 겹치지 않는다)
 		}
 		return false;
+	}));
+	return true;
+}
+
+/**
+ * 열린 과제를 **실제 차량**(키 입력)으로 처음부터 끝까지, 도중에 한 번 길 밖으로 떨어지면서 (CONSULT-056 6-3 · 4-1): 45 km/h 로 달리다 진행거리 약 1,300 m 에서 길 오른쪽으로 벗어나
+ * 떨어짐 → 자동 복귀 → 무효가 아니고 이어 달려 도착 → 체크포인트 전부, 기록 됨(복귀 1회 이상). 도착한 뒤에도 그대로 2초 달리며 "멈추세요 · 길 끝까지 N m" 의 거리를 길 끝의 실제 자리와 대조하고,
+ * 그때 브레이크를 밟아 길 위에 서는지 본다. 사람이 달린 것은 아니다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideOpenDrillRecoveryTest, "WorldDrive.Functional.Guide.OpenDrillRecovery",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveGuideOpenDrillRecoveryTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveGuideTest;
+	struct FState
+	{
+		TSharedPtr<FContext> Drive;
+		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		AWorldDriveGameMode::FRouteRecordsState Records;
+		FDeadline Deadline;
+		int32 Phase = 0;
+		double PhaseStart = 0.0;
+		double LeaveS = 0.0, RecoveredS = 0.0;
+		int32 RecoveriesBefore = 0, RecoveriesAtArrival = 0;
+		FVector RoadEnd = FVector::ZeroVector;
+		int32 Samples = 0, WrongLine = 0;
+		double SpeedAtArrival = 0.0;
+		FString First, FirstWrong;
+	};
+	TSharedRef<FState> C = MakeShared<FState>();
+	C->Drive = Setup(*this);
+	if (!C->Drive)
+	{
+		return false;
+	}
+	C->Gm = C->Drive->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (!TestTrue(TEXT("게임 모드"), C->Gm.IsValid()))
+	{
+		return false;
+	}
+	AWorldDriveGameMode* Gm = C->Gm.Get();
+	C->Records = Gm->CaptureRouteRecordsStateForTest();
+	FString Error;
+	if (!StartSurface(*this, Gm) || !TestTrue(FString::Printf(TEXT("열린 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error, FString(), TEXT("ocean.northbound")))
+		|| !TestTrue(TEXT("출발선에서 대기"), Gm->RestartDriveRoute(C->Drive->Vehicle.Get())))
+	{
+		BackToTrack(Gm, C->Drive->Vehicle.Get());
+		Gm->RestoreRouteRecordsStateForTest(C->Records);
+		return false;
+	}
+	Gm->SetRouteRecordsPath(FString());
+	C->RecoveriesBefore = Gm->GetOffRoadRecovery().GetRecoveryCount();
+	C->LeaveS = 130000.0;
+	C->PhaseStart = WorldNow();
+	{
+		// 길의 끝: 계획의 값을 되읽지 않고, 주행면의 이어지지 않은 끝 가운데 도착 지점에서 가장 가까운 Ocean Ave 의 것을 직접 찾는다.
+		const ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
+		FVector Finish, Dir;
+		float Half = 0.0f;
+		Gm->GetDriveRoute().PointAtS(Gm->GetNetworkLoopPlan()->LengthCm, Finish, Dir, Half);
+		double Best = TNumericLimits<double>::Max();
+		for (const FRoadSurfaceChain& Chain : Surface->GetIndex().GetChains())
+		{
+			for (const bool bAtEnd : { false, true })
+			{
+				if ((bAtEnd ? Chain.EndKind : Chain.StartKind) != ERoadSurfaceChainEnd::Connected && Surface->GetBundle().Graph.Edges[Chain.EdgeIndex].Name == TEXT("Ocean Avenue"))
+				{
+					const FVector End = (bAtEnd ? Chain.Center.Last() : Chain.Center[0]) + GuideLift;
+					if (FVector::Dist2D(End, Finish) < Best)
+					{
+						Best = FVector::Dist2D(End, Finish);
+						C->RoadEnd = End;
+					}
+				}
+			}
+		}
+	}
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		AWorldDriveVehiclePawn* V = C->Drive->Vehicle.Get();
+		AWorldDriveGameMode* Gm = C->Gm.Get();
+		if (!V || !Gm)
+		{
+			AddError(TEXT("차량 또는 게임 모드가 사라졌습니다"));
+			return true;
+		}
+		auto Finish = [&]()
+		{
+			C->Drive->Keys.ReleaseAll();
+			BackToTrack(Gm, V);
+			Gm->RestoreRouteRecordsStateForTest(C->Records);
+			return true;
+		};
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		if (!Gm->IsNetworkLoopActive() || C->Deadline.Expired(420.0))
+		{
+			AddError(FString::Printf(TEXT("과제가 사라졌거나 420초 안에 끝나지 않음 (단계 %d, 상태 %d, 진행 %.0f m, 복귀 %d회)"), C->Phase, static_cast<int32>(Route.GetState()), Route.GetProgressS() / 100.0, Route.GetRecoveryCount()));
+			return Finish();
+		}
+		const double Now = WorldNow();
+		const FDrillHudView View = Gm->DescribeDrill(Now);
+		// 달리는 방향의 기본 차로(가운데 선에서 오른쪽 3.5 m 안쪽)가 아니라 가운데 선을 따라간다 — 판정은 도로 폭 안이면 같다.
+		auto Follow = [&](float Kmh)
+		{
+			FVector Target, Dir;
+			float Half = 0.0f;
+			Route.PointAtS(Route.GetProgressS() + 1800.0, Target, Dir, Half);
+			DriveTowards(*C->Drive, Target, Kmh);
+		};
+		switch (C->Phase)
+		{
+		case 0: // 내려앉은 뒤 출발, 벗어날 자리까지.
+			if (Now - C->PhaseStart < 2.0)
+			{
+				return false;
+			}
+			if (Route.GetProgressS() < C->LeaveS)
+			{
+				Follow(45.0f);
+				return false;
+			}
+			TestTrue(TEXT("벗어나기 전: 주행 중, 복귀·놓침 0"), Route.GetState() == EDriveRouteState::Driving && Route.GetPassedCount() >= 5 && Route.GetRecoveryCount() == 0 && Route.GetMissedCount() == 0);
+			C->Phase = 1;
+			return false;
+		case 1: // 오른쪽으로 벗어나 떨어진다 → 자동 복귀.
+		{
+			if (Route.GetRecoveryCount() == 0)
+			{
+				FVector Point, Dir;
+				float Half = 0.0f;
+				Route.PointAtS(C->LeaveS, Point, Dir, Half);
+				DriveTowards(*C->Drive, Point + Dir * 3000.0 + FVector(-Dir.Y, Dir.X, 0.0) * 12000.0, 45.0f);
+				return false;
+			}
+			C->Drive->Keys.ReleaseAll();
+			C->RecoveredS = Route.GetProgressS();
+			Log(*this, FString::Printf(TEXT("도로 이탈 → 자동 복귀: 상태 %d, 진행 %.0f m, 통과 %d · 놓침 %d, 앞으로 옮겨진 %.1f m, 시스템 \"%s\", 윗줄 \"%s\""), static_cast<int32>(Route.GetState()), Route.GetProgressS() / 100.0,
+				Route.GetCrossedCount(), Route.GetMissedCount(), Route.GetMovedAheadCm() / 100.0, *Gm->GetScreenNotice(), *View.Line));
+			TestTrue(TEXT("자동 복귀가 일어났고 무효가 아니다 — 주행이 이어진다"), Gm->GetOffRoadRecovery().GetRecoveryCount() > C->RecoveriesBefore && Route.GetState() == EDriveRouteState::Driving && Route.GetAttemptResetCount() == 0 && Route.GetPassedCount() >= 5);
+			TestTrue(TEXT("복귀 안내에 무효라는 말이 없다"), Gm->GetScreenNotice().EndsWith(TEXT(" 로 복귀했습니다")));
+			C->Phase = 2;
+			C->PhaseStart = Now;
+			return false;
+		}
+		case 2: // 도착까지 이어 달린다.
+			if (Route.GetState() != EDriveRouteState::Arrived)
+			{
+				if (Now - C->PhaseStart > 1.0)
+				{
+					Follow(45.0f);
+				}
+				return false;
+			}
+			C->SpeedAtArrival = V->GetForwardSpeedKmh();
+			C->RecoveriesAtArrival = Route.GetRecoveryCount();
+			Log(*this, FString::Printf(TEXT("도착: %.1f초, 통과 %d/%d · 놓침 %d, 복귀 %d회, 앞으로 옮겨진 %.1f m, 기록 줄 \"%s\", 보조 줄 \"%s\", 도착 속도 %.0f km/h"), Route.GetElapsedSeconds(Now), Route.GetCrossedCount(), Route.GetCheckpointCount(),
+				Route.GetMissedCount(), Route.GetRecoveryCount(), Route.GetMovedAheadCm() / 100.0, *Gm->GetRouteRecordLine(), *View.ResultStats, C->SpeedAtArrival));
+			TestTrue(TEXT("복귀 뒤 완주: 체크포인트 전부, 놓침 0"), Route.GetCrossedCount() == Route.GetCheckpointCount());
+			TestTrue(TEXT("복귀한 주행도 기록된다"), Gm->GetRouteRecords().Num() == 1 && Gm->GetRouteRecordLine().StartsWith(TEXT("첫 기록")));
+			TestTrue(TEXT("도착 화면에 복귀 횟수"), Route.GetRecoveryCount() >= 1 && View.ResultStats.EndsWith(FString::Printf(TEXT("도로 복귀 %d회"), Route.GetRecoveryCount())));
+			C->Phase = 3;
+			C->PhaseStart = Now;
+			return false;
+		case 3: // 도착한 뒤 2초 더 달린다: 첫 틱부터 "멈추세요" 와 실제 거리.
+		{
+			const double ToEnd = FVector::Dist2D(V->GetActorLocation(), C->RoadEnd);
+			++C->Samples;
+			C->First = C->First.IsEmpty() ? View.Notice : C->First;
+			// 10 m 단위 표시: 차의 옆 자리 때문에 곧은 거리와 조금 다를 수 있어 앞뒤 1.5 m 의 표시도 맞는 것으로 본다.
+			bool bRight = false;
+			for (const double Slack : { -150.0, 0.0, 150.0 })
+			{
+				bRight |= View.Notice == RoadGuideText::StopAfterFinish(ToEnd + Slack);
+			}
+			if (!bRight || !View.bResult)
+			{
+				++C->WrongLine;
+				C->FirstWrong = C->FirstWrong.IsEmpty() ? FString::Printf(TEXT("끝까지 %.1f m 에서 \"%s\""), ToEnd / 100.0, *View.Notice) : C->FirstWrong;
+			}
+			if (Now - C->PhaseStart < 2.0)
+			{
+				Follow(45.0f);
+				return false;
+			}
+			Log(*this, FString::Printf(TEXT("도착한 뒤 2초: 표본 %d, 어긋남 %d %s, 처음 \"%s\", 마지막 \"%s\" (실제 %.1f m, %.0f km/h)"), C->Samples, C->WrongLine, *C->FirstWrong, *C->First, *View.Notice, ToEnd / 100.0, V->GetForwardSpeedKmh()));
+			TestTrue(TEXT("도착 직후부터 \"멈추세요\" 가 실제 거리로 나온다 ") + C->FirstWrong, C->Samples > 20 && C->WrongLine == 0);
+			C->Drive->Keys.ReleaseAll();
+			C->Phase = 4;
+			C->PhaseStart = Now;
+			return false;
+		}
+		case 4: // 그때 브레이크를 밟는다.
+		{
+			const bool bSlow = FMath::Abs(V->GetForwardSpeedKmh()) < 1.0f;
+			C->Drive->Keys.Set(C->Drive->Keys.Actions()->Brake, !bSlow);
+			C->Drive->Keys.Set(C->Drive->Keys.Actions()->Handbrake, bSlow);
+			if (!bSlow || Now - C->PhaseStart < 1.0)
+			{
+				return false;
+			}
+			const double ToEnd = FVector::Dist2D(V->GetActorLocation(), C->RoadEnd);
+			Log(*this, FString::Printf(TEXT("멈춤: 길 끝까지 %.0f m 남음, 닿은 바퀴 %d, 안내 \"%s\""), ToEnd / 100.0, V->GetWheelsInContactCount(), *View.Notice));
+			TestTrue(TEXT("경고를 보고 밟아 길 위에 섰다"), ToEnd > 5000.0 && V->AreAllWheelsInContact() && Route.GetRecoveryCount() == C->RecoveriesAtArrival);
+			TestFalse(TEXT("선 차에는 멈추라고 하지 않는다"), View.Notice.StartsWith(TEXT("멈추세요")));
+			return Finish();
+		}
+		default:
+			return Finish();
+		}
 	}));
 	return true;
 }

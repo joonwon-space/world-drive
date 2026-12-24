@@ -259,8 +259,10 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 		const bool bArrived = Route.GetState() == EDriveRouteState::Arrived;
 		if (bArrived && !bDriveLogArrived && !bStopDrill)
 		{
-			LogDriveEvent(TEXT("ARRIVED"), FString::Printf(TEXT("seconds=%.1f avg_kmh=%.0f"),
-				Route.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), Route.GetAverageSpeedKmh()));
+			// 기록에 넣지 않는 도착이면 까닭을 붙인다 (excluded=rolling|start|missed|moved, WD-062)
+			const FString Excluded = FDriveRouteRecordBook::ExclusionTag(Route);
+			LogDriveEvent(TEXT("ARRIVED"), FString::Printf(TEXT("seconds=%.1f avg_kmh=%.0f%s"), Route.GetElapsedSeconds(GetWorld()->GetTimeSeconds()), Route.GetAverageSpeedKmh(),
+				Excluded.IsEmpty() ? TEXT("") : *(TEXT(" excluded=") + Excluded)));
 		}
 		bDriveLogArrived = bArrived;
 		const FStopLineJudge& Judge = Gm->GetStopLineJudge();

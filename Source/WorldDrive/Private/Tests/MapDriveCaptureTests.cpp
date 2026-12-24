@@ -144,6 +144,13 @@ namespace WorldDriveMapDrive
 		return true;
 	}
 
+	/** 시작 줄에 적는 주행의 종류. */
+	static FString DriveWhat(const AWorldDriveGameMode* Gm)
+	{
+		const FRoadLoopPlan* Plan = Gm ? Gm->GetNetworkLoopPlan() : nullptr;
+		return Plan && Plan->Def.bOpen ? FString::Printf(TEXT("열린 과제 주행(프레임 시간 기록, 고르게 나눈 %d장)"), FDriveRules().OpenScenes) : FString(TEXT("한 바퀴 주행(프레임 시간 기록, 회전마다 세 장)"));
+	}
+
 	static const TCHAR* const StatLinePattern = TEXT("^주행 프레임 \\| (전체|직선|회전 [0-9]+) \\| 표본 [0-9]+ \\| 중앙값 [0-9]+\\.[0-9]{2} ms · 95% [0-9]+\\.[0-9]{2} ms · 최대 [0-9]+\\.[0-9]{2} ms · 평균 [0-9]+\\.[0-9]{2} ms$");
 }
 
@@ -987,8 +994,8 @@ bool FWorldDriveMapDriveCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const int32 LoadStartsAtBegin = Cesium->GetRequestStormBreaker().GetTotalLoadStarts();
-	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 시작: 조향 보정 → 한 바퀴 주행(프레임 시간 기록, 회전마다 세 장) → 복귀 자리 장면. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차가 달려도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
-		LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow, Cesium->GetRequestStormBreaker().GetSettings().MaxTotalLoadStarts);
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 시작: 조향 보정 → %s → 복귀 자리 장면. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차가 달려도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
+		*DriveWhat(Gm), LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow, Cesium->GetRequestStormBreaker().GetSettings().MaxTotalLoadStarts);
 
 	TWeakObjectPtr<AWorldDriveGameMode> WeakGm = Gm;
 	FDriveCaptureOptions Options;
@@ -1078,7 +1085,7 @@ bool FWorldDriveMapDriveRehearsalTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	Gm->RestartDriveRoute(Vehicle.Get());
-	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 시작 (연습 — 연습 코스 위 500 m 에 띄운 주행면, 지도 없음): 조향 보정 → 한 바퀴 주행(프레임 시간 기록, 회전마다 세 장) → 복귀 자리 장면."));
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 시작 (연습 — 연습 코스 위 500 m 에 띄운 주행면, 지도 없음): 조향 보정 → %s → 복귀 자리 장면."), *DriveWhat(Gm.Get()));
 	FDriveCaptureOptions Options;
 	Options.Dir = Dir;
 	Options.CsvPath = Dir / TEXT("drive-frames.csv");

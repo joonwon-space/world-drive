@@ -34,7 +34,7 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	/** 무효 상태의 안내 자리를 찾을 때, 가장 가까운 구간이 차의 앞과 반대로 가는 구간이면 이만큼까지 더 먼 같은 방향 구간을 고른다 (cm). */
 	double GuideDirectionSlackCm = 500.0;
 	/**
-	 * 통과를 따로 세는 열린 루트 (FDriveRoutePath::bTrackCrossings, WD-062): 진행거리가 체크포인트를 이만큼 지났는데도 그 선을 가로지른 적이 없으면
+	 * 통과를 따로 세는 열린 루트 (FDriveRoutePath::bTrackCrossings, WD-062): 진행거리가 체크포인트를 이만큼(다음 체크포인트까지의 간격이 좁으면 그 절반) 지났는데도 그 선을 가로지른 적이 없으면
 	 * "건너뛴 체크포인트" 로 세고 다음으로 넘어간다 (cm). 꺾이는 곳에서는 선을 넘는 틱과 진행거리가 넘는 틱이 조금 다를 수 있어 여유를 둔다.
 	 */
 	double MissedCheckpointMarginCm = 1000.0;
@@ -60,6 +60,7 @@ struct WORLDDRIVEROAD_API FDriveRoutePath
 	/**
 	 * 열린 루트에서 체크포인트를 실제로 가로질렀는지 따로 센다 (WD-062, 도로망의 열린 과제). 도착까지의 진행은 열린 루트 그대로다 — 건너뛰어도 막히지 않는다.
 	 * 건너뛴 것이 있거나 앞쪽으로 옮겨졌으면 FDriveRoute::HasSkippedAhead 가 true 가 되어 게임이 그 주행을 기록하지 않는다.
+	 * 마지막 체크포인트나 결승을 복귀 이동으로 넘은 주행도 도착은 인정하고 기록에서만 뺀다.
 	 * false(연습 코스 직선·v1)면 예전 그대로다. 닫힌 순환 루트에서는 쓰지 않는다.
 	 */
 	bool bTrackCrossings = false;
@@ -177,8 +178,8 @@ public:
 	int32 GetMissedCount() const { return MissedCount; }
 	/** 실제로 통과한 체크포인트 수 = GetPassedCount − GetMissedCount. 화면과 주행 기록이 쓴다. */
 	int32 GetCrossedCount() const { return PassedCount - MissedCount; }
-	/** 이번 주행에서 경로의 일부를 달리지 않았다: 건너뛴 체크포인트가 있거나, 복귀·순간이동이 앞쪽으로 옮긴 거리가 한계를 넘었다. 기록에 넣지 않는다. */
-	bool HasSkippedAhead() const { return bTrackCrossings && (MissedCount > 0 || MovedAheadCm > Config.MovedAheadLimitCm); }
+	/** 이번 주행에서 경로의 일부를 달리지 않았다: 건너뛴 체크포인트가 있거나, 복귀·순간이동이 앞쪽으로 옮긴 거리가 한계를 넘었거나, 복귀 이동이 마지막 체크포인트·결승을 넘겼다. 기록에 넣지 않는다. */
+	bool HasSkippedAhead() const { return bTrackCrossings && (MissedCount > 0 || MovedAheadCm > Config.MovedAheadLimitCm || bMovedOverFinish); }
 	/** 달리는 동안 복귀·순간이동이 앞쪽으로 옮긴 거리의 합 (cm). */
 	double GetMovedAheadCm() const { return MovedAheadCm; }
 	/** 체크포인트 i 의 진행거리 (cm, 루트 시작점에서). */
@@ -218,6 +219,10 @@ private:
 	bool bTrackCrossings = false;
 	int32 MissedCount = 0;
 	double MovedAheadCm = 0.0;
+	/** 복귀 이동이 마지막 체크포인트나 결승을 넘겨 통과로 쳤다. */
+	bool bMovedOverFinish = false;
+	/** 가로지르지 않은 체크포인트 Index 를 놓친 것으로 보는 여유 (cm). */
+	double MissedMarginCm(int32 Index) const;
 	bool bRecoveredPending = false;
 	bool bLastUpdateJumped = false;
 	int32 AttemptResetCount = 0;
@@ -267,6 +272,8 @@ namespace DriveRouteText
 {
 	/** 1 km 이상은 `1.8 km`, 그 아래는 10 m 단위 `640 m`. */
 	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
+	/** 도착 화면의 보조 줄: "평균 속도 39 km/h · 도로 복귀 0회". 경로의 일부를 달리지 않은 주행(HasSkippedAhead)은 전체 길이로 낸 평균이 부풀려지므로 평균 속도를 뺀다. */
+	WORLDDRIVEROAD_API FString ArrivalStats(const FDriveRoute& Route);
 	/**
 	 * 달리는 중의 "남은 거리" (WD-057): FormatDistance 와 같되 **0 보다 크면 가장 작은 값이 10 m** 다 — 결승이 아직 앞에 있는데 "0 m" 로
 	 * 쓰지 않는다 (안내 줄의 "결승선 · 10 m" 와 같은 값이 된다). 0 이하는 "0 m" — 다만 bFinishIsNext (결승 말고는 다 통과했다)이면

@@ -47,6 +47,8 @@ namespace WorldDriveHUDLayoutTest
 	const TCHAR* const NetworkRollingNotice = TEXT("출발선 통과 — 연습 바퀴 시작 (기록하려면 Backspace)");
 	const TCHAR* const NetworkTurnLine = TEXT("다음: Santa Monica Blvd 에서 우회전 · 240 m");
 	const TCHAR* const NetworkEndWarning = TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 100 m");
+	/** 열린 과제에 도착한 뒤 (WD-062, RoadGuideText::StopAfterFinish 와 같은 문구). */
+	const TCHAR* const NetworkStopLine = TEXT("멈추세요 · 길 끝까지 150 m");
 	const TCHAR* const NetworkRecoveryNotice = TEXT("Santa Monica Blvd 로 복귀했습니다 · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)");
 	/** 크레딧 줄 (1280x720 실제 지도 캡처: 폭 약 520 px, 높이 약 30 px = 780 × 45 단위). */
 	const FVector2D CreditsSize(780.0, 45.0);
@@ -156,6 +158,7 @@ namespace WorldDriveHUDLayoutTest
 		case EWorldDriveHUDPart::SystemNotice: return TEXT("시스템 안내");
 		case EWorldDriveHUDPart::ControlsHint: return TEXT("키캡");
 		case EWorldDriveHUDPart::Gauge: return TEXT("계기");
+		case EWorldDriveHUDPart::Arrival: return TEXT("도착 패널");
 		}
 		return TEXT("?");
 	}
@@ -169,7 +172,7 @@ namespace WorldDriveHUDLayoutTest
 		Collect(Under.Root.ToSharedRef(), FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
 		TArray<FNamedRect> Rects;
 		const EWorldDriveHUDPart Parts[] = { EWorldDriveHUDPart::MapLabel, EWorldDriveHUDPart::Attribution, EWorldDriveHUDPart::RoutePanel,
-			EWorldDriveHUDPart::Warning, EWorldDriveHUDPart::SystemNotice, EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge };
+			EWorldDriveHUDPart::Warning, EWorldDriveHUDPart::SystemNotice, EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge, EWorldDriveHUDPart::Arrival };
 		for (const EWorldDriveHUDPart Part : Parts)
 		{
 			const UWidget* Widget = Hud->GetPartWidget(Part);
@@ -182,10 +185,11 @@ namespace WorldDriveHUDLayoutTest
 		}
 		auto Find = [&Rects](const TCHAR* PartLabel) { return Rects.FindByPredicate([PartLabel](const FNamedRect& R) { return R.Name == PartLabel; }); };
 		const bool bRealMap = Data.MapFallback == EWorldDriveMapFallback::None;
-		Test.TestTrue(*FString::Printf(TEXT("%s: 맵 표시·루트 판·키캡·계기가 배치됨"), *Where),
-			Find(TEXT("맵 표시")) && Find(TEXT("루트 판")) && Find(TEXT("키캡")) && Find(TEXT("계기")));
+		Test.TestTrue(*FString::Printf(TEXT("%s: 맵 표시·루트 판·계기가 배치됨, 키캡은 도착 화면이 아닐 때만"), *Where),
+			Find(TEXT("맵 표시")) && Find(TEXT("루트 판")) && (Find(TEXT("키캡")) != nullptr) != Data.bRouteArrived && Find(TEXT("계기")));
 		Test.TestEqual(*FString::Printf(TEXT("%s: 출처 표시는 실제 지도에서만"), *Where), Find(TEXT("출처")) != nullptr, bRealMap && !Data.DataAttribution.IsEmpty());
 		Test.TestEqual(*FString::Printf(TEXT("%s: 시스템 안내"), *Where), Find(TEXT("시스템 안내")) != nullptr, !Data.SystemNotice.IsEmpty());
+		Test.TestEqual(*FString::Printf(TEXT("%s: 도착 패널"), *Where), Find(TEXT("도착 패널")) != nullptr, Data.bRouteArrived);
 		Test.TestEqual(*FString::Printf(TEXT("%s: 차량 없음 경고"), *Where), Find(TEXT("경고")) != nullptr, !Data.bVehicleReady);
 		// 줄바꿈이 열 폭을 쓰는가 (수렴한 배치에서): 긴 루트 줄은 열 폭의 절반(그보다 짧은 줄이면 한 줄로 폈을 때의 어림 폭 — 글자당 15 단위)보다 넓게 그려져야 한다 (한 단어씩 접히는 회귀를 잡는다).
 		// 15 의 근거: 이 글꼴 크기에서 한 줄로 펴진 실측이 글자당 약 16.8 단위(43자 "연습 바퀴 · …" 줄의 판 722 단위, 3440x1440, WD-059)라 그보다 조금 작게 잡았다.
@@ -412,6 +416,17 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	FWorldDriveHUDData NetworkFree = MakeData(EWorldDriveMapFallback::None, Attribution, TEXT(""), NetworkEndWarning, TEXT(""));
 	NetworkFree.MapPlaceName = NetworkPlace;
 	NetworkFree.RoadLine = NetworkRoadLine;
+	// 열린 과제에 도착한 뒤 계속 달리는 동안 (WD-062): 가운데의 도착 패널(가장 긴 기록 제외 줄)과 위 가운데의 "멈추세요".
+	FWorldDriveHUDData NetworkRunOut = NetworkFree;
+	NetworkRunOut.RouteNotice = NetworkStopLine;
+	NetworkRunOut.bRouteArrived = true;
+	NetworkRunOut.ArrivalTitle = TEXT("도착");
+	NetworkRunOut.ArrivalDestination = TEXT("Ocean Ave 끝까지");
+	NetworkRunOut.ArrivalValueLabel = TEXT("걸린 시간");
+	NetworkRunOut.ArrivalTime = TEXT("04:12.9");
+	NetworkRunOut.ArrivalRecordLine = TEXT("기록 제외 — 체크포인트 12개를 지나지 않았습니다");
+	NetworkRunOut.ArrivalStats = TEXT("도로 복귀 12회");
+	NetworkRunOut.bArrivalHasNextDrill = true;
 	const FScenario Scenarios[] = {
 		{ TEXT("실제 지도·긴 루트+통과 알림"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT("")) },
 		{ TEXT("실제 지도·출발 전"), MakeData(EWorldDriveMapFallback::None, Attribution, WaitingLine, TEXT(""), TEXT("")) },
@@ -425,6 +440,7 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·자유 주행(끝 경고만)"), NetworkFree },
 		{ TEXT("새 주행면·무효 줄+회전 안내+복귀 안내"), NetworkVoided },
 		{ TEXT("새 주행면·연습 바퀴 줄+연습 바퀴 알림"), NetworkRolling },
+		{ TEXT("새 주행면·열린 과제 도착 패널+멈추세요"), NetworkRunOut },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 

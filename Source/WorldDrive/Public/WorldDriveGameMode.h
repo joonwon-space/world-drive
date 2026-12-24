@@ -438,6 +438,8 @@ private:
 	TArray<FNetworkLoopEntry> NetworkLoops;
 	/** 새 주행면의 과제 목록: [정의 파일의 과제들…, 자유 주행]. 과제를 걸지 못했으면 비어 있다. */
 	TArray<FDriveDrill> NetworkDrills;
+	/** 열린 과제에 도착한 뒤 계속 달리는 동안의 안내 ("멈추세요 · 길 끝까지 150 m"). 그 밖에는 비어 있다. */
+	FString RunOutLine;
 	bool bOffRoute = false;
 	double OffRouteSince = -1.0;
 	/** 마지막 복귀 안내와 그 시각 (한 바퀴 무효 안내와 한 줄로 합치려고). */

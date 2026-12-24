@@ -1845,7 +1845,7 @@ IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideOceanNorthFullDriveTest,
 
 bool FWorldDriveGuideOceanNorthFullDriveTest::RunTest(const FString& Parameters)
 {
-	return RunLoop({ TEXT("ocean.northbound"), TEXT("Ocean Ave"), TEXT("다음: 도착 지점"), TEXT("ocean.northbound#c17-30c51a06|2730m|f6c7cf03|r2"), 0, TEXT("도착 지점"), true });
+	return RunLoop({ TEXT("ocean.northbound"), TEXT("Ocean Ave"), TEXT("다음: 도착 지점"), TEXT("ocean.northbound#c16-bba67993|2730m|f6c7cf03|r2"), 0, TEXT("도착 지점"), true });
 }
 
 bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopExpectation& Want)

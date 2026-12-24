@@ -900,9 +900,14 @@ FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 	// 경로 밖이거나 도착 지점을 지나면(도착 화면 포함) 끝 경고가 다시 가장 먼저다 (WD-062).
 	// 도착 안내가 아직 뜨지 않을 만큼 멀면(TurnAnnounceCm 밖) 끝 경고를 가리지 않는다 — 아무 말도 없는 것보다 경고가 낫다.
 	const FString GuideLine = bLoop ? NetworkLoop.GuideLine(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm, FinishName) : FString();
-	const bool bFinishFirst = bLoop && !bOffRoute && !GuideLine.IsEmpty() && NetworkLoop.FinishBeforeEnd(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.GetEndDistanceCm());
+	const bool bFinishFirst = bLoop && !bOffRoute && !DriveRoute.IsWrongWay() && !GuideLine.IsEmpty() && NetworkLoop.FinishBeforeEnd(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.GetEndDistanceCm());
 	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), bFinishFirst ? FString() : RoadGuide.GetEndWarningLine(),
 		GuideLine, View.Notice);
+	// 열린 과제에 도착한 뒤 그대로 달리는 동안: 곧장 갔을 때 길 끝까지의 거리로 멈추라고 말한다 (CONSULT-056 4-1). 위의 끝 경고는 옆길까지 세어 끝 바로 앞에서야 켜진다.
+	if (View.bResult && !RunOutLine.IsEmpty())
+	{
+		View.Notice = RunOutLine;
+	}
 	return View;
 }
 
@@ -1184,6 +1189,7 @@ void AWorldDriveGameMode::ClearDriveRoute()
 	StopLineJudge.Clear();
 	CurrentDrill = FDriveDrill();
 	RouteRecordLine.Reset();
+	RunOutLine.Reset();
 	MarkedCheckpoint = INDEX_NONE;
 	if (IsValid(RouteMarkers))
 	{
@@ -1205,7 +1211,7 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 		FreeStart.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
 		Vehicle->ResetVehicleTo(FreeStart);
 		OffRoadRecovery.Reset();
-		ShowScreenNotice(FString::Printf(TEXT("%s 의 출발선으로 돌아왔습니다 (자유 주행)"), *NetworkLoop.Def.Name), RecoveryNoticeSeconds);
+		ShowScreenNotice(FString::Printf(TEXT("\"%s\" 출발선으로 돌아왔습니다 (자유 주행)"), *NetworkLoop.Def.Name), RecoveryNoticeSeconds);
 		return true;
 	}
 	if (!DriveRoute.IsValid() || !Vehicle)
@@ -1253,6 +1259,18 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 도착: %s, %.1f초, 평균 %.0f km/h, 도로 복귀 %d회"), *DriveRoute.GetDestinationName(),
 				Elapsed, DriveRoute.GetAverageSpeedKmh(), DriveRoute.GetRecoveryCount());
 			SubmitRouteArrival(CurrentDrill.IsValid() ? CurrentDrill.Id : DriveRoute.GetDestinationName(), DriveRoute.GetFinishS(), DriveRoute.GetClockStartS(), Elapsed);
+		}
+		RunOutLine.Reset();
+		if (IsNetworkLoopActive() && NetworkLoop.bRunOutEnds && DriveRoute.GetState() == EDriveRouteState::Arrived)
+		{
+			FVector At, Along;
+			float HalfWidth = 0.0f;
+			// 서 있거나 돌아섰거나 옆길로 빠진 차에는 말하지 않는다.
+			if (DriveRoute.PointAtS(DriveRoute.GetProgressS(), At, Along, HalfWidth) && DriveRoute.GetLateralCm() <= HalfWidth + DriveRoute.Config.LateralMarginCm
+				&& FVector::DotProduct(Vehicle->GetVelocity(), Along) * 0.036 > DriveRoute.Config.StartSpeedKmh)
+			{
+				RunOutLine = RoadGuideText::StopAfterFinish(DriveRoute.GetTotalLengthCm() - DriveRoute.GetProgressS());
+			}
 		}
 		// 열린 과제: 이번 주행이 기록에서 빠지게 된 순간 한 번 알린다 (WD-062, 문구는 제안값). 주행은 이어진다 — 도착 화면이 까닭을 다시 말한다.
 		if (!bSkippedBefore && DriveRoute.HasSkippedAhead() && DriveRoute.GetState() == EDriveRouteState::Driving)
@@ -1666,7 +1684,7 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	FDriveDrill Free;
 	Free.Id = NetworkFreeDriveId;
 	Free.DisplayName = TEXT("자유 주행");
-	Free.RuleLine = FString::Printf(TEXT("과제 없이 달립니다. Enter 를 누르면 %s 의 출발선으로 갑니다."), *Drills[0].DisplayName);
+	Free.RuleLine = FString::Printf(TEXT("과제 없이 달립니다. Enter 를 누르면 \"%s\" 출발선으로 갑니다."), *Drills[0].DisplayName);
 	Free.Kind = EDriveDrillKind::FreeDrive;
 	Drills.Add(MoveTemp(Free));
 	NetworkLoops = MoveTemp(Loops);

@@ -1,4 +1,5 @@
 #include "DriveRouteRecords.h"
+#include "DriveRoute.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
@@ -116,6 +117,19 @@ FString FDriveRouteRecordBook::FormatExcludedLine()
 FString FDriveRouteRecordBook::FormatRollingStartLine()
 {
 	return TEXT("기록 제외 — 달리며 시작한 연습 바퀴입니다");
+}
+
+const TCHAR* FDriveRouteRecordBook::ExclusionTag(const FDriveRoute& Route)
+{
+	if (Route.IsRollingStart())
+	{
+		return TEXT("rolling");
+	}
+	if (!IsEligible(Route.GetClockStartS()))
+	{
+		return TEXT("start");
+	}
+	return !Route.HasSkippedAhead() ? TEXT("") : Route.GetMissedCount() > 0 ? TEXT("missed") : TEXT("moved");
 }
 
 FString FDriveRouteRecordBook::FormatSkippedLine(int32 MissedCheckpoints)

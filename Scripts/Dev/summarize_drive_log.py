@@ -20,6 +20,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 
 COLUMNS = ["kind", "world_s", "real_s", "dt_s", "x_m", "y_m", "z_m", "yaw_deg", "speed_kmh", "gear", "rpm", "throttle",
@@ -421,6 +422,10 @@ def recovery_text(samples, events, roads):
     return out
 
 
+# ARRIVED 의 excluded= (FDriveRouteRecordBook::ExclusionTag, WD-062). missed 는 개수와 함께 따로 적는다
+EXCLUDED_TEXT = {"rolling": "달리며 시작한 바퀴 (기록 안 함)", "start": "출발선 밖에서 시계가 시작됨 (기록 안 함)", "moved": "차가 앞쪽으로 옮겨짐 (기록 안 함)"}
+
+
 def drill_text(samples, events, names):
     """과제마다: 보낸 시간·거리와 시도 하나에 한 줄 (출발 → 도착 / 무효 / 그만둠)."""
     t0, drill = samples[0]["world_s"], start_fields(events).get("drill", "none")
@@ -462,8 +467,13 @@ def drill_text(samples, events, names):
                     how = "%s 도착 — %s초 (평균 %s km/h)" % (at, "%d분 %04.1f" % divmod(float(fields["seconds"]), 60.0), fields.get("avg_kmh", "?"))
                 except (KeyError, ValueError):
                     how = "%s 도착 — 시간 기록 없음" % at
-                if missed:
-                    how += ", 체크포인트 %d개를 지나지 않음 (기록 안 함)" % missed
+                why = EXCLUDED_TEXT.get(fields.get("excluded", ""), "기록에서 빠짐: %s" % fields["excluded"] if "excluded" in fields else "")
+                if fields.get("excluded") == "missed" or (missed and "excluded" not in fields):   # 뒤쪽은 excluded= 가 없던 때의 기록
+                    why = "체크포인트 %s를 지나지 않음 (기록 안 함)" % ("%d개" % missed if missed else "일부")
+                if fields.get("excluded") in ("missed", "moved"):   # 전체 길이로 낸 평균이라 부풀려진다
+                    how = re.sub(r" \(평균 [^)]*\)", "", how)
+                if why:
+                    how += ", " + why
             if current is None:   # LAP_START 가 없던 때의 기록 (WD-058 이전)
                 current = ["?", "출발 기록 없음", ""]
                 attempts.setdefault(drill, []).append(current)
@@ -654,7 +664,7 @@ def fake_network_drive(graph, drills, open_run=False):
                 if i == 900:
                     event(*(("RECOVERY", "count=1") if attempt == 0 else ("CHECKPOINT_MISSED", "missed=1 passed=5/17")))
                 put(*p, 36.0)
-            event("ARRIVED", "seconds=275.0 avg_kmh=36")
+            event("ARRIVED", "seconds=275.0 avg_kmh=36" + (" excluded=missed" if attempt else ""))
             event("ROUTE_RESTART")
         event("RUN_START", "clock_start_m=0.02")
         event("DRILL", "network.free")
@@ -755,9 +765,16 @@ def network_self_test(check):
     open_samples, open_events = fake_network_drive(graph, read(DRILLS_NAME), open_run=True)
     open_text = summarize(open_samples, open_events, 0, 5.0)
     open_task = open_text.split("\n과제\n")[1]
-    check("열린 과제의 이름과 시도 셋", "  Ocean Ave 끝까지: " in open_task and open_task.count("정지 출발 → ") == 3 and open_task.count("도착 — 4분 35.0초 (평균 36 km/h)") == 2)
+    check("열린 과제의 이름과 시도 셋", "  Ocean Ave 끝까지: " in open_task and open_task.count("정지 출발 → ") == 3 and open_task.count("도착 — 4분 35.0초") == 2
+          and open_task.count("(평균 36 km/h)") == 1)   # 제외된 주행의 평균 속도는 적지 않는다
     check("열린 과제: 복귀가 있어도 도착으로 이어진다 (무효라고 하지 않는다)", "무효" not in open_text and "되돌려진 자리: 1번" in open_text)
     check("열린 과제: 놓친 체크포인트는 그 시도에만", open_task.count("체크포인트 1개를 지나지 않음 (기록 안 함)") == 1)
+    def excluded(tag):   # 까닭 표시만 바꿔 본다. None = 표시가 없던 때의 기록
+        changed = [dict(e, text="seconds=275.0 avg_kmh=36" + (" excluded=" + tag if tag else "")) if e["event"] == "ARRIVED" else e for e in open_events]
+        return summarize(open_samples, changed, 0, 5.0).split("\n과제\n")[1]
+    check("옛 기록(excluded 없음)도 놓친 것을 말한다", excluded(None).count("체크포인트 1개를 지나지 않음 (기록 안 함)") == 1 and excluded(None).count("(평균 36 km/h)") == 2)
+    check("앞쪽으로 옮겨진 주행", excluded("moved").count("차가 앞쪽으로 옮겨짐 (기록 안 함)") == 2 and "평균" not in excluded("moved"))
+    check("출발선 밖·연습 바퀴·모르는 까닭", "출발선 밖에서 시계가 시작됨" in excluded("start") and "달리며 시작한 바퀴" in excluded("rolling") and "기록에서 빠짐: later" in excluded("later"))
     check("열린 과제: 도중에 바꾼 시도", "다른 과제로 바꿈" in open_task and "한 바퀴" not in open_text.split("\n과제\n")[1])
     check("열린 과제: 길은 Ocean Ave 하나", "  Ocean Ave: " in open_text and "  Broadway: " not in open_text)
 
