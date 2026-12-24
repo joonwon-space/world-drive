@@ -3,6 +3,7 @@
 # 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).
 WorldDrive.Capture.MapContact
 WorldDrive.Capture.MapDatum
+WorldDrive.Capture.MapDetail
 WorldDrive.Capture.MapDrive
 WorldDrive.Capture.MapDriveRehearsal
 WorldDrive.Capture.MapLookVariants
@@ -50,6 +51,7 @@ WorldDrive.Functional.MapDrive.PlanOpen
 WorldDrive.Functional.MapLoadNotice
 WorldDrive.Functional.MapSpots.ContactDryRun
 WorldDrive.Functional.MapSpots.DatumDryRun
+WorldDrive.Functional.MapSpots.DetailDryRun
 WorldDrive.Functional.MapSpots.DryRun
 WorldDrive.Functional.MapSpots.List
 WorldDrive.Functional.Pause.FreezeAndResume
@@ -102,6 +104,7 @@ WorldDrive.Graphics.QualityParse
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
+WorldDrive.MapDetail.Plan
 WorldDrive.MapDrive.FrameStats
 WorldDrive.Road.Drill.Catalog
 WorldDrive.Road.Drill.Definition
@@ -194,6 +197,7 @@ WorldDrive.World.Cesium.LoadFailureHandling
 WorldDrive.World.Cesium.PluginRegistration
 WorldDrive.World.Cesium.RequestStormTrip
 WorldDrive.World.Cesium.SurfaceTransform
+WorldDrive.World.Cesium.TileDetailKeepsTileset
 WorldDrive.World.Cesium.TileRequestGate
 WorldDrive.World.Cesium.TilesetPreflight
 WorldDrive.World.Cesium.VerdictWithExpectedLogs
@@ -220,3 +224,4 @@ WorldDrive.World.RequestStormBreaker
 WorldDrive.World.RequestStormFallback
 WorldDrive.World.SafetyFloor
 WorldDrive.World.StartupDecision
+WorldDrive.World.TileDetail.Settings

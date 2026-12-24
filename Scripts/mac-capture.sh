@@ -32,6 +32,14 @@
 #     설정이 기본과 다르면 찍지 않는다. 옆 카메라 앞을 타일이 가리는지는 검사하지 않는다(타일을 재지 않는다). 한 장마다 "[캡처] 접지 NN" 줄이 바로 남는다.
 #   ./Scripts/mac-capture.sh contact-rehearsal   # 접지 확인의 화면 켠 연습: 연습 코스에서 100장을 쓴다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
 #     시험 WorldDrive.Functional.MapSpots.ContactDryRun.
+#   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-detail   # 지도 세밀도 비교 (WD-069): 타일의 화면 오차 a(16, 지금) · b(8) · c(11) 를 한 세션에서 견준다. 여섯 자리(Ocean Ave 둘 · 2nd St 둘 ·
+#     4th St · 교차로) × 추적 · 운전자 시점 + a · b 가운데 먼저 찍은 값의 추적을 한 번 더 = 42장 (cesium_detail_<자리>_<a|b|c|a2|b2>_<chase|driver>.png. 자리마다 값의 순서가 다르다),
+#     이어서 구간 1(과제 A 의 앞 800 m)을 b(첫 통과) → a → b → c 로, 아직 안 간 구간 2(Ocean Ave 북쪽 800 m)를 a(첫 통과)로 달린다 (detail-drive-<b|a|b2|c|a_new>.csv, 1초 넘는 프레임으로 폐기한 주행의 재주행은 _r).
+#     시험 WorldDrive.Capture.MapDetail 만 돌린다 (-WDCaptureDetail — 없으면 아무것도 하지 않는다). 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 1회다(늘면 멈추고 실패).
+#     채택 기준은 Windows(RX 590)에서만 판정한다 — 그쪽 명령은 Scripts\win-capture-detail.bat. 어림 15분, 나쁘면 75분(실제 지도로 돌려 본 적이 없다). 실패해도 자동으로 다시 돌리지 않는다.
+#     값: WD_CAPTURE_DETAIL_VALUES=16,8,11. 크기는 2560x1440 이어야 한다 — 인자가 틀리면 맵을 열기 전에 끝난다.
+#   ./Scripts/mac-capture.sh detail-rehearsal   # 세밀도 비교의 화면 켠 연습: 연습 코스에서 그림 없는 타원체 타일셋으로 42장과 주행 다섯을 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
+#     시험 WorldDrive.Functional.MapSpots.DetailDryRun. 약 10분. 기본 크기 1280x720 (WD_CAPTURE_SIZE=2560x1440 으로 바꾼다). 여기서 나온 로드·프레임 시간은 실제 지도와 무관하다.
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-drive   # 주행 캡처 (WD-055): 시험 전용 운전자가 한 바퀴 과제(다운타운 한 바퀴 A)를 실제로 달리며
 #     ① 프레임 시간을 구간별(직선 / 회전 넷 / 전체)로 재고 (capture.log 의 "[캡처] 주행 프레임 | …" 줄, 프레임마다의 값은 drive-frames.csv)
 #     ② 회전 넷 × (진입 30 m 앞 · 교차로 안 · 나온 뒤 30 m) 에서 멈추지 않고 추적 카메라로 찍는다 (cesium_drive_<번호>_turn<N>_<before|inside|after>.png, 12장 —
@@ -55,7 +63,7 @@
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-FILTER="WorldDrive.Capture"; SPOTS_ARG=""; DRILL="${2:-}"; DRILL_ARG=""
+FILTER="WorldDrive.Capture"; SPOTS_ARG=""; DRILL="${2:-}"; DRILL_ARG=""; SIZE=1280x720; FORCE_RES=""
 case "${1:-offline}" in
   offline) MODE=offline; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation" ;;
   drive-rehearsal) MODE=drive-rehearsal; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
@@ -64,7 +72,9 @@ case "${1:-offline}" in
            FILTER="WorldDrive.Functional.MapSpots.DatumDryRun"; SPOTS_ARG="-WDCaptureDatumRehearsal" ;;
   contact-rehearsal) MODE=contact-rehearsal; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
            FILTER="WorldDrive.Functional.MapSpots.ContactDryRun"; SPOTS_ARG="-WDCaptureContactRehearsal" ;;
-  cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-drive)
+  detail-rehearsal) MODE=detail-rehearsal; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
+           FILTER="WorldDrive.Functional.MapSpots.DetailDryRun"; SPOTS_ARG="-WDCaptureDetailRehearsal" ;;
+  cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive)
            MODE="$1"; MAP_URL="/Game/Maps/TestTrack"; EXPECT=Map; ACCESS_ARG=""
            [ "$MODE" != "cesium-v1" ] || MAP_URL="/Game/Maps/TestTrack?RoadSurface=v1"
            # 자리 지정 캡처는 그 시험 하나만, 켜는 인자와 함께 (WD-053)
@@ -73,10 +83,12 @@ case "${1:-offline}" in
            [ "$MODE" != "cesium-datum" ] || { FILTER="WorldDrive.Capture.MapDatum"; SPOTS_ARG="-WDCaptureDatum"; }
            # 접지 확인 (WD-066)
            [ "$MODE" != "cesium-contact" ] || { FILTER="WorldDrive.Capture.MapContact"; SPOTS_ARG="-WDCaptureContact"; }
+           # 지도 세밀도 비교 (WD-069)
+           [ "$MODE" != "cesium-detail" ] || { FILTER="WorldDrive.Capture.MapDetail"; SPOTS_ARG="-WDCaptureDetail"; SIZE=2560x1440; }
            # 주행 캡처도 그 시험 하나만, 켜는 인자와 함께 (WD-055)
            [ "$MODE" != "cesium-drive" ] || { FILTER="WorldDrive.Capture.MapDrive"; SPOTS_ARG="-WDCaptureDrive"; }
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
-  *) echo "사용법: $0 [drive-rehearsal [과제 id]|datum-rehearsal|contact-rehearsal|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-drive [과제 id]]"; exit 2 ;;
+  *) echo "사용법: $0 [drive-rehearsal [과제 id]|datum-rehearsal|contact-rehearsal|detail-rehearsal|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive [과제 id]]"; exit 2 ;;
 esac
 [ $# -lt 2 ] || [ -n "$DRILL" ] || { echo "거부: 과제 id 가 비어 있습니다."; exit 2; }
 if [ -n "$DRILL" ]; then
@@ -92,6 +104,13 @@ if sys.argv[2] not in ids:
     sys.exit(1)' "$ROOT/Content/WorldData/Roads/santa_monica_drills.json" "$DRILL" || exit 2
   DRILL_ARG="-WDCaptureDriveDrill=$DRILL"
 fi
+# 세밀도 비교 (WD-069): 값과 크기를 고른다. 틀린 꼴은 엔진을 띄우기 전에 거부한다 (범위는 게임이 맵을 열기 전에 본다).
+case "$MODE" in cesium-detail|detail-rehearsal)
+  SIZE="${WD_CAPTURE_SIZE:-$SIZE}"; VALUES="${WD_CAPTURE_DETAIL_VALUES:-16,8,11}"; FORCE_RES="-ForceRes"
+  [[ "$SIZE" =~ ^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$ ]] || { echo "거부: WD_CAPTURE_SIZE 는 2560x1440 꼴입니다: $SIZE"; exit 2; }
+  [[ "$VALUES" =~ ^[0-9.]+,[0-9.]+,[0-9.]+$ ]] || { echo "거부: WD_CAPTURE_DETAIL_VALUES 는 16,8,11 꼴입니다: $VALUES"; exit 2; }
+  SPOTS_ARG="$SPOTS_ARG -WDCaptureDetailValues=$VALUES" ;;
+esac
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 [ -x "$EDITOR" ] || { echo "실패: 엔진 실행 파일이 없습니다: $EDITOR"; exit 1; }
 mkdir -p "$ROOT/Saved/Screenshots/WorldDrive" || exit 1
@@ -101,16 +120,23 @@ mkdir "$RUN" || { echo "실패: 출력 폴더를 새로 만들 수 없습니다 
 LOG="$RUN/capture.log"
 fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
 "$EDITOR" "$ROOT/WorldDrive.uproject" "$MAP_URL" \
-  -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
+  -game -windowed "-ResX=${SIZE%x*}" "-ResY=${SIZE#*x}" $FORCE_RES -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG $DRILL_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+# 세밀도 비교는 자리 하나·주행 하나가 실패해도 나머지로 기준을 판정한다 — 시험이 실패한 실행에서도 판정 줄을 먼저 보인다 (실행은 그대로 실패로 끝난다).
+case "$MODE" in cesium-detail|detail-rehearsal)
+  if ! grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"; then
+    PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"; [ -x "$PYTHON" ] || PYTHON=python3
+    "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --size "$SIZE" || true
+  fi ;;
+esac
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
 grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성공으로 끝나지 않았습니다."
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
 # 머티리얼 컴파일 실패는 화면 없는 자동화(-nullrhi)에 잡히지 않고, 기본 머티리얼로 그린 PNG 도 파일로는 멀쩡하다 (WD-040).
 if grep -a -q "Failed to compile Material" "$LOG"; then grep -a -A1 "Failed to compile Material" "$LOG" | cut -c1-300 | head -12; fail "머티리얼 컴파일 실패가 기록됐습니다 (기본 머티리얼로 그려졌습니다)."; fi
-if [ "$MODE" = "offline" ] || [ "$MODE" = "drive-rehearsal" ] || [ "$MODE" = "datum-rehearsal" ] || [ "$MODE" = "contact-rehearsal" ]; then
+if [ "$MODE" = "offline" ] || [ "$MODE" = "drive-rehearsal" ] || [ "$MODE" = "datum-rehearsal" ] || [ "$MODE" = "contact-rehearsal" ] || [ "$MODE" = "detail-rehearsal" ]; then
   grep -a -q "\[캡처\] 월드 소스 OfflineTestTrack" "$LOG" || fail "오프라인을 요청했는데 월드 소스가 다릅니다."
 else
   grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
@@ -148,6 +174,14 @@ if [ "$MODE" = "cesium-contact" ] || [ "$MODE" = "contact-rehearsal" ]; then
   [ -x "$PYTHON" ] || PYTHON=python3
   "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --contact || fail "접지 확인 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "접지 확인: $RUN"
+  exit 0
+fi
+# 지도 세밀도 비교 (WD-069): 42장의 값·순서·카메라·크기, 짧은 주행 다섯, 타일셋 로드 시작 수를 로그와 대조하고 채택 기준 2 ~ 6 을 적는다.
+if [ "$MODE" = "cesium-detail" ] || [ "$MODE" = "detail-rehearsal" ]; then
+  PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
+  [ -x "$PYTHON" ] || PYTHON=python3
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --size "$SIZE" || fail "세밀도 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  echo "지도 세밀도 비교: $RUN"
   exit 0
 fi
 # 주행 캡처 (WD-055): 장면·복귀 자리의 파일 이름, 프레임 통계 줄, 프레임 표, 타일셋 로드 시작 수를 로그와 대조한다.
