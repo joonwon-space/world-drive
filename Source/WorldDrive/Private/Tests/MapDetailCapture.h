@@ -272,8 +272,11 @@ namespace WorldDriveMapDetail
 		double Meters = 0.0, Seconds = 0.0;
 		/** 프레임의 비율 (%): 진행률 100% 미만 · 덜 들어온(걸린 값보다 거친) 타일을 그림 · 기준 화면 오차를 넘는 타일을 그림. 뒤의 둘은 그린 타일 가운데의 평균 비율도 */
 		double IncompletePct = 0.0, CoarsePct = 0.0, CoarseShare = 0.0, ReferencePct = 0.0, ReferenceShare = 0.0;
-		/** 모든 값에 같은 문턱 24 · 32 를 넘는 타일을 그린 프레임의 비율과, 그린 타일 가운데의 평균 비율 (%) */
+		/** 모든 값에 같은 문턱 24 · 32 로 덜 채워진 프레임(넘는 타일이나 빈 자리가 있다)의 비율과, 그린 타일 가운데 넘는 타일의 평균 비율 (%) */
 		double LowPct = 0.0, LowShare = 0.0, HighPct = 0.0, HighShare = 0.0;
+		/** 빈 자리(내용이 아직 안 온 타일): 있는 프레임의 비율 (%), 프레임마다의 평균 수, 최대 수. 끝내 실패한 타일의 최대 수와 그릴 목록 가운데의 최대 비율 (%) */
+		double BlankPct = 0.0, BlankMean = 0.0, FailedPct = 0.0;
+		int32 MaxBlank = 0, MaxFailed = 0;
 		/** 화면 오차를 잴 수 없던 프레임. 위의 거친 비율은 잰 프레임만의 것이고, 하나라도 있으면 판정 도구가 기준 3 · 4 를 보류한다 */
 		int32 Unmeasured = 0;
 		int32 MaxDrawn = 0, MaxLoaded = 0, MaxLeaf = 0, MaxUnopened = 0;
@@ -428,25 +431,30 @@ namespace WorldDriveMapDetail
 					Lap.CoarseShare += S.Coarse / Drawn;
 					Lap.ReferencePct += S.CoarseByReference > 0 ? 1.0 : 0.0;
 					Lap.ReferenceShare += S.CoarseByReference / Drawn;
-					Lap.LowPct += S.OverLow > 0 ? 1.0 : 0.0;
+					Lap.LowPct += S.IsFilled(S.OverLow) ? 0.0 : 1.0;
 					Lap.LowShare += S.OverLow / Drawn;
-					Lap.HighPct += S.OverHigh > 0 ? 1.0 : 0.0;
+					Lap.HighPct += S.IsFilled(S.OverHigh) ? 0.0 : 1.0;
 					Lap.HighShare += S.OverHigh / Drawn;
+					Lap.BlankPct += S.Blank > 0 ? 1.0 : 0.0;
+					Lap.BlankMean += S.Blank / 100.0; // 아래에서 비율들과 함께 100 / 프레임 수를 곱한다
 				}
 				Lap.MaxDrawn = FMath::Max(Lap.MaxDrawn, S.Drawn);
 				Lap.MaxLoaded = FMath::Max(Lap.MaxLoaded, S.Loaded);
 				Lap.MaxLeaf = FMath::Max(Lap.MaxLeaf, S.Leaf);
+				Lap.MaxBlank = FMath::Max(Lap.MaxBlank, S.Blank);
+				Lap.MaxFailed = FMath::Max(Lap.MaxFailed, S.Failed);
+				Lap.FailedPct = FMath::Max(Lap.FailedPct, 100.0 * S.Failed / FMath::Max(S.Drawn, 1));
 				Lap.MaxUnopened = FMath::Max(Lap.MaxUnopened, S.Unopened);
 				Lap.MaxDataMB = FMath::Max(Lap.MaxDataMB, S.DataMB);
 			}
 			Lap.IncompletePct *= 100.0 / FMath::Max(Frames.Num(), 1);
-			for (double* Value : { &Lap.CoarsePct, &Lap.CoarseShare, &Lap.ReferencePct, &Lap.ReferenceShare, &Lap.LowPct, &Lap.LowShare, &Lap.HighPct, &Lap.HighShare }) { *Value *= 100.0 / FMath::Max(Samples.Num() - Lap.Unmeasured, 1); }
+			for (double* Value : { &Lap.CoarsePct, &Lap.CoarseShare, &Lap.ReferencePct, &Lap.ReferenceShare, &Lap.LowPct, &Lap.LowShare, &Lap.HighPct, &Lap.HighShare, &Lap.BlankPct, &Lap.BlankMean }) { *Value *= 100.0 / FMath::Max(Samples.Num() - Lap.Unmeasured, 1); }
 			const FString Video = Lap.MaxVideoMB < 0.0 ? FString(TEXT("VRAM 미확인")) : FString::Printf(TEXT("VRAM 최대 %.0f MB"), Lap.MaxVideoMB);
 			// 판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | %s | 완주 %d · %.0f m · %.1f초 | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 %.2f%% | 덜 들어온 타일을 그린 프레임 %.2f%% (그린 타일의 평균 %.2f%%) | 화면 오차 %.1f 를 넘는 타일을 그린 프레임 %.2f%% (평균 %.2f%%) | 문턱 %.0f 를 넘는 프레임 %.2f%% (평균 %.2f%%) | 문턱 %.0f 를 넘는 프레임 %.2f%% (평균 %.2f%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 %d · 끝 최대 %d · 안 펼침 최대 %d · 올라옴 최대 %d · 자료 최대 %.0f MB | 프로세스 %.0f MB · %s | 표 %s"),
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | %s | 완주 %d · %.0f m · %.1f초 | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 %.2f%% | 덜 들어온 타일을 그린 프레임 %.2f%% (그린 타일의 평균 %.2f%%) | 화면 오차 %.1f 를 넘는 타일을 그린 프레임 %.2f%% (평균 %.2f%%) | 문턱 %.0f 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 %.2f%%) | 문턱 %.0f 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 %.2f%%) | 빈 자리 있는 프레임 %.2f%% (최대 %d · 평균 %.3f) · 실패 최대 %d (%.4f%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 %d · 끝 최대 %d · 안 펼침 최대 %d · 올라옴 최대 %d · 자료 최대 %.0f MB | 프로세스 %.0f MB · %s | 표 %s"),
 				*Lap.Plan.Key, Lap.Plan.Segment, Lap.Plan.bFirstPass ? 1 : 0, Lap.Plan.bRetry ? 1 : 0, Lap.bDiscarded ? 1 : 0, *WorldDriveTileDetail::Describe(Tiles.Get()), Lap.bOk ? 1 : 0, Lap.Meters, Lap.Seconds,
 				Lap.Frames.Samples, Lap.Frames.MedianMs, Lap.Frames.P95Ms, Lap.Frames.MaxMs, Lap.IncompletePct, Lap.CoarsePct, Lap.CoarseShare, Values.Reference(), Lap.ReferencePct, Lap.ReferenceShare,
-				FTileDetailStats::PairErrorLow, Lap.LowPct, Lap.LowShare, FTileDetailStats::PairErrorHigh, Lap.HighPct, Lap.HighShare, Lap.Unmeasured,
+				FTileDetailStats::PairErrorLow, Lap.LowPct, Lap.LowShare, FTileDetailStats::PairErrorHigh, Lap.HighPct, Lap.HighShare, Lap.BlankPct, Lap.MaxBlank, Lap.BlankMean, Lap.MaxFailed, Lap.FailedPct, Lap.Unmeasured,
 				Lap.MaxDrawn, Lap.MaxLeaf, Lap.MaxUnopened, Lap.MaxLoaded, Lap.MaxDataMB, Lap.ProcessMB, *Video, *CsvFile(Lap.Plan.Key));
 			if (Lap.bDiscarded && !Lap.Plan.bRetry)
 			{

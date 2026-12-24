@@ -313,7 +313,7 @@ class SpotCaptureTest(unittest.TestCase):
         head = "[2026.12.25-00.00.00:000][  0]LogWorldDrive: Display: "
         values = {k: "%.1f" % v for k, v in csc.DETAIL_SETS[which or "fine"][0].items()}
         drives = csc.DETAIL_SETS[which or "fine"][1]
-        fill = " | 채워짐 24 까지 3.10초 · 32 까지 2.10초" if which else ""
+        fill = " | 채워짐 24 까지 3.10초 · 32 까지 2.10초 · 빈 자리 0 (로드 동안 최대 5, 평균 1.250) · 실패 0" if which else ""
         lines = [head + "[캡처] 월드 소스 %s, 주행면=도로망" % world,
                  head + "[캡처] 세밀도 비교: " + ("묶음 %s · " % which if which else "") + "값 a={a} b={b} c={c}".format(**values) + " | 화면 2560x1440 · DPI 배율 1.00 · 화면 비율 66.67% · 수직 동기 0 · 프레임 상한 0"]
         for i, number in enumerate(csc.DETAIL_SPOTS):
@@ -330,10 +330,10 @@ class SpotCaptureTest(unittest.TestCase):
                         f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h))
         laps = laps or {}
         for key in [k for base in drives for k in (base, base + "_r") if k in drives or k in laps]:
-            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB", "unmeasured": 0, "o24": 2.0, "o32": 1.0}, **laps.get(key, {}))
+            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB", "unmeasured": 0, "o24": 2.0, "o32": 1.0, "blank": 1, "failed": (0, 0.0)}, **laps.get(key, {}))
             base = key.replace("_r", "")
             segment, first = drives[base]
-            pair = " | 문턱 24 를 넘는 프레임 %.2f%% (평균 0.20%%) | 문턱 32 를 넘는 프레임 %.2f%% (평균 0.10%%)" % (lap["o24"], lap["o32"]) if which else ""
+            pair = " | 문턱 24 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 0.20%%) | 문턱 32 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 0.10%%) | 빈 자리 있는 프레임 0.50%% (최대 %d · 평균 0.005) · 실패 최대 %d (%.4f%%)" % ((lap["o24"], lap["o32"], lap["blank"]) + lap["failed"]) if which else ""
             retry = base != key
             lines.append(head + "[캡처] 세밀도 주행 %s 시작: 구간 1, 기본 과제 0 m 부터 800 m, 화면 오차 8.0 · 캐시 256 MB" % key)
             lines.append(head + "[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | 화면 오차 %s · 캐시 256 MB | 완주 %d · %.0f m · 82.4초 | 프레임 표본 4943 · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 61.00%%"
@@ -544,7 +544,7 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual([(s["number"], s["key"], s["view"]) for s in shots if s["notice"]], [(20, "a", "chase"), (20, "a", "driver")])
         self.assertEqual("\n".join(csc.detail_report(shots, laps, info)).count("MAP NOTICE"), 2)
 
-    # ---- coarse 묶음 (WD-071 criteria.md 2판) ----
+    # ---- coarse 묶음 (WD-071 criteria.md 3판) ----
     @staticmethod
     def fills(**times):
         """처음 찍은 판이 문턱까지 채워진 시간: {판: [(24 까지, 32 까지), …]} 두 자리. "남음" 은 뒤에 (남음) 을 붙인다."""
@@ -568,13 +568,13 @@ class SpotCaptureTest(unittest.TestCase):
         got, text, problems = self.coarse()
         self.assertEqual(problems, [])
         self.assertEqual(got, {**{(1, k): "HUMAN" for k in "bc"}, **{(n, k): "PASS" for n in (2, 3, 4, 5) for k in "bc"}})
-        self.assertIn("CRITERIA 2-5 (WD-071 criteria.md, 2nd edition)\n", text)
+        self.assertIn("CRITERIA 2-5 (WD-071 criteria.md, 3rd edition)\n", text)
         self.assertIn("DECISION: b PASS(통과), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 24 if b meets it, otherwise 32 if c meets it, otherwise stay at 16.", text)
         for limit in ("two DIFFERENT spots per value", "one drive per value", "the first pass of c (32) was not measured, it follows b (24)", "cannot show tiles changing", "a person must still check", "not repeated automatically"):
             self.assertIn(limit, text)
         # 짝의 문턱으로 견준다: 다른 문턱의 99초는 보지 않는다
-        self.assertIn("above SSE 24 is drawn: 4.00/6.00 s against 10.00/20.00 s of a", text)
-        self.assertIn("above SSE 32 is drawn: 3.00/5.00 s against 9.00/19.00 s of a", text)
+        self.assertIn("filled to SSE 24 (no tile above it, no blank tile): 4.00/6.00 s against 10.00/20.00 s of a", text)
+        self.assertIn("filled to SSE 32 (no tile above it, no blank tile): 3.00/5.00 s against 9.00/19.00 s of a", text)
 
     def test_coarse_fill_edges(self):
         """기준 2: 60% 이하, 3초 이상 짧음, a 의 평균이 5초를 넘음. 경계와 같으면 앞의 둘은 통과, 5초는 실패."""
@@ -657,6 +657,36 @@ class SpotCaptureTest(unittest.TestCase):
         for key in ("a2", "b", "c", "b_new", "a_new"):
             self.assertEqual(states(**{key: {"unmeasured": 1, "o24": 0.0, "o32": 0.0}}), ["HOLD", "HOLD", "PASS", "PASS"])
 
+    def test_coarse_failed_tiles(self):
+        """끝내 실패한 타일: 그릴 목록의 1% 까지는 괜찮고, 넘은 장·주행을 쓰는 기준만 보류다 (떨어졌을 기준도)."""
+        def shots(tag, failed, drawn=300, **kwargs):
+            got = self.coarse(change=lambda ls: [l.replace("실패 0 |", "실패 %d |" % failed).replace("타일 그림 288", "타일 그림 %d" % drawn) if tag in l else l for l in ls], **kwargs)[0]
+            return sorted("%d%s" % k for k, v in got.items() if v == "HOLD")
+        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 3), [])          # 3 / 300 = 1%
+        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 3, 299), ["1b", "2b", "5b"])
+        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 4), ["1b", "2b", "5b"])
+        self.assertEqual(shots("세밀도 22 turn1_m20 b driver", 4), ["1b", "5b"])   # 처음 도착이 아니다
+        self.assertEqual(shots("세밀도 22 turn1_m20 b2 chase", 4), ["5b"])
+        self.assertEqual(shots("세밀도 19 turn1_m20 c chase", 4), ["1c", "2c", "5c"])
+        self.assertEqual(shots("세밀도 20 turn1_m20 a chase", 4), ["1b", "1c", "2b", "2c"])
+        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 4, times={"b": [(99.0, 99.0), (99.0, 99.0)]}), ["1b", "2b", "5b"])
+
+        def drives(**laps):
+            got, text, _ = self.coarse(laps=laps)
+            return sorted("%d%s" % k for k, v in got.items() if v == "HOLD"), text
+        many = {"failed": (11, 1.0009)}
+        self.assertEqual(drives(b={"failed": (11, 1.0)}, a2={"failed": (11, 1.0)}, c={"failed": (11, 1.0)}, b_new={"failed": (11, 1.0)}, a_new={"failed": (11, 1.0)})[0], [])
+        self.assertEqual(drives(b=many)[0], ["3b", "4b"])
+        self.assertEqual(drives(b=dict(many, o24=99.0, median=99.0))[0], ["3b", "4b"])
+        self.assertEqual(drives(b=many, b_new={"o24": 99.0})[0], ["3b", "4b"])   # 첫 통과가 떨어졌어도 c 만 실패로 남는다
+        self.assertEqual(drives(c=many)[0], ["3c", "4c"])
+        self.assertEqual(drives(a2=many)[0], ["3b", "3c", "4b", "4c"])
+        self.assertEqual(drives(a=many)[0], [])   # 준비 주행
+        for key in ("b_new", "a_new"):
+            found, text = drives(**{key: many})
+            self.assertEqual(found, ["3b", "3c"])
+            self.assertIn("(drive %s 11)" % key, text)
+
     def test_coarse_decision(self):
         end = lambda **kwargs: self.coarse(**kwargs)[1].split("DECISION: ")[1].split("\n")[0]   # noqa: E731
         self.assertIn("b FAIL(실패), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 32 (c) if it meets it, otherwise stay at 16", end(laps={"b": {"median": 20.0}}))
@@ -687,8 +717,8 @@ class SpotCaptureTest(unittest.TestCase):
         problems, shots, laps, info = csc.check_detail(run, log)
         self.assertEqual([lap["key"] for lap in laps], ["a", "b", "a2", "c", "b_new", "a_new"])
         report = "\n".join(csc.detail_report(shots, laps, info))
-        self.assertIn("filled to 24: 3.10 s · 32: 2.10 s", report)
-        self.assertIn("above SSE 24 2.00% (share 0.20%) | above SSE 32 1.00% (share 0.10%)", report)
+        self.assertIn("filled to 24: 3.10 s · 32: 2.10 s · blank 0 (while loading max 5, mean 1.250) · failed 0", report)
+        self.assertIn("not filled to SSE 24 2.00% (share above it 0.20%) | not filled to SSE 32 1.00% (share above it 0.10%) | blank in 0.50% (max 1, mean 0.005) · failed max 0 (0.0000%)", report)
         self.assertEqual([l.split()[1] for l in report.splitlines() if "preparation, not judged" in l], ["a"])
         # fine 은 이름이 있든 없든 같은 판정이다
         self.assertEqual(self.verdicts(which="fine")[0], self.verdicts()[0])
@@ -698,7 +728,7 @@ class SpotCaptureTest(unittest.TestCase):
             self.assertEqual(csc.main([run, "--detail", "--set", "coarse"]), 1)
         for change, text in ((lambda ls: [l.replace("묶음 coarse", "묶음 rough") for l in ls], "unknown value set in the log: rough"),
                              (lambda ls: [re.sub(r" \| 채워짐 [^|]*(?= \|)", "", l) if "세밀도 13 turn1_m20 a driver" in l else l for l in ls], "no numbers for the thresholds"),
-                             (lambda ls: [re.sub(r"( \| 문턱 [^|]*)+(?= \|)", "", l) if "주행 c |" in l else l for l in ls], "no numbers for the thresholds")):
+                             (lambda ls: [re.sub(r"( \| (문턱|빈 자리) [^|]*)+(?= \|)", "", l) if "주행 c |" in l else l for l in ls], "no numbers for the thresholds")):
             got, _, problems = self.verdicts(which="coarse", change=change)
             self.assertIn(text, " ".join(problems))
             self.assertEqual(set(got.values()), {"HOLD"})

@@ -1171,6 +1171,7 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		uint64 DipFrame = 0;
 		/** 프레임 시간을 재는 동안 타일을 센 횟수 (찍는 순간의 한 번만이어야 한다) */
 		int32 SamplingReads = 0;
+		int32 FillReads = 0;
 	};
 	const TSharedRef<FState> C = MakeShared<FState>();
 	C->Spots = Spots;
@@ -1247,6 +1248,9 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 						// 문턱마다 따로 세는가: b_new 는 24 를 100 프레임, 32 를 10 프레임 넘는다 (그 프레임의 타일이 모두)
 						Stats.OverLow = Key == TEXT("b_new") && Frame >= 300 && Frame < 400 ? Stats.Drawn : 0;
 						Stats.OverHigh = Key == TEXT("b_new") && Frame >= 300 && Frame < 310 ? Stats.Drawn : 0;
+						// a_new: 빈 자리 하나만으로 50 프레임이 두 문턱 모두 덜 채워진 것이 된다. 끝내 실패한 타일은 그렇지 않다 (b_new 의 한 프레임에 셋)
+						Stats.Blank = Key == TEXT("a_new") && Frame >= 300 && Frame < 350 ? 1 : 0;
+						Stats.Failed = Key == TEXT("b_new") && Frame == 500 ? 3 : 0;
 					}
 					if (Frame != 200) { return; }
 					if (Key == TEXT("a") || Key == TEXT("b2") || Key == TEXT("b2_r")) { FPlatformProcess::Sleep(1.1f); }
@@ -1275,14 +1279,16 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			FSpotSessionOptions Options;
 			FString Why;
 			AddDetailVariants(Options, Tiles->Get(), Values, Why);
-			// 채워짐: 첫 장은 재기 시작할 때까지 두 문턱을 넘고, 셋째 장은 24 만 끝까지 남고, 넷째 장은 잴 수 없다
+			// 채워짐: 첫 장은 처음 세 번 빈 자리가 하나 있고(두 문턱 모두 덜 채워짐) 재기 시작할 때까지 24 를 넘는다. 둘째 장은 끝내 실패한 타일만 있다(채워진 것이다). 셋째 장은 24 만, 넷째 장은 빈 자리가 끝까지 남는다
 			Options.TileStats = [C, Read = Options.TileStats]()
 			{
 				FTileDetailStats Stats = Read();
 				const bool bEarly = C->StoppedShots == 0 && C->DipFrame == 0;
+				C->FillReads += bEarly && C->Stopped.IsValid() && !C->Stopped->IsWaitingInitial() ? 1 : 0;
 				Stats.OverLow = bEarly || C->StoppedShots == 2 ? 1 : 0;
-				Stats.OverHigh = bEarly ? 1 : 0;
-				Stats.bMeasured = C->StoppedShots != 3;
+				Stats.OverHigh = 0;
+				Stats.Blank = (bEarly && C->FillReads <= 6) || C->StoppedShots == 3 ? 1 : 0;
+				Stats.Failed = C->StoppedShots == 1 ? 2 : 0;
 				return Stats;
 			};
 			Options.Dir = TEXT("(연습 실행)");
@@ -1403,8 +1409,11 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 					const double Scale = 100.0 / FMath::Max(Lap.Frames.Samples - Lap.Unmeasured, 1);
 					const bool bOver = Lap.Plan.Key == TEXT("b_new");
 					TestTrue(FString::Printf(TEXT("주행 %s: 문턱 24 를 넘는 프레임 %.2f%% (평균 %.2f%%), 32 는 %.2f%% (평균 %.2f%%)"), *Lap.Plan.Key, Lap.LowPct, Lap.LowShare, Lap.HighPct, Lap.HighShare),
-						FMath::IsNearlyEqual(Lap.LowPct, bOver ? 100.0 * Scale : 0.0, 0.05) && FMath::IsNearlyEqual(Lap.HighPct, bOver ? 10.0 * Scale : 0.0, 0.05)
-						&& FMath::IsNearlyEqual(Lap.LowShare, Lap.LowPct, 1.0e-6) && FMath::IsNearlyEqual(Lap.HighShare, Lap.HighPct, 1.0e-6));
+						FMath::IsNearlyEqual(Lap.LowPct, (bOver ? 100.0 : 50.0) * Scale, 0.05) && FMath::IsNearlyEqual(Lap.HighPct, (bOver ? 10.0 : 50.0) * Scale, 0.05)
+						&& FMath::IsNearlyEqual(Lap.LowShare, bOver ? Lap.LowPct : 0.0, 1.0e-6) && FMath::IsNearlyEqual(Lap.HighShare, bOver ? Lap.HighPct : 0.0, 1.0e-6));
+					TestTrue(FString::Printf(TEXT("주행 %s: 빈 자리 있는 프레임 %.2f%% (최대 %d · 평균 %.3f), 실패 최대 %d (%.4f%%)"), *Lap.Plan.Key, Lap.BlankPct, Lap.MaxBlank, Lap.BlankMean, Lap.MaxFailed, Lap.FailedPct),
+						FMath::IsNearlyEqual(Lap.BlankPct, bOver ? 0.0 : 50.0 * Scale, 0.05) && Lap.MaxBlank == (bOver ? 0 : 1) && FMath::IsNearlyEqual(Lap.BlankMean, Lap.BlankPct / 100.0, 1.0e-6)
+						&& Lap.MaxFailed == (bOver ? 3 : 0) && (bOver ? Lap.FailedPct > 0.0 && Lap.FailedPct < 5.0 : Lap.FailedPct == 0.0));
 				}
 			}
 			const FRoadLoopPlan* const Plan = Gm->GetNetworkLoopPlan();
@@ -1421,9 +1430,12 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 				TestTrue(FString::Printf(TEXT("재는 동안 내려가면 다시 기다렸다가 잰다 (로드 %.3f초)"), Half[0].LoadSeconds), C->DipFrame > 0 && Half[0].bComplete && Half[0].LoadSeconds > 0.0);
 				TestTrue(TEXT("진행률이 100% 가 되지 않으면 상한에서 '다 들어오지 않음' 으로 남긴다"), Half[1].bComplete && !Half[2].bComplete && !Half[3].bComplete && Half[2].LoadSeconds >= 0.3 && Half[2].TileProgress == 90.0f);
 				TestTrue(FString::Printf(TEXT("채워짐: 넘던 때까지의 시간 (24 %.3f초, 32 %.3f초), 넘은 적이 없으면 0"), Half[0].FillLowSeconds, Half[0].FillHighSeconds), Half[0].bFilledLow && Half[0].bFilledHigh && Half[0].FillLowSeconds > 0.0
-					&& Half[0].FillHighSeconds > 0.0 && Half[0].FillLowSeconds <= Half[0].LoadSeconds && Half[1].bFilledLow && Half[1].FillLowSeconds == 0.0 && Half[1].FillHighSeconds == 0.0);
-				TestTrue(TEXT("채워짐: 찍을 때까지 남은 문턱만 '남음' 이고, 잴 수 없으면 둘 다 남음이다"), !Half[2].bFilledLow && Half[2].FillLowSeconds >= 0.3 && Half[2].bFilledHigh && Half[2].FillHighSeconds == 0.0
-					&& !Half[3].bFilledLow && !Half[3].bFilledHigh && Half[3].FillHighSeconds >= 0.3);
+					&& Half[0].FillHighSeconds > 0.0 && Half[0].FillHighSeconds < Half[0].FillLowSeconds && Half[0].MaxBlank == 1 && Half[0].MeanBlank > 0.0 && Half[0].MeanBlank < 1.0 && Half[0].Tiles.Blank == 0 && Half[0].FillLowSeconds <= Half[0].LoadSeconds && Half[1].bFilledLow && Half[1].FillLowSeconds == 0.0 && Half[1].FillHighSeconds == 0.0 && Half[1].Tiles.Failed == 2 && Half[1].MaxBlank == 0);
+				TestTrue(TEXT("채워짐: 찍을 때까지 남은 문턱만 '남음' 이고, 빈 자리가 하나라도 남으면 둘 다 남음이다"), !Half[2].bFilledLow && Half[2].FillLowSeconds >= 0.3 && Half[2].bFilledHigh && Half[2].FillHighSeconds == 0.0
+					&& !Half[3].bFilledLow && !Half[3].bFilledHigh && Half[3].FillHighSeconds >= 0.3 && Half[3].Tiles.Blank == 1 && Half[3].MaxBlank == 1 && Half[3].MeanBlank == 1.0);
+				FTileDetailStats Unmeasured = Half[1].Tiles;
+				Unmeasured.bMeasured = false;
+				TestTrue(TEXT("채워짐: 화면 오차를 잴 수 없거나 그릴 내용이 없으면 채워진 것이 아니다"), Half[1].Tiles.IsFilled(0) && !Half[1].Tiles.IsFilled(1) && !Unmeasured.IsFilled(0) && !FTileDetailStats().IsFilled(0));
 			}
 		}
 		if (!bRehearsal) { TestTrue(TEXT("화면에 나온 타일이 하나도 없으면 찍지 않고 전체를 멈춘다"), C->Empty.IsValid() && C->Empty->HasFailed() && C->Empty->WasRestored() && !C->Empty->WasInitialIncomplete() && C->EmptyShots == 0); }
