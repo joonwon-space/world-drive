@@ -25,7 +25,8 @@ REM    safety level - checked BEFORE the token is read. Older packages (before t
 REM  - The Cesium ion token is read from THIS checkout's Config\Secrets.ini and put ONLY into the environment of the game
 REM    process (not into this console, not setx, not into the package, never printed). The game's own child processes
 REM    can inherit it, and the Cesium plugin can write it into the game log when the token is rejected (KI-40).
-REM  - So play.log is never shared: only the "share" folder of the run (drive*.csv + summary.txt without secrets).
+REM  - So play.log is never shared: only the "share" folder of the run (drive*.csv, summary.txt without secrets,
+REM    and drive-summary.txt - a Korean summary made from those drive*.csv files only, WD-060).
 REM  - The exit code says what happened: 0 started on the requested world without a fallback, 2 no token, 3 fell back to the test track, 4 did not
 REM    start on the requested world, 5 real map but not the requested driving surface, 1 refused/cancelled/no log, other = the
 REM    game's own exit code (it ended abnormally).

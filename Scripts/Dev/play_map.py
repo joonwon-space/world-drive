@@ -26,7 +26,8 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
     환경변수는 바꾸지 않는다). 화면에 찍지 않는다. 단, 게임이 만드는 자식 프로세스는 환경을 물려받을 수 있고,
     Cesium 플러그인은 토큰이 거부되면 로그에 원문을 남길 수 있다 (KI-40) — 그래서 play.log 는 공유하지 않는다.
   - 결과를 구분해 종료 코드로 돌려준다 (CR-043-03). 로그 줄은 화면에 옮기지 않는다 (고정 문구와 분류만).
-  - 공유용으로는 이번 실행의 drive*.csv 와 비밀 값이 없는 summary.txt 만 share 폴더에 모은다 (CR-043-02).
+  - 공유용으로는 이번 실행의 drive*.csv 와 비밀 값이 없는 summary.txt, 그리고 share 안의 drive*.csv **만** 읽어 만든
+    한국어 요약 drive-summary.txt (WD-060) 만 share 폴더에 모은다 (CR-043-02). play.log 의 글은 어디에도 옮기지 않는다.
 
 종료 코드 (run):
   0  요청한 월드·주행면으로 시작했고 대체되지 않았다 (도로망 / 예전 한 길 / 연습 코스). 타일이 실제로 보였는지는 확인하지 않는다
@@ -40,6 +41,7 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
 """
 import argparse
 import datetime
+import importlib.util
 import os
 import re
 import shlex
@@ -433,6 +435,29 @@ def collect_share(run_dir, summary_lines):
     return share, count
 
 
+def write_drive_summary(share):
+    """share 폴더의 drive*.csv 를 summarize_drive_log.py 로 요약해 drive-summary.txt 로 쓴다 (WD-060). 썼으면 True.
+    읽는 것은 share 안의 주행 기록과 저장소의 도로망·과제 이름뿐이다 (토큰 파일·게임 로그·환경을 읽지 않는다). 요약에 실패해도 실행 결과를 바꾸지 않는다."""
+    try:
+        tool = os.path.join(os.path.dirname(os.path.abspath(__file__)), "summarize_drive_log.py")
+        spec = importlib.util.spec_from_file_location("summarize_drive_log", tool)   # -I 로 돌아 옆 파일을 import 할 수 없다
+        module = importlib.util.module_from_spec(spec)
+        keep, sys.dont_write_bytecode = sys.dont_write_bytecode, True   # 저장소에 __pycache__ 를 남기지 않는다
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = keep
+        text, code = module.summarize_path(share)
+        if code != 0:
+            return False
+        # 메모장이 한국어를 바로 읽게 BOM 을 붙인다
+        with open(os.path.join(share, "drive-summary.txt"), "w", encoding="utf-8-sig", errors="replace") as f:
+            f.write(text + "\n")
+        return True
+    except Exception:   # noqa: BLE001 — 요약은 덤이다. 이유는 화면에 옮기지 않는다 (경로·내용이 섞이지 않게)
+        return False
+
+
 def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=None):
     environ = dict(os.environ if environ is None else environ)
     mode = normalize_mode(mode)
@@ -513,8 +538,9 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
     # 공유 폴더를 만들지 못해도 게임의 결과(종료 코드)는 가리지 않는다.
     try:
         share, drives = collect_share(run_dir, summary)
+        summarized = write_drive_summary(share) if drives else False
     except OSError:
-        share, drives = "", 0
+        share, drives, summarized = "", 0, False
         out("WARNING: could not create the share folder - send nothing from this run's folder.")
     if game_exit != 0:
         out("FAILED: the game ended abnormally with exit code %d (result before that: %s)." % (game_exit, outcome))
@@ -531,7 +557,10 @@ def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=No
     else:
         out("RESULT: the game did not start on the requested world: %s." % why)
     if share:
-        out("To send feedback: send ONLY the files in \"%s\" (drive logs: %d, summary.txt) with your notes." % (share, drives))
+        out("To send feedback: send ONLY the files in \"%s\" (drive logs: %d, summary.txt%s) with your notes." % (
+            share, drives, ", drive-summary.txt" if summarized else ""))
+        if drives and not summarized:
+            out("NOTE: the readable drive summary (drive-summary.txt) could not be made. The drive logs are enough - send them.")
     out("Do NOT send play.log or anything else from the log folder - it can contain the map token (KI-40).")
     return code
 
