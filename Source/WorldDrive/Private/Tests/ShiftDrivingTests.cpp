@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "FakeSteeringWheelDevice.h"
 #include "TestTrackActor.h"
+#include "WorldDriveHUDWidget.h"
 
 using namespace WorldDriveTest;
 
@@ -31,6 +32,27 @@ namespace
 		int32 MinGear = 99, ShiftsAtWindowStart = -1;
 		float MaxRpm = 0.0f, MinKmh = 1e9f, MaxKmh = 0.0f, ThrottleSum = 0.0f;
 		int32 Samples = 0;
+		/**
+		 * 표시용 기어 (WD-057), 출발부터 창 전체에서 센다: 5 km/h 넘게 달리는 틱 가운데 물리의 현재 기어가 0 인 틱(변속 중의 순간 중립 —
+		 * 고치기 전 계기판이 "N" 을 그리던 틱), 그때 표시용 기어가 0 인 틱(없어야 한다), 화면의 기어 칸이 "N" 인 틱(없어야 한다. 화면이 만들어졌을 때만 센다).
+		 */
+		int32 MovingTicks = 0, RawNeutralTicks = 0, DisplayNeutralTicks = 0, DisplayMismatchTicks = 0, HudTicks = 0, HudNeutralTicks = 0;
+
+		void SampleDisplayGear(const AWorldDriveVehiclePawn* V, const UWorldDriveHUDWidget* Hud)
+		{
+			if (V->GetForwardSpeedKmh() <= 5.0f) { return; }
+			++MovingTicks;
+			const int32 Raw = V->GetCurrentGear(), Shown = V->GetDisplayGear();
+			RawNeutralTicks += Raw == 0 ? 1 : 0;
+			DisplayNeutralTicks += Shown == 0 ? 1 : 0;
+			// 변속 중이 아니면 표시용 기어 = 현재 기어.
+			DisplayMismatchTicks += Raw != 0 && Shown != Raw ? 1 : 0;
+			if (Hud && Hud->IsBuilt())
+			{
+				++HudTicks;
+				HudNeutralTicks += Hud->GetGearText() == TEXT("N") ? 1 : 0;
+			}
+		}
 
 		void Sample(AWorldDriveVehiclePawn* V, double WindowStartSeconds)
 		{
@@ -92,6 +114,7 @@ bool FWorldDriveShiftDrivingTest::RunTest(const FString& Parameters)
 		// 45 km/h 까지는 끝까지 밟고, 그 뒤는 속도 오차에 비례 (Chaos 는 스로틀을 제곱해 쓰므로 중간 페달의 토크는 작다)
 		SetPedal(Fake->State.ThrottleRaw, Kmh < 45.0f ? 1.0f : FMath::Clamp(0.3f + (50.0f - Kmh) * 0.1f, 0.0f, 0.8f));
 		Cr->Sample(V, 7.0);
+		Cr->SampleDisplayGear(V, Ctx->Controller.IsValid() ? Ctx->Controller->GetHUDWidget() : nullptr);
 		return Cr->Deadline.Expired(12.0);
 	}));
 	TSharedRef<int32> GearBeforeKick = MakeShared<int32>(0);
@@ -105,6 +128,13 @@ bool FWorldDriveShiftDrivingTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("정속에서 3단 이상"), Cr->MinGear >= 3 && Cr->MinGear != 99);
 		TestTrue(TEXT("정속에서 2500 rpm 이하"), Cr->MaxRpm <= 2500.0f);
 		TestTrue(TEXT("정속 5초 동안 변속 1회 이하 (헌팅 없음)"), Cr->Shifts(V) >= 0 && Cr->Shifts(V) <= 1);
+		// 표시용 기어 (WD-057): 출발 ~ 50 km/h 의 올려 변속 동안 물리의 현재 기어는 0 을 지나지만(전제), 계기판에 보이는 기어는 중립이 아니다.
+		Log(*this, FString::Printf(TEXT("[변속] 표시용 기어: 달리는 틱 %d 가운데 물리의 현재 기어 0 (변속 중) %d틱, 표시용 기어 0 %d틱, 변속 중이 아닌데 표시가 다른 틱 %d, 화면 기어 칸을 본 틱 %d 가운데 \"N\" %d틱"),
+			Cr->MovingTicks, Cr->RawNeutralTicks, Cr->DisplayNeutralTicks, Cr->DisplayMismatchTicks, Cr->HudTicks, Cr->HudNeutralTicks));
+		TestTrue(TEXT("전제: 올려 변속하는 동안 물리의 현재 기어가 0 인 틱이 있다 (고치기 전 \"N\" 이 보이던 틱)"), Cr->RawNeutralTicks > 0);
+		TestEqual(TEXT("달리는 동안 표시용 기어가 중립인 틱 0"), Cr->DisplayNeutralTicks, 0);
+		TestEqual(TEXT("변속 중이 아니면 표시용 기어 = 현재 기어"), Cr->DisplayMismatchTicks, 0);
+		TestEqual(TEXT("달리는 동안 화면의 기어 칸이 \"N\" 인 틱 0"), Cr->HudNeutralTicks, 0);
 		*GearBeforeKick = V->GetCurrentGear();
 		SetPedal(Fake->State.ThrottleRaw, 1.0f); // 2) 킥다운
 		return true;

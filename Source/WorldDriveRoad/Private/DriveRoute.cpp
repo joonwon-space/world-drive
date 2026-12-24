@@ -438,6 +438,11 @@ FString DriveRouteText::FormatDistance(double Meters)
 	return FString::Printf(TEXT("%d.%d km"), Tenths / 10, Tenths % 10);
 }
 
+FString DriveRouteText::FormatRemaining(double Meters, bool bFinishIsNext)
+{
+	return FormatDistance(Meters > 0.0 || bFinishIsNext ? FMath::Max(10.0, Meters) : 0.0);
+}
+
 FString DriveRouteText::FormatClock(double Seconds)
 {
 	const int32 Total = FMath::FloorToInt32(FMath::Max(0.0, Seconds));
@@ -465,7 +470,11 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		Out.Line = FString::Printf(TEXT("목적지: %s · %s — 출발하면 시간이 시작됩니다"), *Route.GetDestinationName(), *Remaining);
 		break;
 	case EDriveRouteState::Driving:
-		Out.Line = FString::Printf(TEXT("목적지 %s · 남은 거리 %s · 체크포인트 %d/%d · %s"), *Route.GetDestinationName(), *Remaining,
+		// 달리는 중: 결승이 다음 차례인 동안에는 "0 m" 로 쓰지 않는다 (WD-057 — 결승 5 m 앞에서 윗줄은 "남은 거리 0 m", 안내 줄은
+		// "결승선 · 10 m" 였다. 둘은 같은 거리이고 반올림만 달랐다). 안내 줄(RoadGuideText::FormatGuideDistance)과 같이 가장 작은 값을 10 m 로 한다.
+		// 결승만 남았으면 진행거리가 결승 자리에 닿은 틱(도착 판정 직전)에도 10 m 다. 체크포인트를 놓친 채 결승 자리를 지났으면 "0 m" 그대로다.
+		Out.Line = FString::Printf(TEXT("목적지 %s · 남은 거리 %s · 체크포인트 %d/%d · %s"), *Route.GetDestinationName(),
+			*FormatRemaining(Route.GetRemainingCm() / 100.0, Route.GetPassedCount() + 1 >= Route.GetCheckpointCount()),
 			Route.GetPassedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
 		if (Route.IsWrongWay())
 		{

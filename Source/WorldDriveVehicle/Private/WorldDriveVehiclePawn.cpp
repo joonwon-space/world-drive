@@ -692,6 +692,11 @@ int32 AWorldDriveVehiclePawn::GetCurrentGear() const
 	return ChaosMovement ? ChaosMovement->GetCurrentGear() : 0;
 }
 
+int32 AWorldDriveVehiclePawn::GetDisplayGear() const
+{
+	return ChaosMovement ? ShiftScheduler::DisplayGear(ChaosMovement->GetCurrentGear(), ChaosMovement->GetTargetGear()) : 0;
+}
+
 float AWorldDriveVehiclePawn::GetEngineRPM() const
 {
 	return ChaosMovement ? ChaosMovement->GetEngineRotationSpeed() : 0.0f;

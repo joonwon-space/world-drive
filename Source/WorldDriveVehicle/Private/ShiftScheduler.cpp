@@ -86,3 +86,8 @@ int32 ShiftScheduler::ChooseForwardGear(const FShiftSchedulerConfig& Config, int
 	}
 	return Gear;
 }
+
+int32 ShiftScheduler::DisplayGear(int32 CurrentGear, int32 TargetGear)
+{
+	return CurrentGear == 0 && TargetGear != 0 ? TargetGear : CurrentGear;
+}

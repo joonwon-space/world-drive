@@ -421,7 +421,8 @@ void AWorldDrivePlayerController::UpdateHUD()
 	if (const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
 	{
 		Data.SpeedKmh = Vehicle->GetForwardSpeedKmh();
-		Data.Gear = Vehicle->GetCurrentGear();
+		// 표시용 기어: 변속 중의 순간 중립을 "N" 으로 그리지 않는다 (WD-057). 주행 기록(drive.csv)은 물리의 현재 기어 그대로다.
+		Data.Gear = Vehicle->GetDisplayGear();
 		Data.EngineRPM = Vehicle->GetEngineRPM();
 		// rpm 막대의 끝: 차량 튜닝의 MaxRPM 이 실제 엔진에 들어간 값 (읽기만 한다).
 		if (const UChaosWheeledVehicleMovementComponent* Movement = Vehicle->GetChaosMovement())

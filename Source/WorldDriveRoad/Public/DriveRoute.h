@@ -189,6 +189,12 @@ namespace DriveRouteText
 {
 	/** 1 km 이상은 `1.8 km`, 그 아래는 10 m 단위 `640 m`. */
 	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
+	/**
+	 * 달리는 중의 "남은 거리" (WD-057): FormatDistance 와 같되 **0 보다 크면 가장 작은 값이 10 m** 다 — 결승이 아직 앞에 있는데 "0 m" 로
+	 * 쓰지 않는다 (안내 줄의 "결승선 · 10 m" 와 같은 값이 된다). 0 이하는 "0 m" — 다만 bFinishIsNext (결승 말고는 다 통과했다)이면
+	 * 0 이어도 10 m 다: 진행거리가 결승 자리에 닿았고 도착 판정이 아직인 틱.
+	 */
+	WORLDDRIVEROAD_API FString FormatRemaining(double Meters, bool bFinishIsNext = false);
 	/** `03:12` (분:초, 초는 버림). */
 	WORLDDRIVEROAD_API FString FormatClock(double Seconds);
 	/** `00:13.6` (분:초.십분의 일초, 반올림). 도착 화면용. */

@@ -1,5 +1,8 @@
 @echo off
-REM DRAFT - NOT RUN ON WINDOWS YET (WD-049)
+REM PARTLY RUN ON WINDOWS (WD-049, WD-052). 2026-12-24, over SSH: "offline" was run - finding the package, the marker
+REM check, the log folder and the printed guide were confirmed. The game window was NOT created in the SSH session,
+REM which has no screen (the game's OWN exit code 3 - not the "3 fell back" result listed below). So the window itself and the real map modes (map / network / v1) are
+REM NOT VERIFIED - a person has to check them at the monitor of that PC.
 REM Play WORLD DRIVE with the PACKAGED game in a window (a person drives - no -RenderOffscreen).
 REM   Scripts\win-play-map.bat                     real map + the downtown block network (the default driving surface since
 REM                                                WD-052: ?RoadSurface=santa_monica_surface - free driving and one loop drill)
@@ -12,7 +15,7 @@ REM   Scripts\win-play-map.bat <mode> <folder>     mode = map, v1 or offline; us
 REM                                                the newest Build\Win64-<time> folder that win-package.bat finished
 REM The driving surface is always passed explicitly, so the packaged default does not matter here. A package without the
 REM current network surface (older than WD-050) is REFUSED for map - it is not opened on v1 instead. Use "v1" for it.
-REM WD-052 changes are NOT RUN ON WINDOWS YET.
+REM WD-052 changes: only the "offline" path above was run on Windows (2026-12-24). Opening the real map is NOT VERIFIED.
 REM   set WD_PLAY_MAP_YES=1                        do not ask before opening the real map
 REM The work is done by Scripts\Dev\play_map.py with the Python bundled with the engine (unit tests:
 REM Scripts\Dev\test_play_map.py). This file only finds that Python and passes the arguments on.

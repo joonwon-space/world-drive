@@ -66,6 +66,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	int32 GetCurrentGear() const;
 
+	/**
+	 * 계기판에 보일 기어 (WD-057, 표시 전용): 변속 중의 순간 중립(현재 기어 0, 목표 기어는 전진·후진 단) 대신 목표 기어.
+	 * 실제 중립·후진은 GetCurrentGear 와 같다 (ShiftScheduler::DisplayGear).
+	 */
+	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
+	int32 GetDisplayGear() const;
+
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Vehicle")
 	float GetEngineRPM() const;
 
