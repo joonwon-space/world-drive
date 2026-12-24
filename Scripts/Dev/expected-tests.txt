@@ -118,6 +118,7 @@ WorldDrive.Road.DriveRouteRecords
 WorldDrive.Road.Guide.EndWarning
 WorldDrive.Road.Guide.FinishDistance
 WorldDrive.Road.Guide.JunctionWarning
+WorldDrive.Road.Guide.MissedReturn
 WorldDrive.Road.Guide.NameAndHeading
 WorldDrive.Road.Guide.Text
 WorldDrive.Road.Guide.TurnInProgress

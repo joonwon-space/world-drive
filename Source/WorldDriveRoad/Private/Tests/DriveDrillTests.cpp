@@ -488,8 +488,8 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 			}
 		}
 		TestTrue(TEXT("(9) 비켜 지난 뒤 놓침, 통과 1, 무효 아님"), L.IsNextCheckpointMissed() && L.GetPassedCount() == 1 && L.GetAttemptResetCount() == 0);
-		TestTrue(*FString::Printf(TEXT("(9) 윗줄 \"%s\""), *Line()), Line().StartsWith(TEXT("체크포인트 2 놓침 (통과 1/8) · ")));
-		TestEqual(TEXT("(9) 안내 줄"), DriveRouteText::Describe(L, Clock).Notice, FString(TEXT("체크포인트 2로 돌아가세요 (처음부터: Backspace)")));
+		TestTrue(*FString::Printf(TEXT("(9) 윗줄 \"%s\""), *Line()), Line().StartsWith(TEXT("체크포인트 2 놓침 (통과 1/8) · ")) && Line().EndsWith(TEXT(" · 처음부터: Backspace")));
+		TestEqual(TEXT("(9) 안내 줄"), DriveRouteText::Describe(L, Clock).Notice, FString(TEXT("체크포인트 2로 돌아가세요 · 뒤로 40 m")));
 		Drive(L, SkipS + 4000.0, LapCm - 100.0, Clock);
 		TestTrue(*FString::Printf(TEXT("(9) 결승 1 m 앞에서도 놓침 (\"%s\")"), *Line()), L.IsNextCheckpointMissed() && !Line().Contains(TEXT("남은 거리")));
 		Drive(L, LapCm - 100.0, LapCm + 5000.0, Clock);
@@ -522,8 +522,8 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 		TestTrue(TEXT("(11) 출발선 뒤로 물러나도 놓침 아님"), !L.IsNextCheckpointMissed() && L.GetProgressS() < 100.0 && L.GetState() == EDriveRouteState::Driving);
 	}
 	// (13) 놓침 안내대로 하는 전 과정을 틱마다 (WD-067 재작업, CONSULT-062 P2-1): 비켜 감 → 돌아서 되돌아감 → 선 12 m 앞에서 돌아섬 → 정방향 통과.
-	//      되돌아가는 동안 선을 지나 5 m 앞까지는 내내 "돌아가세요", 그 뒤 다시 지날 때까지 "반대 방향" 이라고 하지 않는다. 보통 간격과 첫 체크포인트, 그리고 앞뒤가 6 m 인 좁은 간격.
-	auto LineOnlyMissed = [](const FDriveRouteHudText& Hud) { return Hud.Line.Contains(TEXT("놓침")) && Hud.Notice.Contains(TEXT("돌아가")); };
+	//      되돌아가는 동안 선까지는 내내 "돌아가세요", 선을 되넘은 뒤 돌아설 때까지 내내 "돌아서 체크포인트 N을 지나세요" (WD-068), 그 뒤 다시 지날 때까지 "반대 방향" 이라고 하지 않는다. 보통 간격과 첫 체크포인트, 그리고 앞뒤가 6 m 인 좁은 간격.
+	auto LineOnlyMissed = [](const FDriveRouteHudText& Hud) { return Hud.Line.Contains(TEXT("놓침")) && (Hud.Notice.Contains(TEXT("돌아가")) || Hud.Notice.Contains(TEXT("돌아서"))); };
 	for (const int32 Case : { 0, 1, 2, 3 })
 	{
 		const bool bTight = Case >= 2;
@@ -558,7 +558,8 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 		if (!TestTrue(Tag + TEXT("비켜 지난 뒤 놓침"), Judged.IsNextCheckpointMissed() && Judged.GetPassedCount() == Skip)) { continue; }
 		Ticking += 1000.0; // 여기서부터는 옆으로 비키지 않는다
 		const double Released = bTight ? 300.0 : 500.0;
-		int32 LostEarly = 0, Contrary = 0;
+		int32 LostEarly = 0, Contrary = 0, NoTurn = 0;
+		const FString TurnText = FString::Printf(TEXT("돌아서 체크포인트 %d%s 지나세요"), Skip + 1, Skip == 0 ? TEXT("을") : TEXT("를"));
 		FString FirstBad;
 		const double TurnAt = bTight ? LineS - 400.0 : LineS - 1200.0;
 		for (double Dist = LineS + 4000.0; Dist >= TurnAt; Dist -= 100.0)
@@ -568,10 +569,31 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 			const bool bContrary = Hud.Notice.Contains(TEXT("반대"));
 			LostEarly += bEarly ? 1 : 0;
 			Contrary += bContrary ? 1 : 0;
+			NoTurn += Dist < LineS - 1.0 && Hud.Notice != TurnText ? 1 : 0;
 			if ((bEarly || bContrary) && FirstBad.IsEmpty()) { FirstBad = FString::Printf(TEXT("선에서 %.0f m, \"%s\" / \"%s\""), (Dist - LineS) / 100.0, *Hud.Line, *Hud.Notice); }
 		}
 		// 2초 동안 돌아선다 (서 있다시피), 그다음 정방향으로 지난다.
-		for (int32 k = 0; k < 20; ++k) { Contrary += Put(TurnAt, -1.0, -1.0f).Notice.Contains(TEXT("반대")) ? 1 : 0; }
+		for (int32 k = 0; k < 20; ++k)
+		{
+			const FString Waiting = Put(TurnAt, -1.0, -1.0f).Notice;
+			Contrary += Waiting.Contains(TEXT("반대")) ? 1 : 0;
+			NoTurn += Waiting != TurnText ? 1 : 0;
+		}
+		TestEqual(Tag + TEXT("선을 되넘은 뒤 거꾸로 보는 동안 돌아서 지나라고 하지 않은 틱"), NoTurn, 0);
+		// 도는 동안: 가로로 선 앞뒤 14° 에서는 문구가 그대로다 (좌우로 흔들려도 깜박이지 않는다).
+		{
+			const FVector Here = LapPos(TurnAt), Ahead = (LapPos(TurnAt + 50.0) - Here).GetSafeNormal2D();
+			int32 Changes = 0;
+			FString Before = TurnText;
+			for (const double Deg : { 150.0, 120.0, 100.0, 85.0, 95.0, 80.0, 100.0, 80.0, 60.0, 80.0, 95.0, 80.0, 30.0 })
+			{
+				Judged.Update(Sample(Here, 0.0f, Ahead.RotateAngleAxis(Deg, FVector::UpVector)), Ticking += 0.1);
+				const FString After = DriveRouteText::Describe(Judged, Ticking).Notice;
+				Changes += After != Before ? 1 : 0;
+				Before = After;
+			}
+			TestEqual(Tag + TEXT("가로로 선 채 흔들려도 문구는 한 번만 바뀐다"), Changes, 1);
+		}
 		for (double Dist = TurnAt; Dist <= LineS + 200.0; Dist += 50.0) { Contrary += Put(Dist, 1.0, 18.0f).Notice.Contains(TEXT("반대")) ? 1 : 0; }
 		TestEqual(Tag + TEXT("선을 지나 되돌아가기 전에 놓침이 풀린 틱 — ") + FirstBad, LostEarly, 0);
 		TestEqual(Tag + TEXT("반대되는 말이 나온 틱 — ") + FirstBad, Contrary, 0);

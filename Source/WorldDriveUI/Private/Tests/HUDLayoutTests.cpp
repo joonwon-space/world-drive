@@ -46,7 +46,13 @@ namespace WorldDriveHUDLayoutTest
 	/** 무효 뒤 출발선을 지나 연습 바퀴가 시작될 때의 알림 (게임 모드의 문구). */
 	const TCHAR* const NetworkRollingNotice = TEXT("출발선 통과 — 연습 바퀴 시작 (기록하려면 Backspace)");
 	const TCHAR* const NetworkTurnLine = TEXT("다음: Santa Monica Blvd 에서 우회전 · 240 m");
-	const TCHAR* const NetworkEndWarning = TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 100 m");
+	/** 끝 경고의 가장 긴 꼴 (WD-068, RoadGuideText::EndWarning + 경로 밖). */
+	const TCHAR* const NetworkEndWarning = TEXT("돌아가세요 · 110 m 앞에서 길이 끝납니다 (지도 범위 끝) · 경로 밖");
+	/** 체크포인트를 놓친 동안의 두 줄 (WD-067·068, DriveRouteText::Describe). */
+	const TCHAR* const NetworkMissedLine = TEXT("체크포인트 10 놓침 (통과 9/12) · 12:34 · 처음부터: Backspace");
+	const TCHAR* const NetworkMissedNotice = TEXT("체크포인트 10으로 돌아가세요 · 뒤로 12.4 km");
+	/** 되돌아온 뒤 거꾸로 보고 있을 때 (WD-068, DriveRouteText::TurnToMissed). */
+	const TCHAR* const NetworkTurnBackNotice = TEXT("돌아서 체크포인트 10을 지나세요");
 	/** 열린 과제에 도착한 뒤 (WD-062, RoadGuideText::StopAfterFinish 와 같은 문구). */
 	const TCHAR* const NetworkStopLine = TEXT("멈추세요 · 길 끝까지 150 m");
 	/** 막힘 안내의 가장 긴 문구 (WD-065, StuckNoticeText::Compose 와 같은 글자 — WorldDrive.Road.StuckWatch 가 그쪽을 지킨다). */
@@ -434,6 +440,14 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	NetworkStuck.RouteNotice = StuckNotice;
 	FWorldDriveHUDData NetworkStuckArrived = NetworkRunOut;
 	NetworkStuckArrived.RouteNotice = StuckNotice;
+	// 놓친 체크포인트 (WD-067·068): 가장 긴 두 줄 + 복귀 알림, 되돌아온 뒤의 줄, 놓친 채 막다른 길.
+	FWorldDriveHUDData NetworkMissed = NetworkRecovered;
+	NetworkMissed.RouteLine = NetworkMissedLine;
+	NetworkMissed.RouteNotice = NetworkMissedNotice;
+	FWorldDriveHUDData NetworkTurnBack = NetworkLoop;
+	NetworkTurnBack.RouteNotice = NetworkTurnBackNotice;
+	FWorldDriveHUDData NetworkMissedEnd = NetworkMissed;
+	NetworkMissedEnd.RouteNotice = NetworkEndWarning;
 	const FScenario Scenarios[] = {
 		{ TEXT("실제 지도·긴 루트+통과 알림"), MakeData(EWorldDriveMapFallback::None, Attribution, LongRouteLine, LongRouteNotice, TEXT("")) },
 		{ TEXT("실제 지도·출발 전"), MakeData(EWorldDriveMapFallback::None, Attribution, WaitingLine, TEXT(""), TEXT("")) },
@@ -450,6 +464,9 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·열린 과제 도착 패널+멈추세요"), NetworkRunOut },
 		{ TEXT("새 주행면·무효 줄+막힘 안내+복귀 안내"), NetworkStuck },
 		{ TEXT("새 주행면·도착 패널+막힘 안내"), NetworkStuckArrived },
+		{ TEXT("새 주행면·놓침 줄+되돌아갈 거리+복귀 안내"), NetworkMissed },
+		{ TEXT("새 주행면·한 바퀴 줄+돌아서 지나세요"), NetworkTurnBack },
+		{ TEXT("새 주행면·놓침 줄+끝 경고(경로 밖)+복귀 안내"), NetworkMissedEnd },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 

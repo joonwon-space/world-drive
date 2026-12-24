@@ -19,6 +19,11 @@ struct WORLDDRIVEROAD_API FRoadGuideConfig
 	double EndWarningCm = 10000.0;
 	/** 켜진 경고는 끝까지의 거리가 EndWarningCm + 이 값을 넘어야 꺼진다 (cm, 경계에서 깜박이지 않게). */
 	double EndWarningHysteresisCm = 1500.0;
+	/**
+	 * 교차로 안에서 끝 경고를 이어 가는 범위: 들어서기 전에 잰 자리에서 이보다 멀리 왔으면 그 교차로가 아니다 (cm, WD-068 전에는 EndWarningCm 을 같이 썼다).
+	 * 주행면의 가장 넓은 교차로(지금 92.4 m)보다 커야 한다 — WorldDrive.Road.Guide.JunctionWarning 이 데이터와 견준다. 설정 파일에는 없다.
+	 */
+	double JunctionReachCm = 12000.0;
 	/** 다음 회전까지 이 거리 안이면 회전 안내를 보인다 (cm). 제안값 300 m. */
 	double TurnAnnounceCm = 30000.0;
 	/** 이어지는 두 길의 진행 방향이 이 각도보다 크게 꺾이면 회전(좌/우)으로 본다 (도). 그래프 고리 후보(계획 2.1)와 같은 45°. */
@@ -60,7 +65,11 @@ namespace RoadGuideText
 	WORLDDRIVEROAD_API FString RoadLine(const FString& ShortName, int32 Octant);
 	/** "240 m" — 10 m 단위, 가장 작은 값은 10 m. 1 km 이상은 "1.2 km". */
 	WORLDDRIVEROAD_API FString FormatGuideDistance(double Cm);
-	/** "이 길은 여기까지입니다 (지도 범위 끝) · 80 m" */
+	/**
+	 * "돌아가세요 · 80 m 앞에서 길이 끝납니다 (지도 범위 끝)" (제안값). "N m 뒤" 라고 하지 않는다 — 놓침 안내의 "뒤로 N m" 와 반대 뜻으로 읽힌다(CONSULT-063).
+	 * 경고는 진행 방향으로 합법적으로 들어설 수 있는 **모든** 갈래가 그 거리 안에 끝날 때만 켜지므로
+	 * 앞에 교차로가 있어도 돌아가는 것이 늘 맞는 말이다. "멈추세요" 는 교차로에서 차를 돌릴 수 있는 자리에서 틀리고, 도착 뒤의 StopAfterFinish 와도 섞인다.
+	 */
 	WORLDDRIVEROAD_API FString EndWarning(double DistanceCm);
 	/** 열린 과제에 도착한 뒤 계속 달리는 차에게 (WD-062, 제안값): "멈추세요 · 길 끝까지 150 m" */
 	WORLDDRIVEROAD_API FString StopAfterFinish(double DistanceCm);
@@ -93,6 +102,7 @@ namespace RoadGuideText
  *    들어설 몸통이 하나도 없으면(만들지 않은 엣지·범위 끝) 그 노드가 끝이다.
  *  - 교차로 안에서는 들어서기 전에 잰 값에서 매 틱 다시 판단한다: 들어간 만큼 거리를 줄이고, 들어온 방향에서 TurnedBackDeg(135°) 이상 돌아서
  *    온 길로 되돌아가는 동안에만 끈다 (WD-067). 90° 를 넘는 정상 회전(105°·125°)에서는 켜져 있고, 후진했다가 다시 나아가거나 면 밖에서 돌아오면 되살아난다.
+ *    잰 자리에서 JunctionReachCm 보다 멀면 그 교차로가 아니므로 끈다.
  *  - 면 밖에서는 위의 시간 동안 직전 판단 그대로다. 표시 거리는 갈 수 있는 가장 먼 길의 길이다.
  */
 class WORLDDRIVEROAD_API FRoadGuide

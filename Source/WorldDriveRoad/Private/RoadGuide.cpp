@@ -119,6 +119,7 @@ bool FRoadGuideConfig::Sanitize()
 	};
 	Fix(EndWarningCm, Defaults.EndWarningCm, 0.0, 200000.0);
 	Fix(EndWarningHysteresisCm, Defaults.EndWarningHysteresisCm, 0.0, 100000.0);
+	Fix(JunctionReachCm, Defaults.JunctionReachCm, 0.0, 200000.0);
 	Fix(TurnAnnounceCm, Defaults.TurnAnnounceCm, 0.0, 1000000.0);
 	Fix(TurnAngleDeg, Defaults.TurnAngleDeg, 5.0, 170.0);
 	Fix(CompassHysteresisDeg, Defaults.CompassHysteresisDeg, 0.0, 20.0);
@@ -207,7 +208,7 @@ FString RoadGuideText::FormatGuideDistance(double Cm)
 
 FString RoadGuideText::EndWarning(double DistanceCm)
 {
-	return FString::Printf(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · %s"), *FormatGuideDistance(DistanceCm));
+	return FString::Printf(TEXT("돌아가세요 · %s 앞에서 길이 끝납니다 (지도 범위 끝)"), *FormatGuideDistance(DistanceCm));
 }
 
 FString RoadGuideText::StopAfterFinish(double DistanceCm)
@@ -318,8 +319,8 @@ void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceInde
 		// 교차로 안: 길 이름은 그대로. 끝 경고는 들어서기 전에 잰 값에서 매 틱 다시 판단한다 (지금 켜져 있는지는 보지 않는다 — 후진·면 밖 뒤에도 되살아난다).
 		const double MovedCm = (Where->SurfacePoint - MeasuredAt).Size2D();
 		const double Cos = FVector::DotProduct(TravelDirection.GetSafeNormal2D(), MeasuredDirection.GetSafeNormal2D());
-		// 잰 자리에서 경고 거리보다 멀리 왔으면 그 교차로가 아니다 (면 밖을 돌아 다른 교차로로 들어왔다).
-		bEndWarning = bMeasuredWarning && MovedCm <= Config.EndWarningCm && Cos > FMath::Cos(FMath::DegreesToRadians(TurnedBackDeg));
+		// 잰 자리에서 가장 넓은 교차로보다 멀리 왔으면 그 교차로가 아니다 (면 밖을 돌아 다른 교차로로 들어왔다).
+		bEndWarning = bMeasuredWarning && MovedCm <= Config.JunctionReachCm && Cos > FMath::Cos(FMath::DegreesToRadians(TurnedBackDeg));
 		EndDistanceCm = bEndWarning ? FMath::Max(0.0, MeasuredEndCm - MovedCm) : 0.0;
 		return;
 	}

@@ -825,7 +825,7 @@ bool FWorldDriveGuideLoopRecordTest::RunTest(const FString& Parameters)
 			Log(*this, FString::Printf(TEXT("도착 뒤 막다른 가지(%s): 결과 화면 %d, 끝 경고 %d (%.0f m), 안내 \"%s\""), *C->EndRoad, View.bResult ? 1 : 0, Gm->GetRoadGuide().IsEndWarningActive() ? 1 : 0,
 				Gm->GetRoadGuide().GetEndDistanceCm() / 100.0, *View.Notice));
 			TestTrue(TEXT("도착 뒤: 결과 화면이 떠 있고 끝 경고가 켜져 있다"), View.bResult && Gm->GetRoadGuide().IsEndWarningActive());
-			TestTrue(FString::Printf(TEXT("도착 뒤에도 끝 경고가 화면 안내에 있다 (\"%s\")"), *View.Notice), View.Notice.StartsWith(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · ")));
+			TestTrue(FString::Printf(TEXT("도착 뒤에도 끝 경고가 화면 안내에 있다 (\"%s\")"), *View.Notice), View.Notice.StartsWith(TEXT("돌아가세요 · ")));
 			// ③ 준비: 출발선에서 다시.
 			if (!TestTrue(TEXT("다시 시작"), Gm->RestartDriveRoute(V)))
 			{
@@ -855,7 +855,7 @@ bool FWorldDriveGuideLoopRecordTest::RunTest(const FString& Parameters)
 			Log(*this, FString::Printf(TEXT("주행 중 경로 밖 막다른 가지(%s): 루트 상태 %d, 경로 이탈 %d, 끝 경고 %d, 안내 \"%s\""), *C->EndRoad, static_cast<int32>(Route.GetState()),
 				Gm->IsOffNetworkRoute() ? 1 : 0, Gm->GetRoadGuide().IsEndWarningActive() ? 1 : 0, *View.Notice));
 			TestTrue(TEXT("무효 상태로 주행 중·경로 이탈·끝 경고가 함께 켜진 상태"), Route.GetState() == EDriveRouteState::Voided && Gm->IsOffNetworkRoute() && Gm->GetRoadGuide().IsEndWarningActive());
-			TestTrue(FString::Printf(TEXT("경로 이탈 안내가 끝 경고를 가리지 않는다 (\"%s\")"), *View.Notice), View.Notice.StartsWith(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · ")));
+			TestTrue(FString::Printf(TEXT("경로 이탈 안내가 끝 경고를 가리지 않는다 (\"%s\")"), *View.Notice), View.Notice.StartsWith(TEXT("돌아가세요 · ")));
 			TestTrue(FString::Printf(TEXT("경로 밖이라는 것도 같은 줄에 있다 (\"%s\")"), *View.Notice), View.Notice.Contains(TEXT("경로 밖")));
 			return Finish();
 		}
@@ -1544,7 +1544,7 @@ bool FWorldDriveGuideOpenDrillTest::RunTest(const FString& Parameters)
 				// 도착 안내가 뜨는 300 m 안에서는 도착 안내, 그 밖에서는 끝 경고 (아무 말도 없는 구간이 없다).
 				const bool bNear = Route.GetRemainingCm() <= Gm->GetRoadGuideConfig().TurnAnnounceCm;
 				C->OverlapNear += bNear ? 1 : 0;
-				if (!View.Notice.StartsWith(bNear ? TEXT("다음: 도착 지점 · ") : TEXT("이 길은 여기까지입니다 (지도 범위 끝) · ")))
+				if (!View.Notice.StartsWith(bNear ? TEXT("다음: 도착 지점 · ") : TEXT("돌아가세요 · ")))
 				{
 					++C->OverlapWrong;
 					C->FirstWrong = C->FirstWrong.IsEmpty() ? FString::Printf(TEXT("남은 %.0f m, 끝까지 %.0f m 에서 \"%s\""), Route.GetRemainingCm() / 100.0, Gm->GetRoadGuide().GetEndDistanceCm() / 100.0, *View.Notice) : C->FirstWrong;
@@ -1609,7 +1609,7 @@ bool FWorldDriveGuideOpenDrillTest::RunTest(const FString& Parameters)
 			}
 			if (Kind == ERun::EndOverlap)
 			{
-				TestTrue(FString::Printf(TEXT("%s도착한 뒤에는 끝 경고가 보인다 (\"%s\")"), *Tag, *View.Notice), View.bResult && View.Notice.StartsWith(TEXT("이 길은 여기까지입니다 (지도 범위 끝) · ")));
+				TestTrue(FString::Printf(TEXT("%s도착한 뒤에는 끝 경고가 보인다 (\"%s\")"), *Tag, *View.Notice), View.bResult && View.Notice.StartsWith(TEXT("돌아가세요 · ")));
 				C->Drive->Controller->StopDriveLog();
 				const TArray<FString> Events = ReadLogEvents(C->LogDir);
 				Log(*this, TEXT("drive.csv 사건: ") + FString::Join(Events, TEXT(" / ")));
@@ -1899,7 +1899,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		double CutDone = 0.0, CutToS = 0.0;
 		double OffSince = -1.0;
 		int32 OffSamples = 0, OffShown = 0;
-		int32 Contrary = 0, LostEarly = 0, Turning = 0, FinishNotices = 0;
+		int32 Contrary = 0, LostEarly = 0, NoTurn = 0, Turning = 0, FinishNotices = 0;
 		FString FirstContrary, PrevScreenNotice;
 	};
 	TSharedRef<FState> C = MakeShared<FState>();
@@ -1972,7 +1972,13 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			}
 		}
 		const int32 Missed = C->Missed;
-		const FString MissedNotice = FString::Printf(TEXT("체크포인트 %d로 돌아가세요 (처음부터: Backspace)"), Route.GetPassedCount() + 1);
+		// 거리는 시험이 차를 놓은 자리(PuppetS)에서 따로 센다 — 되돌아가는 문구의 값과 견준다 (WD-068).
+		// 거리는 시험이 차를 놓은 자리(PuppetS)에서 따로 센다 (WD-068). 놓은 뒤 물리가 한 틱 움직인 몫(1 m 안)만큼은 반올림이 다를 수 있다.
+		auto MissedNotice = [&](double SlackCm)
+		{
+			const int32 Next = FMath::Min(Route.GetPassedCount(), Route.GetCheckpointCount() - 1);
+			return FString::Printf(TEXT("체크포인트 %d%s 돌아가세요 · 뒤로 %s"), Next + 1, DriveRouteText::ToParticle(Next + 1), *RoadGuideText::FormatGuideDistance(C->PuppetS + SlackCm - Route.GetCheckpointS(Next)));
+		};
 		const FString MissedHead = FString::Printf(TEXT("체크포인트 %d 놓침 (통과 %d/8) · "), Missed + 1, Missed);
 		const double Now = WorldNow(), Total = Route.GetTotalLengthCm(), MissedS = Route.GetCheckpointS(Missed);
 		const FDrillHudView View = Gm->DescribeDrill(Now);
@@ -1989,10 +1995,10 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		{
 			++C->Samples;
 			C->LastSeen = FString::Printf(TEXT("\"%s\" / \"%s\""), *View.Line, *View.Notice);
-			if (!View.Line.StartsWith(LineHead) || (Route.GetPassedCount() != 2 && Route.GetPassedCount() != 5 ? View.Notice != MissedNotice : !View.Notice.EndsWith(TEXT("으로 돌아가세요 (처음부터: Backspace)"))))
+			if (!View.Line.StartsWith(LineHead) || !View.Line.EndsWith(TEXT(" · 처음부터: Backspace")) || (View.Notice != MissedNotice(0.0) && View.Notice != MissedNotice(100.0) && View.Notice != MissedNotice(-100.0)))
 			{
 				++C->Wrong;
-				C->FirstWrong = C->FirstWrong.IsEmpty() ? C->LastSeen : C->FirstWrong;
+				C->FirstWrong = C->FirstWrong.IsEmpty() ? C->LastSeen + TEXT(" 기대 ") + MissedNotice(0.0) : C->FirstWrong;
 			}
 		};
 		switch (C->Phase)
@@ -2023,7 +2029,9 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		case 1: // 되돌아간다 (놓친 체크포인트의 12 m 앞까지. 가까이에서는 25 cm 씩 — 반대 방향으로 3초가 넘게) → 1초 서서 돌아선다
 		{
 			const bool bContrary = View.Notice.Contains(TEXT("반대"));
-			const bool bEarly = C->PuppetS > MissedS - 400.0 && C->PuppetS < Total - 1500.0 && !View.Notice.Contains(TEXT("돌아가세요 (처음부터"));
+			const bool bEarly = C->PuppetS > MissedS - 400.0 && C->PuppetS < Total - 1500.0 && !(View.Notice.Contains(TEXT("돌아가세요 · ")) && C->PuppetS > MissedS - 100.0) && !(View.Notice.Contains(TEXT("돌아서")) && C->PuppetS < MissedS + 100.0);
+			// 선을 되넘은 뒤 돌아서기 전까지는 내내 돌아서 지나라고 한다 (WD-068).
+			C->NoTurn += C->PuppetS < MissedS - 100.0 && C->Turning < 30 && View.Notice != DriveRouteText::TurnToMissed(Missed + 1) ? 1 : 0;
 			C->Contrary += bContrary ? 1 : 0;
 			C->LostEarly += bEarly ? 1 : 0;
 			if ((bContrary || bEarly) && C->FirstContrary.IsEmpty())
@@ -2040,6 +2048,8 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			if (C->Turning >= 60)
 			{
 				Log(*this, FString::Printf(TEXT("① 되돌아가 돌아서기까지: 반대되는 말 %d틱, 일찍 풀린 틱 %d, 처음 %s"), C->Contrary, C->LostEarly, *C->FirstContrary));
+				TestEqual(TEXT("① 선을 되넘은 뒤 거꾸로 보는 동안 \"돌아서 … 지나세요\" 가 아닌 틱"), C->NoTurn, 0);
+				TestFalse(FString::Printf(TEXT("① 돌아선 뒤에는 보통의 안내 (\"%s\")"), *View.Notice), View.Notice.Contains(TEXT("돌아")));
 				TestTrue(TEXT("① 안내대로 되돌아가 돌아설 때까지 반대되는 말이 없다: ") + C->FirstContrary, C->Contrary == 0 && C->LostEarly == 0);
 				C->Phase = 2;
 			}
@@ -2262,8 +2272,8 @@ bool FWorldDriveGuideStaleAfterMoveTest::RunTest(const FString& Parameters)
 		{
 			const FDrillHudView View = Gm->DescribeDrill(WorldNow());
 			Log(*this, FString::Printf(TEXT("%s: 직전 \"%s\" / \"%s\" → 같은 틱에 \"%s\" / \"%s\""), Tag, *C->RoadBefore, *C->NoticeBefore, *Gm->GetRoadLine(), *View.Notice));
-			TestTrue(FString::Printf(TEXT("%s 전에는 끝 경고가 있었다 (\"%s\")"), Tag, *C->NoticeBefore), C->NoticeBefore.StartsWith(TEXT("이 길은 여기까지입니다")));
-			TestFalse(FString::Printf(TEXT("%s: 같은 틱에 앞 자리의 끝 경고가 없다 (\"%s\")"), Tag, *View.Notice), Gm->GetRoadGuide().IsEndWarningActive() || View.Notice.Contains(TEXT("여기까지")));
+			TestTrue(FString::Printf(TEXT("%s 전에는 끝 경고가 있었다 (\"%s\")"), Tag, *C->NoticeBefore), C->NoticeBefore.StartsWith(TEXT("돌아가세요 · ")));
+			TestFalse(FString::Printf(TEXT("%s: 같은 틱에 앞 자리의 끝 경고가 없다 (\"%s\")"), Tag, *View.Notice), Gm->GetRoadGuide().IsEndWarningActive() || View.Notice.Contains(TEXT("길이 끝납니다")));
 			TestTrue(FString::Printf(TEXT("%s: 같은 틱에 길 이름이 출발선의 길이다 (\"%s\")"), Tag, *Gm->GetRoadLine()), Gm->GetRoadLine().StartsWith(TEXT("Ocean Ave · ")));
 		};
 		switch (C->Phase)
