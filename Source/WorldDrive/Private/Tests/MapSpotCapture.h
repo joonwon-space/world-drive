@@ -7,6 +7,8 @@
 #include "Camera/CameraComponent.h"
 #include "Components/DecalComponent.h"
 #include "EngineUtils.h"
+#include "Camera/PlayerCameraManager.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "GeoOrigin.h"
 #include "HAL/FileManager.h"
 #include "MapRequestStormBreaker.h"
@@ -687,6 +689,8 @@ namespace WorldDriveMapSpots
 		TFunction<bool()> Apply;
 		/** 지금의 상태를 읽어 한 줄로 (찍기 직전에 부른다 — 바라는 값이 아니라 읽은 값) */
 		TFunction<FString()> Describe;
+		/** 추적 시점만 찍는다 (순서의 영향을 보려고 되풀이하는 판) */
+		bool bChaseOnly = false;
 	};
 
 	/** 판마다 찍는 시점. 순서 = 찍는 순서. */
@@ -694,6 +698,64 @@ namespace WorldDriveMapSpots
 	static constexpr int32 SpotViewCount = 3;
 	inline const TCHAR* SpotViewName(ESpotView View) { return View == ESpotView::Chase ? TEXT("chase") : View == ESpotView::Top ? TEXT("top") : TEXT("side"); }
 	inline FString VariantFile(int32 SpotNumber, const FString& Key, ESpotView View) { return FString::Printf(TEXT("cesium_datum_%02d_%s_%s.png"), SpotNumber, *Key, SpotViewName(View)); }
+
+	/** 자리 하나에서 찍는 한 장: 어느 시점의 몇 번째 판인가. */
+	struct FVariantStep
+	{
+		ESpotView View = ESpotView::Chase;
+		int32 Variant = 0;
+		/** 그 시점의 첫 장 (타일을 새로 기다린다) */
+		bool bNewView = false;
+	};
+	/** 자리 하나에서 찍는 순서: 시점마다 모든 판을 차례로. 추적만 찍는 판은 추적에서만. */
+	inline TArray<FVariantStep> BuildVariantSteps(const TArray<FSpotVariant>& Variants)
+	{
+		TArray<FVariantStep> Steps;
+		for (int32 View = 0; View < SpotViewCount; ++View)
+		{
+			bool bNewView = true;
+			for (int32 i = 0; i < Variants.Num(); ++i)
+			{
+				if (Variants[i].bChaseOnly && static_cast<ESpotView>(View) != ESpotView::Chase) { continue; }
+				Steps.Add({ static_cast<ESpotView>(View), i, bNewView });
+				bNewView = false;
+			}
+		}
+		return Steps;
+	}
+
+	/** 화면을 그리는 카메라의 자세. */
+	struct FCameraPose
+	{
+		FVector Location = FVector::ZeroVector;
+		FQuat Rotation = FQuat::Identity;
+	};
+	/** 판끼리 견주려면 카메라가 같아야 한다: 방향 0.1°, 자리 2 cm (check_spot_capture.py 의 DATUM_CAMERA_* 와 같은 값). */
+	static constexpr double SameCameraDeg = 0.1, SameCameraCm = 2.0;
+	inline double PoseAngleDeg(const FCameraPose& A, const FCameraPose& B) { return FMath::RadiansToDegrees(A.Rotation.AngularDistance(B.Rotation)); }
+	inline bool IsSameCamera(const FCameraPose& A, const FCameraPose& B) { return PoseAngleDeg(A, B) <= SameCameraDeg && FVector::Dist(A.Location, B.Location) <= SameCameraCm; }
+
+	/** 지금 화면을 그리는 카메라 (게임이 마지막으로 갱신한 시점 그대로 — 바라는 값이 아니라 읽은 값). */
+	inline bool ReadViewPose(const APlayerController* Pc, FCameraPose& Out)
+	{
+		if (!Pc || !Pc->PlayerCameraManager) { return false; }
+		Out.Location = Pc->PlayerCameraManager->GetCameraLocation();
+		Out.Rotation = Pc->PlayerCameraManager->GetCameraRotation().Quaternion();
+		return true;
+	}
+	/**
+	 * 추적 카메라가 다 돌아온 뒤의 자세: 스프링암이 차의 방향(수평)으로 곧게 놓인 자리. 게임의 추적 카메라는 회전이 늦게 따라오므로(CameraRotationLagSpeed)
+	 * 차를 옮긴 직후에는 여기까지 오는 데 몇 초 걸린다. 게임의 값을 읽기만 한다.
+	 */
+	inline bool ComputeSettledChasePose(const AWorldDriveVehiclePawn* InVehicle, FCameraPose& Out)
+	{
+		const USpringArmComponent* Arm = InVehicle ? InVehicle->FindComponentByClass<USpringArmComponent>() : nullptr;
+		if (!Arm) { return false; }
+		const FRotator Final(0.0, InVehicle->GetActorRotation().Yaw, 0.0);
+		Out.Rotation = Final.Quaternion();
+		Out.Location = Arm->GetComponentLocation() + Arm->TargetOffset - Final.Vector() * Arm->TargetArmLength + Out.Rotation.RotateVector(Arm->SocketOffset);
+		return true;
+	}
 
 	struct FSpotSessionOptions
 	{
@@ -712,13 +774,19 @@ namespace WorldDriveMapSpots
 		TArray<FSpotExtraStep> ExtraSteps;
 		TFunction<void()> RevertExtras;
 		/**
-		 * 판 (WD-066): 있으면 자리마다 [추적 + 위] 대신 **시점마다 모든 판을 차례로** 찍는다 (추적 A B C D → 위 A B C D → 옆 A B C D).
+		 * 판 (WD-066): 있으면 자리마다 [추적 + 위] 대신 **시점마다 모든 판을 차례로** 찍는다 (추적 a b c d a2 → 위 a b c d → 옆 a b c d. a2 처럼 bChaseOnly 인 판은 추적에서만).
 		 * 같은 카메라·같은 타일에서 판만 바뀌므로 판끼리 견줄 수 있고 타일을 다시 기다리는 일이 적다. 끝나면(또는 멈추면) RevertVariants.
 		 */
 		TArray<FSpotVariant> Variants;
 		TFunction<void()> RevertVariants;
 		/** 같은 시점에서 판만 바꾼 뒤: 100% 가 이만큼 유지되거나 (화면의 시간 누적이 가라앉을 시간이기도 하다) 상한 */
 		double VariantHoldSeconds = 1.0, VariantMaxSeconds = 6.0;
+		/**
+		 * 판의 추적 시점은 추적 카메라가 정착한 뒤에만 찍는다 (CONSULT-060): 최종 자세(ComputeSettledChasePose)에서 0.1°·2 cm 안에 ChaseHold 초(월드) 머문 뒤.
+		 * 그 시점에서 ChaseMax 초(월드) 안에 정착하지 못하면 실패로 끝낸다. false 는 시험의 음성 대조에서만 쓴다 (고치기 전 동작).
+		 */
+		bool bWaitForChaseCamera = true;
+		double ChaseHoldWorldSeconds = 1.0, ChaseMaxWorldSeconds = 15.0;
 		/** 처음: 타일 로드 100% 가 InitialHold 초 유지 (최소 InitialMin 초 뒤), 못 하면 InitialMax 초에서 실패 */
 		double InitialMinSeconds = 10.0, InitialHoldSeconds = 3.0, InitialMaxSeconds = 120.0;
 		/** 자리마다: 100% 가 SpotHold 초 유지되거나 SpotMax 초 (넘으면 그 사실을 적고 찍는다) */
@@ -760,7 +828,10 @@ namespace WorldDriveMapSpots
 		double WaitSeconds = 0.0;
 		float TileProgress = 0.0f;
 		FVector VehicleAt = FVector::ZeroVector;
-		FVector CameraAt = FVector::ZeroVector;
+		/** 찍는 순간에 화면을 그리던 카메라 */
+		FCameraPose Camera;
+		/** 추적 시점: 정착한 자세까지 남은 각 (도) */
+		double ChaseLeftDeg = 0.0;
 	};
 
 	/**
@@ -776,6 +847,7 @@ namespace WorldDriveMapSpots
 			: Test(InTest), Gm(InGm), Vehicle(InVehicle), Surface(InGm ? InGm->GetNetworkRoadSurface() : nullptr), Spots(InSpots), Options(InOptions)
 		{
 			Outcomes.SetNum(Spots.Num());
+			VariantSteps = BuildVariantSteps(Options.Variants);
 			Controller = InVehicle ? Cast<APlayerController>(InVehicle->GetController()) : nullptr;
 			if (InVehicle)
 			{
@@ -793,6 +865,8 @@ namespace WorldDriveMapSpots
 		const TArray<FSpotOutcome>& GetOutcomes() const { return Outcomes; }
 		const TArray<FString>& GetShotFiles() const { return ShotFiles; }
 		bool HasFailed() const { return bFailed; }
+		/** 멈춘 이유 (멈추지 않았으면 빈 문자열) */
+		const FString& GetFailReason() const { return FailReason; }
 		bool IsDone() const { return Phase == EPhase::Done; }
 		bool WasRestored() const { return bRestored; }
 		double GetRestHeightCm() const { return RestHeightCm; }
@@ -807,12 +881,10 @@ namespace WorldDriveMapSpots
 		static TArray<FString> ExpectedVariantFiles(const TArray<FMapSpot>& InSpots, const TArray<FSpotVariant>& Variants)
 		{
 			TArray<FString> Files;
+			const TArray<FVariantStep> Steps = BuildVariantSteps(Variants);
 			for (const FMapSpot& Spot : InSpots)
 			{
-				for (int32 View = 0; View < SpotViewCount; ++View)
-				{
-					for (const FSpotVariant& Variant : Variants) { Files.Add(VariantFile(Spot.Number, Variant.Key, static_cast<ESpotView>(View))); }
-				}
+				for (const FVariantStep& Step : Steps) { Files.Add(VariantFile(Spot.Number, Variants[Step.Variant].Key, Step.View)); }
 			}
 			return Files;
 		}
@@ -995,7 +1067,7 @@ namespace WorldDriveMapSpots
 				return false;
 			case EPhase::VariantApply:
 			{
-				const FSpotVariant& Variant = Options.Variants[VariantStep % Options.Variants.Num()];
+				const FSpotVariant& Variant = Options.Variants[VariantSteps[VariantStep].Variant];
 				const bool bApplied = !Variant.Apply || Variant.Apply();
 				if (!bApplied) { return Abort(FString::Printf(TEXT("판 %s 로 바꾸지 못했습니다."), *Variant.Key)); }
 				if (!AimVariantView(CurrentView())) { return Abort(TEXT("캡처용 카메라를 띄우지 못했습니다.")); }
@@ -1005,18 +1077,43 @@ namespace WorldDriveMapSpots
 			case EPhase::VariantWait:
 			{
 				// 시점이 바뀐 첫 판: 자리마다의 대기 (추적·옆은 가까운 타일이 새로 필요하다). 판만 바뀐 것: 짧게.
-				const bool bNewView = VariantStep % Options.Variants.Num() == 0;
+				const bool bNewView = VariantSteps[VariantStep].bNewView;
 				const bool bTop = CurrentView() == ESpotView::Top;
 				const double Hold = !bNewView ? Options.VariantHoldSeconds : bTop ? Options.TopHoldSeconds : Options.SpotHoldSeconds;
 				const double Max = !bNewView ? Options.VariantMaxSeconds : bTop ? Options.TopMaxSeconds : Options.SpotMaxSeconds;
 				const bool bHeld = TilesHeld(Now, Hold);
+				FCameraPose Pose, Settled;
+				if (!ReadViewPose(Controller.Get(), Pose)) { return Abort(TEXT("화면의 카메라를 읽지 못했습니다.")); }
+				double ChaseLeftDeg = 0.0;
+				if (CurrentView() == ESpotView::Chase)
+				{
+					if (!ComputeSettledChasePose(Vehicle.Get(), Settled)) { return Abort(TEXT("추적 카메라의 스프링암이 없습니다.")); }
+					ChaseLeftDeg = PoseAngleDeg(Pose, Settled);
+					if (Options.bWaitForChaseCamera && !ChaseHeld(IsSameCamera(Pose, Settled)))
+					{
+						if (ChaseDeadline.Expired(Options.ChaseMaxWorldSeconds))
+						{
+							return Abort(FString::Printf(TEXT("자리 %02d: 추적 카메라가 %.1f초 안에 정착하지 않았습니다 (남은 각 %.2f°, 거리 %.1f cm). 찍지 않습니다."), Spots[SpotIndex].Number, Options.ChaseMaxWorldSeconds,
+								ChaseLeftDeg, FVector::Dist(Pose.Location, Settled.Location)));
+						}
+						return false;
+					}
+				}
 				if (!bHeld && Now - PhaseStart < Max) { return false; }
-				const FSpotVariant& Variant = Options.Variants[VariantStep % Options.Variants.Num()];
+				const FSpotVariant& Variant = Options.Variants[VariantSteps[VariantStep].Variant];
 				const bool bViewOk = CurrentView() == ESpotView::Chase ? Controller->GetViewTarget() == Vehicle.Get() && Vehicle->GetCameraMode() == EWorldDriveCameraMode::Chase
 					: Camera.IsValid() && Controller->GetViewTarget() == Camera.Get();
 				if (!bViewOk)
 				{
 					return Abort(FString::Printf(TEXT("자리 %02d 판 %s: 시점이 %s 가 아닙니다 (%s). 찍지 않습니다."), Spots[SpotIndex].Number, *Variant.Key, SpotViewName(CurrentView()), *GetNameSafe(Controller->GetViewTarget())));
+				}
+				// 판끼리 견주는 사진이다: 같은 자리·같은 시점의 첫 판과 카메라가 다르면 찍지 않고 끝낸다
+				const int32 SpotNumber = Spots[SpotIndex].Number;
+				const ESpotView View = CurrentView();
+				if (const FVariantShot* First = VariantShots.FindByPredicate([SpotNumber, View](const FVariantShot& It) { return It.SpotNumber == SpotNumber && It.View == View; }); First && !IsSameCamera(First->Camera, Pose))
+				{
+					return Abort(FString::Printf(TEXT("자리 %02d %s: 카메라가 판끼리 다릅니다 (%s ↔ %s: %.2f°, %.1f cm)."), SpotNumber, SpotViewName(View), *First->Key, *Variant.Key, PoseAngleDeg(First->Camera, Pose),
+						FVector::Dist(First->Camera.Location, Pose.Location)));
 				}
 				FVariantShot& S = VariantShots.AddDefaulted_GetRef();
 				S.SpotNumber = Spots[SpotIndex].Number;
@@ -1027,7 +1124,8 @@ namespace WorldDriveMapSpots
 				S.WaitSeconds = Now - PhaseStart;
 				S.TileProgress = Progress();
 				S.VehicleAt = Vehicle->GetActorLocation();
-				S.CameraAt = S.View == ESpotView::Chase ? FVector::ZeroVector : Camera->GetActorLocation();
+				S.Camera = Pose;
+				S.ChaseLeftDeg = ChaseLeftDeg;
 				Shot(S.File);
 				Enter(EPhase::VariantAfter, Now);
 				return false;
@@ -1036,7 +1134,7 @@ namespace WorldDriveMapSpots
 				if (FramesPassed())
 				{
 					++VariantStep;
-					if (VariantStep < Options.Variants.Num() * SpotViewCount)
+					if (VariantStep < VariantSteps.Num())
 					{
 						Enter(EPhase::VariantApply, Now);
 						return false;
@@ -1067,7 +1165,7 @@ namespace WorldDriveMapSpots
 				{
 					if (Options.Variants.Num() > 0)
 					{
-						UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 파일 %d개 저장 확인 (수직 기준 비교: 자리 %d곳 × 시점 %d × 판 %d). 걸린 시간 %.0f초"), Written, Spots.Num(), SpotViewCount, Options.Variants.Num(), Now - SessionStart);
+						UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 파일 %d개 저장 확인 (수직 기준 비교: 자리 %d곳 × %d장). 걸린 시간 %.0f초"), Written, Spots.Num(), VariantSteps.Num(), Now - SessionStart);
 						Phase = EPhase::Done;
 						return true;
 					}
@@ -1104,6 +1202,8 @@ namespace WorldDriveMapSpots
 			HeldSince = -1.0;
 			SettleSince = -1.0;
 			SettleDeadline = WorldDriveTest::FDeadline();
+			ChaseSince = -1.0;
+			ChaseDeadline = WorldDriveTest::FDeadline();
 		}
 
 		bool FramesPassed() const { return GFrameCounter - PhaseFrame >= static_cast<uint64>(FMath::Max(Options.FramesAfterShot, 1)); }
@@ -1120,11 +1220,21 @@ namespace WorldDriveMapSpots
 			return Now - HeldSince >= HoldSeconds;
 		}
 
+		/** 추적 카메라가 정착한 자세에 ChaseHold 초(월드) 동안 머물렀는가 (벗어나면 처음부터 다시 센다). */
+		bool ChaseHeld(bool bAtRest)
+		{
+			const double WorldNowS = WorldDriveTest::WorldNow();
+			if (!bAtRest) { ChaseSince = -1.0; }
+			else if (ChaseSince < 0.0) { ChaseSince = WorldNowS; }
+			return bAtRest && WorldNowS - ChaseSince >= Options.ChaseHoldWorldSeconds;
+		}
+
 		bool Abort(const FString& Why)
 		{
 			if (!bFailed)
 			{
 				bFailed = true;
+				FailReason = Why;
 				Test.AddError(FString::Printf(TEXT("자리 캡처를 멈춥니다: %s"), *Why));
 			}
 			Restore();
@@ -1267,7 +1377,7 @@ namespace WorldDriveMapSpots
 				O.TopWaitSeconds, O.TopProgressAtShot, O.TopProgressAtShot < 100.0f ? TEXT(" — 상한까지 다 들어오지 않음") : TEXT(""), *Spot.ChaseFile(), *Spot.TopFile());
 		}
 
-		ESpotView CurrentView() const { return static_cast<ESpotView>(VariantStep / FMath::Max(Options.Variants.Num(), 1)); }
+		ESpotView CurrentView() const { return VariantSteps[VariantStep].View; }
 
 		bool AimVariantView(ESpotView View)
 		{
@@ -1281,7 +1391,7 @@ namespace WorldDriveMapSpots
 			return AimCamera(View == ESpotView::Top ? ComputeTopView(At, Forward) : ComputeSideView(At, Forward, RestHeightCm));
 		}
 
-		/** 자리 하나의 판들을 로그에 남긴다: 자리 한 줄 ("[캡처] 기준 자리 NN …") + 판마다 한 줄 ("[캡처] 기준 판 NN <이름> <판> | … | 파일 …"). */
+		/** 자리 하나의 판들을 로그에 남긴다: 자리 한 줄 ("[캡처] 기준 자리 NN …") + 판마다 한 줄 ("[캡처] 기준 판 NN <이름> <판> | … | 카메라 <시점> (자리 cm / 피치, 요, 롤) … | 파일 …"). */
 		void LogVariants(int32 Index)
 		{
 			const FMapSpot& Spot = Spots[Index];
@@ -1294,16 +1404,19 @@ namespace WorldDriveMapSpots
 				O.bPinned ? TEXT("붙들어 둠(바퀴가 면 밖)") : O.bSettled ? TEXT("물리 안정") : TEXT("물리 미안정"), O.WheelsInContact);
 			for (const FSpotVariant& Variant : Options.Variants)
 			{
-				FString State, Waits, Files;
+				FString State, Waits, Files, Cameras;
 				for (const FVariantShot& S : VariantShots)
 				{
 					if (S.SpotNumber != Spot.Number || S.Key != Variant.Key) { continue; }
 					if (State.IsEmpty()) { State = S.State; }
 					else if (State != S.State) { State += TEXT(" (시점 사이에 상태가 바뀜: ") + S.State + TEXT(")"); }
 					Waits += FString::Printf(TEXT("%s%s %.1f초 (%.0f%%%s)"), Waits.IsEmpty() ? TEXT("") : TEXT(", "), SpotViewName(S.View), S.WaitSeconds, S.TileProgress, S.TileProgress < 100.0f ? TEXT(" — 상한까지 다 들어오지 않음") : TEXT(""));
+					const FRotator Rot = S.Camera.Rotation.Rotator();
+					Cameras += FString::Printf(TEXT("%s%s (%.2f, %.2f, %.2f / %.3f, %.3f, %.3f)"), Cameras.IsEmpty() ? TEXT("") : TEXT(", "), SpotViewName(S.View), S.Camera.Location.X, S.Camera.Location.Y, S.Camera.Location.Z, Rot.Pitch, Rot.Yaw, Rot.Roll);
+					if (S.View == ESpotView::Chase) { Cameras += FString::Printf(TEXT(" 남은 각 %.3f°"), S.ChaseLeftDeg); }
 					Files += (Files.IsEmpty() ? TEXT("") : TEXT(", ")) + S.File;
 				}
-				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 기준 판 %02d %s %s | %s | 타일 대기 %s | 파일 %s"), Spot.Number, *Spot.ShortName, *Variant.Key, *State, *Waits, *Files);
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 기준 판 %02d %s %s | %s | 타일 대기 %s | 카메라 %s | 파일 %s"), Spot.Number, *Spot.ShortName, *Variant.Key, *State, *Waits, *Cameras, *Files);
 			}
 		}
 
@@ -1369,7 +1482,11 @@ namespace WorldDriveMapSpots
 		uint64 PhaseFrame = 0;
 		WorldDriveTest::FDeadline SettleDeadline;
 		int32 SpotIndex = 0, ExtraIndex = 0, VariantStep = 0;
+		TArray<FVariantStep> VariantSteps;
 		TArray<FVariantShot> VariantShots;
+		double ChaseSince = -1.0;
+		WorldDriveTest::FDeadline ChaseDeadline;
+		FString FailReason;
 		bool bFailed = false, bRestored = false, bPinned = false;
 		FVector PinLocation = FVector::ZeroVector;
 		FRotator PinRotation = FRotator::ZeroRotator;
@@ -1394,8 +1511,9 @@ namespace WorldDriveMapSpots
 		bool bCorrection;
 		float Strength;
 		float ReachCm;
+		bool bChaseOnly = false;
 	};
-	/** a 지금(보정 끔 + 데칼 0.9/120) · b 보정 + 데칼 끔 · c 보정 + 지금 데칼 · d 보정 + 약한 데칼(0.5/120). 보정값 0.68 m 는 어느 판에서도 바꾸지 않는다. */
+	/** a 지금(보정 끔 + 데칼 0.9/120) · b 보정 + 데칼 끔 · c 보정 + 지금 데칼 · d 보정 + 약한 데칼(0.5/120) · a2 = a 를 d 뒤에 한 번 더 (추적만 — 찍는 순서가 사진에 주는 영향을 본다). 보정값 0.68 m 는 어느 판에서도 바꾸지 않는다. */
 	inline TArrayView<const FDatumCase> DatumCases()
 	{
 		static const FDatumCase Cases[] = {
@@ -1403,6 +1521,7 @@ namespace WorldDriveMapSpots
 			{ TEXT("b"), true, 0.0f, 0.0f },
 			{ TEXT("c"), true, 0.9f, 120.0f },
 			{ TEXT("d"), true, 0.5f, 120.0f },
+			{ TEXT("a2"), false, 0.9f, 120.0f, true },
 		};
 		return MakeArrayView(Cases);
 	}
@@ -1434,7 +1553,7 @@ namespace WorldDriveMapSpots
 	}
 
 	/**
-	 * 네 판을 진행기에 넣는다. 보정은 지오레퍼런스의 원점 높이로 켜고 끈다 — 타일셋을 다시 만들지 않는다 (시험 WorldDrive.World.Cesium.VerticalDatumKeepsTileset).
+	 * 네 판과 되풀이 a2 를 진행기에 넣는다. 보정은 지오레퍼런스의 원점 높이로 켜고 끈다 — 타일셋을 다시 만들지 않는다 (시험 WorldDrive.World.Cesium.VerticalDatumKeepsTileset).
 	 * 되돌리기는 이 함수를 부른 때의 보정·데칼 값으로. 데칼(머티리얼의 세기 항목)이나 지오레퍼런스가 없으면 false — 찍지 않는다.
 	 */
 	inline bool AddDatumVariants(FSpotSessionOptions& Options, AWorldDriveCesiumWorld* InCesium, AWorldDriveVehiclePawn* InVehicle, FString& OutError)
@@ -1461,6 +1580,7 @@ namespace WorldDriveMapSpots
 		{
 			FSpotVariant Variant;
 			Variant.Key = Case.Key;
+			Variant.bChaseOnly = Case.bChaseOnly;
 			Variant.Apply = [Cesium, Vehicle, Case]()
 			{
 				if (!Cesium.IsValid() || !Vehicle.IsValid()) { return false; }

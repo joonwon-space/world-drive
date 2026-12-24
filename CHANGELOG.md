@@ -9,7 +9,7 @@
 ### 수정 — WD-066 수직 기준 보정: 화면의 지도를 0.68 m 올림 (2026-12-24)
 - 우리 높이(NAVD88 + GEOID18)는 NAD83 타원체고인데 WGS84 값으로 Cesium 에 넘기고 있었다. 이 자리에서 NAD83 이 0.68 m 커서 차가 화면의 노면보다 그만큼 높게 섰다. 이제 Cesium 에 넘기는 원점 높이에서만 0.68 m 를 뺀다(출처: EPSG:8970·7807 의 공개 계수. 타일이나 사진에서 잰 값이 아니다). 주행면·예전 한 길(v1)·물리·시작·복귀 자리는 그대로다. 남는 높이 차는 원인 미확인이라 **차가 떠 보이는 것이 다 풀리지는 않는다**.
 - 끄기: `Config/DefaultGame.ini` `[WorldDrive.World] VerticalDatumCorrection=False`. 시작 로그에 "수직 기준 보정:" 줄이 나온다.
-- 비교 캡처 `mac-capture.sh cesium-datum` (`-WDCaptureDatum`): 여섯 자리 × 추적·위·바퀴 높이의 옆 × 네 판(지금 / 보정만 / 보정 + 지금 데칼 / 보정 + 약한 데칼), 72장. 판정은 `check_spot_capture.py --datum`. 보정을 켜고 꺼도 타일셋이 다시 만들어지지 않는 것을 네트워크 없는 타일셋으로 확인하는 시험을 더했다.
+- 비교 캡처 `mac-capture.sh cesium-datum` (`-WDCaptureDatum`): 여섯 자리 × 추적·위·바퀴 높이의 옆 × 네 판(지금 / 보정만 / 보정 + 지금 데칼 / 보정 + 약한 데칼) + "지금" 을 자리마다 한 번 더(추적만, 순서의 영향), 78장. 추적 카메라가 정착한 뒤에만 찍고 판끼리 카메라가 다르면 실패한다. 판정은 `check_spot_capture.py --datum`, 판 이름을 가린 사본은 `Scripts/Dev/blind_datum_capture.py`, 지도 없는 화면 연습은 `mac-capture.sh datum-rehearsal`. 보정을 켜고 꺼도 타일셋이 다시 만들어지지 않는 것을 네트워크 없는 타일셋으로 확인하는 시험을 더했다.
 - 실제 지도에서의 모습·Windows·사람 주행은 미검증이다.
 
 ### 추가 — WD-065 차가 막혔을 때의 안내와 기록 (2026-12-24)

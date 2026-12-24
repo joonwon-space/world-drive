@@ -321,7 +321,9 @@ bool FCesiumVerticalDatumKeepsTilesetTest::RunTest(const FString&)
 		int32 LoadsAtBegin = 0, LoadsBeforeRefresh = 0;
 		double StartZ = 0.0, Started = 0.0;
 		int32 Toggles = 0, Frames = 0, Phase = 0;
-		int32 MaxParts = 0, PartsMoved = 0;
+		int32 MaxParts = 0, MaxVisible = 0;
+		/** 옮겨진 거리가 68 cm 와 가장 많이 다른 정도 (cm): 보이는 부품 / 숨은 부품, 그리고 그 숨은 부품의 원점까지의 거리 (km) */
+		double VisibleError = 0.0, HiddenError = 0.0, HiddenFarKm = 0.0;
 	};
 	const TSharedRef<FState> C = MakeShared<FState>();
 	UWorld* World = FindGameWorldForCesiumTest();
@@ -394,13 +396,28 @@ bool FCesiumVerticalDatumKeepsTilesetTest::RunTest(const FString&)
 			{
 				AddError(FString::Printf(TEXT("전환 %d 회째: 타일셋 변환의 Z 가 %+.3f cm (기대 %s)"), C->Toggles, Rise, bEnable ? TEXT("+68") : TEXT("0")));
 			}
-			int32 Moved = 0;
+			// 전환한 바로 그 순간에 센다: 부품은 하나도 빠짐없이 함께 옮겨져야 한다 (±0.5 cm).
+			// 숨은 것 가운데 지구 크기의 거친 타일은 원점이 수백 ~ 수천 km 밖이라 옮겨진 거리가 68 cm 에서 0.2 cm 까지 어긋난다 (WD-066 에서 부품마다 확인).
+			int32 Visible = 0, Left = 0;
 			for (int32 i = 0; i < Parts.Num(); ++i)
 			{
-				Moved += FMath::IsNearlyEqual(Parts[i]->GetComponentLocation().Z - Before[i], bEnable ? 68.0 : -68.0, 0.05) ? 1 : 0;
+				const bool bShown = Parts[i]->IsVisible();
+				const double Error = FMath::Abs(Parts[i]->GetComponentLocation().Z - Before[i] - (bEnable ? 68.0 : -68.0));
+				Visible += bShown ? 1 : 0;
+				Left += Error > 0.5 ? 1 : 0;
+				if (bShown) { C->VisibleError = FMath::Max(C->VisibleError, Error); }
+				else if (Error > C->HiddenError)
+				{
+					C->HiddenError = Error;
+					C->HiddenFarKm = Parts[i]->GetComponentLocation().Size() / 1.0e5;
+				}
+			}
+			if (Left > 0)
+			{
+				AddError(FString::Printf(TEXT("전환 %d 회째: 타일 부품 %d개(보이는 것 %d개) 가운데 %d개가 함께 옮겨지지 않았습니다"), C->Toggles, Parts.Num(), Visible, Left));
 			}
 			C->MaxParts = FMath::Max(C->MaxParts, Parts.Num());
-			C->PartsMoved = FMath::Max(C->PartsMoved, Moved);
+			C->MaxVisible = FMath::Max(C->MaxVisible, Visible);
 			if (C->Toggles < 40) { return false; }
 			C->Phase = 2;
 			C->Frames = 0;
@@ -409,8 +426,11 @@ bool FCesiumVerticalDatumKeepsTilesetTest::RunTest(const FString&)
 		if (C->Phase == 2)
 		{
 			if (C->Frames < 10) { return false; }
-			UE_LOG(LogTemp, Display, TEXT("보정 전환 %d회: 타일셋 로드 시작 %d → %d회. 타일 부품 최대 %d개, 전환에 함께 옮겨진 것 %d개"), C->Toggles, C->LoadsAtBegin, Loads, C->MaxParts, C->PartsMoved);
-			AddInfo(FString::Printf(TEXT("보정 전환 %d회: 타일셋 로드 시작 %d → %d회. 타일 부품 최대 %d개, 전환에 함께 옮겨진 것 %d개"), C->Toggles, C->LoadsAtBegin, Loads, C->MaxParts, C->PartsMoved));
+			const FString Parts = C->MaxVisible == 0 ? FString::Printf(TEXT("보이는 타일 부품 0개 (부품 최대 %d개) — 부품 이동은 확인 안 함"), C->MaxParts)
+				: FString::Printf(TEXT("타일 부품 최대 %d개 (보이는 것 최대 %d개). 옮겨진 거리의 어긋남: 보이는 것 최대 %.4f cm, 숨은 것 최대 %.4f cm (원점에서 %.0f km)"), C->MaxParts, C->MaxVisible, C->VisibleError, C->HiddenError, C->HiddenFarKm);
+			const FString Summary = FString::Printf(TEXT("보정 전환 %d회: 타일셋 로드 시작 %d → %d회. %s"), C->Toggles, C->LoadsAtBegin, Loads, *Parts);
+			UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
+			AddInfo(Summary);
 			TestEqual(TEXT("전환해도 타일셋 로드 시작 수가 늘지 않는다 (= 루트 요청이 늘지 않는다)"), Loads, C->LoadsAtBegin);
 			TestTrue(TEXT("전환해도 네이티브 타일셋이 그대로다"), T->GetTileset() == C->Native);
 			C->LoadsBeforeRefresh = Loads;

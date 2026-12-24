@@ -72,7 +72,9 @@
     "%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "<저장소>\WorldDrive.uproject" "/Game/Maps/TestTrack" -game -RenderOffscreen -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture.MapDatum; Quit" -unattended -nosplash -nosound -NoP4 "-abslog=<폴더>\capture.log" "-WDCaptureDir=<폴더>" -WDCaptureExpect=Map -WDCaptureDatum -WDMapConnectTimeout=120
     python -I Scripts\Dev\check_spot_capture.py "<폴더>" --datum
     ```
-    여섯 자리 × 시점 셋(추적 · 위 · 바퀴 높이의 옆) × 판 넷(a 보정 끔 + 데칼 0.9/120 · b 보정 + 데칼 끔 · c 보정 + 데칼 0.9/120 · d 보정 + 데칼 0.5/120) = 72장, `cesium_datum_<자리>_<판>_<시점>.png`. 어림 4분 안팎. **실제 지도로 돌려 본 적은 없다** — 연습 실행(`WorldDrive.Functional.MapSpots.DatumDryRun`)만 확인했다.
+    여섯 자리 × 시점 셋(추적 · 위 · 바퀴 높이의 옆) × 판 넷(a 보정 끔 + 데칼 0.9/120 · b 보정 + 데칼 끔 · c 보정 + 데칼 0.9/120 · d 보정 + 데칼 0.5/120) + a2(자리마다 d 뒤에 a 를 한 번 더, 추적만 — a 와 a2 가 다르면 찍는 순서가 사진에 영향을 준 것이다) = 78장, `cesium_datum_<자리>_<판>_<시점>.png`. 어림 5분 안팎. 추적 카메라가 정착한 뒤에만 찍고, 판끼리 카메라가 다르면(0.1° · 2 cm) 실패다. **실제 지도로 돌려 본 적은 없다** — 지도 없는 연습(`./Scripts/mac-capture.sh datum-rehearsal`, 시험 `WorldDrive.Functional.MapSpots.DatumDryRun`)만 확인했다.
+  - 옆 시점은 바퀴가 화면의 노면에 묻히는지를 보는 용도다. **13·15 자리의 간격 크기는 옆 시점으로 읽지 않는다.**
+  - 판 이름을 가린 검수: `python3 -I Scripts/Dev/blind_datum_capture.py <캡처 폴더> <새 사본 폴더> --key <사본 밖의 새 대응표.json>`. 자리마다 a·b·c·d 를 p·q·r·s 로 무작위로 바꾸고 PNG 의 부가 정보와 파일 시각을 지운다. a2 는 넣지 않는다(추적에만 있어 a 가 드러난다). 검수자에게는 사본 폴더만 준다.
 - 높이가 3D 타일 지면과 얼마나 맞는지는 **유효 토큰으로 렌더링해 봐야 확인 가능(미검증)**.
 
 ## Cesium 요청 캐시 (결정: Cesium 기본 캐시 허용, 2026-12-21)

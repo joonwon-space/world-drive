@@ -14,18 +14,23 @@
 첫 줄이 판정(OK: … / FAILED: …), 종료 코드 0 / 1. 그 아래에 자리마다 한 줄 요약(가장자리 거리 · 타일 대기 · 붙들어 둔 자리)을 적는다.
 수직 기준 비교 캡처 (WD-066, WorldDrive.Capture.MapDatum) 는 --datum 으로 본다 (다른 줄·다른 파일이다. --min-spots 등은 쓰지 않는다):
     python3 -I Scripts/Dev/check_spot_capture.py <결과 폴더> --datum [--log <로그 파일>]
-  - "[캡처] 기준 판 NN <이름> <판> | 보정 … | 데칼 … | 타일 대기 … | 파일 <추적>, <위>, <옆>" 줄이 여섯 자리(01·13·15·18·20·24) × 네 판(a·b·c·d) 모두 있고,
-    찍는 순간에 읽은 보정·데칼 값이 그 판의 것이며, 72장이 모두 있고 비어 있지 않다. 저장·끝·멈춤 줄은 위와 같다 (타일셋 로드 시작 수가 늘면 실패).
+  - "[캡처] 기준 판 NN <이름> <판> | 보정 … | 데칼 … | 타일 대기 … | 카메라 … | 파일 …" 줄이 여섯 자리(01·13·15·18·20·24) × 네 판(a·b·c·d, 시점 셋) + a2(a 를 d 뒤에
+    한 번 더, 추적만) 모두 있고, 찍는 순간에 읽은 보정·데칼 값이 그 판의 것이며, 78장이 모두 있고 비어 있지 않다.
+  - 같은 자리·같은 시점의 판들은 카메라가 같다 (방향 0.1°, 자리 2 cm). 추적 카메라는 정착한 뒤다 (남은 각 0.1° 이내). 저장·끝·멈춤 줄은 위와 같다 (타일셋 로드 시작 수가 늘면 실패).
 그림의 내용(차가 차도 위인가 보도·건물 위인가)은 판정하지 않는다 — 사람이나 다른 눈이 본다 (docs/management/SCREEN_REVIEW.md).
 """
 import argparse
+import math
 import os
 import re
 import sys
 
 SPOT_RE = re.compile(r"\[캡처\] 자리 (\d+) (\S+) \| (.*?) \| 파일 (\S+\.png), (\S+\.png)")
 LANEW_RE = re.compile(r"\[캡처\] 차로 폭 (\d+) (\S+) (\d\.\d) m \| (.*?) \| 파일 (\S+\.png)")
-DATUM_RE = re.compile(r"\[캡처\] 기준 판 (\d+) (\S+) (\S+) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 파일 (\S+\.png), (\S+\.png), (\S+\.png)")
+DATUM_RE = re.compile(r"\[캡처\] 기준 판 (\d+) (\S+) (\S+) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 카메라 (.*?) \| 파일 (\S+\.png(?:, \S+\.png)*)")
+_N = r"(-?\d+(?:\.\d+)?)"
+CAMERA_RE = re.compile(r"(chase|top|side) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)?" % ((_N,) * 7))   # 자리 cm / 피치·요·롤 도
+DATUM_CAMERA_DEG, DATUM_CAMERA_CM = 0.1, 2.0   # MapSpotCapture.h 의 SameCameraDeg · SameCameraCm 와 같은 값
 DATUM_SPOTS = (1, 13, 15, 18, 20, 24)
 # 판마다 찍는 순간에 읽혀야 하는 상태 (게임의 DescribeDatumState 와 같은 글자). 보정값은 0.68 m 로 고정이다 (D-22)
 DATUM_STATES = {
@@ -34,7 +39,31 @@ DATUM_STATES = {
     "c": "보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.90 · 깊이 120 cm",
     "d": "보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.50 · 깊이 120 cm",
 }
+DATUM_STATES["a2"] = DATUM_STATES["a"]   # a 를 d 뒤에 한 번 더 (추적만)
 DATUM_VIEWS = ("chase", "top", "side")
+
+
+def datum_views(key):
+    return ("chase",) if key == "a2" else DATUM_VIEWS
+
+
+def datum_files(number, key):
+    return tuple("cesium_datum_%02d_%s_%s.png" % (number, key, view) for view in datum_views(key))
+
+
+def camera_axes(pitch, yaw, roll):
+    """언리얼 회전(도)의 앞·위 방향. 각도끼리 빼지 않는다 — 수직으로 내려다보는 시점은 요와 롤이 섞인다."""
+    p, y, r = (math.radians(v) for v in (pitch, yaw, roll))
+    cp, sp, cy, sy, cr, sr = math.cos(p), math.sin(p), math.cos(y), math.sin(y), math.cos(r), math.sin(r)
+    return (cp * cy, cp * sy, sp), (-(cr * sp * cy + sr * sy), cy * sr - cr * sp * sy, cr * cp)
+
+
+def camera_difference(a, b):
+    """(방향 차 도, 자리 차 cm). a, b = (x, y, z, 피치, 요, 롤)."""
+    angle = max(2.0 * math.asin(min(1.0, math.dist(u, v) / 2.0)) for u, v in zip(camera_axes(*a[3:]), camera_axes(*b[3:])))
+    return math.degrees(angle), math.dist(a[:3], b[:3])
+
+
 END_RE = re.compile(r"\[캡처\] 자리 캡처 끝: 타일셋 로드 시작 (\d+)회 \(시작 때 (\d+)회\)")
 
 
@@ -136,7 +165,9 @@ def check_datum(run_dir, log_path):
             ends.append((int(m.group(1)), int(m.group(2))))
         m = DATUM_RE.search(line)
         if m:
-            shot = {"number": int(m.group(1)), "name": m.group(2), "key": m.group(3), "state": m.group(4), "waits": m.group(5), "files": m.group(6, 7, 8)}
+            shot = {"number": int(m.group(1)), "name": m.group(2), "key": m.group(3), "state": m.group(4), "waits": m.group(5), "files": tuple(m.group(7).split(", ")),
+                    "cameras": {c[0]: tuple(float(v) for v in c[1:7]) for c in CAMERA_RE.findall(m.group(6))},
+                    "left": {c[0]: float(c[7]) for c in CAMERA_RE.findall(m.group(6)) if c[7]}}
             if (shot["number"], shot["key"]) in found:
                 problems.append("spot %02d case %s is logged twice" % (shot["number"], shot["key"]))
             found[(shot["number"], shot["key"])] = shot
@@ -147,6 +178,7 @@ def check_datum(run_dir, log_path):
         problems.append("no case lines in the log ('[캡처] 기준 판 NN …'). Was -WDCaptureDatum given, on the real map with the network surface?")
         return problems, shots
     for number in DATUM_SPOTS:
+        first = {}   # 시점 → (판, 카메라)
         for key in sorted(DATUM_STATES):
             shot = found.pop((number, key), None)
             if shot is None:
@@ -154,7 +186,18 @@ def check_datum(run_dir, log_path):
                 continue
             if shot["state"] != DATUM_STATES[key]:
                 problems.append("spot %02d case %s has the wrong state: %s" % (number, key, shot["state"]))
-            wanted = tuple("cesium_datum_%02d_%s_%s.png" % (number, key, view) for view in DATUM_VIEWS)
+            wanted = datum_files(number, key)
+            for view in datum_views(key):
+                camera = shot["cameras"].get(view)
+                if camera is None or not any(camera[:3]):
+                    problems.append("spot %02d case %s: no %s camera in the log" % (number, key, view))
+                    continue
+                if view == "chase" and not shot["left"].get(view, 360.0) <= DATUM_CAMERA_DEG:
+                    problems.append("spot %02d case %s: the chase camera had not settled (%s deg left)" % (number, key, shot["left"].get(view, "?")))
+                other, reference = first.setdefault(view, (key, camera))
+                degrees, cm = camera_difference(reference, camera)
+                if degrees > DATUM_CAMERA_DEG or cm > DATUM_CAMERA_CM:
+                    problems.append("spot %02d %s: the camera differs between cases %s and %s (%.2f deg, %.1f cm)" % (number, view, other, key, degrees, cm))
             if shot["files"] != wanted:
                 problems.append("spot %02d case %s: file names do not match: %s" % (number, key, ", ".join(shot["files"])))
             for name in wanted:
@@ -210,7 +253,8 @@ def main(argv=None):
     if problems:
         out.write("FAILED: %s\n" % "; ".join(problems))
     elif args.datum:
-        out.write("OK: %d spots x %d cases x %d views, %d PNG files, tileset load starts unchanged\n" % (len(DATUM_SPOTS), len(DATUM_STATES), len(DATUM_VIEWS), len(shots) * len(DATUM_VIEWS)))
+        out.write("OK: %d spots x (%d cases x %d views + a2 chase), %d PNG files, same camera across cases, tileset load starts unchanged\n" % (
+            len(DATUM_SPOTS), len(DATUM_STATES) - 1, len(DATUM_VIEWS), sum(len(shot["files"]) for shot in shots)))
     else:
         out.write("OK: %d spots, %d PNG files%s%s, tileset load starts unchanged\n" % (len(spots), len(spots) * 2, " + %d lane-width shots" % len(lanes) if lanes else "",
                                                                                      " + %d extra" % len(args.require) if args.require else ""))
