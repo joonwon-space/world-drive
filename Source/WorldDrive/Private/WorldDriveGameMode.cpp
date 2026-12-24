@@ -865,7 +865,7 @@ bool AWorldDriveGameMode::NextDrill(AWorldDriveVehiclePawn* Vehicle)
 	const int32 Next = DriveDrillCatalog::NextIndex(GetDrillIndex(), List->Num());
 	if (List == &NetworkDrills)
 	{
-		return SwitchNetworkDrill(Next, Vehicle); // 새 주행면: 한 바퀴 ↔ 자유 주행 (WD-048)
+		return SwitchNetworkDrill(Next, Vehicle); // 새 주행면: 한 바퀴 과제들 → 자유 주행 (WD-048·059)
 	}
 	const FDriveDrill Drill = (*List)[Next];
 	// 지금은 여러 과제가 있는 곳이 연습 코스뿐이다.
@@ -1244,7 +1244,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		if (Before == EDriveRouteState::Voided && DriveRoute.GetState() == EDriveRouteState::Driving)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 출발선을 지나 연습 바퀴 시작 — 기록하지 않음 (시계 시작 %.2f m, %.0f km/h)"), DriveRoute.GetClockStartS() / 100.0, Sample.ForwardSpeedKmh);
-			ShowScreenNotice(TEXT("출발선 통과 — 연습 바퀴 시작 (기록은 Backspace 로 출발)"), 6.0);
+			ShowScreenNotice(TEXT("출발선 통과 — 연습 바퀴 시작 (기록하려면 Backspace)"), 6.0);
 		}
 		// 한 바퀴: 달리던 바퀴가 복귀·순간이동으로 무효가 됐으면 알린다 (잠깐). 무효인 동안은 윗줄이 계속 말한다 (DriveRouteText::Describe).
 		if (DriveRoute.GetAttemptResetCount() != SeenAttemptResets)
@@ -1571,6 +1571,7 @@ bool AWorldDriveGameMode::IsNetworkLoopActive() const
 void AWorldDriveGameMode::ClearNetworkDrills()
 {
 	NetworkDrills.Reset();
+	NetworkLoops.Reset();
 	NetworkLoop = FRoadLoopPlan();
 	bNetworkLoopReady = false;
 	bOffRoute = false;
@@ -1612,11 +1613,54 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	{
 		return Fail(FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제(%s)가 없습니다: %s"), DrillId.IsEmpty() ? TEXT("default_drill") : *DrillId, *Path));
 	}
+	// 파일의 한 바퀴 과제를 모두 준비한다 (Enter 로 돌아가며 고른다). 고른 과제가 실패하면 과제 없이 자유 주행이고, 다른 과제의 실패는 그 과제만 뺀다.
+	TArray<FNetworkLoopEntry> Loops;
+	TArray<FDriveDrill> Drills;
+	int32 Chosen = INDEX_NONE;
+	for (const FRoadLoopDrillDef& Each : File.Loops)
+	{
+		FNetworkLoopEntry Entry;
+		if (!PrepareNetworkLoop(Each, Entry, Why))
+		{
+			if (&Each == Def)
+			{
+				return Fail(Why);
+			}
+			UE_LOG(LogWorldDrive, Warning, TEXT("새 주행면의 과제 %s 를 목록에서 뺍니다: %s"), *Each.Id, *Why);
+			continue;
+		}
+		Chosen = &Each == Def ? Loops.Num() : Chosen;
+		FDriveDrill Drill;
+		Drill.Id = Each.Id;
+		Drill.DisplayName = Each.Name;
+		Drill.RuleLine = Each.Rule;
+		Drill.Kind = EDriveDrillKind::TimeTrial;
+		Drills.Add(MoveTemp(Drill));
+		Loops.Add(MoveTemp(Entry));
+	}
+	if (!Loops.IsValidIndex(Chosen) || !ActivateNetworkLoop(Loops[Chosen], Drills[Chosen]))
+	{
+		return Fail(FString::Printf(TEXT("과제 %s: 루트를 만들지 못했습니다 (체크포인트 배치)."), *Def->Id));
+	}
+	FDriveDrill Free;
+	Free.Id = NetworkFreeDriveId;
+	Free.DisplayName = TEXT("자유 주행");
+	Free.RuleLine = FString::Printf(TEXT("과제 없이 달립니다. Enter 를 누르면 %s 의 출발선으로 갑니다."), *Drills[0].DisplayName);
+	Free.Kind = EDriveDrillKind::FreeDrive;
+	Drills.Add(MoveTemp(Free));
+	NetworkFreeStart = Loops[Chosen].Start;
+	NetworkLoops = MoveTemp(Loops);
+	NetworkDrills = MoveTemp(Drills);
+	return true;
+}
+
+bool AWorldDriveGameMode::PrepareNetworkLoop(const FRoadLoopDrillDef& Def, FNetworkLoopEntry& Out, FString& OutError) const
+{
 	// 1) 정의의 출발선으로 경로를 만들어 본다 (방향·닫힘·면 위 연결 검증).
 	FRoadLoopPlan Plan;
-	if (!RoadLoopDrill::BuildPlan(*Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, -1.0, Plan, Why))
+	if (!RoadLoopDrill::BuildPlan(Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, -1.0, Plan, OutError))
 	{
-		return Fail(Why);
+		return false;
 	}
 	// 2) 출발선 근처의 검증된 시작 자세 (WD-046 의 규칙 그대로: 띠·전이 위, 발자국을 실제 충돌면이 받치고, 앞으로 20 m 넘게 갈 수 있는 자리).
 	//    과제의 시작점을 먼저 본다 — 그 엣지·그 방향이고 출발선에서 StartMaxShiftCm 안이어야 한다.
@@ -1628,45 +1672,41 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 	FRoadSurfaceRecoveryResult StartResult;
 	if (!NetworkSurface->FindRecoveryTransform(Plan.StartPoint + SurfaceOrigin, Plan.StartDirection, StartOptions, Start, &StartResult))
 	{
-		return Fail(FString::Printf(TEXT("과제 %s: 출발선 근처에서 검증된 시작 자세를 찾지 못했습니다."), *Def->Id));
+		OutError = FString::Printf(TEXT("과제 %s: 출발선 근처에서 검증된 시작 자세를 찾지 못했습니다."), *Def.Id);
+		return false;
 	}
 	if (StartResult.EdgeIndex != Plan.StartEdgeIndex || StartResult.bBackward != Plan.bStartBackward
 		|| FMath::Abs(StartResult.StationMm - Plan.StartStationMm) > RoadGuide.Config.StartMaxShiftCm * 10.0)
 	{
-		return Fail(FString::Printf(TEXT("과제 %s: 검증된 시작 자세가 출발선과 다른 곳입니다 (엣지 %s, 진행거리 %.1f m)."), *Def->Id,
-			*NetworkSurface->GetEdgeId(StartResult.EdgeIndex), StartResult.StationMm / 1000.0));
+		OutError = FString::Printf(TEXT("과제 %s: 검증된 시작 자세가 출발선과 다른 곳입니다 (엣지 %s, 진행거리 %.1f m)."), *Def.Id,
+			*NetworkSurface->GetEdgeId(StartResult.EdgeIndex), StartResult.StationMm / 1000.0);
+		return false;
 	}
 	// 3) 출발선을 그 자세의 진행거리에 맞춰 다시 만든다 (루트의 진행거리 0 = 차가 서는 자리).
-	if (!RoadLoopDrill::BuildPlan(*Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, StartResult.StationMm, Plan, Why))
+	if (!RoadLoopDrill::BuildPlan(Def, NetworkSurface->GetBundle(), NetworkSurface->GetIndex(), RoadGuide.Config, StartResult.StationMm, Plan, OutError))
 	{
-		return Fail(Why);
+		return false;
 	}
 	Plan.Translate(SurfaceOrigin);
-	FDriveDrill Loop;
-	Loop.Id = Def->Id;
-	Loop.DisplayName = Def->Name;
-	Loop.RuleLine = Def->Rule;
-	Loop.Kind = EDriveDrillKind::TimeTrial;
-	FDriveDrill Free;
-	Free.Id = NetworkFreeDriveId;
-	Free.DisplayName = TEXT("자유 주행");
-	Free.RuleLine = TEXT("과제 없이 달립니다. Enter 를 누르면 한 바퀴 과제의 출발선으로 돌아갑니다.");
-	Free.Kind = EDriveDrillKind::FreeDrive;
-	FTransform Lifted = Start;
+	Out.Plan = MoveTemp(Plan);
+	Out.Start = Start;
+	return true;
+}
+
+bool AWorldDriveGameMode::ActivateNetworkLoop(const FNetworkLoopEntry& Entry, const FDriveDrill& Drill)
+{
+	FTransform Lifted = Entry.Start;
 	Lifted.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
-	const FString LoopName = Def->Name; // Def 는 File 안을 가리킨다 — 아래에서 과제 목록을 바꾸기 전에 복사해 둔다
-	if (!BeginDriveRoute(Plan.Path, LoopName, Lifted, Loop))
+	if (!BeginDriveRoute(Entry.Plan.Path, Entry.Plan.Def.Name, Lifted, Drill))
 	{
-		return Fail(FString::Printf(TEXT("과제 %s: 루트를 만들지 못했습니다 (체크포인트 배치)."), *Loop.Id));
+		return false;
 	}
-	NetworkDrills = { Loop, Free };
-	NetworkLoop = MoveTemp(Plan);
-	NetworkLoopStart = Lifted;
+	NetworkLoop = Entry.Plan;
 	bNetworkLoopReady = true;
 	bOffRoute = false;
 	OffRouteSince = -1.0;
 	// 시작 자세를 과제의 출발선으로 (처음 놓는 차·나중에 스폰되는 차·복귀의 마지막 대체가 모두 이 자세를 쓴다).
-	NetworkStartTransform = Start;
+	NetworkStartTransform = Entry.Start;
 	bHasNetworkStart = true;
 	FString TurnText;
 	for (const FRoadLoopTurn& Turn : NetworkLoop.Turns)
@@ -1674,7 +1714,7 @@ bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& Dr
 		TurnText += FString::Printf(TEXT("%s%.0f m %s"), TurnText.IsEmpty() ? TEXT("") : TEXT(" → "), Turn.S / 100.0, *RoadLoopDrill::DescribeTurn(Turn));
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 과제: %s(%s), 길이 %.0f m, 엣지 %d개, 체크포인트 %d개, 출발선 엣지 %s 진행거리 %.1f m (충돌 지지 확인됨). 안내: %s"),
-		*Loop.Id, *Loop.DisplayName, NetworkLoop.LengthCm / 100.0, NetworkLoop.Def.Edges.Num(), DriveRoute.GetCheckpointCount(),
+		*Drill.Id, *Drill.DisplayName, NetworkLoop.LengthCm / 100.0, NetworkLoop.Def.Edges.Num(), DriveRoute.GetCheckpointCount(),
 		*NetworkSurface->GetEdgeId(NetworkLoop.StartEdgeIndex), NetworkLoop.StartStationMm / 1000.0, *TurnText);
 	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 과제 노드 열: %s"), *FString::Join(NetworkLoop.Nodes, TEXT(" → ")));
 	return true;
@@ -1689,16 +1729,17 @@ bool AWorldDriveGameMode::SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn
 	const FDriveDrill Drill = NetworkDrills[Index];
 	if (Drill.Kind == EDriveDrillKind::FreeDrive)
 	{
-		// 자유 주행으로: 루트·시계·표식을 내리고 차는 그 자리에 둔다.
+		// 자유 주행으로: 루트·시계·표식을 내리고 차는 그 자리에 둔다. 시작 자리는 게임이 시작한 과제의 출발선이다.
 		ClearDriveRoute();
 		CurrentDrill = Drill;
+		NetworkStartTransform = NetworkFreeStart;
 		bOffRoute = false;
 		OffRouteSince = -1.0;
 	}
 	else
 	{
-		// 한 바퀴로: 경로를 다시 걸고 출발선에 세운다.
-		if (!BeginDriveRoute(NetworkLoop.Path, NetworkLoop.Def.Name, NetworkLoopStart, Drill))
+		// 한 바퀴로: 그 과제의 경로를 걸고 그 출발선에 세운다.
+		if (!NetworkLoops.IsValidIndex(Index) || !ActivateNetworkLoop(NetworkLoops[Index], Drill))
 		{
 			return false;
 		}

@@ -623,7 +623,8 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		// 달리는 중: 결승이 다음 차례인 동안에는 "0 m" 로 쓰지 않는다 (WD-057 — 결승 5 m 앞에서 윗줄은 "남은 거리 0 m", 안내 줄은
 		// "결승선 · 10 m" 였다. 둘은 같은 거리이고 반올림만 달랐다). 안내 줄(RoadGuideText::FormatGuideDistance)과 같이 가장 작은 값을 10 m 로 한다.
 		// 결승만 남았으면 진행거리가 결승 자리에 닿은 틱(도착 판정 직전)에도 10 m 다. 체크포인트를 놓친 채 결승 자리를 지났으면 "0 m" 그대로다.
-		Out.Line = FString::Printf(TEXT("목적지 %s · 남은 거리 %s · 체크포인트 %d/%d · %s"), *Route.GetDestinationName(),
+		// 달리며 시작한 바퀴(기록하지 않는다)는 줄의 앞을 "연습 바퀴" 로 바꿔 기록 바퀴와 구별한다 (WD-059, 제안값).
+		Out.Line = FString::Printf(TEXT("%s · 남은 거리 %s · 체크포인트 %d/%d · %s"), Route.IsRollingStart() ? TEXT("연습 바퀴") : *(TEXT("목적지 ") + Route.GetDestinationName()),
 			*FormatRemaining(Route.GetRemainingCm() / 100.0, Route.GetPassedCount() + 1 >= Route.GetCheckpointCount()),
 			Route.GetPassedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
 		if (Route.IsWrongWay())
