@@ -1,7 +1,7 @@
 @echo off
 REM PARTLY RUN ON WINDOWS (WD-049, WD-052). 2026-12-24, over SSH: "offline" was run - finding the package, the marker
 REM check, the log folder and the printed guide were confirmed. The game window was NOT created in the SSH session,
-REM which has no screen (exit code 3). So the window itself and the real map modes (map / network / v1) are
+REM which has no screen (the game's OWN exit code 3 - not the "3 fell back" result listed below). So the window itself and the real map modes (map / network / v1) are
 REM NOT VERIFIED - a person has to check them at the monitor of that PC.
 REM Play WORLD DRIVE with the PACKAGED game in a window (a person drives - no -RenderOffscreen).
 REM   Scripts\win-play-map.bat                     real map + the downtown block network (the default driving surface since

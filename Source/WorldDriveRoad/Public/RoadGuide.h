@@ -229,7 +229,8 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	const FRoadLoopLeg* LegAt(double S) const;
 	/**
 	 * 회전 안내 한 줄: "다음: Wilshire Blvd 에서 우회전 · 240 m". 다음 안내 지점이 AnnounceCm 보다 멀면 빈 문자열.
-	 * 마지막 회전을 지났으면 "다음: 결승선 · 30 m" (가장 작은 값 10 m — 윗줄의 "남은 거리" 도 같은 값을 쓴다: DriveRouteText::FormatRemaining).
+	 * 마지막 회전을 지났으면 "다음: 결승선 · 30 m" (가장 작은 값 10 m — 정상 완주에서는 윗줄의 "남은 거리" 도 같은 값을 쓴다: DriveRouteText::FormatRemaining.
+	 * 체크포인트를 놓친 채 결승 자리에 닿으면 윗줄은 "0 m" 라 둘이 어긋날 수 있다 — TD-41).
 	 * 진행거리만 본다 — 안내 지점(교차로의 가운데)을 지나는 순간 다음 것으로 넘어간다. 화면에는 GuideLine 을 쓴다.
 	 */
 	FString TurnLine(double S, double AnnounceCm) const;
