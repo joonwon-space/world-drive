@@ -22,15 +22,15 @@
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-datum   # 수직 기준 비교 (WD-066, D-22): 여섯 자리(자리 캡처의 01·13·15·18·20·24) × 시점 셋(추적 · 위 ·
 #     바퀴 높이의 옆) × 판 넷(a 보정 끔 + 데칼 0.9/120, b 보정 + 데칼 끔, c 보정 + 데칼 0.9/120, d 보정 + 데칼 0.5/120) + 자리마다 d 뒤에 a 를 한 번 더
 #     (a2, 추적만 — 순서의 영향을 본다) = 78장 (cesium_datum_<자리>_<판>_<시점>.png). 판끼리 카메라가 다르면 실패다. 눈가림 사본: Scripts/Dev/blind_datum_capture.py.
-#     시험 WorldDrive.Capture.MapDatum 만 돌린다 (-WDCaptureDatum — 없으면 아무것도 하지 않는다). 어림 5분 안팎(실제 지도로 돌려 본 적이 없다). Google 루트 요청 1회.
+#     시험 WorldDrive.Capture.MapDatum 만 돌린다 (-WDCaptureDatum — 없으면 아무것도 하지 않는다). 실제 지도로 1회 돌렸다(2026-12-24, Windows: 78장, 170초). Google 루트 요청 1회.
 #     보정은 지오레퍼런스의 원점 높이로 켜고 끈다 — 타일셋을 다시 만들지 않고, 로드 시작 횟수가 늘면 그 자리에서 실패로 끝난다. 보정값(0.68 m)은 사진을 보고 바꾸지 않는다.
 #   ./Scripts/mac-capture.sh datum-rehearsal   # 수직 기준 비교의 화면 켠 연습: 같은 진행기를 연습 코스에서 돌려 78장을 쓴다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
 #     시험 WorldDrive.Functional.MapSpots.DatumDryRun. 지도가 없어 차가 허공에 있다 — 볼 것은 판끼리 카메라가 같은지와 판정 도구가 진짜 결과 폴더를 읽는지다.
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-contact   # 접지 확인 (WD-066): 게임의 기본 설정(보정 켬, 접지 데칼 끔) 그대로 자리 캡처의 25곳 전부를
-#     추적 · 왼쪽 옆 · 오른쪽 옆(바퀴 높이, 좌우 대칭)에서 = 75장 (cesium_contact_<자리>_<chase|left|right>.png). 바퀴가 화면의 노면에 묻히는 자리를 눈으로 찾는다.
-#     시험 WorldDrive.Capture.MapContact 만 돌린다 (-WDCaptureContact — 없으면 아무것도 하지 않는다). 어림 6 ~ 9분(실제 지도로 돌려 본 적이 없다). Google 루트 요청 1회.
+#     추적 · 왼쪽 옆 · 오른쪽 옆(바퀴 높이, 좌우 대칭) · 오른쪽 앞 위(오른쪽 두 바퀴를 내려다봄)에서 = 100장 (cesium_contact_<자리>_<chase|left|right|rhigh>.png). 바퀴가 화면의 노면에 묻히는 자리를 눈으로 찾는다.
+#     시험 WorldDrive.Capture.MapContact 만 돌린다 (-WDCaptureContact — 없으면 아무것도 하지 않는다). 어림 7 ~ 13분(이 캡처는 아직 실제 지도로 돌리지 않았다). Google 루트 요청 1회.
 #     설정이 기본과 다르면 찍지 않는다. 옆 카메라 앞을 타일이 가리는지는 검사하지 않는다(타일을 재지 않는다). 한 장마다 "[캡처] 접지 NN" 줄이 바로 남는다.
-#   ./Scripts/mac-capture.sh contact-rehearsal   # 접지 확인의 화면 켠 연습: 연습 코스에서 75장을 쓴다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
+#   ./Scripts/mac-capture.sh contact-rehearsal   # 접지 확인의 화면 켠 연습: 연습 코스에서 100장을 쓴다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
 #     시험 WorldDrive.Functional.MapSpots.ContactDryRun.
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-drive   # 주행 캡처 (WD-055): 시험 전용 운전자가 한 바퀴 과제(다운타운 한 바퀴 A)를 실제로 달리며
 #     ① 프레임 시간을 구간별(직선 / 회전 넷 / 전체)로 재고 (capture.log 의 "[캡처] 주행 프레임 | …" 줄, 프레임마다의 값은 drive-frames.csv)
@@ -142,7 +142,7 @@ if [ "$MODE" = "cesium-datum" ] || [ "$MODE" = "datum-rehearsal" ]; then
   echo "수직 기준 비교: $RUN"
   exit 0
 fi
-# 접지 확인 (WD-066): 25곳 × 세 시점의 상태·카메라·파일, 타일셋 로드 시작 수를 로그와 대조한다.
+# 접지 확인 (WD-066): 25곳 × 네 시점의 상태·카메라·파일, 차가 제대로 섰는지, 타일셋 로드 시작 수를 로그와 대조한다.
 if [ "$MODE" = "cesium-contact" ] || [ "$MODE" = "contact-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3

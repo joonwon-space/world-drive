@@ -210,9 +210,10 @@ class SpotCaptureTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         lines = []
-        cameras = {"chase": "chase (-650.00, 0.00, 50240.00 / 0.000, 0.000, 0.000) 남은 각 0.002°", "left": "left (0.00, -400.00, 50040.00 / 0.000, 90.000, 0.000)", "right": "right (0.00, 400.00, 50040.00 / 0.000, -90.000, 0.000)"}
+        cameras = {"chase": "chase (-650.00, 0.00, 50240.00 / 0.000, 0.000, 0.000) 남은 각 0.002°", "left": "left (0.00, -400.00, 50040.00 / 0.000, 90.000, 0.000)", "right": "right (0.00, 400.00, 50040.00 / 0.000, -90.000, 0.000)",
+                   "rhigh": "rhigh (180.00, 275.00, 50135.00 / -29.500, -129.000, 0.000)"}
         for number in range(1, 26):
-            lines.append("LogWorldDrive: Display: [캡처] 접지 자리 %02d fork1_p05 | 갈림 | 노드 1 뒤 5.0 m | 놓기 물리 안정 (닿은 바퀴 4)" % number)
+            lines.append("LogWorldDrive: Display: [캡처] 접지 자리 %02d fork1_p05 | 갈림 | 노드 1 뒤 5.0 m | 놓기 %s" % (number, "붙들어 둠(바퀴가 면 밖) (닿은 바퀴 2, 원점은 노면 위 17.7 cm)" if number == 24 else "물리 안정 (닿은 바퀴 4, 원점은 노면 위 17.6 cm)"))
             for view in csc.CONTACT_VIEWS:
                 name = "cesium_contact_%02d_%s.png" % (number, view)
                 line = "[캡처] 접지 %02d fork1_p05 %s | %s | 타일 대기 6.1초 (100%%) | 카메라 %s | 차 (0.00, 0.00, 50015.40) | 파일 %s" % (number, view, csc.CONTACT_STATE, cameras[view], name)
@@ -221,7 +222,7 @@ class SpotCaptureTest(unittest.TestCase):
                     with open(os.path.join(tmp.name, name), "wb") as f:
                         f.write(b"x")
         if saved:
-            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 75개 저장 확인 (접지 확인: 자리 25곳 × 3장). 걸린 시간 400초")
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 100개 저장 확인 (접지 확인: 자리 25곳 × 4장). 걸린 시간 400초")
         if end:
             lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
         log = os.path.join(tmp.name, "capture.log")
@@ -233,7 +234,7 @@ class SpotCaptureTest(unittest.TestCase):
         run, log = self.make_contact()
         problems, shots = csc.check_contact(run, log)
         self.assertEqual(problems, [])
-        self.assertEqual(len(shots), 75)
+        self.assertEqual(len(shots), 100)
         self.assertEqual(csc.main([run, "--contact"]), 0)
         self.assertEqual(csc.main([run]), 1)   # 다른 캡처의 판정으로는 통과하지 않는다
         self.assertEqual(csc.main([run, "--datum"]), 1)
@@ -256,10 +257,41 @@ class SpotCaptureTest(unittest.TestCase):
         expect("spot 18: the chase camera had not settled", change=edit("접지 18 fork1_p05 chase", " 남은 각 0.002°", ""))
         expect("spot 03: the left and right cameras are not mirrored", change=edit("접지 03 fork1_p05 right", "right (0.00, 400.00", "right (0.00, 300.00"))
         expect("spot 03: the left and right cameras are not mirrored", change=edit("접지 03 fork1_p05 right", "-90.000, 0.000)", "90.000, 0.000)"))
+        expect("missing shot: spot 20 rhigh", change=lambda ls: [l for l in ls if "접지 20 fork1_p05 rhigh" not in l])
+        expect("missing or empty: cesium_contact_20_rhigh.png", skip_file="cesium_contact_20_rhigh.png")
+        expect("spot 20: the high right camera is not ahead-right", change=edit("접지 20 fork1_p05 rhigh", "rhigh (180.00, 275.00", "rhigh (180.00, -275.00"))
+        expect("spot 20: the high right camera is not ahead-right", change=edit("접지 20 fork1_p05 rhigh", "rhigh (180.00", "rhigh (-180.00"))
         expect("tileset load starts changed", end=(2, 1))
         expect("did not reach the end", saved=False)
         expect("no '자리 캡처 끝", end=None)
         expect("no contact lines", change=lambda ls: [])
+
+    def test_contact_car_stands(self):
+        """"접지 자리" 줄: 차가 제대로 서지 않은 자리는 이름을 대고 실패한다. 24번만 붙들어 둔 것을 받아 준다."""
+        good, pinned = "물리 안정 (닿은 바퀴 4, 원점은 노면 위 17.6 cm)", "붙들어 둠(바퀴가 면 밖) (닿은 바퀴 2, 원점은 노면 위 17.7 cm)"
+
+        def problems_with(number, old, new):
+            run, log = self.make_contact(change=lambda ls: [l.replace(old, new) if "접지 자리 %02d " % number in l else l for l in ls])
+            problems, shots = csc.check_contact(run, log)
+            self.assertEqual(len(shots), 100)
+            self.assertEqual(csc.main([run, "--contact"]), 1 if problems else 0)
+            return problems
+        for new, text in (
+                ("물리 미안정 (닿은 바퀴 4, 원점은 노면 위 17.6 cm)", "not settled"),
+                ("물리 안정 (닿은 바퀴 2, 원점은 노면 위 17.6 cm)", "2 wheels in contact"),
+                ("물리 안정 (닿은 바퀴 4, 원점은 노면 위 23.6 cm)", "origin 23.6 cm"),
+                ("물리 안정 (닿은 바퀴 4, 원점은 노면 위 11.9 cm)", "origin 11.9 cm"),
+                ("물리 안정 (닿은 바퀴 4, 원점은 노면 위 -1000.0 cm)", "origin -1000.0 cm"),
+                (pinned, "the car was pinned"),
+                ("알 수 없는 꼴", "no '접지 자리' line")):
+            problems = problems_with(17, good, new)
+            self.assertEqual(len(problems), 1, problems)
+            self.assertIn("spot 17", problems[0])
+            self.assertIn(text, problems[0])
+        self.assertEqual(problems_with(24, pinned, good), [])   # 24번이 제대로 서 있으면 그것도 된다
+        self.assertEqual(len(problems_with(24, pinned, "물리 안정 (닿은 바퀴 2, 원점은 노면 위 17.7 cm)")), 1)
+        for edge in ("12.0", "20.0"):
+            self.assertEqual(problems_with(17, "17.6", edge), [])
 
     def test_contact_stopped_keeps_earlier_shots(self):
         def stop(ls):   # 13번 자리의 추적까지 찍고 멈춘 실행
@@ -268,7 +300,7 @@ class SpotCaptureTest(unittest.TestCase):
         run, log = self.make_contact(change=stop)
         problems, shots = csc.check_contact(run, log)
         self.assertIn("stopped early", problems[0])
-        self.assertEqual(len(shots), 12 * 3 + 1)
+        self.assertEqual(len(shots), 12 * 4 + 1)
         self.assertEqual(csc.main([run, "--contact"]), 1)
 
     def test_camera_difference(self):

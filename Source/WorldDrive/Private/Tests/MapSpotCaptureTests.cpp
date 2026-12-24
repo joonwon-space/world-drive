@@ -18,6 +18,7 @@
 #include "UnrealClient.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveMapLook.h"
+#include "WorldDriveVehicleTuning.h"
 
 /**
  * 실제 지도 전용 자리 지정 캡처 (WD-053, 자리는 WD-054 에서 차로 모델의 차로로). 도구와 규칙은 MapSpotCapture.h.
@@ -737,9 +738,9 @@ bool FWorldDriveMapSpotDatumDryRunTest::RunTest(const FString& Parameters)
 }
 
 /**
- * 접지 확인 캡처의 연습 실행 (WD-066): 게임의 프리셋(v2)을 실제로 걸어 기본 설정(보정 켬, 데칼 끔)이 되는지부터 보고, 25곳을 추적 · 왼쪽 옆 · 오른쪽 옆으로 돈다 (타일 없음).
- * 두 옆 시점이 차를 사이에 두고 대칭인지, 추적 카메라가 정착한 뒤인지, 한 장마다 로그 줄이 남는지(도중에 멈춰도 앞의 것이 남는지), 끝난 뒤 시작 상태인지 본다.
- * 렌더링이 있는 실행에서 `-WDCaptureContactRehearsal -WDCaptureDir=<폴더>` 를 주면 사진 75장을 실제로 쓴다 (Scripts/mac-capture.sh contact-rehearsal. 지도 서비스에 닿지 않는다).
+ * 접지 확인 캡처의 연습 실행 (WD-066): 게임의 프리셋(v2)을 실제로 걸어 기본 설정(보정 켬, 데칼 끔)이 되는지부터 보고, 25곳을 추적 · 왼쪽 옆 · 오른쪽 옆 · 오른쪽 앞 위로 돈다 (타일 없음).
+ * 두 옆 시점이 차를 사이에 두고 대칭인지, 오른쪽 앞 위 시점에서 오른쪽 두 바퀴의 접지 부분이 화면 안이고 HUD 에 가리지 않는지(바퀴 자리를 화면에 투영한 계산), 추적 카메라가 정착한 뒤인지, 한 장마다 로그 줄이 남는지(도중에 멈춰도 앞의 것이 남는지), 끝난 뒤 시작 상태인지 본다.
+ * 렌더링이 있는 실행에서 `-WDCaptureContactRehearsal -WDCaptureDir=<폴더>` 를 주면 사진 100장을 실제로 쓴다 (Scripts/mac-capture.sh contact-rehearsal. 지도 서비스에 닿지 않는다).
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotContactDryRunTest, "WorldDrive.Functional.MapSpots.ContactDryRun",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -828,7 +829,7 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(1.0f));
-	// 도중에 멈추는 실행: 둘째 자리의 추적까지 넉 장을 찍은 뒤 멈출 이유가 생긴다 — 그때까지의 기록이 로그에 남아 있어야 한다.
+	// 도중에 멈추는 실행: 둘째 자리의 추적까지 다섯 장을 찍은 뒤 멈출 이유가 생긴다 — 그때까지의 기록이 로그에 남아 있어야 한다.
 	// 사진을 쓰는 연습(bRehearsal)에서는 돌리지 않는다: 같은 꼴의 "[캡처] 접지 NN" 줄이 한 로그에 두 번 남아 판정 도구(check_spot_capture.py --contact)가 막는다.
 	if (!bRehearsal) { AddExpectedError(TEXT("자리 캡처를 멈춥니다"), EAutomationExpectedErrorFlags::Contains, 1); }
 	const TSharedRef<TSharedPtr<FSpotSession>> Stopped = MakeShared<TSharedPtr<FSpotSession>>();
@@ -841,7 +842,7 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 			FSpotSessionOptions StopOptions = Plain;
 			const TSharedRef<int32> Shots = MakeShared<int32>(0);
 			StopOptions.Shoot = [Shots](const FString&) { ++(*Shots); };
-			StopOptions.AbortReason = [Shots]() { return *Shots >= 4 ? FString(TEXT("시험이 넣은 이유 (차단기 발동을 흉내)")) : FString(); };
+			StopOptions.AbortReason = [Shots]() { return *Shots >= 5 ? FString(TEXT("시험이 넣은 이유 (차단기 발동을 흉내)")) : FString(); };
 			*Stopped = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), Spots, StopOptions);
 		}
 		return (*Stopped)->Tick();
@@ -858,19 +859,22 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("진행기가 끝까지 갔고 실패하지 않았다"), Session->IsDone() && !Session->HasFailed() && Session->WasRestored());
 		const TArray<FString> Expected = FSpotSession::ExpectedContactFiles(Spots);
 		const TArray<FVariantShot>& Shots = Session->GetVariantShots();
-		TestEqual(TEXT("75장 = 자리 25 × 시점 3"), TSet<FString>(Expected).Num(), 75);
-		TestTrue(TEXT("파일 이름의 꼴"), Expected[0] == TEXT("cesium_contact_01_chase.png") && Expected[1] == TEXT("cesium_contact_01_left.png") && Expected.Last() == TEXT("cesium_contact_25_right.png"));
+		TestEqual(TEXT("100장 = 자리 25 × 시점 4"), TSet<FString>(Expected).Num(), 100);
+		TestTrue(TEXT("파일 이름의 꼴"), Expected[0] == TEXT("cesium_contact_01_chase.png") && Expected[1] == TEXT("cesium_contact_01_left.png") && Expected[3] == TEXT("cesium_contact_01_rhigh.png") && Expected.Last() == TEXT("cesium_contact_25_rhigh.png"));
 		TestTrue(FString::Printf(TEXT("찍은 파일 = 기대 목록 (%d / %d), 기록 %d개"), Session->GetShotFiles().Num(), Expected.Num(), Shots.Num()), Session->GetShotFiles() == Expected && Shots.Num() == Expected.Num());
 		double MaxLeft = 0.0, MaxShift = 0.0, MaxMirror = 0.0;
-		for (int32 i = 0; i + 2 < Shots.Num(); i += 3)
+		FBox2D WheelPx[2] = { FBox2D(ForceInit), FBox2D(ForceInit) };
+		const FWorldDriveVehicleTuningValues& Tuning = UWorldDriveVehicleTuning::Get();
+		for (int32 i = 0; i + 3 < Shots.Num(); i += 4)
 		{
 			const FVariantShot& Chase = Shots[i];
 			const FVariantShot& Left = Shots[i + 1];
 			const FVariantShot& Right = Shots[i + 2];
-			const FMapSpot& Spot = Spots[i / 3];
-			const FSpotOutcome& O = Session->GetOutcomes()[i / 3];
+			const FVariantShot& High = Shots[i + 3];
+			const FMapSpot& Spot = Spots[i / 4];
+			const FSpotOutcome& O = Session->GetOutcomes()[i / 4];
 			const FString Name = FString::Printf(TEXT("%02d %s"), Spot.Number, *Spot.ShortName);
-			for (const FVariantShot* Shot : { &Chase, &Left, &Right })
+			for (const FVariantShot* Shot : { &Chase, &Left, &Right, &High })
 			{
 				TestEqual(FString::Printf(TEXT("%s: 찍는 순간의 상태"), *Shot->File), Shot->State, FString(ContactState));
 				MaxShift = FMath::Max(MaxShift, FVector::Dist(Chase.VehicleAt, Shot->VehicleAt));
@@ -885,14 +889,40 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s: 왼쪽 옆 %.0f cm · 오른쪽 옆 %.0f cm, 같은 높이(%.2f cm 차), 마주 본다"), *Name, LeftSide, RightSide, Left.Camera.Location.Z - Right.Camera.Location.Z),
 				FMath::IsNearlyEqual(LeftSide, -400.0, 5.0) && FMath::IsNearlyEqual(RightSide, 400.0, 5.0) && FMath::IsNearlyEqual(Left.Camera.Location.Z, Right.Camera.Location.Z, 1.0)
 				&& FVector::DotProduct(Left.Camera.Rotation.GetForwardVector(), Right.Camera.Rotation.GetForwardVector()) < -0.9999);
+			// 오른쪽 앞 위: 자리와, 오른쪽 두 바퀴의 접지 부분(타이어 폭의 안쪽·바깥쪽 끝, 앞뒤 20 cm, 화면의 노면이 다를 때를 위해 아래로 60 cm · 위로 30 cm)이 화면에서 가려지지 않는지
+			const FVector Along(Spot.Dir, 0.0), Across(RightOf(Spot.Dir), 0.0);
+			const FVector FromCar = High.Camera.Location - High.VehicleAt;
+			TestTrue(FString::Printf(TEXT("%s: 오른쪽 앞 위 시점은 앞 %.0f cm · 오른쪽 %.0f cm, 낮은 오른쪽 시점보다 %.1f cm 위"), *Name, FVector::DotProduct(FromCar, Along), FVector::DotProduct(FromCar, Across), High.Camera.Location.Z - Right.Camera.Location.Z),
+				FMath::IsNearlyEqual(FVector::DotProduct(FromCar, Along), RightHighForwardCm, 5.0) && FMath::IsNearlyEqual(FVector::DotProduct(FromCar, Across), RightHighSideCm, 5.0)
+				&& FMath::IsNearlyEqual(High.Camera.Location.Z - Right.Camera.Location.Z, RightHighEyeCm - SideViewEyeCm, 1.0) && FMath::IsNearlyEqual(High.FovDeg, 90.0, 0.1));
+			for (int32 Wheel = 0; Wheel < 2; ++Wheel)
+			{
+				const double Radius = Wheel == 0 ? Tuning.FrontWheelRadius : Tuning.RearWheelRadius;
+				const double HalfWidth = (Wheel == 0 ? Tuning.FrontWheelWidth : Tuning.RearWheelWidth) * 0.5;
+				bool bClear = !High.RightWheels[Wheel].IsZero();
+				for (const double Fore : { -20.0, 0.0, 20.0 })
+				{
+					for (const double Out : { -HalfWidth, HalfWidth })
+					{
+						for (const double Up : { -60.0, 0.0, 30.0 })
+						{
+							FVector2D Px = FVector2D::ZeroVector;
+							bClear &= ProjectToCapture(High.Camera.Location, High.Camera.Rotation, High.FovDeg, High.RightWheels[Wheel] + Along * Fore + Across * Out + FVector(0.0, 0.0, Up - Radius), Px) && IsClearOnCapture(Px);
+							WheelPx[Wheel] += Px;
+						}
+					}
+				}
+				TestTrue(FString::Printf(TEXT("%s: 오른쪽 %s바퀴의 접지 부분이 화면 안에 있고 HUD 에 가리지 않는다"), *Name, Wheel == 0 ? TEXT("앞") : TEXT("뒷")), bClear);
+			}
 			TestTrue(FString::Printf(TEXT("%s: 네 바퀴로 섰다 — 또는 주행면의 끝에 걸쳐 붙들어 둔 자리"), *Name), O.bUpright && (O.bPinned ? Spot.Kind == ESpotKind::RunOff : O.bSettled && O.WheelsInContact == 4));
 		}
 		WorldDriveTest::Log(*this, FString::Printf(TEXT("접지 확인 연습: 추적 카메라의 남은 각 최대 %.4f°, 시점 사이 차 이동 최대 %.3f cm, 두 옆 카메라의 가운데와 차의 거리 최대 %.3f cm"), MaxLeft, MaxShift, MaxMirror));
+		WorldDriveTest::Log(*this, FString::Printf(TEXT("접지 확인 연습: 오른쪽 앞 위 시점에서 접지 부분의 화면 자리(25곳 전체, 1280×720) 앞바퀴 %s, 뒷바퀴 %s"), *WheelPx[0].ToString(), *WheelPx[1].ToString()));
 		TestTrue(FString::Printf(TEXT("추적 카메라가 정착한 뒤 찍었다 (남은 각 최대 %.3f°)"), MaxLeft), MaxLeft <= SameCameraDeg);
 		TestTrue(FString::Printf(TEXT("시점을 바꿔도 차는 그 자리이고(최대 %.2f cm), 두 옆 카메라는 차를 사이에 두고 대칭이다(%.2f cm)"), MaxShift, MaxMirror), MaxShift < 1.0 && MaxMirror < 1.0);
 
-		// 로그: 자리 줄 25 + 장마다 한 줄 75, 줄 끝의 파일 이름이 찍은 순서 그대로
-		const FRegexPattern ShotLine(TEXT("^\\[캡처\\] 접지 \\d\\d \\S+ (chase|left|right) \\| .*\\| 파일 (\\S+)$"));
+		// 로그: 자리 줄 25 + 장마다 한 줄 100, 줄 끝의 파일 이름이 찍은 순서 그대로
+		const FRegexPattern ShotLine(TEXT("^\\[캡처\\] 접지 \\d\\d \\S+ (chase|left|right|rhigh) \\| .*\\| 파일 (\\S+)$"));
 		auto LoggedFiles = [&ShotLine](const FSpotSession& From)
 		{
 			TArray<FString> Files;
@@ -903,11 +933,11 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 			}
 			return Files;
 		};
-		TestTrue(FString::Printf(TEXT("로그 줄 %d = 자리 25 + 장 75"), Session->GetContactLines().Num()), Session->GetContactLines().Num() == 100 && LoggedFiles(*Session) == Expected);
+		TestTrue(FString::Printf(TEXT("로그 줄 %d = 자리 25 + 장 100"), Session->GetContactLines().Num()), Session->GetContactLines().Num() == 125 && LoggedFiles(*Session) == Expected);
 		if (const FSpotSession* Half = Stopped->Get(); !bRehearsal && TestNotNull(TEXT("도중에 멈춘 실행"), Half))
 		{
-			TestTrue(FString::Printf(TEXT("도중에 멈춰도 찍은 넉 장의 줄이 남아 있다 (줄 %d, 찍은 수 %d)"), Half->GetContactLines().Num(), Half->GetShotFiles().Num()),
-				Half->HasFailed() && Half->WasRestored() && Half->GetShotFiles().Num() == 4 && LoggedFiles(*Half) == Half->GetShotFiles() && Half->GetContactLines().Num() == 6);
+			TestTrue(FString::Printf(TEXT("도중에 멈춰도 찍은 다섯 장의 줄이 남아 있다 (줄 %d, 찍은 수 %d)"), Half->GetContactLines().Num(), Half->GetShotFiles().Num()),
+				Half->HasFailed() && Half->WasRestored() && Half->GetShotFiles().Num() == 5 && LoggedFiles(*Half) == Half->GetShotFiles() && Half->GetContactLines().Num() == 7);
 		}
 		// 되돌리기, 그리고 옆 시점의 자세 (왼쪽과 좌우 대칭)
 		TestEqual(TEXT("끝난 뒤: 보정과 데칼은 게임의 기본 그대로"), DescribeDatumState(Cesium.Get(), Vehicle.Get()), FString(ContactState));
@@ -916,6 +946,19 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 		const FTopView View = ComputeSideView(FVector(1000.0, 2000.0, 317.0), FRotator(4.0, 0.0, 3.0).Vector(), 17.0, true);
 		TestTrue(TEXT("오른쪽 옆 시점: 차가 +X 를 보면 오른쪽(+Y) 4 m, 노면 위 40 cm, 수평으로 -Y 를 본다, 가로 화각 90°"), View.Location.Equals(FVector(1000.0, 2400.0, 340.0), 0.01)
 			&& View.Rotation.GetForwardVector().Equals(-FVector::RightVector, 1.0e-4) && View.Rotation.GetUpVector().Equals(FVector::UpVector, 1.0e-4) && View.FovDeg == 90.0f);
+		// 투영 계산 자체: 보는 점은 화면 가운데, 차 앞쪽은 화면 오른쪽 · 위쪽은 화면 위. 카메라 뒤와 HUD 상자 안은 거절한다
+		{
+			const FTopView High = ComputeRightHighView(FVector(1000.0, 2000.0, 317.0), FRotator(4.0, 0.0, 3.0).Vector(), 17.0);
+			const FVector Target(1030.0, 2090.0, 275.0);
+			FVector2D Center, Ahead, Above, Behind;
+			TestTrue(TEXT("오른쪽 앞 위 시점: 앞 1.8 m · 오른쪽 2.75 m · 노면 위 1.35 m"), High.Location.Equals(FVector(1180.0, 2275.0, 435.0), 0.01));
+			TestTrue(TEXT("투영: 보는 점은 화면 가운데"), ProjectToCapture(High.Location, High.Rotation, High.FovDeg, Target, Center) && Center.Equals(FVector2D(640.0, 360.0), 0.01));
+			TestTrue(TEXT("투영: 차 앞쪽은 화면 오른쪽, 위쪽은 화면 위"), ProjectToCapture(High.Location, High.Rotation, High.FovDeg, Target + FVector(50.0, 0.0, 0.0), Ahead) && Ahead.X > 650.0
+				&& ProjectToCapture(High.Location, High.Rotation, High.FovDeg, Target + FVector(0.0, 0.0, 50.0), Above) && Above.Y < 350.0);
+			TestFalse(TEXT("투영: 카메라 뒤의 점은 거절"), ProjectToCapture(High.Location, High.Rotation, High.FovDeg, High.Location * 2.0 - Target, Behind));
+			TestTrue(TEXT("가림: 가운데는 통과, 속도 상자·조작 안내·출처·화면 밖은 거절"), IsClearOnCapture(FVector2D(640.0, 360.0)) && !IsClearOnCapture(FVector2D(1100.0, 600.0))
+				&& !IsClearOnCapture(FVector2D(640.0, 660.0)) && !IsClearOnCapture(FVector2D(200.0, 700.0)) && !IsClearOnCapture(FVector2D(1300.0, 300.0)));
+		}
 		CleanUp();
 		TestTrue(TEXT("프리셋을 끄면 연습 코스의 접지 그림자가 다시 보인다"), Vehicle->GetContactShadow() && Vehicle->GetContactShadow()->IsVisible());
 		return true;
@@ -927,7 +970,7 @@ bool FWorldDriveMapSpotContactDryRunTest::RunTest(const FString& Parameters)
 enum class ESpotCaptureMode : uint8 { Spots, Datum, Contact };
 
 /**
- * 세 캡처 시험의 본문 (관문·준비·감시가 같다). Datum = 수직 기준 비교 (여섯 자리 × 시점 셋 × 판 넷), Contact = 접지 확인 (25곳 × 추적 · 왼쪽 · 오른쪽, 게임의 기본 설정 그대로).
+ * 세 캡처 시험의 본문 (관문·준비·감시가 같다). Datum = 수직 기준 비교 (여섯 자리 × 시점 셋 × 판 넷), Contact = 접지 확인 (25곳 × 추적 · 왼쪽 · 오른쪽 · 오른쪽 앞 위, 게임의 기본 설정 그대로).
  * 인자가 없으면 아무것도 하지 않는다. 실제 지도 + 새 주행면이 아니면 실패한다.
  */
 static bool RunSpotCapture(FAutomationTestBase& Test, ESpotCaptureMode Mode)
@@ -1108,7 +1151,7 @@ bool FWorldDriveMapDatumCaptureTest::RunTest(const FString& Parameters)
 /**
  * 접지 확인 캡처 (WD-066). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureContact` 를 줬을 때만** 찍는다 (Scripts/mac-capture.sh cesium-contact).
  * 바퀴가 화면의 노면에 묻히는 자리가 있는지 사람이나 다른 눈이 보려는 것이다: 게임의 기본 설정(보정 켬, 데칼 끔) 그대로 자리 캡처의 25곳 전부를
- * 추적 · 왼쪽 옆 · 오른쪽 옆(바퀴 높이, 좌우 대칭)에서 한 장씩 = 75장, cesium_contact_<자리>_<chase|left|right>.png. 설정이 기본과 다르면 찍지 않는다.
+ * 추적 · 왼쪽 옆 · 오른쪽 옆(바퀴 높이, 좌우 대칭) · 오른쪽 앞 위(오른쪽 두 바퀴를 내려다본다)에서 한 장씩 = 100장, cesium_contact_<자리>_<chase|left|right|rhigh>.png. 설정이 기본과 다르면 찍지 않는다.
  * 옆 카메라와 차 사이를 타일(나무·주차된 차·보도)이 가릴 수 있다 — 타일을 재거나 광선으로 검사하지 않으므로 그림에서만 안다.
  * 한 장을 찍을 때마다 "[캡처] 접지 NN …" 한 줄이 바로 남아, 도중에 멈춰도 앞의 기록이 남는다.
  */

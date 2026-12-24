@@ -19,8 +19,9 @@
   - 같은 자리·같은 시점의 판들은 카메라가 같다 (방향 0.1°, 자리 2 cm). 추적 카메라는 정착한 뒤다 (남은 각 0.1° 이내). 저장·끝·멈춤 줄은 위와 같다 (타일셋 로드 시작 수가 늘면 실패).
 접지 확인 캡처 (WD-066, WorldDrive.Capture.MapContact) 는 --contact 로 본다:
     python3 -I Scripts/Dev/check_spot_capture.py <결과 폴더> --contact [--log <로그 파일>]
-  - "[캡처] 접지 NN <이름> <chase|left|right> | 보정 … | 데칼 … | 타일 대기 … | 카메라 … | 차 … | 파일 …" 줄이 25곳 × 세 시점 모두 있고, 찍는 순간의 상태가 게임의 기본 설정
-    (보정 0.68 m, 데칼 끔)이며, 75장이 모두 있고 비어 있지 않다. 추적 카메라는 정착한 뒤이고, 두 옆 카메라는 차를 사이에 두고 대칭이다.
+  - "[캡처] 접지 NN <이름> <chase|left|right|rhigh> | 보정 … | 데칼 … | 타일 대기 … | 카메라 … | 차 … | 파일 …" 줄이 25곳 × 네 시점 모두 있고, 찍는 순간의 상태가 게임의 기본 설정
+    (보정 0.68 m, 데칼 끔)이며, 100장이 모두 있고 비어 있지 않다. 추적 카메라는 정착한 뒤이고, 두 옆 카메라는 차를 사이에 두고 대칭이며, rhigh 는 오른쪽 앞 위에 있다.
+  - "[캡처] 접지 자리 NN …" 줄에서 차가 제대로 섰는지 본다: 물리 안정 · 닿은 바퀴 4개 · 원점이 노면 위 12 ~ 20 cm. 24번만 붙들어 둔 자리(주행면의 끝)를 받아 준다.
   - 도중에 멈춘 실행은 실패지만, 그때까지 찍힌 자리는 아래에 그대로 적는다.
 그림의 내용(차가 차도 위인가 보도·건물 위인가)은 판정하지 않는다 — 사람이나 다른 눈이 본다 (docs/management/SCREEN_REVIEW.md).
 """
@@ -35,10 +36,14 @@ LANEW_RE = re.compile(r"\[캡처\] 차로 폭 (\d+) (\S+) (\d\.\d) m \| (.*?) \|
 DATUM_RE = re.compile(r"\[캡처\] 기준 판 (\d+) (\S+) (\S+) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 카메라 (.*?) \| 파일 (\S+\.png(?:, \S+\.png)*)")
 _N = r"(-?\d+(?:\.\d+)?)"
 CAMERA_RE = re.compile(r"(chase|top|side) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)?" % ((_N,) * 7))   # 자리 cm / 피치·요·롤 도
-CONTACT_RE = re.compile(r"\[캡처\] 접지 (\d+) (\S+) (chase|left|right) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 카메라 (chase|left|right) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)? \| 차 \(%s, %s, %s\) \| 파일 (\S+\.png)" % ((_N,) * 10))
+CONTACT_RE = re.compile(r"\[캡처\] 접지 (\d+) (\S+) (chase|left|right|rhigh) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 카메라 (chase|left|right|rhigh) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)? \| 차 \(%s, %s, %s\) \| 파일 (\S+\.png)" % ((_N,) * 10))
+CONTACT_SPOT_RE = re.compile(r"\[캡처\] 접지 자리 (\d+) (\S+) \| .*\| 놓기 (\S.*?) \(닿은 바퀴 (\d+), 원점은 노면 위 %s cm\)" % _N)
 CHASE_LEFT_RE = re.compile(r"추적 카메라 남은 각 %s°" % _N)
 CONTACT_SPOTS = 25
-CONTACT_VIEWS = ("chase", "left", "right")
+CONTACT_VIEWS = ("chase", "left", "right", "rhigh")
+CONTACT_PINNED = (24,)   # 주행면의 끝에 걸쳐 붙들어 둔 자리 (runoff1_p43). 묻힘 판정에서도 뺀다 (D-22 보충)
+CONTACT_HEIGHT_CM = (12.0, 20.0)   # 제대로 선 차의 원점 높이
+RIGHT_HIGH_CM = (180.0, 275.0, 95.0)   # rhigh 의 자리: 차 원점에서 앞 · 오른쪽, right 카메라보다 위 (MapSpotCapture.h 의 RightHigh*)
 CONTACT_STATE = "보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 끔"   # MapSpotCapture.h 의 ContactState 와 같은 글자
 DATUM_CAMERA_DEG, DATUM_CAMERA_CM = 0.1, 2.0   # MapSpotCapture.h 의 SameCameraDeg · SameCameraCm 와 같은 값
 DATUM_SPOTS = (1, 13, 15, 18, 20, 24)
@@ -230,6 +235,23 @@ def check_datum(run_dir, log_path):
     return problems, shots
 
 
+def check_stand(number, stands):
+    """"접지 자리" 줄 하나: 차가 제대로 선 자리에서 찍었는가. stands = [(이름, 놓기, 닿은 바퀴, 원점 높이 cm)]."""
+    if len(stands) != 1:
+        return ["spot %02d: %s" % (number, "no '접지 자리' line that says how the car stands" if not stands else "the '접지 자리' line is logged %d times" % len(stands))]
+    name, how, wheels, height = stands[0]
+    if how.startswith("붙들어 둠"):
+        return [] if number in CONTACT_PINNED else ["spot %02d %s: the car was pinned, only spot %s may be" % (number, name, ", ".join("%02d" % n for n in CONTACT_PINNED))]
+    wrong = []
+    if how != "물리 안정":
+        wrong.append("not settled (%s)" % how)
+    if wheels != 4:
+        wrong.append("%d wheels in contact" % wheels)
+    if not CONTACT_HEIGHT_CM[0] <= height <= CONTACT_HEIGHT_CM[1]:
+        wrong.append("origin %.1f cm above the surface (expected %.0f to %.0f)" % ((height,) + CONTACT_HEIGHT_CM))
+    return ["spot %02d %s: the car does not stand properly: %s" % (number, name, ", ".join(wrong))] if wrong else []
+
+
 def check_contact(run_dir, log_path):
     """접지 확인 캡처 (WD-066). (문제 목록, 찍힌 장 목록). 장 = dict(number, name, view, state, waits, camera, left, car, file)."""
     problems, shots = [], []
@@ -238,7 +260,7 @@ def check_contact(run_dir, log_path):
     if not os.path.isfile(log_path):
         return ["log not found: %s" % log_path], shots
     saved = stopped = False
-    ends, found = [], {}
+    ends, found, stands = [], {}, {}
     for line in read_log(log_path).splitlines():
         if "자리 캡처를 멈춥니다" in line:
             stopped = True
@@ -249,6 +271,9 @@ def check_contact(run_dir, log_path):
         m = END_RE.search(line)
         if m:
             ends.append((int(m.group(1)), int(m.group(2))))
+        m = CONTACT_SPOT_RE.search(line)
+        if m:
+            stands.setdefault(int(m.group(1)), []).append((m.group(2), m.group(3), int(m.group(4)), float(m.group(5))))
         m = CONTACT_RE.search(line)
         if m:
             g = m.groups()
@@ -264,6 +289,7 @@ def check_contact(run_dir, log_path):
         problems.append("no contact lines in the log ('[캡처] 접지 NN …'). Was -WDCaptureContact given, on the real map with the network surface?")
         return problems, shots
     for number in range(1, CONTACT_SPOTS + 1):
+        problems += check_stand(number, stands.get(number, []))
         group = {}
         for view in CONTACT_VIEWS:
             shot = found.pop((number, view), None)
@@ -290,6 +316,14 @@ def check_contact(run_dir, log_path):
             forward_a, forward_b = camera_axes(*a[3:])[0], camera_axes(*b[3:])[0]
             if middle > DATUM_CAMERA_CM or abs(math.dist(a[:3], b[:3]) - 800.0) > DATUM_CAMERA_CM or sum(u * v for u, v in zip(forward_a, forward_b)) > -0.9999:
                 problems.append("spot %02d: the left and right cameras are not mirrored about the car (middle %.1f cm off, %.1f cm apart)" % (number, middle, math.dist(a[:3], b[:3])))
+        if "right" in group and "rhigh" in group:
+            b, c, car = group["right"]["camera"], group["rhigh"]["camera"], group["rhigh"]["car"]
+            look = camera_axes(*b[3:])[0]   # 오른쪽 카메라는 차의 왼쪽을 본다: 차의 오른쪽 = -look, 앞 = 그 오른쪽을 왼쪽으로 90° 돌린 것
+            ahead, right = (-look[1], look[0]), (-look[0], -look[1])
+            away = (c[0] - car[0], c[1] - car[1])
+            at = (away[0] * ahead[0] + away[1] * ahead[1], away[0] * right[0] + away[1] * right[1], c[2] - b[2])
+            if any(abs(u - v) > 5.0 for u, v in zip(at, RIGHT_HIGH_CM)):
+                problems.append("spot %02d: the high right camera is not ahead-right of the car (%.0f cm ahead, %.0f cm right, %.0f cm above the low one)" % ((number,) + at))
     for number, view in sorted(found):
         problems.append("unexpected shot: spot %02d %s" % (number, view))
     if not saved and not stopped:
@@ -324,7 +358,7 @@ def main(argv=None):
     ap.add_argument("--lane-width-shots", type=int, default=0, help="minimum number of lane-width comparison shots (WD-054)")
     ap.add_argument("--require", nargs="*", default=[], metavar="FILE", help="extra files that must exist in the folder (scenes shot besides the spots)")
     ap.add_argument("--datum", action="store_true", help="judge the vertical datum comparison capture instead (WD-066)")
-    ap.add_argument("--contact", action="store_true", help="judge the wheel-contact capture instead: 25 spots, chase + left + right (WD-066)")
+    ap.add_argument("--contact", action="store_true", help="judge the wheel-contact capture instead: 25 spots, chase + left + right + high right (WD-066)")
     args = ap.parse_args(argv)
     if args.datum and args.contact:
         ap.error("--datum and --contact are different captures")
@@ -347,7 +381,7 @@ def main(argv=None):
         out.write("OK: %d spots x (%d cases x %d views + a2 chase), %d PNG files, same camera across cases, tileset load starts unchanged\n" % (
             len(DATUM_SPOTS), len(DATUM_STATES) - 1, len(DATUM_VIEWS), sum(len(shot["files"]) for shot in shots)))
     elif args.contact:
-        out.write("OK: %d spots x %d views (chase, left, right), %d PNG files, default settings, mirrored side cameras, tileset load starts unchanged\n" % (CONTACT_SPOTS, len(CONTACT_VIEWS), len(contacts)))
+        out.write("OK: %d spots x %d views (chase, left, right, rhigh), %d PNG files, default settings, car standing on 4 wheels (spot 24 pinned), mirrored side cameras, tileset load starts unchanged\n" % (CONTACT_SPOTS, len(CONTACT_VIEWS), len(contacts)))
     else:
         out.write("OK: %d spots, %d PNG files%s%s, tileset load starts unchanged\n" % (len(spots), len(spots) * 2, " + %d lane-width shots" % len(lanes) if lanes else "",
                                                                                      " + %d extra" % len(args.require) if args.require else ""))

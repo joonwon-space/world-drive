@@ -642,6 +642,56 @@ namespace WorldDriveMapSpots
 		return View;
 	}
 
+	/**
+	 * 오른쪽 앞 위에서 오른쪽 앞뒤 바퀴를 내려다보는 시점 (WD-066): 차 원점에서 앞으로 1.8 m · 오른쪽 2.75 m, 주행면 위 1.35 m. 오른쪽 두 바퀴 사이(앞으로 0.3 m, 오른쪽 0.9 m)의
+	 * 노면 0.25 m 아래를 본다 — 화면의 노면이 주행면보다 낮아도 바퀴 밑이 조작 안내 상자에 가리지 않게. 오른쪽 노면이 솟았거나 4 m 떨어진 곳에 나무가 있는 자리(20번)에서는 낮은 오른쪽 시점이 가릴 수 있어 더 가깝고 높은 곳에서 한 장 더 찍는다.
+	 */
+	static constexpr double RightHighForwardCm = 180.0, RightHighSideCm = 275.0, RightHighEyeCm = 135.0;
+	static constexpr double RightHighTargetForwardCm = 30.0, RightHighTargetSideCm = 90.0, RightHighTargetDownCm = 25.0;
+	inline FTopView ComputeRightHighView(const FVector& VehicleLocation, const FVector& VehicleForward, double RestHeightCm)
+	{
+		FTopView View;
+		FVector Forward = VehicleForward.GetSafeNormal2D();
+		if (Forward.IsNearlyZero()) { Forward = FVector::ForwardVector; }
+		const FVector Right(-Forward.Y, Forward.X, 0.0);
+		const FVector Ground = VehicleLocation - FVector(0.0, 0.0, RestHeightCm);
+		View.Location = Ground + Forward * RightHighForwardCm + Right * RightHighSideCm + FVector(0.0, 0.0, RightHighEyeCm);
+		const FVector Look = Ground + Forward * RightHighTargetForwardCm + Right * RightHighTargetSideCm - FVector(0.0, 0.0, RightHighTargetDownCm) - View.Location;
+		View.Rotation = FRotationMatrix::MakeFromXZ(Look, FVector::UpVector).ToQuat();
+		View.FovDeg = 90.0f;
+		return View;
+	}
+
+	/** 캡처의 화면 크기 (mac-capture.sh 와 Windows 명령의 -ResX=1280 -ResY=720). */
+	static constexpr double CaptureWidthPx = 1280.0, CaptureHeightPx = 720.0;
+	/** 월드의 점을 캡처 화면의 화소로 (원점은 왼쪽 위, 가로 화각). 카메라 뒤면 false. 화면 안인지는 보지 않는다. */
+	inline bool ProjectToCapture(const FVector& EyeAt, const FQuat& EyeRotation, double HorizontalFovDeg, const FVector& Point, FVector2D& OutPx)
+	{
+		const FVector Local = EyeRotation.UnrotateVector(Point - EyeAt);
+		if (Local.X < 1.0) { return false; }
+		const double Focal = CaptureWidthPx * 0.5 / FMath::Tan(FMath::DegreesToRadians(HorizontalFovDeg * 0.5));
+		OutPx = FVector2D(CaptureWidthPx * 0.5 + Focal * Local.Y / Local.X, CaptureHeightPx * 0.5 - Focal * Local.Z / Local.X);
+		return true;
+	}
+	/** 화면 가장자리에서 40 px 안쪽이고 HUD·출처 표시에 가리지 않는가. 상자는 실제 지도의 1280×720 캡처(WD-054, 20번 자리)에서 읽은 자리에 10 px 여유를 둔 것이다. */
+	inline bool IsClearOnCapture(const FVector2D& Px)
+	{
+		if (Px.X < 40.0 || Px.X > CaptureWidthPx - 40.0 || Px.Y < 40.0 || Px.Y > CaptureHeightPx - 40.0) { return false; }
+		static const FBox2D Covered[] = {
+			FBox2D(FVector2D(1023.0, 537.0), FVector2D(1270.0, 688.0)),  // 속도·기어
+			FBox2D(FVector2D(306.0, 639.0), FVector2D(974.0, 688.0)),    // 조작 안내
+			FBox2D(FVector2D(0.0, 680.0), FVector2D(530.0, 720.0)),      // Cesium · Google 출처
+			FBox2D(FVector2D(355.0, 32.0), FVector2D(925.0, 108.0)),     // 과제 안내
+			FBox2D(FVector2D(10.0, 10.0), FVector2D(281.0, 77.0)),       // 맵·도로 이름
+			FBox2D(FVector2D(904.0, 7.0), FVector2D(1273.0, 44.0)),      // 도로 데이터 출처
+		};
+		for (const FBox2D& Box : Covered)
+		{
+			if (Box.IsInside(Px)) { return false; }
+		}
+		return true;
+	}
+
 	// ---- 차를 자리에 놓기 -------------------------------------------------------------------------------------------------
 
 	/** 바퀴 중심에서 바깥으로 이만큼까지 면 위여야 물리로 놓는다 (타이어 폭의 절반 + 여유, cm). */
@@ -695,14 +745,14 @@ namespace WorldDriveMapSpots
 	};
 
 	/** 판마다 찍는 시점. 순서 = 찍는 순서. */
-	enum class ESpotView : uint8 { Chase, Top, Side, RightSide };
-	/** 판으로 찍는 두 실행의 시점: 수직 기준 비교(추적 · 위 · 왼쪽 옆) / 접지 확인(추적 · 왼쪽 옆 · 오른쪽 옆). */
+	enum class ESpotView : uint8 { Chase, Top, Side, RightSide, RightHigh };
+	/** 판으로 찍는 두 실행의 시점: 수직 기준 비교(추적 · 위 · 왼쪽 옆) / 접지 확인(추적 · 왼쪽 옆 · 오른쪽 옆 · 오른쪽 앞 위). */
 	inline TArray<ESpotView> DatumViews() { return { ESpotView::Chase, ESpotView::Top, ESpotView::Side }; }
-	inline TArray<ESpotView> ContactViews() { return { ESpotView::Chase, ESpotView::Side, ESpotView::RightSide }; }
-	inline const TCHAR* SpotViewName(ESpotView View) { return View == ESpotView::Chase ? TEXT("chase") : View == ESpotView::Top ? TEXT("top") : View == ESpotView::Side ? TEXT("side") : TEXT("right"); }
+	inline TArray<ESpotView> ContactViews() { return { ESpotView::Chase, ESpotView::Side, ESpotView::RightSide, ESpotView::RightHigh }; }
+	inline const TCHAR* SpotViewName(ESpotView View) { return View == ESpotView::Chase ? TEXT("chase") : View == ESpotView::Top ? TEXT("top") : View == ESpotView::Side ? TEXT("side") : View == ESpotView::RightSide ? TEXT("right") : TEXT("rhigh"); }
 	inline FString VariantFile(int32 SpotNumber, const FString& Key, ESpotView View) { return FString::Printf(TEXT("cesium_datum_%02d_%s_%s.png"), SpotNumber, *Key, SpotViewName(View)); }
 
-	/** 접지 확인 (WD-066): 판이 하나라 이름에 판이 없고, 옆은 left · right 로 적는다. */
+	/** 접지 확인 (WD-066): 판이 하나라 이름에 판이 없고, 옆은 left · right, 오른쪽 앞 위는 rhigh 로 적는다. */
 	inline const TCHAR* ContactViewName(ESpotView View) { return View == ESpotView::Side ? TEXT("left") : SpotViewName(View); }
 	inline FString ContactFile(int32 SpotNumber, ESpotView View) { return FString::Printf(TEXT("cesium_contact_%02d_%s.png"), SpotNumber, ContactViewName(View)); }
 
@@ -787,7 +837,7 @@ namespace WorldDriveMapSpots
 		TArray<FSpotVariant> Variants;
 		TFunction<void()> RevertVariants;
 		/**
-		 * 접지 확인 (WD-066): Variants 는 하나(지금 상태 그대로)이고, 자리마다 추적 · 왼쪽 옆 · 오른쪽 옆을 찍는다 (cesium_contact_<자리>_chase|left|right.png).
+		 * 접지 확인 (WD-066): Variants 는 하나(지금 상태 그대로)이고, 자리마다 추적 · 왼쪽 옆 · 오른쪽 옆 · 오른쪽 앞 위를 찍는다 (cesium_contact_<자리>_chase|left|right|rhigh.png).
 		 * 한 장을 찍을 때마다 그 자리에서 로그 한 줄을 남긴다 — 도중에 멈춰도 그때까지의 기록이 남는다.
 		 */
 		bool bContact = false;
@@ -848,6 +898,9 @@ namespace WorldDriveMapSpots
 		FCameraPose Camera;
 		/** 추적 시점: 정착한 자세까지 남은 각 (도) */
 		double ChaseLeftDeg = 0.0;
+		/** 찍는 순간의 가로 화각과 오른쪽 앞 · 뒤 바퀴(보이는 메시)의 중심 — 바퀴가 화면 안에 있는지 계산으로 본다 */
+		double FovDeg = 0.0;
+		FVector RightWheels[2] = { FVector::ZeroVector, FVector::ZeroVector };
 	};
 
 	/**
@@ -895,7 +948,7 @@ namespace WorldDriveMapSpots
 		/** 접지 확인이 로그에 남긴 줄 (자리 줄 + 한 장마다 한 줄, 남긴 순서) */
 		const TArray<FString>& GetContactLines() const { return ContactLines; }
 
-		/** 접지 확인이 만들 파일 이름 (찍는 순서: 자리 → 추적 · 왼쪽 · 오른쪽). */
+		/** 접지 확인이 만들 파일 이름 (찍는 순서: 자리 → 추적 · 왼쪽 · 오른쪽 · 오른쪽 앞 위). */
 		static TArray<FString> ExpectedContactFiles(const TArray<FMapSpot>& InSpots)
 		{
 			TArray<FString> Files;
@@ -1157,6 +1210,12 @@ namespace WorldDriveMapSpots
 				S.VehicleAt = Vehicle->GetActorLocation();
 				S.Camera = Pose;
 				S.ChaseLeftDeg = ChaseLeftDeg;
+				S.FovDeg = Controller->PlayerCameraManager->GetFOVAngle();
+				if (const TArray<TObjectPtr<UStaticMeshComponent>>& Wheels = Vehicle->GetWheelVisuals(); Wheels.Num() == 4 && Wheels[1] && Wheels[3])
+				{
+					S.RightWheels[0] = Wheels[1]->GetComponentLocation();
+					S.RightWheels[1] = Wheels[3]->GetComponentLocation();
+				}
 				Shot(S.File);
 				if (Options.bContact) { LogContactShot(S); }
 				Enter(EPhase::VariantAfter, Now);
@@ -1456,7 +1515,7 @@ namespace WorldDriveMapSpots
 			}
 			const FVector At = Vehicle->GetActorLocation();
 			const FVector Forward = Vehicle->GetActorForwardVector();
-			return AimCamera(View == ESpotView::Top ? ComputeTopView(At, Forward) : ComputeSideView(At, Forward, RestHeightCm, View == ESpotView::RightSide));
+			return AimCamera(View == ESpotView::Top ? ComputeTopView(At, Forward) : View == ESpotView::RightHigh ? ComputeRightHighView(At, Forward, RestHeightCm) : ComputeSideView(At, Forward, RestHeightCm, View == ESpotView::RightSide));
 		}
 
 		/** 카메라 하나를 로그에 적는 꼴: "<시점> (자리 cm / 피치, 요, 롤)", 추적이면 뒤에 정착한 자세까지 남은 각. */
@@ -1700,7 +1759,7 @@ namespace WorldDriveMapSpots
 		return true;
 	}
 
-	// ---- 접지 확인 (WD-066): 게임의 기본 설정 그대로 25곳을 추적 · 왼쪽 옆 · 오른쪽 옆에서 ----------------------------------------
+	// ---- 접지 확인 (WD-066): 게임의 기본 설정 그대로 25곳을 추적 · 왼쪽 옆 · 오른쪽 옆 · 오른쪽 앞 위에서 ----------------------------------------
 
 	/** 게임의 기본 설정에서 읽혀야 하는 상태 (보정 켬, 데칼 끔 — check_spot_capture.py 의 CONTACT_STATE 와 같은 글자). */
 	static const TCHAR* const ContactState = TEXT("보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 끔");
