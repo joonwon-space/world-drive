@@ -510,10 +510,17 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		TWeakObjectPtr<ACesium3DTileset> Tiles;
 		const void* Native = nullptr;
 		int32 Loads = 0, Step = -1, Frames = 0;
-		/** 거친 값(32) · 세밀한 값(8) 에서 다 들어온 뒤 그린 타일 수 */
+		/** 거친 값(64) · 세밀한 값(8) 에서 다 들어온 뒤 그린 타일 수 */
 		int32 Drawn[2] = { 0, 0 };
 		double Started = 0.0;
 	};
+	// 빈 자리의 규칙 (WD-071): 다 들어온 것은 Done 뿐, 끝내 실패한 것은 Failed 뿐이다. 일시 실패는 다시 받을 수 있으므로 빈 자리다
+	using ENative = Cesium3DTilesSelection::TileLoadState;
+	for (const ENative State : { ENative::Unloading, ENative::FailedTemporarily, ENative::Unloaded, ENative::ContentLoading, ENative::ContentLoaded, ENative::Done, ENative::Failed })
+	{
+		const ETileArrival Want = State == ENative::Done ? ETileArrival::Arrived : State == ENative::Failed ? ETileArrival::Failed : ETileArrival::Blank;
+		TestTrue(FString::Printf(TEXT("로드 상태 %d"), static_cast<int32>(State)), WorldDriveTileDetail::ClassifyLoadState(static_cast<int32>(State)) == Want);
+	}
 	const TSharedRef<FState> C = MakeShared<FState>();
 	UWorld* World = FindGameWorldForCesiumTest();
 	C->Cw = World ? World->SpawnActor<AWorldDriveCesiumWorld>() : nullptr;
@@ -566,8 +573,15 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 			const int32 Which = C->Step % 2;
 			const Cesium3DTilesSelection::TilesetOptions& Native = T->GetTileset()->getOptions();
 			TestTrue(FString::Printf(TEXT("%d 번째: 네이티브의 화면 오차 %.1f · 캐시 %lld 바이트"), C->Step, Native.maximumScreenSpaceError, static_cast<long long>(Native.maximumCachedBytes)),
-				Native.maximumScreenSpaceError == (Which == 0 ? 32.0 : 8.0) && Native.maximumCachedBytes == (Which == 0 ? 64 : 512) * 1024 * 1024);
-			if (bTiles) { TestTrue(FString::Printf(TEXT("%d 번째: 다 들어온 뒤 그린 타일 %d 가운데 걸린 값보다 거친 것 %d"), C->Step, Stats.Drawn, Stats.Coarse), !bLate && Stats.Drawn > 0 && Stats.Coarse == 0); }
+				Native.maximumScreenSpaceError == (Which == 0 ? 64.0 : 8.0) && Native.maximumCachedBytes == (Which == 0 ? 64 : 512) * 1024 * 1024);
+			if (bTiles) { TestTrue(FString::Printf(TEXT("%d 번째: 다 들어온 뒤 그린 타일 %d 가운데 걸린 값보다 거친 것 %d, 빈 자리 %d, 실패 %d"), C->Step, Stats.Drawn, Stats.Coarse, Stats.Blank, Stats.Failed), !bLate && Stats.Drawn > 0 && Stats.Coarse == 0 && Stats.Blank == 0 && Stats.Failed == 0); }
+			if (bTiles)
+			{
+				// 늘 세는 두 문턱 (WD-071) 은 걸린 값과 무관하다: 같은 화면을 그 문턱으로 따로 센 것과 같고, 거친 값에서는 둘 다 넘는 타일이 있고 세밀한 값에서는 없다
+				TestTrue(FString::Printf(TEXT("%d 번째: 문턱 24 를 넘는 타일 %d, 32 를 넘는 타일 %d"), C->Step, Stats.OverLow, Stats.OverHigh), Stats.bMeasured
+					&& Stats.OverLow == WorldDriveTileDetail::ReadStats(T, 24.0).CoarseByReference && Stats.OverHigh == WorldDriveTileDetail::ReadStats(T, 32.0).CoarseByReference
+					&& (Which == 0 ? Stats.OverHigh > 0 && Stats.OverLow > Stats.OverHigh : Stats.OverLow == 0 && Stats.OverHigh == 0));
+			}
 			C->Drawn[Which] = Stats.Drawn;
 		}
 		else
@@ -582,12 +596,12 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		if (C->Step < 6)
 		{
 			FTileDetailSettings Settings;
-			Settings.ScreenSpaceError = C->Step % 2 == 0 ? 32.0 : 8.0;
+			Settings.ScreenSpaceError = C->Step % 2 == 0 ? 64.0 : 8.0; // 64: 문턱 24 · 32 를 넘는 타일이 있어야 센 것을 확인할 수 있다
 			Settings.CacheMB = C->Step % 2 == 0 ? 64.0 : 512.0;
 			TestTrue(TEXT("값을 건다"), WorldDriveTileDetail::Apply(T, Settings));
 			return false;
 		}
-		const FString Summary = FString::Printf(TEXT("화면 오차 32 · 8 을 세 번씩: 그린 타일 %d · %d, 타일셋 로드 시작 %d → %d회"), C->Drawn[0], C->Drawn[1], C->Loads, Loads);
+		const FString Summary = FString::Printf(TEXT("화면 오차 64 · 8 을 세 번씩: 그린 타일 %d · %d, 타일셋 로드 시작 %d → %d회"), C->Drawn[0], C->Drawn[1], C->Loads, Loads);
 		UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
 		AddInfo(Summary);
 		if (bTiles) { TestTrue(TEXT("세밀한 값이 타일을 더 그린다"), C->Drawn[1] > C->Drawn[0]); }
