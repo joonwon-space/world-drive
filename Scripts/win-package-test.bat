@@ -40,7 +40,7 @@ start "" /wait "%GAME%" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Au
 set "GAME_EXIT=%ERRORLEVEL%"
 echo Log: "%LOG%"
 if not exist "%LOG%" goto :no_log
-"%PYTHON%" "%ROOT%\Scripts\Dev\check_automation_log.py" "%LOG%" --engine-exit %GAME_EXIT% %SKIP_ARG%
+"%PYTHON%" "%ROOT%\Scripts\Dev\check_automation_log.py" "%LOG%" --engine-exit %GAME_EXIT% --packaged-headless %SKIP_ARG%
 set "VERDICT=%ERRORLEVEL%"
 if "%VERDICT%"=="0" exit /b 0
 exit /b 1

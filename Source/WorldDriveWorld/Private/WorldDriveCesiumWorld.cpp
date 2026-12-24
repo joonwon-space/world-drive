@@ -1,5 +1,6 @@
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveCore.h"
+#include "WorldDriveTileDetail.h"
 #include "WorldSourceSelection.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
@@ -656,6 +657,7 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 	Tiles->SetIonAccessToken(IonAccessToken.TrimStartAndEnd());
 	// 화면 표시 전용: Google 타일로 충돌 메시를 만들지 않는다.
 	Tiles->SetCreatePhysicsMeshes(false);
+	WorldDriveTileDetail::Apply(Tiles, FTileDetailSettings::Read());   // 화면 오차·캐시 크기 (WD-069)
 	// 출처 표시 액터는 넘기지 않는다: 점검이 만든 액터에는 기본 표식이 붙어 타일셋의 ResolveCreditSystem 이 같은 액터를 찾는다
 	// (CesiumCreditSystem.cpp GetDefaultCreditSystem). 생성 전 SetCreditSystem 의 동작은 실제 실행으로 확인하지 못해 피한다.
 	(void)CreditSystem;
@@ -689,6 +691,7 @@ bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FSt
 	AddTickPrerequisiteActor(Tiles);
 	UE_LOG(LogWorldDrive, Display, TEXT("Google Photorealistic 3D Tiles 요청 시작 (Cesium ion 자산 %lld, 물리 메시 생성 안 함)"),
 		WorldDriveGoogleTilesIonAssetId);
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 세밀도: %s (타일셋에서 읽은 값)"), *WorldDriveTileDetail::Describe(Tiles));
 	StartConnectWatch(ReadConnectTimeoutSeconds());
 	return true;
 #else

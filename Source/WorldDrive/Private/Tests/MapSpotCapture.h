@@ -18,6 +18,7 @@
 #include "TestTrackActor.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
+#include "WorldDriveTileDetail.h"
 
 /**
  * 실제 지도 전용 자리 지정 캡처 (WD-053, 자리는 WD-054 에서 차로 모델의 차로로) 의 시험 전용 도구.
@@ -34,7 +35,8 @@
  *  - Google 타일이 켜진 화면에 도로 데이터를 그리지 않는다 — 가장자리 선·차로 선·자리 표식 어느 것도 그리지 않는다.
  *    대신 차의 자리와 "면의 가장자리까지 남은 거리" 를 로그에 숫자로 남긴다.
  *  - 타일의 기하·텍스처를 읽지 않는다. 타일셋에서 읽는 것은 로드 진행률뿐이다.
- *  - 타일셋의 속성을 바꾸지 않는다 (Cesium 의 설정 함수는 타일셋을 다시 만든다 = 루트 요청 + 요청 폭주 차단기의 로드 시작 1회).
+ *  - 타일셋의 속성을 바꾸지 않는다 (Cesium 의 설정 함수 여럿이 타일셋을 다시 만든다 = 루트 요청 + 요청 폭주 차단기의 로드 시작 1회).
+ *    예외는 세밀도 비교(WD-069)의 화면 오차 하나다 — 다시 만들지 않는 값인 것을 소스와 시험(WorldDrive.World.Cesium.TileDetailKeepsTileset)으로 확인했다.
  *  - 차량·물리·입력·게임 카메라 값을 바꾸지 않는다. 위에서 보는 시점은 따로 띄운 캡처용 카메라다.
  * 좌표: 따로 적지 않으면 주행면 액터 기준 언리얼 cm 의 수평 2차원 (X = 동, Y = -북). 오른쪽 = (-dy, dx).
  */
@@ -719,6 +721,42 @@ namespace WorldDriveMapSpots
 		return true;
 	}
 
+	// ---- 프레임 시간 통계 (순수) ------------------------------------------------------------------------------------------
+
+	struct FFrameStats
+	{
+		int32 Samples = 0;
+		double MedianMs = 0.0, P95Ms = 0.0, MaxMs = 0.0, MeanMs = 0.0;
+	};
+
+	/**
+	 * 가장 가까운 순위 백분위: 오름차순 n 개에서 ceil(P × n) 번째 값 (P 는 0 초과 1 이하). 보간하지 않는다 — 돌려주는 값은 실제로 잰 표본이다.
+	 * 표본이 짝수 개일 때의 중앙값(P = 0.5)은 가운데 둘 중 작은 쪽이다.
+	 */
+	inline double NearestRank(const TArray<double>& SortedAscending, double P)
+	{
+		const int32 Num = SortedAscending.Num();
+		if (Num == 0) { return 0.0; }
+		// 0.95 × 20 같은 곱이 19.000000000000004 로 나와 한 칸 밀리지 않게 아주 조금 뺀다
+		const int32 Rank = FMath::Clamp(FMath::CeilToInt32(P * static_cast<double>(Num) - 1.0e-9), 1, Num);
+		return SortedAscending[Rank - 1];
+	}
+
+	inline FFrameStats ComputeFrameStats(TArray<double> FrameMs)
+	{
+		FFrameStats Out;
+		Out.Samples = FrameMs.Num();
+		if (Out.Samples == 0) { return Out; }
+		FrameMs.Sort();
+		double Sum = 0.0;
+		for (const double Ms : FrameMs) { Sum += Ms; }
+		Out.MedianMs = NearestRank(FrameMs, 0.5);
+		Out.P95Ms = NearestRank(FrameMs, 0.95);
+		Out.MaxMs = FrameMs.Last();
+		Out.MeanMs = Sum / static_cast<double>(Out.Samples);
+		return Out;
+	}
+
 	// ---- 진행기 -----------------------------------------------------------------------------------------------------------
 
 	/** 덧붙이는 장면 하나. */
@@ -745,16 +783,19 @@ namespace WorldDriveMapSpots
 	};
 
 	/** 판마다 찍는 시점. 순서 = 찍는 순서. */
-	enum class ESpotView : uint8 { Chase, Top, Side, RightSide, RightHigh };
+	enum class ESpotView : uint8 { Chase, Top, Side, RightSide, RightHigh, /** 게임의 운전자 시점 (세밀도 비교, WD-069) */ Driver };
 	/** 판으로 찍는 두 실행의 시점: 수직 기준 비교(추적 · 위 · 왼쪽 옆) / 접지 확인(추적 · 왼쪽 옆 · 오른쪽 옆 · 오른쪽 앞 위). */
 	inline TArray<ESpotView> DatumViews() { return { ESpotView::Chase, ESpotView::Top, ESpotView::Side }; }
 	inline TArray<ESpotView> ContactViews() { return { ESpotView::Chase, ESpotView::Side, ESpotView::RightSide, ESpotView::RightHigh }; }
-	inline const TCHAR* SpotViewName(ESpotView View) { return View == ESpotView::Chase ? TEXT("chase") : View == ESpotView::Top ? TEXT("top") : View == ESpotView::Side ? TEXT("side") : View == ESpotView::RightSide ? TEXT("right") : TEXT("rhigh"); }
+	inline const TCHAR* SpotViewName(ESpotView View) { return View == ESpotView::Chase ? TEXT("chase") : View == ESpotView::Top ? TEXT("top") : View == ESpotView::Side ? TEXT("side") : View == ESpotView::RightSide ? TEXT("right") : View == ESpotView::Driver ? TEXT("driver") : TEXT("rhigh"); }
 	inline FString VariantFile(int32 SpotNumber, const FString& Key, ESpotView View) { return FString::Printf(TEXT("cesium_datum_%02d_%s_%s.png"), SpotNumber, *Key, SpotViewName(View)); }
 
 	/** 접지 확인 (WD-066): 판이 하나라 이름에 판이 없고, 옆은 left · right, 오른쪽 앞 위는 rhigh 로 적는다. */
 	inline const TCHAR* ContactViewName(ESpotView View) { return View == ESpotView::Side ? TEXT("left") : SpotViewName(View); }
 	inline FString ContactFile(int32 SpotNumber, ESpotView View) { return FString::Printf(TEXT("cesium_contact_%02d_%s.png"), SpotNumber, ContactViewName(View)); }
+
+	/** 세밀도 비교 (WD-069): 판 a · b · c (값 셋), a2 · b2 (a · b 가운데 먼저 찍은 판을 한 번 더, 추적만). */
+	inline FString DetailFile(int32 SpotNumber, const FString& Key, ESpotView View) { return FString::Printf(TEXT("cesium_detail_%02d_%s_%s.png"), SpotNumber, *Key, SpotViewName(View)); }
 
 	/** 자리 하나에서 찍는 한 장: 어느 시점의 몇 번째 판인가. */
 	struct FVariantStep
@@ -778,6 +819,30 @@ namespace WorldDriveMapSpots
 				bNewView = false;
 			}
 		}
+		return Steps;
+	}
+
+	/** 세밀도 비교의 판 순서 (Variants 의 자리): a, b, c, a2, b2. */
+	static constexpr int32 DetailA = 0, DetailB = 1, DetailC = 2, DetailA2 = 3, DetailB2 = 4;
+	static constexpr int32 DetailShotsPerSpot = 7;
+	/**
+	 * 세밀도 비교에서 자리 하나의 순서: 세 판을 차례로(판마다 추적 · 운전자) → a · b 가운데 먼저 찍은 판을 한 번 더(추적). 뒤에 찍는 판은 앞 판이 받아 둔 타일로 유리하므로
+	 * 여섯 자리가 세 판의 여섯 순서를 하나씩 쓴다 — 어느 판이든 첫째 · 둘째 · 셋째로 두 번씩 찍힌다. 자리의 첫 판은 차를 놓기 전에 건다(처음 온 곳의 로드 시간).
+	 */
+	inline TArray<FVariantStep> DetailSteps(int32 InSpotIndex)
+	{
+		static constexpr int32 Orders[6][3] = {
+			{ DetailA, DetailB, DetailC }, { DetailB, DetailC, DetailA }, { DetailC, DetailA, DetailB },
+			{ DetailC, DetailB, DetailA }, { DetailA, DetailC, DetailB }, { DetailB, DetailA, DetailC } };
+		TArray<FVariantStep> Steps;
+		int32 Again = INDEX_NONE;
+		for (const int32 Variant : Orders[InSpotIndex % 6])
+		{
+			Steps.Add({ ESpotView::Chase, Variant, true });
+			Steps.Add({ ESpotView::Driver, Variant, true });
+			if (Again == INDEX_NONE && Variant != DetailC) { Again = Variant == DetailA ? DetailA2 : DetailB2; }
+		}
+		Steps.Add({ ESpotView::Chase, Again, true });
 		return Steps;
 	}
 
@@ -841,6 +906,19 @@ namespace WorldDriveMapSpots
 		 * 한 장을 찍을 때마다 그 자리에서 로그 한 줄을 남긴다 — 도중에 멈춰도 그때까지의 기록이 남는다.
 		 */
 		bool bContact = false;
+		/**
+		 * 세밀도 비교 (WD-069): Variants 는 a · b · c · a2 · b2 이고 자리마다 DetailSteps 의 순서로 찍는다 (cesium_detail_<자리>_<판>_<chase|driver>.png).
+		 * 한 자리의 문제(추적 카메라가 정착하지 않음 · 판끼리 카메라가 다름 · 시점이 다름)는 그 자리만 실패로 적고 다음 자리로 간다 — 지도 요청 한 번을 헛되이 끝내지 않는다.
+		 * 전체를 멈추는 것은 AbortReason(지도가 사라짐 · 로드 실패 · 차단기 발동 · 로드 시작 증가)과 월드가 바뀐 것뿐이다. 처음 타일이 InitialMax 초 안에 다 들어오지 않아도 적고 계속한다 (화면에 나온 타일이 하나도 없으면 전체를 멈춘다).
+		 * 한 장마다: 바꾼 때부터 타일 100% 가 DetailHold 초 이어지거나 DetailMax 초(그러면 "다 들어오지 않음" 으로 적고 찍는다) → DetailSample 초 동안 프레임 시간을 잰 뒤 → 찍는다.
+		 */
+		bool bDetail = false;
+		double DetailHoldSeconds = 2.0, DetailMaxSeconds = 45.0, DetailSampleSeconds = 2.0;
+		/** 값을 바꾼 뒤 이만큼의 프레임은 진행률을 믿지 않는다 (플러그인은 다음 틱에야 새 값으로 다시 고른다 — 그때까지는 옛 100% 다) */
+		int32 DetailIgnoreFrames = 10;
+		TFunction<FTileDetailStats()> TileStats;
+		/** GPU 메모리 한 줄 (MapDetailCapture.h 의 DescribeVideoMemory) */
+		TFunction<FString()> VideoMemory;
 		/** 같은 시점에서 판만 바꾼 뒤: 100% 가 이만큼 유지되거나 (화면의 시간 누적이 가라앉을 시간이기도 하다) 상한 */
 		double VariantHoldSeconds = 1.0, VariantMaxSeconds = 6.0;
 		/**
@@ -901,6 +979,18 @@ namespace WorldDriveMapSpots
 		/** 찍는 순간의 가로 화각과 오른쪽 앞 · 뒤 바퀴(보이는 메시)의 중심 — 바퀴가 화면 안에 있는지 계산으로 본다 */
 		double FovDeg = 0.0;
 		FVector RightWheels[2] = { FVector::ZeroVector, FVector::ZeroVector };
+		// ---- 세밀도 비교 (WD-069) ----
+		/** 바꾼 때부터 마지막으로 100% 미만이던 때까지 (실제 초. 한 번도 100% 아래로 가지 않았으면 0) */
+		double LoadSeconds = 0.0;
+		/** 무엇을 바꾼 뒤인가: 자리 · 값 · 시점 */
+		FString Cause;
+		bool bComplete = true;
+		/** 다 들어온 뒤의 프레임 시간, 들어오는 동안의 가장 긴 프레임 */
+		FFrameStats Frames;
+		double LoadMaxFrameMs = 0.0;
+		FTileDetailStats Tiles;
+		double ProcessMB = 0.0;
+		FString VideoMemory;
 	};
 
 	/**
@@ -945,8 +1035,26 @@ namespace WorldDriveMapSpots
 		int32 GetExtraShots() const { return ExtraIndex; }
 
 		const TArray<FVariantShot>& GetVariantShots() const { return VariantShots; }
+		/** 세밀도 비교: 다 기다린 뒤 프레임 시간을 재는 중인가 (시험용) */
+		bool IsDetailSampling() const { return bSampling; }
+		/** 처음 타일을 기다리는 중인가 (시험용), 다 들어오지 않은 채 시작했는가 */
+		bool IsWaitingInitial() const { return Phase == EPhase::InitialTiles; }
+		bool WasInitialIncomplete() const { return bInitialIncomplete; }
+		/** 세밀도 비교에서 실패로 적고 넘어간 자리의 번호 */
+		const TArray<int32>& GetFailedSpots() const { return FailedSpots; }
 		/** 접지 확인이 로그에 남긴 줄 (자리 줄 + 한 장마다 한 줄, 남긴 순서) */
 		const TArray<FString>& GetContactLines() const { return ContactLines; }
+
+		/** 세밀도 비교가 만들 파일 이름 (찍는 순서). */
+		static TArray<FString> ExpectedDetailFiles(const TArray<FMapSpot>& InSpots, const TArray<FSpotVariant>& Variants)
+		{
+			TArray<FString> Files;
+			for (int32 i = 0; i < InSpots.Num(); ++i)
+			{
+				for (const FVariantStep& Step : DetailSteps(i)) { Files.Add(DetailFile(InSpots[i].Number, Variants[Step.Variant].Key, Step.View)); }
+			}
+			return Files;
+		}
 
 		/** 접지 확인이 만들 파일 이름 (찍는 순서: 자리 → 추적 · 왼쪽 · 오른쪽 · 오른쪽 앞 위). */
 		static TArray<FString> ExpectedContactFiles(const TArray<FMapSpot>& InSpots)
@@ -1001,6 +1109,13 @@ namespace WorldDriveMapSpots
 				if (bPinned) { WorldDriveTest::PlaceVehicle(Vehicle.Get(), PinLocation, PinRotation); }
 			}
 			const double Now = FPlatformTime::Seconds();
+			FrameMs = LastTickReal > 0.0 ? (Now - LastTickReal) * 1000.0 : 0.0;
+			LastTickReal = Now;
+			if (Options.bDetail && DetailClock >= 0.0 && !bSampling)
+			{
+				LoadMaxFrameMs = FMath::Max(LoadMaxFrameMs, FrameMs);
+				if (Progress() < 100.0f) { LastIncomplete = Now; }
+			}
 			switch (Phase)
 			{
 			case EPhase::InitialTiles:
@@ -1014,7 +1129,13 @@ namespace WorldDriveMapSpots
 				}
 				if (Elapsed > Options.InitialMaxSeconds)
 				{
-					return Abort(FString::Printf(TEXT("처음 타일 로드가 끝나지 않았습니다 (%.0f%%, %.0f초). 찍지 않습니다."), Progress(), Elapsed));
+					if (!Options.bDetail) { return Abort(FString::Printf(TEXT("처음 타일 로드가 끝나지 않았습니다 (%.0f%%, %.0f초). 찍지 않습니다."), Progress(), Elapsed)); }
+					// 하나도 오지 않았다: 덜 들어온 것이 아니라 망이나 지도의 장애다. 빈 화면 42장을 찍지 않는다 (CONSULT-065 재심 P2)
+					const FTileDetailStats Tiles = Options.TileStats ? Options.TileStats() : FTileDetailStats();
+					if (Tiles.Shown == 0) { return Abort(FString::Printf(TEXT("%.0f초 동안 화면에 나온 지도 타일이 없습니다 (망 의심, %.0f%%). 찍지 않습니다."), Elapsed, Progress())); }
+					bInitialIncomplete = true;
+					UE_LOG(LogWorldDrive, Warning, TEXT("[캡처] 자리 캡처: 처음 타일 로드가 덜 들어옴 (%.0f%%, %.0f초) — 적고 계속합니다."), Progress(), Elapsed);
+					Begin();
 				}
 				return false;
 			}
@@ -1052,6 +1173,13 @@ namespace WorldDriveMapSpots
 				}
 				return false;
 			case EPhase::SpotPlace:
+				if (Options.bDetail)
+				{
+					// 자리의 첫 판은 차를 놓기 전에 건다: 놓은 순간부터 그 값으로 로드한다
+					VariantSteps = DetailSteps(SpotIndex);
+					if (!ApplyVariant(Options.Variants[VariantSteps[0].Variant])) { return true; }
+					StartDetailClock(Now, TEXT("자리"));
+				}
 				PlaceCurrent();
 				Enter(EPhase::SpotSettle, Now);
 				return false;
@@ -1066,7 +1194,7 @@ namespace WorldDriveMapSpots
 						O.WheelsInContact = Vehicle->GetWheelsInContactCount();
 						O.bUpright = WorldDriveTest::IsUpright(Vehicle.Get());
 						VariantStep = 0;
-						if (Options.bContact) { LogVariantSpot(SpotIndex); }
+						if (Options.bContact || Options.bDetail) { LogVariantSpot(SpotIndex); }
 						Enter(EPhase::VariantApply, Now);
 					}
 					else if (Spots[SpotIndex].bTopOnly)
@@ -1158,9 +1286,17 @@ namespace WorldDriveMapSpots
 				return false;
 			case EPhase::VariantApply:
 			{
-				const FSpotVariant& Variant = Options.Variants[VariantSteps[VariantStep].Variant];
-				const bool bApplied = !Variant.Apply || Variant.Apply();
-				if (!bApplied) { return Abort(FString::Printf(TEXT("판 %s 로 바꾸지 못했습니다."), *Variant.Key)); }
+				const int32 VariantIndex = VariantSteps[VariantStep].Variant;
+				if (!Options.bDetail)
+				{
+					if (!ApplyVariant(Options.Variants[VariantIndex])) { return true; }
+				}
+				else if (VariantStep > 0)
+				{
+					const bool bNewValue = VariantIndex != VariantSteps[VariantStep - 1].Variant;
+					if (bNewValue && !ApplyVariant(Options.Variants[VariantIndex])) { return true; }
+					StartDetailClock(Now, bNewValue ? TEXT("값") : TEXT("시점"));
+				}
 				if (!AimVariantView(CurrentView())) { return Abort(TEXT("캡처용 카메라를 띄우지 못했습니다.")); }
 				Enter(EPhase::VariantWait, Now);
 				return false;
@@ -1170,8 +1306,9 @@ namespace WorldDriveMapSpots
 				// 시점이 바뀐 첫 판: 자리마다의 대기 (추적·옆은 가까운 타일이 새로 필요하다). 판만 바뀐 것: 짧게.
 				const bool bNewView = VariantSteps[VariantStep].bNewView;
 				const bool bTop = CurrentView() == ESpotView::Top;
-				const double Hold = !bNewView ? Options.VariantHoldSeconds : bTop ? Options.TopHoldSeconds : Options.SpotHoldSeconds;
-				const double Max = !bNewView ? Options.VariantMaxSeconds : bTop ? Options.TopMaxSeconds : Options.SpotMaxSeconds;
+				const double Hold = Options.bDetail ? Options.DetailHoldSeconds : !bNewView ? Options.VariantHoldSeconds : bTop ? Options.TopHoldSeconds : Options.SpotHoldSeconds;
+				const double Max = Options.bDetail ? Options.DetailMaxSeconds : !bNewView ? Options.VariantMaxSeconds : bTop ? Options.TopMaxSeconds : Options.SpotMaxSeconds;
+				if (Options.bDetail && GFrameCounter - DetailClockFrame < static_cast<uint64>(FMath::Max(Options.DetailIgnoreFrames, 0))) { return false; }
 				const bool bHeld = TilesHeld(Now, Hold);
 				FCameraPose Pose;
 				double ChaseLeftDeg = 0.0;
@@ -1179,31 +1316,33 @@ namespace WorldDriveMapSpots
 				{
 					FString Why;
 					const bool bChaseReady = IsChaseReady(Pose, ChaseLeftDeg, Why);
-					if (!Why.IsEmpty()) { return Abort(Why); }
+					if (!Why.IsEmpty()) { return StopSpot(Why, Now); }
 					if (!bChaseReady) { return false; }
 				}
-				else if (!ReadViewPose(Controller.Get(), Pose)) { return Abort(TEXT("화면의 카메라를 읽지 못했습니다.")); }
-				if (!bHeld && Now - PhaseStart < Max) { return false; }
+				else if (!ReadViewPose(Controller.Get(), Pose)) { return StopSpot(TEXT("화면의 카메라를 읽지 못했습니다."), Now); }
+				if (!bSampling && !bHeld && Now - (Options.bDetail ? DetailClock : PhaseStart) < Max) { return false; }
+				if (Options.bDetail && !DetailSampled(Now, bHeld)) { return false; }
 				const FSpotVariant& Variant = Options.Variants[VariantSteps[VariantStep].Variant];
 				const bool bViewOk = CurrentView() == ESpotView::Chase ? Controller->GetViewTarget() == Vehicle.Get() && Vehicle->GetCameraMode() == EWorldDriveCameraMode::Chase
+					: CurrentView() == ESpotView::Driver ? Controller->GetViewTarget() == Vehicle.Get() && Vehicle->GetCameraMode() == EWorldDriveCameraMode::Driver
 					: Camera.IsValid() && Controller->GetViewTarget() == Camera.Get();
 				if (!bViewOk)
 				{
-					return Abort(FString::Printf(TEXT("자리 %02d 판 %s: 시점이 %s 가 아닙니다 (%s). 찍지 않습니다."), Spots[SpotIndex].Number, *Variant.Key, SpotViewName(CurrentView()), *GetNameSafe(Controller->GetViewTarget())));
+					return StopSpot(FString::Printf(TEXT("자리 %02d 판 %s: 시점이 %s 가 아닙니다 (%s). 찍지 않습니다."), Spots[SpotIndex].Number, *Variant.Key, SpotViewName(CurrentView()), *GetNameSafe(Controller->GetViewTarget())), Now);
 				}
 				// 판끼리 견주는 사진이다: 같은 자리·같은 시점의 첫 판과 카메라가 다르면 찍지 않고 끝낸다
 				const int32 SpotNumber = Spots[SpotIndex].Number;
 				const ESpotView View = CurrentView();
 				if (const FVariantShot* First = VariantShots.FindByPredicate([SpotNumber, View](const FVariantShot& It) { return It.SpotNumber == SpotNumber && It.View == View; }); First && !IsSameCamera(First->Camera, Pose))
 				{
-					return Abort(FString::Printf(TEXT("자리 %02d %s: 카메라가 판끼리 다릅니다 (%s ↔ %s: %.2f°, %.1f cm)."), SpotNumber, SpotViewName(View), *First->Key, *Variant.Key, PoseAngleDeg(First->Camera, Pose),
-						FVector::Dist(First->Camera.Location, Pose.Location)));
+					return StopSpot(FString::Printf(TEXT("자리 %02d %s: 카메라가 판끼리 다릅니다 (%s ↔ %s: %.2f°, %.1f cm)."), SpotNumber, SpotViewName(View), *First->Key, *Variant.Key, PoseAngleDeg(First->Camera, Pose),
+						FVector::Dist(First->Camera.Location, Pose.Location)), Now);
 				}
 				FVariantShot& S = VariantShots.AddDefaulted_GetRef();
 				S.SpotNumber = Spots[SpotIndex].Number;
 				S.Key = Variant.Key;
 				S.View = CurrentView();
-				S.File = Options.bContact ? ContactFile(S.SpotNumber, S.View) : VariantFile(S.SpotNumber, S.Key, S.View);
+				S.File = Options.bDetail ? DetailFile(S.SpotNumber, S.Key, S.View) : Options.bContact ? ContactFile(S.SpotNumber, S.View) : VariantFile(S.SpotNumber, S.Key, S.View);
 				S.State = Variant.Describe ? Variant.Describe() : FString();
 				S.WaitSeconds = Now - PhaseStart;
 				S.TileProgress = Progress();
@@ -1216,8 +1355,10 @@ namespace WorldDriveMapSpots
 					S.RightWheels[0] = Wheels[1]->GetComponentLocation();
 					S.RightWheels[1] = Wheels[3]->GetComponentLocation();
 				}
+				if (Options.bDetail) { FillDetail(S, Now); }
 				Shot(S.File);
 				if (Options.bContact) { LogContactShot(S); }
+				if (Options.bDetail) { LogDetailShot(S); }
 				Enter(EPhase::VariantAfter, Now);
 				return false;
 			}
@@ -1230,10 +1371,8 @@ namespace WorldDriveMapSpots
 						Enter(EPhase::VariantApply, Now);
 						return false;
 					}
-					if (!Options.bContact) { LogVariants(SpotIndex); }
-					Controller->SetViewTarget(Vehicle.Get());
-					++SpotIndex;
-					NextSpot(Now);
+					if (!Options.bContact && !Options.bDetail) { LogVariants(SpotIndex); }
+					LeaveSpot(Now);
 				}
 				return false;
 			case EPhase::Restore:
@@ -1256,7 +1395,7 @@ namespace WorldDriveMapSpots
 				{
 					if (Options.Variants.Num() > 0)
 					{
-						UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 파일 %d개 저장 확인 (%s: 자리 %d곳 × %d장). 걸린 시간 %.0f초"), Written, Options.bContact ? TEXT("접지 확인") : TEXT("수직 기준 비교"), Spots.Num(), VariantSteps.Num(), Now - SessionStart);
+						UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 파일 %d개 저장 확인 (%s: 자리 %d곳 × %d장). 걸린 시간 %.0f초"), Written, Options.bDetail ? TEXT("세밀도 비교") : Options.bContact ? TEXT("접지 확인") : TEXT("수직 기준 비교"), Spots.Num(), VariantSteps.Num(), Now - SessionStart);
 						Phase = EPhase::Done;
 						return true;
 					}
@@ -1298,6 +1437,72 @@ namespace WorldDriveMapSpots
 		}
 
 		bool FramesPassed() const { return GFrameCounter - PhaseFrame >= static_cast<uint64>(FMath::Max(Options.FramesAfterShot, 1)); }
+
+		bool ApplyVariant(const FSpotVariant& Variant)
+		{
+			if (!Variant.Apply || Variant.Apply()) { return true; }
+			Abort(FString::Printf(TEXT("판 %s 로 바꾸지 못했습니다."), *Variant.Key));
+			return false;
+		}
+
+		// ---- 세밀도 비교 (WD-069) ----
+		void StartDetailClock(double Now, const TCHAR* Cause)
+		{
+			DetailClock = Now;
+			DetailClockFrame = GFrameCounter;
+			DetailCause = Cause;
+			LastIncomplete = -1.0;
+			LoadMaxFrameMs = 0.0;
+			bSampling = false;
+		}
+
+		/** 다 기다린 뒤 DetailSample 초 동안 프레임 시간을 모은다. 다 모았으면 true. */
+		bool DetailSampled(double Now, bool bHeld)
+		{
+			if (!bSampling)
+			{
+				bSampling = true;
+				bSampleComplete = bHeld;
+				SampleStart = Now;
+				SampleMs.Reset();
+				return false;
+			}
+			SampleMs.Add(FrameMs);
+			if (Progress() < 100.0f && bSampleComplete)
+			{
+				// 재는 동안 다시 내려갔으면 다 들어온 것이 아니다: 상한 안이면 다시 기다렸다가 처음부터 잰다. 로드 시간은 마지막으로 100% 미만이던 때까지다
+				LastIncomplete = Now;
+				bSampleComplete = false;
+				if (Now - DetailClock < Options.DetailMaxSeconds)
+				{
+					bSampling = false;
+					return false;
+				}
+			}
+			return Now - SampleStart >= Options.DetailSampleSeconds;
+		}
+
+		void FillDetail(FVariantShot& S, double Now)
+		{
+			S.Cause = DetailCause;
+			S.bComplete = bSampleComplete;
+			S.LoadSeconds = !bSampleComplete ? Now - DetailClock : LastIncomplete < 0.0 ? 0.0 : LastIncomplete - DetailClock;
+			S.Frames = ComputeFrameStats(SampleMs);
+			S.LoadMaxFrameMs = LoadMaxFrameMs;
+			S.Tiles = Options.TileStats ? Options.TileStats() : FTileDetailStats();
+			S.ProcessMB = static_cast<double>(FPlatformMemory::GetStats().UsedPhysical) / (1024.0 * 1024.0);
+			S.VideoMemory = Options.VideoMemory ? Options.VideoMemory() : FString(TEXT("VRAM 미확인"));
+			bSampling = false;
+		}
+
+		/** 세밀도 비교의 한 장: 찍는 즉시 한 줄 (판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다). */
+		void LogDetailShot(const FVariantShot& S) const
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 %02d %s %s %s | %s | 로드(%s) %.1f초 (%.0f%%%s), 가장 긴 프레임 %.1f ms | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 그림 %d · 올라옴 %d · 거침 %s · 끝 %d · 안 펼침 %d · 대기 %d · 깊이 %d · 자료 %.0f MB | 프로세스 %.0f MB · %s | 카메라 %s | 파일 %s"),
+				S.SpotNumber, *Spots[SpotIndex].ShortName, *S.Key, SpotViewName(S.View), *S.State, *S.Cause, S.LoadSeconds, S.TileProgress, S.bComplete ? TEXT("") : TEXT(" — 상한까지 다 들어오지 않음"), S.LoadMaxFrameMs,
+				S.Frames.Samples, S.Frames.MedianMs, S.Frames.P95Ms, S.Frames.MaxMs, S.Tiles.Drawn, S.Tiles.Loaded, S.Tiles.bMeasured ? *FString::FromInt(S.Tiles.Coarse) : TEXT("잴 수 없음"), S.Tiles.Leaf, S.Tiles.Unopened, S.Tiles.Queue, S.Tiles.MaxDepth, S.Tiles.DataMB, S.ProcessMB, *S.VideoMemory,
+				*DescribeCamera(S, SpotViewName(S.View)), *S.File);
+		}
 
 		/** 타일 로드 100% 가 HoldSeconds 동안 이어졌는가 (끊기면 처음부터 다시 센다). */
 		bool TilesHeld(double Now, double HoldSeconds)
@@ -1358,6 +1563,26 @@ namespace WorldDriveMapSpots
 			Restore();
 			Phase = EPhase::Done;
 			return true;
+		}
+
+		/** 세밀도 비교: 이 자리만 실패로 적고(시험은 실패로 남는다) 다음 자리로 간다. 다른 캡처는 지금까지처럼 전체를 멈춘다. */
+		bool StopSpot(const FString& Why, double Now)
+		{
+			if (!Options.bDetail) { return Abort(Why); }
+			FailedSpots.Add(Spots[SpotIndex].Number);
+			// 판정 도구 check_spot_capture.py --detail 이 이 줄을 읽는다
+			UE_LOG(LogWorldDrive, Warning, TEXT("[캡처] 세밀도 자리 %02d 실패: %s"), Spots[SpotIndex].Number, *Why);
+			Test.AddError(FString::Printf(TEXT("자리 하나를 실패로 적고 이어 갑니다: %s"), *Why));
+			bSampling = false;
+			LeaveSpot(Now);
+			return false;
+		}
+
+		void LeaveSpot(double Now)
+		{
+			Controller->SetViewTarget(Vehicle.Get());
+			++SpotIndex;
+			NextSpot(Now);
 		}
 
 		/** 처음 타일이 들어온 뒤: 추적 시점으로 맞추고, 서 있는 높이를 재고, 자동 복귀를 끈다. */
@@ -1508,9 +1733,10 @@ namespace WorldDriveMapSpots
 
 		bool AimVariantView(ESpotView View)
 		{
-			if (View == ESpotView::Chase)
+			if (View == ESpotView::Chase || View == ESpotView::Driver)
 			{
 				Controller->SetViewTarget(Vehicle.Get());
+				if (Vehicle->GetCameraMode() != (View == ESpotView::Driver ? EWorldDriveCameraMode::Driver : EWorldDriveCameraMode::Chase)) { Vehicle->ToggleCamera(); }
 				return true;
 			}
 			const FVector At = Vehicle->GetActorLocation();
@@ -1536,7 +1762,7 @@ namespace WorldDriveMapSpots
 			const FVector Origin = Surface->GetActorLocation();
 			Actual.At = FVector2D(O.VehicleAt.X - Origin.X, O.VehicleAt.Y - Origin.Y);
 			MeasureSpot(Surface.Get(), FSpotRules(), TrackForLogCm, Actual);
-			const FString Line = FString::Printf(TEXT("[캡처] %s %s | 놓기 %s (닿은 바퀴 %d, 원점은 노면 위 %.1f cm)"), Options.bContact ? TEXT("접지") : TEXT("기준"), *DescribeSpot(Actual),
+			const FString Line = FString::Printf(TEXT("[캡처] %s %s | 놓기 %s (닿은 바퀴 %d, 원점은 노면 위 %.1f cm)"), Options.bDetail ? TEXT("세밀도") : Options.bContact ? TEXT("접지") : TEXT("기준"), *DescribeSpot(Actual),
 				O.bPinned ? TEXT("붙들어 둠(바퀴가 면 밖)") : O.bSettled ? TEXT("물리 안정") : TEXT("물리 미안정"), O.WheelsInContact, O.HeightCm);
 			UE_LOG(LogWorldDrive, Display, TEXT("%s"), *Line);
 			if (Options.bContact) { ContactLines.Add(Line); }
@@ -1647,6 +1873,13 @@ namespace WorldDriveMapSpots
 		double RestHeightCm = FallbackRestHeightCm;
 		bool bRestMeasured = false;
 		int64 LastTotalBytes = -1;
+		/** 세밀도 비교: 바꾼 때, 마지막으로 100% 미만이던 때, 프레임 표본 */
+		double LastTickReal = 0.0, FrameMs = 0.0, DetailClock = -1.0, LastIncomplete = -1.0, LoadMaxFrameMs = 0.0, SampleStart = 0.0;
+		uint64 DetailClockFrame = 0;
+		FString DetailCause;
+		bool bSampling = false, bSampleComplete = false, bInitialIncomplete = false;
+		TArray<int32> FailedSpots;
+		TArray<double> SampleMs;
 		TWeakObjectPtr<ACameraActor> Camera;
 		EWorldDriveCameraMode StartCameraMode = EWorldDriveCameraMode::Chase;
 		bool bAutoRecoveryWas = true;

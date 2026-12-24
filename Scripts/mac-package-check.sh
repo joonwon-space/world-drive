@@ -242,8 +242,8 @@ echo "패키지된 게임으로 테스트 중… (앱 샌드박스, 네트워크
 "$GAME" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive; Quit" \
   -unattended -nullrhi -nosplash -nosound -stdout -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation > "$GAMELOG" 2>&1
 GAME_EXIT=$?
-"$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$GAMELOG" --engine-exit "$GAME_EXIT" \
-  | grep -E "^(요약|  건너뜀|FAIL|RESULT)" | sed 's/^RESULT:/  패키지 게임 테스트:/'
+"$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$GAMELOG" --engine-exit "$GAME_EXIT" --packaged-headless \
+  | grep -E "^(요약|  건너뜀|패키지에서만 건너뜀|FAIL|RESULT)" | sed 's/^RESULT:/  패키지 게임 테스트:/'
 [ "${PIPESTATUS[0]}" = "0" ] || fail "패키지된 게임의 자동화 테스트가 실패했습니다 (로그: $GAMELOG)"
 
 # ── 5. 차량 설정. 4의 실행이 설정을 거부하지 않았고 "차량 설정:" 줄을 한 번 남겼는지 보고, 어떤 값으로 시작했는지 알린다.

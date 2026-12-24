@@ -7,6 +7,8 @@
 로그 줄의 꼴은 게임의 연습 실행(WorldDrive.Functional.MapSpots.DryRun)이 남긴 것과 같게 적었다.
 """
 import os
+import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -302,6 +304,242 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertIn("stopped early", problems[0])
         self.assertEqual(len(shots), 12 * 4 + 1)
         self.assertEqual(csc.main([run, "--contact"]), 1)
+
+    VALUES = {"a": "16.0", "b": "8.0", "c": "11.0"}
+
+    def make_detail(self, change=lambda lines: lines, skip_file=None, end=(1, 1), saved=True, size=(2560, 1440), odd=None, laps=None, world="CesiumGoogle3D"):
+        """laps: 주행마다 바꿀 값 {열쇠: {over, median, p95, max, done, data, vram}}. max 가 1000 을 넘으면 폐기 표시가 붙고, 재주행은 <열쇠>_r 로 따로 준다."""
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        head = "[2026.12.25-00.00.00:000][  0]LogWorldDrive: Display: "
+        lines = [head + "[캡처] 월드 소스 %s, 주행면=도로망" % world,
+                 head + "[캡처] 세밀도 비교: 값 a=16.0 b=8.0 c=11.0 | 화면 2560x1440 · DPI 배율 1.00 · 화면 비율 66.67% · 수직 동기 0 · 프레임 상한 0"]
+        for i, number in enumerate(csc.DETAIL_SPOTS):
+            lines.append(head + "[캡처] 세밀도 자리 %02d turn1_m20 | 회전 전 | 놓기 물리 안정" % number)
+            for step, (key, view) in enumerate(csc.detail_steps(i)):
+                name = csc.detail_file(number, key, view)
+                camera = "chase (1.00, 2.00, 3.00 / 0.000, 45.000, 0.000) 남은 각 0.002°" if view == "chase" else "driver (5.00, 6.00, 7.00 / -3.000, 45.000, 0.010)"
+                lines.append(head + "[캡처] 세밀도 %02d turn1_m20 %s %s | 화면 오차 %s · 캐시 256 MB | 로드(%s) 3.2초 (100%%), 가장 긴 프레임 40.1 ms | 프레임 표본 120 · 중앙값 16.40 ms · 95%% 18.60 ms · 최대 43.50 ms"
+                             " | 타일 그림 288 · 올라옴 575 · 거침 0 · 끝 12 · 안 펼침 3 · 대기 0 · 깊이 18 · 자료 211 MB | 프로세스 3470 MB · VRAM 2900/7600 MB | 카메라 %s | 파일 %s"
+                             % (number, key, view, self.VALUES[key[0]], "자리" if step == 0 else "시점" if step % 2 else "값", camera, name))
+                if name != skip_file:
+                    with open(os.path.join(run, name), "wb") as f:
+                        w, h = (1280, 720) if name == odd else size
+                        f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h))
+        laps = laps or {}
+        for key in [k for base in csc.DETAIL_LAPS for k in (base, base + "_r") if k in csc.DETAIL_LAPS or k in laps]:
+            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB", "unmeasured": 0}, **laps.get(key, {}))
+            base = key.replace("_r", "")
+            segment, first = csc.DETAIL_LAPS[base]
+            retry = base != key
+            lines.append(head + "[캡처] 세밀도 주행 %s 시작: 구간 1, 기본 과제 0 m 부터 800 m, 화면 오차 8.0 · 캐시 256 MB" % key)
+            lines.append(head + "[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | 화면 오차 %s · 캐시 256 MB | 완주 %d · %.0f m · 82.4초 | 프레임 표본 4943 · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 61.00%%"
+                         " | 덜 들어온 타일을 그린 프레임 12.50%% (그린 타일의 평균 1.20%%) | 화면 오차 16.0 를 넘는 타일을 그린 프레임 %.2f%% (평균 0.10%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 876 · 끝 최대 20 · 안 펼침 최대 4 · 올라옴 최대 1491 · 자료 최대 %d MB | 프로세스 3594 MB · %s | 표 detail-drive-%s.csv"
+                         % (key, segment, first and not retry, retry, lap["max"] > 1000, self.VALUES[key[0]], lap["done"], csc.DETAIL_SEGMENT_M[segment], lap["median"], lap["p95"], lap["max"], lap["over"], lap["unmeasured"], lap["data"], lap["vram"], key))
+            with open(os.path.join(run, "detail-drive-%s.csv" % key), "w") as f:
+                f.write("x\n")
+        if saved:
+            lines.append(head + "[캡처] 자리 캡처 파일 42개 저장 확인")
+        if end:
+            lines.append(head + "[캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
+        log = os.path.join(run, "capture.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("\n".join(change(lines)) + "\n")
+        return run, log
+
+    def verdicts(self, **kwargs):
+        run, log = self.make_detail(**kwargs)
+        problems, shots, laps, info = csc.check_detail(run, log)
+        return {k: v[0].split("(")[0] for k, v in csc.detail_verdicts(shots, laps, info).items()}, "\n".join(csc.detail_decision(shots, laps, info)), problems
+
+    def test_detail_good_run(self):
+        run, log = self.make_detail()
+        problems, shots, laps, info = csc.check_detail(run, log, (2560, 1440))
+        self.assertEqual(problems, [])
+        self.assertEqual((len(shots), len(laps)), (42, 6))
+        self.assertIn("2560x1440", info["screen"])
+        self.assertTrue(info["map"])
+        self.assertEqual(csc.main([run, "--detail", "--size", "2560x1440"]), 0)
+        self.assertEqual(csc.main([run]), 1)   # 다른 캡처의 판정으로는 통과하지 않는다
+        self.assertEqual(csc.main([run, "--contact"]), 1)
+
+    def test_detail_failures(self):
+        def edit(tag, old, new):
+            return lambda ls: [l.replace(old, new) if tag in l else l for l in ls]
+
+        def expect(text, **kwargs):
+            run, log = self.make_detail(**kwargs)
+            problems = csc.check_detail(run, log, (2560, 1440))[0]
+            self.assertTrue(any(text in p for p in problems), (text, problems))
+            self.assertEqual(csc.main([run, "--detail", "--size", "2560x1440"]), 1)
+        expect("missing or empty: cesium_detail_13_b2_chase.png", skip_file="cesium_detail_13_b2_chase.png")
+        expect("missing: 19 c driver", change=lambda ls: [l for l in ls if "세밀도 19 turn1_m20 c driver" not in l])
+        expect("spot 22 b chase: the tileset had screen-space error 16.0, expected 8.0", change=edit("세밀도 22 turn1_m20 b chase", "화면 오차 8.0", "화면 오차 16.0"))
+        expect("spot 26 a2 chase: the chase camera had not settled", change=edit("세밀도 26 turn1_m20 a2 chase", "남은 각 0.002°", "남은 각 3.000°"))
+        expect("spot 02 a driver: the camera differs from case b", change=edit("세밀도 02 turn1_m20 a driver", "driver (5.00", "driver (95.00"))
+        expect("PNG sizes are 1280x720, expected 2560x1440", size=(1280, 720))   # -ForceRes 를 빠뜨린 실행
+        expect("PNG sizes are 1280x720, 2560x1440", odd="cesium_detail_20_a_chase.png")
+        expect("tileset load starts changed during the capture: 1 -> 2", end=(2, 1))
+        expect("did not reach the end", saved=False)
+        expect("the short drives are not b, a, b2, c, b_new, a_new", change=lambda ls: [l for l in ls if "세밀도 주행 a |" not in l])
+        expect("the short drives are not b, b_r, a, b2, c, b_new, a_new", laps={"b": {"max": 1100}})   # 폐기했는데 다시 달리지 않았다
+        expect("drive a: its segment, first-pass, repeat or discard mark is wrong", change=edit("세밀도 주행 a |", "최대 47.59 ms", "최대 1147.59 ms"))
+        expect("drive a_new: its segment, first-pass", change=edit("세밀도 주행 a_new |", "구간 3", "구간 2"))
+        expect("drive b: its segment, first-pass", change=edit("세밀도 주행 b |", "첫 통과 0", "첫 통과 1"))
+        expect("drive b_new: 800 m, expected 400", change=edit("세밀도 주행 b_new |", "400 m", "800 m"))
+        expect("drive b2 was not completed", change=edit("세밀도 주행 b2 |", "완주 1", "완주 0"))
+        expect("drive c could not start: 과제", change=lambda ls: ls + ["LogWorldDrive: Warning: [캡처] 세밀도 주행 c 실패: 과제를 만들지 못했습니다"])
+        expect("spot 26 failed and was left: 카메라", change=lambda ls: ls + ["LogWorldDrive: Warning: [캡처] 세밀도 자리 26 실패: 카메라가 판끼리 다릅니다"])
+        expect("drive a: the tileset had screen-space error 8.0", change=edit("세밀도 주행 a |", "화면 오차 16.0 · 캐시", "화면 오차 8.0 · 캐시"))
+        expect("the tile cache size changed", change=edit("세밀도 주행 a |", "캐시 256", "캐시 512"))
+        expect("no detail lines", change=lambda ls: [])
+
+    def test_detail_incomplete_and_no_drive(self):
+        run, log = self.make_detail(change=lambda ls: [l.replace("3.2초 (100%)", "45.0초 (97% — 상한까지 다 들어오지 않음)") if "세밀도 20 turn1_m20 b chase" in l else l for l in ls if "세밀도 주행" not in l])
+        problems, shots, laps, info = csc.check_detail(run, log, drive=False)
+        self.assertEqual(problems, [])
+        text = "\n".join(csc.detail_report(shots, laps, info))
+        self.assertEqual(text.count("TILES INCOMPLETE (97%)"), 1)
+        self.assertEqual(csc.main([run, "--detail", "--no-drive"]), 0)
+        self.assertEqual(csc.main([run, "--detail"]), 1)
+
+    def test_detail_criteria_all_pass(self):
+        got, text, problems = self.verdicts()
+        self.assertEqual(problems, [])
+        self.assertEqual(got, {(1, "b"): "HUMAN", (1, "c"): "HUMAN", (4, "b"): "PASS", **{(n, k): "PASS" for n in (2, 3, 5, 6) for k in "bc"}})
+        self.assertIn("DECISION: b PASS(통과), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 8 if a-b is won, otherwise 11 if a-c is won, otherwise stay at 16", text)
+        self.assertIn("mean share of such tiles 0.10%, of unrefined tiles 1.20%, unopened max 4", text)   # 함께 보고하는 값
+        self.assertIn("Write with the result: VRAM max 3100 MB", text)
+        self.assertIn("VRAM max 3100 MB of 7600 MB budget", text)
+        self.assertNotIn("NOT A VERDICT", text)
+
+    def test_detail_criteria_edges(self):
+        """criteria.md 3판의 상한마다: 같으면 통과, 로그의 가장 작은 자리만큼 넘으면 실패."""
+        def edge(criterion, passing, failing, **more):
+            for laps, want in ((passing, "PASS"), (failing, "FAIL")):
+                got = self.verdicts(laps=laps, **more)[0]
+                self.assertEqual(got[criterion], want, (criterion, laps))
+        for key, drive in (("b", "b2"), ("c", "c")):
+            edge((2, key), {drive: {"median": 18.0}}, {drive: {"median": 18.01}})
+            edge((2, key), {drive: {"p95": 21.6}}, {drive: {"p95": 21.61}})   # a 의 18.60 보다 3 ms
+            edge((2, key), {drive: {"p95": 22.0}, "a": {"p95": 21.0}}, {drive: {"p95": 22.01}, "a": {"p95": 21.0}})
+            edge((2, key), {drive: {"median": 16.1}, "a": {"median": 13.1}}, {drive: {"median": 16.11}, "a": {"median": 13.1}})
+            edge((3, key), {drive: {"over": 8.0}}, {drive: {"over": 8.01}})
+            edge((3, key), {drive: {"over": 90.0}, "a": {"over": 85.0}}, {drive: {"over": 90.01}, "a": {"over": 85.0}})
+            edge((6, key), {drive: {"data": 1536}}, {drive: {"data": 1537}})
+        edge((4, "b"), {"b_new": {"over": 50.0}, "a_new": {"over": 45.0}}, {"b_new": {"over": 50.01}, "a_new": {"over": 45.0}})
+        edge((4, "b"), {"b_new": {"over": 13.0}}, {"b_new": {"over": 13.01}})   # a_new 3.00 보다 10%p
+        edge((4, "b"), {"b_new": {"p95": 25.0}}, {"b_new": {"p95": 25.01}})
+        # 절대 상한은 a_new 가 50% 이하일 때만: 50.00 이면 걸리고 50.01 이면 견주는 것만 남는다
+        edge((4, "b"), {"b_new": {"over": 60.01}, "a_new": {"over": 50.01}}, {"b_new": {"over": 60.0}, "a_new": {"over": 50.0}})
+        edge((4, "b"), {"b_new": {"over": 80.0}, "a_new": {"over": 70.0}}, {"b_new": {"over": 80.01}, "a_new": {"over": 70.0}})
+        self.assertEqual(self.verdicts(laps={"b": {"over": 99.0, "p95": 99.0, "median": 99.0}})[0][4, "b"], "PASS")   # 준비 주행은 판정에 쓰지 않는다
+        for number, key in ((22, "b"), (2, "b"), (19, "c"), (13, "c")):   # 그 값이 처음 찍히는 자리
+            for seconds, want in (("20.0초", "PASS"), ("20.1초", "FAIL")):
+                got = self.verdicts(change=lambda ls: [l.replace("3.2초", seconds) if "세밀도 %02d turn1_m20 %s chase" % (number, key) in l else l for l in ls])[0]
+                self.assertEqual(got[5, key], want)
+                self.assertEqual(got[5, "c" if key == "b" else "b"], "PASS")
+        # 앞 판이 받아 둔 타일로 시작한 장의 로드 시간은 보지 않는다
+        self.assertEqual(self.verdicts(change=lambda ls: [l.replace("3.2초", "30.0초") if "turn1_m20 b driver" in l else l for l in ls])[0][5, "b"], "PASS")
+
+    @staticmethod
+    def late(*tags):
+        """이 장들이 상한까지 다 들어오지 않았다."""
+        return lambda ls: [l.replace("3.2초 (100%)", "45.0초 (97% — 상한까지 다 들어오지 않음)") if any("turn1_m20 %s |" % t in l and "세밀도 20" in l or t in l and "로드(" in l and t[0].isdigit() for t in tags) else l for l in ls]
+
+    def test_detail_criteria_network(self):
+        """후보만 덜 들어왔으면 실패, a 도 덜 들어왔거나 처음부터 덜 들어왔으면 망 의심이라 보류."""
+        fives = lambda change: tuple(self.verdicts(change=change)[0][5, k] for k in "bc")   # noqa: E731
+        self.assertEqual(fives(self.late("b driver")), ("FAIL", "PASS"))
+        self.assertEqual(fives(self.late("c driver")), ("PASS", "FAIL"))
+        self.assertEqual(fives(self.late("22 turn1_m20 b2 chase")), ("FAIL", "PASS"))   # 다시 찍은 b2 도 센다
+        self.assertEqual(fives(self.late("b driver", "a driver")), ("HOLD", "HOLD"))
+        self.assertEqual(fives(self.late("a2 chase")), ("HOLD", "HOLD"))
+        start = "LogWorldDrive: Warning: [캡처] 자리 캡처: 처음 타일 로드가 덜 들어옴 (62%, 300초) — 적고 계속합니다."
+        self.assertEqual(fives(lambda ls: [start] + self.late("b driver")(ls)), ("HOLD", "HOLD"))
+        got, text, _ = self.verdicts(change=lambda ls: [start] + ls)
+        self.assertEqual((got[5, "b"], got[5, "c"], got[2, "b"]), ("HOLD", "HOLD", "PASS"))
+        self.assertIn("undecided (default stays 16)", text)
+        self.assertNotIn(": stay at 16", text)
+
+    def test_detail_unmeasured(self):
+        """화면 오차를 잴 수 없던 프레임이 하나라도 있으면 기준 3 · 4 는 보류다. 0% 로 통과하지 않는다."""
+        for key in ("a", "b2", "c", "b_new", "a_new"):
+            got, text, problems = self.verdicts(laps={key: {"unmeasured": 1, "over": 0.0}})
+            self.assertEqual([got[k] for k in ((3, "b"), (3, "c"), (4, "b"))], ["HOLD"] * 3)
+            self.assertEqual((got[2, "b"], got[2, "c"]), ("PASS", "PASS"))
+            self.assertIn("잴 수 없음): %s 1" % key, text)
+            self.assertIn("undecided (default stays 16)", text)
+            self.assertEqual(problems, [])
+        run, log = self.make_detail(change=lambda ls: [l.replace("거침 0", "거침 잴 수 없음") if "세밀도 20" in l else l for l in ls])
+        problems, shots, laps, info = csc.check_detail(run, log)
+        self.assertEqual((problems, len(shots), shots[0]["coarse"]), ([], 42, None))
+        self.assertIn("coarse ?", "\n".join(csc.detail_report(shots, laps, info)))
+
+    def test_detail_too_few_blind_spots(self):
+        """쓸 수 있는 자리가 다섯이면 사람에게, 넷이면 기준 1 은 보류."""
+        def drop(*numbers):
+            return lambda ls: [l for l in ls if not any("세밀도 %02d turn1_m20 c " % n in l for n in numbers)]
+        self.assertEqual(self.verdicts(change=drop(20))[0][1, "c"], "HUMAN")
+        got = self.verdicts(change=drop(20, 26))[0]
+        self.assertEqual((got[1, "c"], got[1, "b"]), ("HOLD", "HUMAN"))
+
+    def test_detail_criteria_hold(self):
+        # 1초 프레임으로 폐기 → 재주행이 멀쩡하면 다시 지나는 주행의 판정은 재주행으로 한다. 정확히 1000 ms 는 폐기가 아니다
+        got = self.verdicts(laps={"b2": {"max": 1000.01, "median": 99.0}, "b2_r": {}})[0]
+        self.assertEqual((got[2, "b"], got[3, "b"]), ("PASS", "PASS"))
+        self.assertEqual(self.verdicts(laps={"b2": {"max": 1000.0, "median": 99.0}})[0][2, "b"], "FAIL")
+        got = self.verdicts(laps={"b2": {"max": 1100}, "b2_r": {"max": 1200}})[0]
+        self.assertEqual((got[2, "b"], got[3, "b"], got[2, "c"]), ("HOLD", "HOLD", "PASS"))
+        got = self.verdicts(laps={"a": {"max": 1100}, "a_r": {"max": 1200}})[0]
+        self.assertEqual({got[n, k] for n in (2, 3) for k in "bc"}, {"HOLD"})
+        # a 가 없으면 후보가 상한을 넘어도 보류다 (3판: 두 번 다 폐기면 보류)
+        self.assertEqual(self.verdicts(laps={"a": {"done": 0}, "c": {"median": 18.01}})[0][2, "c"], "HOLD")
+        # 준비 주행이 구간 1 을 다 지나지 못했으면 a 는 다시 지나는 주행이 아니다. 폐기된 것은 괜찮다
+        self.assertEqual(self.verdicts(laps={"b": {"done": 0}})[0][2, "c"], "HOLD")
+        self.assertEqual(self.verdicts(laps={"b": {"max": 1100}, "b_r": {"max": 1100}})[0][2, "c"], "PASS")
+        # 첫 통과(b_new · a_new)의 재주행은 첫 통과가 아니다 → 기준 4 보류, b 와 c 모두 채택하지 않는다. 다른 상한을 넘었어도 보류다
+        for laps in ({"b_new": {"max": 1100}, "b_new_r": {}}, {"a_new": {"max": 1100}, "a_new_r": {}}, {"a_new": {"max": 1100}, "a_new_r": {}, "b_new": {"over": 50.01, "p95": 30.0}}, {"b_new": {"done": 0}}):
+            got, text, _ = self.verdicts(laps=laps)
+            self.assertEqual(got[4, "b"], "HOLD")
+            self.assertIn("DECISION: b HOLD(보류), c HOLD(보류)", text)
+            self.assertIn("undecided (default stays 16)", text)
+        # b 의 첫 통과가 실패면 c 의 나머지가 모두 통과여도 채택할 수 없다. b 가 다른 까닭으로 떨어지면 c 가 남는다
+        self.assertIn("a criterion failed: stay at 16", self.verdicts(laps={"b_new": {"over": 60.0}})[1])
+        self.assertIn("decides: 11 (c) if its pair is won, otherwise stay at 16", self.verdicts(laps={"b2": {"median": 19.0}})[1])
+        self.assertIn("decides: 8 (b) if its pair is won", self.verdicts(laps={"c": {"median": 19.0}})[1])
+        # 실패와 보류가 섞이면 실패가 이긴다
+        self.assertIn("stay at 16", self.verdicts(laps={"b2": {"median": 19.0}, "c": {"max": 1100}, "c_r": {"max": 1100}})[1].split("failed: ")[1])
+        # 사진이 빠진 자리가 있으면 기준 5 는 보류, 전체를 멈춘 실행이면 모두 보류 → 모름
+        self.assertEqual(self.verdicts(change=lambda ls: [l for l in ls if "세밀도 19 turn1_m20 c" not in l])[0][5, "c"], "HOLD")
+        for kwargs in ({"end": (2, 1)}, {"change": lambda ls: ls + ["LogWorldDrive: Error: [캡처] 자리 캡처를 멈춥니다: 지도 요청 폭주 차단기가 발동했습니다"]},
+                       {"change": lambda ls: ls[:2] + ["LogWorldDrive: Error: [캡처] 자리 캡처를 멈춥니다: 300초 동안 화면에 나온 지도 타일이 없습니다 (망 의심, 0%). 찍지 않습니다."]}):
+            got, text, problems = self.verdicts(**kwargs)
+            self.assertEqual(set(got.values()), {"HOLD"})
+            self.assertIn("undecided (default stays 16)", text)
+            self.assertTrue(problems)
+
+    def test_detail_not_a_map_verdict(self):
+        for kwargs in ({"world": "OfflineTestTrack"}, {"size": (1280, 720)}, {"change": lambda ls: [l.replace("c=11.0", "c=12.0").replace("화면 오차 11.0", "화면 오차 12.0") for l in ls]}):
+            text = self.verdicts(**kwargs)[1]
+            self.assertIn("NOT A VERDICT ON THE MAP", text)
+            self.assertIn("DECISION: none", text)
+        text = self.verdicts(change=lambda ls: [l.replace("VRAM 2900/7600 MB", "VRAM 미확인").replace("VRAM 최대 3100 MB", "VRAM 미확인") for l in ls])
+        self.assertIn("VRAM 미확인", text[1])
+        self.assertEqual(text[2], [])
+
+    def test_detail_map_notice(self):
+        """지도 안내가 떠 있는 동안 찍은 사진만 표시한다 (WD-070 의 로그 줄)."""
+        def notice(ls):
+            at = next(i for i, l in enumerate(ls) if "세밀도 20 turn1_m20 a chase" in l)
+            end = next(i for i, l in enumerate(ls) if "세밀도 20 turn1_m20 b chase" in l)
+            return (ls[:at] + ["LogWorldDrive: Display: 지도 불러오기 안내: 시작"] + ls[at:end - 1] + ["LogWorldDrive: Display: 지도 불러오기 안내: 응답 없음"] + ls[end - 1:end]
+                    + ["LogWorldDrive: Display: 지도 불러오기 안내: 들어옴 — 31.0초"] + ls[end:])
+        run, log = self.make_detail(change=notice)
+        problems, shots, laps, info = csc.check_detail(run, log)
+        self.assertEqual(problems, [])
+        self.assertEqual([(s["number"], s["key"], s["view"]) for s in shots if s["notice"]], [(20, "a", "chase"), (20, "a", "driver")])
+        self.assertEqual("\n".join(csc.detail_report(shots, laps, info)).count("MAP NOTICE"), 2)
 
     def test_camera_difference(self):
         at = (0.0, 0.0, 0.0)
