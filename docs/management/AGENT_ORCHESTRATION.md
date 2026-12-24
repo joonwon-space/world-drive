@@ -1,5 +1,7 @@
 # 서브에이전트 운영
 
+> **모델 (CEO 지시 2026-12-24)**: Fable 사용량이 거의 차서 WD-058 부터 Opus 5.6 을 쓴다. 아래에서 모델 fable 로 적힌 역할은 `model` 을 지정하지 않고 띄운다(세션 모델을 물려받음). 자세한 규칙은 `CLAUDE.md` "모델".
+
 실제로 쓸 수 있는 것 (2026-12-22 확인): Claude Code 의 Agent 도구 — 종류 `general-purpose`, `Explore`(읽기 전용 탐색), `Plan`; 모델 `fable`·`opus`·`sonnet`·`haiku` 지정 가능. Codex CLI(`gpt-6.3-astra`, 읽기 전용 자문). 그 밖의 에이전트를 실행했다고 적지 않는다.
 
 | 역할 | 수단 | 언제 |
