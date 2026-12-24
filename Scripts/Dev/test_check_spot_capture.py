@@ -135,10 +135,12 @@ class SpotCaptureTest(unittest.TestCase):
         lines = []
         for number in csc.DATUM_SPOTS:
             lines.append("LogWorldDrive: Display: [캡처] 기준 자리 %02d fork1_p05 | 갈림 | 노드 1 뒤 5.0 m | 놓기 물리 안정 (닿은 바퀴 4)" % number)
-            for key in "abcd":
-                files = ["cesium_datum_%02d_%s_%s.png" % (number, key, view) for view in csc.DATUM_VIEWS]
-                line = "[캡처] 기준 판 %02d fork1_p05 %s | %s | 타일 대기 chase 1.5초 (100%%), top 1.0초 (100%%), side 6.0초 (97%% — 상한까지 다 들어오지 않음) | 파일 %s" % (
-                    number, key, csc.DATUM_STATES[key], ", ".join(files))
+            for key in ("a", "b", "c", "d", "a2"):
+                files = csc.datum_files(number, key)
+                cameras = {"chase": "chase (1200.50, -340.25, 50210.00 / 0.000, -44.700, 0.000) 남은 각 0.031°", "top": "top (1300.00, -400.00, 52500.00 / -90.000, 12.000, 0.000)",
+                           "side": "side (900.00, -400.00, 50040.00 / 0.000, 45.300, 0.000)"}
+                line = "[캡처] 기준 판 %02d fork1_p05 %s | %s | 타일 대기 chase 1.5초 (100%%), top 1.0초 (100%%), side 6.0초 (97%% — 상한까지 다 들어오지 않음) | 카메라 %s | 파일 %s" % (
+                    number, key, csc.DATUM_STATES[key], ", ".join(cameras[v] for v in csc.datum_views(key)), ", ".join(files))
                 lines.append("LogWorldDrive: Display: " + line)
                 lines.append("LogAutomationController: Display: " + line)
                 for name in files:
@@ -146,7 +148,7 @@ class SpotCaptureTest(unittest.TestCase):
                         with open(os.path.join(tmp.name, name), "wb") as f:
                             f.write(b"x")
         if saved:
-            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 72개 저장 확인 (수직 기준 비교: 자리 6곳 × 시점 3 × 판 4). 걸린 시간 200초")
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 78개 저장 확인 (수직 기준 비교: 자리 6곳 × 13장). 걸린 시간 200초")
         if end:
             lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
         log = os.path.join(tmp.name, "capture.log")
@@ -158,7 +160,8 @@ class SpotCaptureTest(unittest.TestCase):
         run, log = self.make_datum()
         problems, shots = csc.check_datum(run, log)
         self.assertEqual(problems, [])
-        self.assertEqual(len(shots), 24)
+        self.assertEqual(len(shots), 30)
+        self.assertEqual(sum(len(s["files"]) for s in shots), 78)
         self.assertEqual(csc.main([run, "--datum"]), 0)
         self.assertEqual(csc.main([run]), 1)   # 자리 캡처의 판정으로는 통과하지 않는다 ("기준 자리" 줄을 자리 줄로 세지 않는다)
         self.assertEqual(csc.check(run, log)[1], [])
@@ -177,7 +180,24 @@ class SpotCaptureTest(unittest.TestCase):
         expect("spot 01 case a has the wrong state", change=lambda ls: [l.replace("보정 0.00 m (Cesium 원점 높이 -16.40 m)", "보정 0.68 m (Cesium 원점 높이 -17.08 m)") if "기준 판 01" in l else l for l in ls])
         expect("spot 01 case c has the wrong state", change=lambda ls: [l.replace("보정 0.68", "보정 0.90") if "기준 판 01" in l else l for l in ls])
         expect("stopped early", change=lambda ls: ls + ["LogAutomationController: Error: 자리 캡처를 멈춥니다: 타일셋 로드 시작 횟수가 캡처 도중 바뀌었습니다"])
+        expect("missing case: spot 13 a2", change=lambda ls: [l for l in ls if "기준 판 13 fork1_p05 a2" not in l])
+        expect("spot 20 case a2 has the wrong state", change=lambda ls: [l.replace(csc.DATUM_STATES["a"], csc.DATUM_STATES["c"]) if "기준 판 20 fork1_p05 a2" in l else l for l in ls])
+        # 카메라 (CONSULT-060): 첫 판만 덜 돌아온 채 찍혔던 것이 여기서 걸린다
+        def edit(tag, old, new):
+            return lambda ls: [l.replace(old, new) if tag in l else l for l in ls]
+        expect("spot 18 chase: the camera differs between cases a and b", change=edit("기준 판 18 fork1_p05 a |", "0.000, -44.700, 0.000", "0.000, -52.900, 0.000"))
+        expect("spot 18 side: the camera differs between cases a and c", change=edit("기준 판 18 fork1_p05 c", "side (900.00", "side (903.00"))
+        expect("spot 18 case a: the chase camera had not settled", change=edit("기준 판 18 fork1_p05 a |", "남은 각 0.031°", "남은 각 8.200°"))
+        expect("spot 18 case b: no chase camera", change=edit("기준 판 18 fork1_p05 b", "chase (1200.50, -340.25, 50210.00", "chase (0.00, 0.00, 0.00"))
+        expect("missing case: spot 01 a", change=lambda ls: [l.split(" | 카메라")[0] + " | 파일" + l.split(" | 파일")[1] if "기준 판 01" in l else l for l in ls])   # 카메라 없는 예전 줄
         expect("no case lines", change=lambda ls: [])
+
+    def test_camera_difference(self):
+        at = (0.0, 0.0, 0.0)
+        self.assertAlmostEqual(csc.camera_difference(at + (0.0, 179.98, 0.0), at + (0.0, -179.98, 0.0))[0], 0.04, places=6)   # ±180° 를 넘어도
+        self.assertAlmostEqual(csc.camera_difference(at + (-90.0, 30.0, 0.0), at + (-90.0, 0.0, 30.0))[0], 0.0, places=6)   # 수직: 요와 롤이 같은 회전
+        self.assertGreater(csc.camera_difference(at + (-90.0, 30.0, 0.0), at + (-90.0, 0.0, 0.0))[0], 20.0)
+        self.assertAlmostEqual(csc.camera_difference(at + (0.0, 0.0, 0.0), (3.0, 4.0, 0.0, 0.0, 0.0, 0.0))[1], 5.0)
 
     def test_summary_flags(self):
         line = csc.SPOT_RE.search(spot_line(24, "runoff1_p43", "놓기 붙들어 둠(바퀴가 면 밖) (닿은 바퀴 2) | 타일 대기 15.0초 (93% — 상한까지 다 들어오지 않음), 위 시점 1.5초 (100%)"))

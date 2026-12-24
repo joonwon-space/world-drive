@@ -555,7 +555,7 @@ bool AWorldDriveCesiumWorld::SpawnGeoreference(const FGeoOrigin& Origin, FString
 	VerticalDatumCorrectionM = ReadVerticalDatumCorrectionEnabled() ? WorldDriveGeo::Nad83HeightAboveWgs84M : 0.0;
 	Geo->SetOriginLongitudeLatitudeHeight(FVector(Origin.LongitudeDeg, Origin.LatitudeDeg, OriginHeightNad83M - VerticalDatumCorrectionM));
 	Georeference = Geo;
-	UE_LOG(LogWorldDrive, Display, TEXT("Cesium 지오레퍼런스 원점: %s (경도 %.6f, 위도 %.6f, 타원체고 %.1f m)"),
+	UE_LOG(LogWorldDrive, Display, TEXT("Cesium 지오레퍼런스 원점: %s (경도 %.6f, 위도 %.6f, 우리 자료(NAD83)의 타원체고 %.1f m — Cesium 에 넘긴 높이는 다음 줄)"),
 		Origin.Name, Origin.LongitudeDeg, Origin.LatitudeDeg, Origin.EllipsoidHeightM);
 	UE_LOG(LogWorldDrive, Display, TEXT("수직 기준 보정: %s — Cesium 에 넘긴 원점 높이 %.2f m = 우리 타원체고 %.2f m (NAD83) - %.2f m (설정 [WorldDrive.World] VerticalDatumCorrection. 화면의 타일만 옮기고 주행면은 그대로)"),
 		VerticalDatumCorrectionM > 0.0 ? TEXT("켬") : TEXT("끔"), OriginHeightNad83M - VerticalDatumCorrectionM, OriginHeightNad83M, VerticalDatumCorrectionM);
