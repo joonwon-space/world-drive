@@ -1019,6 +1019,8 @@ namespace WorldDriveMapSpots
 		int32 GetExtraShots() const { return ExtraIndex; }
 
 		const TArray<FVariantShot>& GetVariantShots() const { return VariantShots; }
+		/** 세밀도 비교: 다 기다린 뒤 프레임 시간을 재는 중인가 (시험용) */
+		bool IsDetailSampling() const { return bSampling; }
 		/** 접지 확인이 로그에 남긴 줄 (자리 줄 + 한 장마다 한 줄, 남긴 순서) */
 		const TArray<FString>& GetContactLines() const { return ContactLines; }
 
@@ -1441,7 +1443,17 @@ namespace WorldDriveMapSpots
 				return false;
 			}
 			SampleMs.Add(FrameMs);
-			bSampleComplete &= Progress() >= 100.0f; // 재는 동안 다시 내려갔으면 다 들어온 것이 아니다
+			if (Progress() < 100.0f && bSampleComplete)
+			{
+				// 재는 동안 다시 내려갔으면 다 들어온 것이 아니다: 상한 안이면 다시 기다렸다가 처음부터 잰다. 로드 시간은 마지막으로 100% 미만이던 때까지다
+				LastIncomplete = Now;
+				bSampleComplete = false;
+				if (Now - DetailClock < Options.DetailMaxSeconds)
+				{
+					bSampling = false;
+					return false;
+				}
+			}
 			return Now - SampleStart >= Options.DetailSampleSeconds;
 		}
 

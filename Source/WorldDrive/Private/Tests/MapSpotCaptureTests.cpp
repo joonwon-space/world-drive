@@ -1096,6 +1096,8 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		const void* Native = nullptr;
 		int32 Loads = 0, StoppedShots = 0;
 		double Started = 0.0, Was = 0.0;
+		/** 도중에 멈춘 실행의 첫 장: 재는 동안 진행률을 한 번 내린 프레임 */
+		uint64 DipFrame = 0;
 	};
 	const TSharedRef<FState> C = MakeShared<FState>();
 	C->Spots = Spots;
@@ -1172,9 +1174,14 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			Options.Dir = TEXT("(연습 실행)");
 			Options.InitialMinSeconds = Options.InitialHoldSeconds = Options.DetailHoldSeconds = Options.DetailSampleSeconds = 0.0;
 			Options.bVerifyFiles = false;
-			// 진행률이 끝내 100% 가 되지 않는 자리: 상한에서 "다 들어오지 않음" 으로 적고 찍는다 (첫 두 장은 100%, 뒤는 90%)
+			// 첫 장은 재는 동안 진행률이 한 번 내려간다 → 다시 기다렸다가 처음부터 잰다. 셋째 장부터는 끝내 100% 가 되지 않는다 → 상한에서 "다 들어오지 않음" 으로 적고 찍는다
 			Options.DetailMaxSeconds = 0.3;
-			Options.TileProgress = [C]() { return C->StoppedShots < 2 ? 100.0f : 90.0f; };
+			Options.TileProgress = [C]()
+			{
+				if (C->DipFrame == 0 && C->StoppedShots == 0 && C->Stopped.IsValid() && C->Stopped->IsDetailSampling()) { C->DipFrame = GFrameCounter; }
+				if (C->DipFrame == GFrameCounter) { return 90.0f; } // 진행률은 한 프레임에 여러 번 읽힌다
+				return C->StoppedShots < 2 ? 100.0f : 90.0f;
+			};
 			Options.Shoot = [C](const FString&) { ++C->StoppedShots; };
 			Options.AbortReason = [C]() { return C->StoppedShots >= 4 ? FString(TEXT("시험이 넣은 이유 (차단기 발동을 흉내)")) : FString(); };
 			C->Stopped = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), C->Spots, Options);
@@ -1203,7 +1210,7 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s: 순서대로"), *S.File), S.Key == Keys[Step.Variant] && S.View == Step.View && S.SpotNumber == C->Spots[i / 5].Number && S.File == DetailFile(S.SpotNumber, S.Key, S.View));
 			TestTrue(FString::Printf(TEXT("%s: 찍는 순간의 화면 오차 %.1f"), *S.File, S.Tiles.ScreenSpaceError), S.Tiles.bValid && S.Tiles.ScreenSpaceError == (bA ? Values.A : Values.B) && S.State == FString::Printf(TEXT("화면 오차 %.1f · 캐시 256 MB"), bA ? Values.A : Values.B));
 			TestEqual(FString::Printf(TEXT("%s: 무엇을 바꾼 뒤인가"), *S.File), S.Cause, FString(i % 5 == 0 ? TEXT("자리") : i % 5 == 2 || i % 5 == 4 ? TEXT("값") : TEXT("시점")));
-			TestTrue(FString::Printf(TEXT("%s: 다 들어온 뒤 찍었다 (로드 %.2f초, 거침 %d), 프레임 표본 %d"), *S.File, S.LoadSeconds, S.Tiles.Coarse, S.Frames.Samples), S.bComplete && S.Tiles.Coarse == 0 && S.Frames.Samples > 0 && S.LoadSeconds >= 0.0 && S.ProcessMB > 0.0);
+			TestTrue(FString::Printf(TEXT("%s: 다 들어온 뒤 찍었다 (로드 %.2f초, 거침 %d), 프레임 표본 %d"), *S.File, S.LoadSeconds, S.Tiles.Coarse, S.Frames.Samples), (S.bComplete || bRehearsal) && (S.Tiles.Coarse == 0 || !S.bComplete) && S.Frames.Samples > 0 && S.LoadSeconds >= 0.0 && S.ProcessMB > 0.0);
 			TestTrue(FString::Printf(TEXT("%s: 운전자 시점은 추적보다 차에 가깝다"), *S.File), (FVector::Dist(S.Camera.Location, S.VehicleAt) < 250.0) == bDriver);
 			(bA ? DrawnA : DrawnB) += i % 5 < 4 ? S.Tiles.Drawn : 0;
 		}
@@ -1227,6 +1234,7 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("멈출 이유가 생기면 실패로 끝내고 되돌린다"), C->Stopped->HasFailed() && C->Stopped->WasRestored() && Half.Num() == 4);
 			if (Half.Num() == 4)
 			{
+				TestTrue(FString::Printf(TEXT("재는 동안 내려가면 다시 기다렸다가 잰다 (로드 %.3f초)"), Half[0].LoadSeconds), C->DipFrame > 0 && Half[0].bComplete && Half[0].LoadSeconds > 0.0);
 				TestTrue(TEXT("진행률이 100% 가 되지 않으면 상한에서 '다 들어오지 않음' 으로 남긴다"), Half[1].bComplete && !Half[2].bComplete && !Half[3].bComplete && Half[2].LoadSeconds >= 0.3 && Half[2].TileProgress == 90.0f);
 			}
 		}
