@@ -134,7 +134,7 @@ public:
 	 * 접지 그림자 데칼을 숨긴다 / 다시 보인다 (실제 지도 화면 프리셋의 ContactShadowEnabled=False, WD-066). 겉모습 전용. 세기·깊이는 그대로 둔다.
 	 * 데칼 머티리얼이 없으면 false 를 줘도 보이지 않는다. BeginPlay 의 겉모습 손질보다 먼저 불려도 기억해 두어 손질이 다시 켜지 않는다.
 	 */
-	void SetContactShadowHidden(bool bHidden);
+	void SetContactShadowHidden(bool bHideShadow);
 	/** 접지 그림자 데칼의 지금 세기 ("Strength" 파라미터, 없으면 음수). 시험·확인용. */
 	float GetContactShadowStrength() const;
 	UStaticMeshComponent* GetBodyVisual() const { return BodyMesh; }

@@ -411,13 +411,13 @@ bool AWorldDriveVehiclePawn::SetContactShadowOverride(float Strength, float Reac
 	return ApplyContactShadowOverride();
 }
 
-void AWorldDriveVehiclePawn::SetContactShadowHidden(bool bHidden)
+void AWorldDriveVehiclePawn::SetContactShadowHidden(bool bHideShadow)
 {
-	bContactShadowHidden = bHidden;
+	bContactShadowHidden = bHideShadow;
 	// 손질 전이면 값만 기억한다 (손질이 이 값으로 보임을 정한다)
 	if (ContactShadow && bContactShadowReady)
 	{
-		ContactShadow->SetVisibility(!bHidden);
+		ContactShadow->SetVisibility(!bHideShadow);
 	}
 }
 
