@@ -116,6 +116,34 @@ class DriveCaptureTest(unittest.TestCase):
         self.assertEqual(info["csv_rows"], 44)
         self.assertEqual(cdc.main([run]), 0)
 
+    def make_open(self, scenes=12, plan_scenes=12, lanes=("ocean_ave_1",), turn_line=False):
+        """열린 과제 (WD-062): 회전 줄이 없고 고르게 나눈 장면만 있다."""
+        extra = [P + "[캡처] 주행 계획: 과제 ocean.northbound (Ocean Ave 끝까지) 2734 m, 운전자의 기준 경로 2760 m (기본, 목표 40 km/h, 회전 0번, 가장자리 여유 최소 100 cm), 예상 250초 · 상한 400초(월드), 주행 장면 %d장 + 복귀 자리 1곳 × 2장" % plan_scenes]
+        if turn_line:
+            extra.append(P + "[캡처] 주행 계획 회전 1: 노드 1 에서 Broadway 으로 좌회전 — 과제 진행거리 1 ~ 2 m")
+        for i in range(1, scenes + 1):
+            extra.append(P + "[캡처] 주행 장면 %02d at_%04dm | 경로를 고르게 나눈 자리 %d m | 과제 진행거리 %d m · 운전자 경로 %d m | 엣지 e1 진행거리 1.0 m | 속도 40 km/h | 기준 경로에서 옆으로 0 cm · 차 중심에서 가장자리까지 313 cm | 타일 100%% | 파일 cesium_drive_%02d_at_%04dm.png"
+                         % (i, i * 210, i * 210, i * 210, i * 210, i, i * 210))
+        run, log = self.make(turns=0, drill=None, lanes=lanes, extra_lines=extra)
+        for i in range(1, scenes + 1):
+            with open(os.path.join(run, "cesium_drive_%02d_at_%04dm.png" % (i, i * 210)), "wb") as f:
+                f.write(b"x")
+        return run, log
+
+    def test_open_drill(self):
+        run, log = self.make_open()
+        problems, notes, info = cdc.check(run, log, drill="ocean.northbound")
+        self.assertEqual((problems, notes), ([], []))
+        self.assertEqual(info["plan"], {"drill": "ocean.northbound", "scenes": 12, "spots": 1, "turns": []})
+        self.assertEqual(sorted(info["stats"]), sorted(["전체", "직선"]))
+        self.assertEqual(cdc.main([run, "--drill", "ocean.northbound"]), 0)
+        run, log = self.make_open(scenes=11, plan_scenes=11)   # 계획이 함께 줄어도 도구가 아는 수와 다르다
+        self.assertTrue(any("must have 12 evenly spaced scenes" in p for p in cdc.check(run, log)[0]))
+        run, log = self.make_open(turn_line=True)
+        self.assertTrue(any("and no turns" in p for p in cdc.check(run, log)[0]))
+        run, log = self.make_open(lanes=("ocean_ave_1", "ocean_ave_2"))
+        self.assertIn("ocean.northbound must have 1 lane spots, but the log has 2", cdc.check(run, log)[0])
+
     def test_drill_b(self):
         lanes = ("broadway_1", "4th_st_1", "4th_st_2", "wilshire_blvd_1", "wilshire_blvd_2")
         run, log = self.make(drill="downtown.loop.b", kind_word="좌회전", lanes=lanes)

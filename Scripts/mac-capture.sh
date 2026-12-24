@@ -33,6 +33,8 @@
 #     화면 위에 도로 데이터를 그리지 않는다. (실제 지도로는 Windows 에서 에디터 명령으로 과제 A·B 를 돌렸다 — SCREEN_REVIEW.md 8절. 이 스크립트의 cesium-drive 모드 자체는 Mac 에서 실제 지도로 돌려 보지 않았다.)
 #     과제 고르기 (WD-059): 두 번째 인자로 과제 id — 예: … mac-capture.sh cesium-drive downtown.loop.b (다운타운 한 바퀴 B, 약 2 km, 좌회전 넷. 복귀 자리는 다섯 곳이라
 #     장면 12 + 10장). 없으면 A 그대로. 게임에는 -WDCaptureDriveDrill=<id> 로 넘어간다. drive-rehearsal 도 같다.
+#     열린 과제 (WD-062): ocean.northbound (Ocean Ave 끝까지, 약 2.7 km) — 회전이 없어 출발 ~ 도착을 고르게 나눈 12곳에서 찍는다 (cesium_drive_<번호>_at_<진행거리>m.png),
+#     복귀 자리는 한 곳이라 장면 12 + 2장, 프레임 통계는 전체 · 직선 두 줄. 실제 지도로는 아직 돌려 보지 않았다.
 #   ./Scripts/mac-capture.sh drive-rehearsal [과제 id]   # 주행 캡처의 화면 켠 연습 (WD-055): 같은 진행기를 연습 코스에서 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
 #     전체 주행면을 연습 코스 위 500 m 에 띄우고 운전자가 한 바퀴를 달린다: 고정 스텝이 아닌 프레임에서 완주하는지, 달리는 중의 스크린샷이 써지는지,
 #     판정 도구가 진짜 결과 폴더를 읽는지 본다. 약 5분. 화면에는 볼 것이 없고(차가 허공을 달린다) 프레임 시간은 실제 지도의 성능과 무관하다.
@@ -63,7 +65,7 @@ if [ -n "$DRILL" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
   "$PYTHON" -I -c 'import json, sys
-ids = [d.get("id") for d in json.load(open(sys.argv[1], encoding="utf-8"))["drills"] if d.get("kind") == "loop"]
+ids = [d.get("id") for d in json.load(open(sys.argv[1], encoding="utf-8"))["drills"] if d.get("kind") in ("loop", "point_to_point")]
 if sys.argv[2] not in ids:
     print("거부: 과제 정의 파일에 없는 과제입니다: %s (있는 것: %s)" % (sys.argv[2], ", ".join(ids)))
     sys.exit(1)' "$ROOT/Content/WorldData/Roads/santa_monica_drills.json" "$DRILL" || exit 2
@@ -120,7 +122,7 @@ if [ "$MODE" = "cesium-drive" ] || [ "$MODE" = "drive-rehearsal" ]; then
   exit 0
 fi
 # 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
-if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
+if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn 32_network_open_drill"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
 # cesium_03~05 (WD-051): 같은 자리에서 실제 지도 화면 프리셋 off·v1·v2 를 차례로 찍은 것 (capture.log 의 "[캡처] 프리셋 판" 줄)
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
 [ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset"

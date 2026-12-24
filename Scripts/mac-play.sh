@@ -2,7 +2,7 @@
 # 직접 운전해 보기 (WD-018): 빌드를 확인하고 게임 창을 띄운다. 에디터를 열 필요가 없다.
 #   ./Scripts/mac-play.sh                 # 오프라인 테스트 트랙 (토큰을 읽지 않는다, 네트워크를 쓰지 않는다)
 #   ./Scripts/mac-play.sh map             # 실제 지도 + 다운타운 블록 도로망 (기본 주행면, WD-052 — ?RoadSurface=santa_monica_surface 를 명시해 넘긴다.
-#                                         #   한 바퀴 과제 둘(A·B)과 자유 주행). Config/Secrets.ini 또는 환경변수의 Cesium ion 토큰 사용 — Google 타일 무료 한도를 쓴다
+#                                         #   한 바퀴 과제 둘(A·B) · Ocean Ave 끝까지 · 자유 주행). Config/Secrets.ini 또는 환경변수의 Cesium ion 토큰 사용 — Google 타일 무료 한도를 쓴다
 #   ./Scripts/mac-play.sh network         # map 과 같다 (예전 이름)
 #   ./Scripts/mac-play.sh v1              # 실제 지도 + 예전 한 길: Ocean Ave 띠와 드라이브 루트 (?RoadSurface=v1). oceanave 도 같다
 #       인자 뜻은 Scripts/win-play-map.bat 과 같다. 다만 여기서는 인자가 없으면 연습 코스다 (지도 요청을 내지 않는 쪽이 기본).
@@ -68,7 +68,7 @@ if [ "$MODE" = "map" ]; then
   if [ "$SURFACE" = "v1" ]; then
     echo "주행면: v1 (예전 한 길 — Ocean Ave 띠와 드라이브 루트)"
   else
-    echo "주행면: $SURFACE (다운타운 블록 도로망 — 한 바퀴 과제 둘(A·B)과 자유 주행. 데이터를 준비하지 못하면 예전 한 길로 바꾸지 않고 연습 코스로 갑니다)"
+    echo "주행면: $SURFACE (다운타운 블록 도로망 — 한 바퀴 과제 둘(A·B) · Ocean Ave 끝까지 · 자유 주행. 데이터를 준비하지 못하면 예전 한 길로 바꾸지 않고 연습 코스로 갑니다)"
   fi
   echo "실제 지도 모드: Cesium ion 토큰으로 Google 3D Tiles 를 불러옵니다 (무료 한도 사용). 토큰이 없거나 실패하면 테스트 트랙으로 열립니다."
 else
