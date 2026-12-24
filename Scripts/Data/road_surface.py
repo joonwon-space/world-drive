@@ -379,9 +379,18 @@ def lane_layout(e, forward):
     return n, inner, (turns if len(turns) == n else [])
 
 
+def lane_is_directional(e, forward):
+    """양방향이고 방향별 차로 수(lanes:forward/backward)가 일관되어 lane_layout 이 그 방향의 차로만 센 엣지인가 (게임의 FRoadLaneLayout::bDirectional)."""
+    if e.lanes <= 1 or e.oneway or e.lanes_f is None or e.lanes_b is None:
+        return False
+    return e.lanes_f + e.lanes_b <= e.lanes and (e.lanes_f if forward else e.lanes_b) >= 1
+
+
 def lane_offset(e, forward, pick="default", lane_w=None):
     """차로 중심이 OSM 선에서 진행 방향 오른쪽으로 떨어진 거리 m (우측 통행). pick: "default" = 직진 가능한 차로 중 가장 오른쪽
-    (회전 전용 차로를 건너뛴다. 직진 차로가 없으면 가장 오른쪽), "rightmost" = 가장 오른쪽 차로.
+    (회전 전용 차로를 건너뛴다. 직진 차로가 없으면 가장 오른쪽), "rightmost" = 가장 오른쪽 차로 (그 밖의 값도 가장 오른쪽).
+    기본 차로의 자리는 "어느 가정(OSM 선 = 두 방향의 경계 / 포장의 한가운데)에서도 반대 방향 차로가 아닌 가장 안쪽" 이다 (D-20 보충 2, WD-056):
+    max(min(b, c), L/2 − M + 0.5, inner + 0.5) — 방향별 차로 수가 일관된 양방향 엣지에서. 그 밖은 min(b, c) = b = c.
     차로 폭은 lane_model_width_m — 충돌면의 폭과 별개다. 다만 차로가 충돌면의 차도(중심선 ± 폭/2) 밖으로 나가지는 않게 자른다.
     (게임의 RoadLaneModel::OffsetCm 과 같은 규칙. 시험 운전자·복귀 자리·캡처 자리가 그것을 쓴다)"""
     lw = P["lane_model_width_m"] if lane_w is None else lane_w
@@ -392,9 +401,14 @@ def lane_offset(e, forward, pick="default", lane_w=None):
     limit = max(0.0, e.width * 0.5 - lw * 0.5)
     lanes = inner + n - k - 0.5
     if pick == "default" and e.lanes > 1:
-        # 기본 차로는 두 가정 가운데 안쪽: OSM 선이 두 방향의 경계(위의 값) / 포장의 한가운데(전체 차로를 좌우에 반씩 — WD-054 전의 식).
-        # 근거 없이 바깥으로 옮기지 않는다 (실제 지도 검수 뒤의 결정 — 계획 15.10)
+        # 기본 차로 (D-20 보충 2, WD-056 — 계획 15.12). 두 가정: OSM 선이 (가) 두 방향의 경계(위의 값 b) / (나) 포장의 한가운데
+        # (전체 차로를 좌우에 반씩 — WD-054 전의 식 c). 먼저 둘 중 안쪽(WD-054), 그다음 **어느 가정에서도 반대 방향 차로(·가운데 공용 차로)가
+        # 아닌 자리까지** 바깥으로 올린다 (방향별 차로 수가 일관된 양방향 엣지에서만):
+        #   (나)에서 그 방향의 차로는 [L/2 − M, L/2] → 차로 중심 ≥ L/2 − M + 0.5,  (가)에서는 [inner, inner + M] → 차로 중심 ≥ inner + 0.5.
+        # 대칭·일방통행·한 차로는 b = c 이고 받침이 없다 — 전과 같은 값.
         lanes = min(lanes, e.lanes * 0.5 - k - 0.5)
+        if lane_is_directional(e, forward):
+            lanes = max(lanes, e.lanes * 0.5 - n + 0.5, inner + 0.5)
     return max(-limit, min(limit, lanes * lw))
 
 

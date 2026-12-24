@@ -79,9 +79,17 @@ double RoadLaneModel::OffsetCm(const FRoadGraphEdge& Edge, bool bForward, ERoadL
 	double Lanes = L.Inner + L.Count - FromRight - 0.5;
 	if (Pick == ERoadLanePick::Default)
 	{
-		// 기본 차로는 두 가정 가운데 **안쪽**: OSM 선이 두 방향의 경계(위의 값) / 포장의 한가운데(전체 차로를 좌우에 반씩 — WD-054 전의 식).
-		// 어느 쪽이 맞는지는 길마다 다르다(실제 지도 검수 — 계획 문서 15.10). 근거 없이 바깥으로 옮기지 않는다: 차도 밖으로 보이는 것(KI-51)이 더 나쁘다.
-		Lanes = FMath::Min(Lanes, Edge.Lanes * 0.5 - FromRight - 0.5);
+		// 기본 차로 (D-20 보충 2, WD-056 — 계획 문서 15.12). 두 가정: OSM 선이 (가) 두 방향의 경계(위의 값) / (나) 포장의 한가운데
+		// (전체 차로를 좌우에 반씩 — WD-054 전의 식). 먼저 둘 중 안쪽(WD-054), 그다음 **어느 가정에서도 반대 방향 차로(·가운데 공용 차로)가
+		// 아닌 자리까지** 바깥으로 올린다 — 방향별 차로 수가 일관된 양방향 엣지에서만:
+		//   (나)에서 그 방향의 차로는 [L/2 − M, L/2] → 차로 중심 ≥ L/2 − M + 0.5,  (가)에서는 [Inner, Inner + M] → 차로 중심 ≥ Inner + 0.5.
+		// 대칭·일방통행·한 차로는 두 값이 같고 받침이 없다 — 전과 같은 값.
+		const double TotalLanes = Edge.Lanes;
+		Lanes = FMath::Min(Lanes, TotalLanes * 0.5 - FromRight - 0.5);
+		if (L.bDirectional)
+		{
+			Lanes = FMath::Max3(Lanes, TotalLanes * 0.5 - L.Count + 0.5, L.Inner + 0.5);
+		}
 	}
 	return FMath::Clamp(Lanes * LaneCm, -Limit, Limit);
 }

@@ -314,19 +314,20 @@ bool FWorldDriveMapDrivePlanTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("출발 자리는 직선"), SegmentOf(Spans, 0.0), 0);
 	}
 
-	// 복귀 자리 확인 장면 (KI-51 의 화면 미검증분): 달리는 방향이 1차로이고 반대 방향이 더 많은 구간 — Wilshire Blvd 두 조각과 2nd St 를 거꾸로 가는 조각
+	// 복귀 자리 확인 장면 (KI-51 의 화면 미검증분): 달리는 방향이 1차로이고 반대 방향이 더 많은 구간 — Wilshire Blvd 두 조각과 2nd St 를 거꾸로 가는 조각.
+	// D-20 보충 2 (WD-056) 뒤로 이 세 곳의 자리는 한가운데 가정의 그 방향 차로다 (WD-054 는 OSM 선 바로 오른쪽 1.75 m — 실제 지도에서 반대 방향 차로였다).
 	FSpotRules SpotRules;
 	SpotRules.LaneWidthCm = Gm->NetworkRecoveryOptions.LaneWidthCm;
 	TArray<FMapSpot> LaneSpots;
 	TArray<FString> LaneNotes;
 	BuildLaneSpots(Surface, S.Routes, *Plan, SpotRules, LaneSpots, LaneNotes);
 	for (const FString& Note : LaneNotes) { AddError(FString::Printf(TEXT("복귀 자리의 문제: %s"), *Note)); }
-	struct FExpectedLane { const TCHAR* Name; const TCHAR* Edge; const TCHAR* Road; bool bForward; int32 Lanes, Mine, Other; };
+	struct FExpectedLane { const TCHAR* Name; const TCHAR* Edge; const TCHAR* Road; bool bForward; int32 Lanes, Mine, Other; double OffsetM; };
 	// 손으로 확인한 값 (그래프 파일 santa_monica_network.json 의 lanes · lanes_forward · lanes_backward)
 	const FExpectedLane ExpectedLanes[] = {
-		{ TEXT("wilshire_blvd_1"), TEXT("e404024406_0_0"), TEXT("Wilshire Boulevard"), true, 4, 1, 3 },
-		{ TEXT("wilshire_blvd_2"), TEXT("e397489021_0_0"), TEXT("Wilshire Boulevard"), true, 4, 1, 3 },
-		{ TEXT("2nd_st_1"), TEXT("e397532371_0_0"), TEXT("2nd Street"), false, 3, 1, 2 },
+		{ TEXT("wilshire_blvd_1"), TEXT("e404024406_0_0"), TEXT("Wilshire Boulevard"), true, 4, 1, 3, 5.25 }, // (4/2 − 1 + 0.5) × 3.5 — WD-054 는 1.75
+		{ TEXT("wilshire_blvd_2"), TEXT("e397489021_0_0"), TEXT("Wilshire Boulevard"), true, 4, 1, 3, 5.25 },
+		{ TEXT("2nd_st_1"), TEXT("e397532371_0_0"), TEXT("2nd Street"), false, 3, 1, 2, 3.5 },   // (3/2 − 1 + 0.5) × 3.5 — WD-054 는 1.75
 	};
 	const FRegexPattern LanePattern(TEXT("^cesium_drive_lane_[0-9]{2}_[a-z0-9_]+_(chase|top)\\.png$"));
 	const FVehicleDims Dims = S.Dims;
@@ -365,9 +366,12 @@ bool FWorldDriveMapDrivePlanTest::RunTest(const FString& Parameters)
 					TestEqual(FString::Printf(TEXT("%s: 차의 옆 자리 = 차로 모델의 기본 차로"), *Spot.ShortName), Lateral, RoadLaneModel::OffsetCm(Edge, bForward, ERoadLanePick::Default, SpotRules.LaneWidthCm), 15.0);
 				}
 			}
-			// 1차로 방향: OSM 선 바로 오른쪽 = 차로 폭의 절반 (3.5 m 면 1.75 m — 계획 문서 15.10 의 "1.75 m")
-			TestEqual(FString::Printf(TEXT("%s: 가운데 선에서 오른쪽 1.75 m"), *Spot.ShortName), Spot.LaneOffsetM, 1.75, 0.005);
-			TestTrue(FString::Printf(TEXT("%s: WD-054 전의 식(%.2f m)보다 안쪽"), *Spot.ShortName, Spot.HeldOffsetM), Spot.HeldOffsetM > Spot.LaneOffsetM + 1.0);
+			// 1차로 방향 (D-20 보충 2): 한가운데 가정의 그 방향 차로 = (차로 수/2 − 1 + 0.5) × 차로 폭. OSM 선 바로 오른쪽(1.75 m — WD-054)은
+			// 한가운데형 길에서 반대 방향 차로다. 이 세 곳에서는 WD-054 전의 식과 같은 값이다.
+			TestEqual(FString::Printf(TEXT("%s: 가운데 선에서 오른쪽 %.2f m"), *Spot.ShortName, E.OffsetM), Spot.LaneOffsetM, E.OffsetM, 0.005);
+			TestEqual(FString::Printf(TEXT("%s: 한가운데 가정의 그 방향 차로 (차로 수/2 − 1 + 0.5) × 차로 폭"), *Spot.ShortName), Spot.LaneOffsetM, (E.Lanes * 0.5 - E.Mine + 0.5) * SpotRules.LaneWidthCm / 100.0, 0.005);
+			TestTrue(FString::Printf(TEXT("%s: OSM 선 바로 오른쪽(차로 폭의 절반)보다 바깥이고 WD-054 전의 식(%.2f m)보다 바깥이 아니다"), *Spot.ShortName, Spot.HeldOffsetM),
+				Spot.LaneOffsetM > SpotRules.LaneWidthCm / 200.0 + 1.0 && Spot.LaneOffsetM <= Spot.HeldOffsetM + 0.005);
 			TestTrue(FString::Printf(TEXT("%s: 그 엣지의 띠 위 (%s), 차 중심과 네 바퀴가 면 위"), *Spot.ShortName, *Spot.AtEdge), Spot.AtEdge == Spot.LaneEdge && Spot.bCenterOn && AreWheelsOnSurface(Surface->GetIndex(), Dims, Spot.At, Spot.Dir));
 			TestTrue(FString::Printf(TEXT("%s: 기준 노드 %s 뒤 %.1f m"), *Spot.ShortName, *Spot.Node, Spot.AfterNodeM), !Spot.Node.IsEmpty() && Spot.AfterNodeM > 3.0 && Spot.AfterNodeM < 60.0);
 			TestTrue(FString::Printf(TEXT("%s: 추적 + 위 두 장을 찍는 자리, 종류 표시"), *Spot.ShortName), !Spot.bTopOnly && Spot.Kind == ESpotKind::LoopLane && FString(KindLabel(Spot.Kind)) == TEXT("과제 구간의 기본 차로"));

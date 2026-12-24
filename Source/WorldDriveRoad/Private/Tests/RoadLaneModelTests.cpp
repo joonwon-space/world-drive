@@ -16,6 +16,7 @@
 
 /**
  * 차로 모델 (WD-054, D-20): 차를 놓고 안내·채점하는 차로의 자리를 방향별 차로 수와 회전 전용 차로로 정한다 — 충돌면의 폭과 별개.
+ * 기본 차로의 규칙은 WD-056(D-20 보충 2)에서 고쳤다: 두 가정의 안쪽 값을, 어느 가정에서도 반대 방향 차로가 아닌 자리까지 올린다.
  * 물리·월드 없이 도는 순수 시험. 기대값은 손으로 계산한 것이다 (차로 폭 3.5 m: 한 차로 350 cm).
  * 생성기의 같은 시험: Scripts/Data/test_road_surface.py 의 test_lane_model_offsets.
  */
@@ -169,14 +170,15 @@ bool FRoadLaneModelRulesTest::RunTest(const FString& Parameters)
 		const FRoadGraphEdge Six = MakeEdge(6, 21.0f, false, 3, 3);
 		TestEqual(TEXT("차로 폭 3.2 m: 3.2 × 2.5"), Offset(Six, true, ERoadLanePick::Default, 320.0), 800.0, 0.01);
 		TestEqual(TEXT("차로 폭 3.0 m: 3.0 × 2.5"), Offset(Six, true, ERoadLanePick::Default, 300.0), 750.0, 0.01);
-		// 기본 차로는 두 가정의 안쪽: 차로가 많은 방향은 한가운데 가정(WD-054 전의 식)이 더 안쪽이다
+		// 기본 차로는 두 가정의 안쪽에서 시작한다: 차로가 많은 방향은 한가운데 가정(WD-054 전의 식)이 더 안쪽이다
 		const FRoadGraphEdge Many = MakeEdge(6, 21.0f, false, 2, 4, {}, { TEXT("left"), TEXT(""), TEXT(""), TEXT("right") });
 		TestEqual(TEXT("6차로 f2/b4 역방향 left|||right: 경계 가정 8.75, 한가운데 가정 5.25 → 5.25"), Offset(Many, false), 525.0, 0.01);
 		TestEqual(TEXT("같은 길, 차로 폭 3.0 m: (3 − 1.5) × 3.0"), Offset(Many, false, ERoadLanePick::Default, 300.0), 450.0, 0.01);
 		TestEqual(TEXT("같은 길 정방향(f2): 경계 가정 5.25, 한가운데 가정 8.75 → 5.25"), Offset(Many, true), 525.0, 0.01);
 		const FRoadGraphEdge Three = MakeEdge(4, 14.0f, false, 3, 1, { TEXT("left"), TEXT("through"), TEXT("right") });
 		TestEqual(TEXT("4차로 f3/b1 left|through|right 정방향: 경계 가정 5.25, 한가운데 가정 1.75 → 1.75 (전과 같다)"), Offset(Three, true), 175.0, 0.01);
-		TestEqual(TEXT("같은 길 역방향(b1): 경계 가정 1.75, 한가운데 가정 5.25 → 1.75"), Offset(Three, false), 175.0, 0.01);
+		TestEqual(TEXT("같은 길 역방향(b1): 경계 가정 1.75 는 한가운데 가정에서 반대 방향 차로 → 한가운데 가정의 그 방향 차로 5.25 (D-20 보충 2)"), Offset(Three, false), 525.0, 0.01);
+		TestEqual(TEXT("같은 길 역방향의 Leftmost 는 경계 가정 그대로 1.75"), Offset(Three, false, ERoadLanePick::Leftmost), 175.0, 0.01);
 		TestEqual(TEXT("Rightmost 는 경계 가정 그대로 (차도 안으로 자름)"), Offset(Three, true, ERoadLanePick::Rightmost), 525.0, 0.01);
 		TestEqual(TEXT("차도 밖으로 나가지 않는다: 폭 7 m 에 차로 폭 4.5 m → 3.5 − 2.25"), Offset(MakeEdge(2, 7.0f), true, ERoadLanePick::Default, 450.0), 125.0, 0.01);
 		for (const double Bad : { 0.0, -350.0, 100.0, 1000.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity() })
@@ -185,6 +187,80 @@ bool FRoadLaneModelRulesTest::RunTest(const FString& Parameters)
 			TestFalse(FString::Printf(TEXT("쓸 수 없는 차로 폭(%.0f) 판정"), Bad), RoadLaneModel::IsValidLaneWidthCm(Bad));
 		}
 		TestTrue(TEXT("3.0 ~ 3.5 m 는 쓸 수 있는 차로 폭"), RoadLaneModel::IsValidLaneWidthCm(300.0) && RoadLaneModel::IsValidLaneWidthCm(350.0));
+	}
+
+	// D-20 보충 2 (WD-056): 기본 차로 = 두 가정의 안쪽 값을, **어느 가정에서도 반대 방향 차로(·가운데 공용 차로)가 아닌 자리**까지 바깥으로 올린 것.
+	//   경계 가정의 자리 b = Inner + M − k − 0.5, 한가운데 가정의 자리 c = L/2 − k − 0.5,
+	//   받침: 한가운데 가정의 그 방향 차로 [L/2 − M, L/2] → L/2 − M + 0.5, 경계 가정의 그 방향 차로 [Inner, Inner + M] → Inner + 0.5.
+	// 생성기의 같은 시험: test_road_surface.py 의 test_default_lane_rule_on_synthetic_edges (같은 엣지 · 같은 값).
+	{
+		struct FCase { FRoadGraphEdge Edge; bool bForward; double Cm; const TCHAR* Why; };
+		const TArray<FString> ThroughRight = { TEXT("through"), TEXT("right") };
+		const TArray<FString> ThroughRightRight = { TEXT("through"), TEXT("right"), TEXT("right") };
+		const TArray<FString> ThroughRight4 = { TEXT("through"), TEXT("right"), TEXT("right"), TEXT("right"), TEXT("right") };
+		const FCase Cases[] = {
+			{ MakeEdge(4, 14.0f, false, 1, 3), true, 525.0, TEXT("f1/b3 의 1차로: b 0.5 < 받침 1.5 = c") },
+			{ MakeEdge(4, 14.0f, false, 1, 3), false, 525.0, TEXT("b3: b 2.5, c 1.5 → 안쪽 1.5") },
+			{ MakeEdge(3, 10.5f, false, 2, 1), false, 350.0, TEXT("f2/b1 의 1차로: 받침 1.0 = c") },
+			{ MakeEdge(6, 21.0f, false, 2, 4), true, 525.0, TEXT("f2/b4 의 2차로: b 1.5 = 받침 1.5 (c 2.5)") },
+			{ MakeEdge(6, 21.0f, false, 2, 4, ThroughRight), true, 525.0, TEXT("f2 through|right (k = 1): b 0.5, c 1.5, 받침 1.5") },
+			{ MakeEdge(6, 21.0f, false, 1, 5), true, 875.0, TEXT("f1/b5: 받침 2.5 = c") },
+			{ MakeEdge(7, 24.5f, false, 2, 5), true, 700.0, TEXT("f2/b5: b 1.5 < 받침 2.0 (c 3.0) — 반대 방향 차로만 벗어난 가장 안쪽") },
+			{ MakeEdge(4, 14.0f, false, 3, 1, ThroughRightRight), true, 175.0, TEXT("TD-42 D — f3/b1 through|right|right (k = 2): c −0.5 는 경계 가정에서 반대 방향 차로 → Inner + 0.5") },
+			{ MakeEdge(6, 21.0f, false, 5, 1, ThroughRight4), true, 175.0, TEXT("TD-42 D — k = 4: c −1.5 → 0.5") },
+			{ MakeEdge(5, 17.5f, false, 2, 2), true, 700.0, TEXT("가운데 공용 1차로 f2/b2 (Inner 0.5): b 2.0 = c") },
+			{ MakeEdge(5, 17.5f, false, 1, 3), true, 700.0, TEXT("공용 1 + f1/b3 (Inner 0.5): b 1.0 < 받침 2.0 = c — 한가운데 가정의 공용 차로 [0.5, 1.5] 밖") },
+			{ MakeEdge(5, 17.5f, false, 1, 3), false, 700.0, TEXT("같은 길의 b3: b 3.0, c 2.0 → 안쪽 2.0") },
+			{ MakeEdge(6, 21.0f, false, 3, 1, ThroughRightRight), true, 525.0, TEXT("공용 2 + f3/b1 (Inner 1.0) k = 2: c 0.5 는 경계 가정에서 공용 차로 [0, 1] 안 → Inner + 0.5 = 1.5") },
+			{ MakeEdge(4, 14.0f, false, -1, -1), true, 525.0, TEXT("방향 태그 없음: 대칭 그대로") },
+			{ MakeEdge(3, 10.5f, false, -1, -1), false, 350.0, TEXT("3차로 대칭(1.5 차로씩) 그대로") },
+		};
+		for (const FCase& Case : Cases)
+		{
+			TestEqual(FString::Printf(TEXT("보충 2 — %d차로 f%d/b%d %s: %s"), Case.Edge.Lanes, Case.Edge.LanesForward, Case.Edge.LanesBackward, Case.bForward ? TEXT("정방향") : TEXT("역방향"), Case.Why),
+				Offset(Case.Edge, Case.bForward), Case.Cm, 0.01);
+		}
+		TestEqual(TEXT("받침도 차로 폭을 따른다: f1/b3 의 1차로, 차로 폭 3.0 m → 1.5 × 3.0"), Offset(MakeEdge(4, 14.0f, false, 1, 3), true, ERoadLanePick::Default, 300.0), 450.0, 0.01);
+
+		// 모든 조합 (차로 2 ~ 8, 방향별 차로, 가운데 공용 차로, 직진 차로의 자리 k) — 차로 폭 단위로 본다
+		int32 Count = 0, Bad = 0;
+		FString FirstBad;
+		for (int32 Lanes = 2; Lanes <= 8; ++Lanes)
+		{
+			for (int32 Mine = 1; Mine < Lanes; ++Mine)
+			{
+				for (int32 Other = 1; Other <= Lanes - Mine; ++Other)
+				{
+					for (int32 FromRight = 0; FromRight < Mine; ++FromRight)
+					{
+						TArray<FString> Turns;
+						for (int32 i = 0; i < Mine; ++i) { Turns.Add(i < Mine - FromRight ? TEXT("through") : TEXT("right")); }
+						const FRoadGraphEdge Edge = MakeEdge(Lanes, static_cast<float>(Lanes) * 3.5f, false, Mine, Other, Turns);
+						const double Got = Offset(Edge, true) / 350.0;
+						const double Half = Lanes * 0.5;
+						const double Inner = (Lanes - Mine - Other) * 0.5;
+						const double Boundary = Inner + Mine - FromRight - 0.5;
+						const double Centered = Half - FromRight - 0.5;
+						const double Tol = 1.0e-6;
+						const bool bOk = Got >= Half - Mine + 0.5 - Tol        // 한가운데 가정: 그 방향 차로 (반대 방향·공용 차로가 아님)
+							&& Got <= Half - 0.5 + Tol                           // 한가운데 가정: 포장 안 (= 충돌면의 차도 안)
+							&& Got >= Inner + 0.5 - Tol                          // 경계 가정: 반대 방향·공용 차로가 아님 → 양수 (TD-42 D)
+							&& Got >= FMath::Min(Boundary, Centered) - Tol       // WD-054 의 값보다 안쪽이 아님
+							&& FMath::IsNearlyEqual(Got, FMath::Max3(FMath::Min(Boundary, Centered), Half - Mine + 0.5, Inner + 0.5), Tol)
+							// 한가운데 가정의 자리(WD-054 전의 식)보다 바깥인 것은 그 자리가 경계 가정에서 반대 방향·공용 차로일 때뿐이다
+							&& (Got <= Centered + Tol || (Centered < Inner + 0.5 && FMath::IsNearlyEqual(Got, Inner + 0.5, Tol)));
+						++Count;
+						if (!bOk)
+						{
+							++Bad;
+							if (FirstBad.IsEmpty()) { FirstBad = FString::Printf(TEXT("%d차로 f%d/b%d k=%d: %.2f 차로"), Lanes, Mine, Other, FromRight, Got); }
+						}
+					}
+				}
+			}
+		}
+		TestEqual(TEXT("보충 2 — 조합의 수 (생성기 시험과 같다)"), Count, 210);
+		TestEqual(FString::Printf(TEXT("보충 2 — 원칙에서 벗어난 조합 (첫 건: %s)"), *FirstBad), Bad, 0);
 	}
 
 	// 설정: 차로 폭의 기본값은 3.5 m 이고(값은 바꾸지 않았다), 범위를 벗어나면 기본값으로 돌아간다.
@@ -232,7 +308,13 @@ bool FRoadLaneModelRealEdgesTest::RunTest(const FString& Parameters)
 		{ TEXT("e404024417_0_0"), false, ERoadLanePick::Default, 350.0, 875.0, TEXT("b3, 회전 태그 없음") },
 		{ TEXT("e404024417_0_0"), true, ERoadLanePick::Default, 320.0, 800.0, TEXT("차로 폭 3.2 m") },
 		{ TEXT("e404024417_0_0"), true, ERoadLanePick::Default, 300.0, 750.0, TEXT("차로 폭 3.0 m") },
-		{ TEXT("e42562004_0_0"), true, ERoadLanePick::Default, 350.0, 175.0, TEXT("4th St 4차로 f1/b3: 한 차로 (전에는 5.25 m)") },
+		{ TEXT("e42562004_0_0"), true, ERoadLanePick::Default, 350.0, 525.0, TEXT("4th St 4차로 f1/b3 의 한 차로: 경계 가정 1.75 는 한가운데 가정에서 반대 방향 차로 → (2 − 1 + 0.5) × 3.5 (D-20 보충 2. WD-054 는 1.75 m)") },
+		{ TEXT("e42562004_0_0"), true, ERoadLanePick::Leftmost, 350.0, 175.0, TEXT("Leftmost · Rightmost 는 경계 가정 그대로") },
+		{ TEXT("e42562004_0_0"), true, ERoadLanePick::Default, 300.0, 450.0, TEXT("차로 폭 3.0 m: 1.5 × 3.0") },
+		{ TEXT("e397489020_0_0"), true, ERoadLanePick::Default, 350.0, 525.0, TEXT("Wilshire Blvd 4차로 f1/b3 (한 바퀴 A 의 경로): 5.25 m (WD-054 는 1.75 m — 실제 지도에서 반대 방향 차로)") },
+		{ TEXT("e397532370_0_0"), false, ERoadLanePick::Default, 350.0, 350.0, TEXT("2nd St 3차로 f2/b1 의 1차로 방향: (1.5 − 1 + 0.5) × 3.5 (WD-054 는 1.75 m)") },
+		{ TEXT("e397532370_0_0"), true, ERoadLanePick::Default, 350.0, 350.0, TEXT("같은 길의 2차로 방향 left|: 경계 가정 5.25, 한가운데 가정 3.5 → 안쪽 그대로") },
+		{ TEXT("e662724291_0_0"), true, ERoadLanePick::Default, 350.0, 525.0, TEXT("Ocean Ave 5차로 f2/b3 (한 바퀴 A 의 첫 엣지): 경계 가정 5.25 ≥ 받침 3.5 → 그대로") },
 		{ TEXT("e42562004_0_0"), false, ERoadLanePick::Default, 350.0, 525.0, TEXT("b3 의 셋째(8.75 m)는 차도(±7 m) 밖 → 7 − 1.75") },
 		{ TEXT("e256206049_0_0"), true, ERoadLanePick::Default, 350.0, 175.0, TEXT("4th St 2차로, 방향 태그 없음: 대칭") },
 		{ TEXT("e256206049_0_0"), false, ERoadLanePick::Default, 350.0, 175.0, TEXT("대칭") },
@@ -450,6 +532,17 @@ bool FRoadLaneModelRecoveryTest::RunTest(const FString& Parameters)
 	else
 	{
 		AddError(TEXT("e384964552_0_0 의 몸통이 없다"));
+	}
+
+	// 2-1) D-20 보충 2: 1차로 방향(반대 방향이 더 많음)의 복귀 자리는 한가운데 가정의 그 방향 차로다 — WD-054 의 1.75 m(실제 지도에서 반대 방향 차로)가 아니다.
+	if (const FRoadSurfaceChain* Wilshire = ChainOf(TEXT("e397489020_0_0")))
+	{
+		TestEqual(TEXT("e397489020 정방향(Wilshire Blvd f1/b3): 복귀 자리 +5.25 m (WD-054 는 1.75 m)"), RecoverAt(*Wilshire, Wilshire->LengthCm() * 0.5, true, 350.0), 525.0, 2.0);
+		TestEqual(TEXT("e397489020 역방향(b3 left||): +5.25 m (그대로)"), RecoverAt(*Wilshire, Wilshire->LengthCm() * 0.5, false, 350.0), 525.0, 2.0);
+	}
+	else
+	{
+		AddError(TEXT("e397489020_0_0 의 몸통이 없다"));
 	}
 
 	// 3) 넓힌 구간: 4th St 의 e256206049 (2차로) 는 4차로 e42562004 에서 이어지는 직진 때문에 반폭이 +2.5 m 넓다(차로 이음).

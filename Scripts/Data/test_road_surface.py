@@ -21,6 +21,7 @@ import os
 import shutil
 import sys
 import tempfile
+import types
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -524,7 +525,11 @@ class NetworkSurfaceTest(unittest.TestCase):
             ("e384964552_0_0", False, "rightmost", 8.75, "넷째(12.25)는 충돌면의 차도(±10.5) 밖 → 10.5 − 1.75 로 자른다"),
             ("e404024417_0_0", True, "default", 8.75, "6차로 f3/b3 left||: 셋째 = 3.5 × 2.5"),
             ("e404024417_0_0", False, "default", 8.75, "b3, 회전 태그 없음"),
-            ("e42562004_0_0", True, "default", 1.75, "4차로 f1/b3: 한 차로 = 3.5 × 0.5"),
+            ("e42562004_0_0", True, "default", 5.25, "4차로 f1/b3 의 한 차로: 경계 가정 1.75 는 한가운데 가정에서 반대 방향 차로 → 한가운데 가정의 그 방향 차로 (2 − 1 + 0.5) × 3.5 (D-20 보충 2)"),
+            ("e42562004_0_0", True, "leftmost", 1.75, "Leftmost · Rightmost 는 경계 가정 그대로"),
+            ("e397532370_0_0", False, "default", 3.5, "2nd St 3차로 f2/b1 의 1차로 방향: (1.5 − 1 + 0.5) × 3.5 (전에는 1.75)"),
+            ("e397532370_0_0", True, "default", 3.5, "같은 길의 2차로 방향 left|: 경계 가정 5.25, 한가운데 가정 3.5 → 안쪽 그대로"),
+            ("e662724291_0_0", True, "default", 5.25, "Ocean Ave 5차로 f2/b3 (한 바퀴 A 의 첫 엣지): 경계 가정 5.25 ≥ 받침 (2.5 − 2 + 0.5) × 3.5 = 3.5 → 그대로"),
             ("e42562004_0_0", False, "default", 5.25, "b3 의 셋째(8.75)는 차도(±7) 밖 → 7 − 1.75"),
             ("e256206049_0_0", True, "default", 1.75, "2차로, 방향 태그 없음: 대칭"),
             ("e256206049_0_0", False, "default", 1.75, "대칭"),
@@ -539,6 +544,7 @@ class NetworkSurfaceTest(unittest.TestCase):
         # 차로 폭만 바꾼 값 (충돌면의 폭은 그대로): 3.0 m
         self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], True, lane_w=3.0), 4.5)
         self.assertAlmostEqual(rs.lane_offset(E["e384964552_0_0"], False, lane_w=3.0), 4.5)   # 두 가정의 안쪽: (3 − 1.5) × 3.0
+        self.assertAlmostEqual(rs.lane_offset(E["e42562004_0_0"], True, lane_w=3.0), 4.5)    # 받침도 차로 폭을 따른다: 1.5 × 3.0
         # 기본 차로는 어느 방향에서도 WD-054 전의 식(한가운데 가정)보다 바깥이 아니다 — 근거 없이 바깥으로 옮기지 않는다
         for e in E.values():
             for fwd in (True, False):
@@ -561,6 +567,121 @@ class NetworkSurfaceTest(unittest.TestCase):
                 self.assertLessEqual(abs(o), max(0.0, e.width * 0.5 - 1.75) + 1e-9, e.id)
                 self.assertLessEqual(o, rs.keep_lane_offset(self.s.nw, e, fwd) + 1e-9, e.id)
                 self.assertLessEqual(rs.lane_right_edge(self.s.nw, e, fwd), e.width * 0.5 + 1e-9, e.id)
+
+    # D-20 보충 2 (WD-056) 로 기본 차로가 달라진 (엣지, 정방향인가): 모두 1.75 m → WD-054 전의 값(한가운데 가정의 자리). 길 이름 순
+    LANE_RULE2_CHANGED = [
+        ("2nd Street", "e397532370_0_0", 0, 1.75, 3.5), ("2nd Street", "e397532371_0_0", 0, 1.75, 3.5), ("2nd Street", "e398340939_0_0", 0, 1.75, 3.5),
+        ("2nd Street", "e398340941_0_0", 0, 1.75, 5.25), ("4th Street", "e384315917_0_0", 1, 1.75, 3.5), ("4th Street", "e384809716_0_0", 0, 1.75, 3.5),
+        ("4th Street", "e397532381_0_0", 0, 1.75, 5.25), ("4th Street", "e406474402_0_0", 0, 1.75, 3.5), ("4th Street", "e406474406_0_0", 0, 1.75, 3.5),
+        ("4th Street", "e42562004_0_0", 1, 1.75, 5.25), ("4th Street", "e42562005_0_0", 1, 1.75, 3.5), ("Broadway", "e1441809246_0_0", 0, 1.75, 5.25),
+        ("Broadway", "e508821159_49_0", 0, 1.75, 5.25), ("California Incline", "e1290364468_0_0", 1, 1.75, 3.5), ("Ocean Avenue", "e397470298_0_0", 0, 1.75, 5.25),
+        ("Wilshire Boulevard", "e397489020_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e397489021_0_0", 1, 1.75, 5.25),
+        ("Wilshire Boulevard", "e404024406_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024407_35_0", 0, 1.75, 5.25),
+        ("Wilshire Boulevard", "e404024408_0_0", 1, 1.75, 5.25),
+    ]
+
+    @staticmethod
+    def _through_from_right(e, fwd):
+        _, _, turns = rs.lane_layout(e, fwd)
+        return next((len(turns) - 1 - i for i in range(len(turns) - 1, -1, -1) if rs.lane_allows_through(turns[i])), 0) if turns else 0
+
+    def test_default_lane_is_never_an_oncoming_lane(self):
+        # D-20 보충 2 (WD-056): 기본 차로는 "어느 가정에서도 반대 방향 차로가 아닌 가장 안쪽 자리". (엣지, 방향) 238개 전부에서 —
+        #   ① 한가운데 가정의 그 방향 차로 [L/2 − M, L/2] 안  ② WD-054 전의 식(한가운데 가정의 자리)보다 바깥이 아님
+        #   ③ WD-054 의 값(두 가정의 안쪽)보다 안쪽이 아님  ④ 양방향이면 음수(OSM 선의 왼쪽)가 아님 — TD-42 의 D
+        nw, E = self.s.nw, self.s.nw.edges
+        lw = rs.P["lane_model_width_m"]
+        changed, seen = [], 0
+        for e in E.values():
+            for fwd in (True, False):
+                if e.oneway and not fwd:
+                    continue
+                seen += 1
+                n, inner, _ = rs.lane_layout(e, fwd)
+                k = self._through_from_right(e, fwd)
+                limit = max(0.0, e.width * 0.5 - lw * 0.5)
+                clamp = lambda lanes: max(-limit, min(limit, lanes * lw))
+                boundary, centered = inner + n - k - 0.5, e.lanes * 0.5 - k - 0.5
+                wd054 = clamp(min(boundary, centered)) if e.lanes > 1 else 0.0
+                old = 0.0 if e.lanes <= 1 else e.width * 0.5 - e.width / e.lanes * (k + 0.5)   # WD-054 전의 식
+                o = rs.lane_offset(e, fwd)
+                msg = "%s %s" % (e.id, fwd)
+                if rs.lane_is_directional(e, fwd):
+                    self.assertGreaterEqual(o, clamp(e.lanes * 0.5 - n + 0.5) - 1e-9, msg)   # ① 왼쪽 끝
+                    self.assertLessEqual(o, (e.lanes * 0.5 - 0.5) * lw + 1e-9, msg)          # ① 오른쪽 끝
+                    self.assertGreaterEqual(o, clamp(inner + 0.5) - 1e-9, msg)               # 경계 가정에서도 그 방향 차로
+                    self.assertGreater(o, 0.0, msg)                                          # ④
+                elif not e.oneway:
+                    self.assertGreaterEqual(o, 0.0, msg)                                     # ④ 대칭 길 (한 차로는 0)
+                    self.assertAlmostEqual(o, wd054, places=9, msg=msg)                      # 대칭·한 차로는 그대로
+                else:
+                    self.assertAlmostEqual(o, wd054, places=9, msg=msg)                      # 일방통행은 그대로
+                self.assertLessEqual(o, old + 1e-9, msg)                                     # ②
+                self.assertGreaterEqual(o, wd054 - 1e-9, msg)                                # ③
+                if abs(o - wd054) > 1e-9:
+                    changed.append((e.name, e.id, 1 if fwd else 0, round(wd054, 6), round(o, 6)))
+                    self.assertAlmostEqual(o, old, places=9, msg=msg)   # 지금 데이터에서 달라진 방향은 모두 WD-054 전의 값으로 돌아간다
+        self.assertEqual(seen, 238)
+        changed.sort()
+        print("── D-20 보충 2: 기본 차로가 달라진 (엣지, 방향) %d / %d" % (len(changed), seen))
+        for row in changed:
+            print("     %s %s %s방향: %.2f → %.2f m" % (row[0], row[1], "정" if row[2] else "역", row[3], row[4]))
+        self.assertEqual(changed, self.LANE_RULE2_CHANGED)
+        self.assertEqual(len(changed), 20)
+        # 음수인 기본 차로는 일방통행뿐이다 (through|right 의 왼쪽 직진 차로)
+        self.assertEqual([r["edge"] for r in rs.lane_table(nw) if r["default_m"] < 0.0], ["e13463299_0_0"])
+        # 지금 데이터에 가운데 공용 차로(방향별 합 < 전체)는 없다 — 그 식은 아래의 합성 시험이 본다
+        self.assertFalse([e.id for e in E.values() if not e.oneway and e.lanes_f is not None and e.lanes_b is not None and e.lanes_f + e.lanes_b != e.lanes and e.lanes > 1])
+
+    def test_default_lane_rule_on_synthetic_edges(self):
+        # 같은 규칙을 합성 엣지로 (지금 데이터에 없는 꼴): 게임의 WorldDrive.Road.LaneModel.Rules 가 같은 값을 본다. 차로 폭 3.5 m
+        def edge(lanes, f, b, turn_f=(), turn_b=()):
+            return types.SimpleNamespace(id="e_test", lanes=lanes, width=lanes * 3.5, oneway=False, lanes_f=f, lanes_b=b, turn_f=list(turn_f), turn_b=list(turn_b))
+        cases = [
+            # (엣지, forward, 기대 m, 까닭)
+            (edge(4, 1, 3), True, 5.25, "f1/b3 의 1차로: b 0.5 < 받침 1.5 = c"),
+            (edge(4, 1, 3), False, 5.25, "b3: b 2.5, c 1.5 → 안쪽 1.5 (받침 −0.5 · 0.5 위)"),
+            (edge(3, 2, 1), False, 3.5, "f2/b1 의 1차로: 받침 1.0 = c"),
+            (edge(6, 2, 4), True, 5.25, "f2/b4 의 2차로: b 1.5 = 받침 1.5 (c 2.5)"),
+            (edge(6, 2, 4, turn_f=["through", "right"]), True, 5.25, "f2 through|right (k = 1): b 0.5, c 1.5, 받침 1.5 → 1.5"),
+            (edge(6, 1, 5), True, 8.75, "f1/b5: 받침 2.5 = c"),
+            (edge(7, 2, 5), True, 7.0, "f2/b5: b 1.5 < 받침 2.0 (c 3.0) — 두 가정에 공통인 차로가 없어도 반대 방향 차로만 벗어난 가장 안쪽"),
+            (edge(4, 3, 1, turn_f=["through", "right", "right"]), True, 1.75, "TD-42 D — f3/b1 through|right|right (k = 2): c −0.5 는 경계 가정에서 반대 방향 차로 → inner + 0.5"),
+            (edge(6, 5, 1, turn_f=["through", "right", "right", "right", "right"]), True, 1.75, "TD-42 D — k = 4: c −1.5 → 0.5"),
+            (edge(5, 2, 2), True, 7.0, "가운데 공용 1차로 f2/b2 (inner 0.5): b 2.0 = c"),
+            (edge(5, 1, 3), True, 7.0, "공용 1 + f1/b3 (inner 0.5): b 1.0 < 받침 2.5 − 1 + 0.5 = 2.0 = c — 한가운데 가정의 공용 차로 [0.5, 1.5] 밖"),
+            (edge(5, 1, 3), False, 7.0, "같은 길의 b3: b 3.0, c 2.0 → 안쪽 2.0 (받침 0.0 · 1.0 위)"),
+            (edge(6, 3, 1, turn_f=["through", "right", "right"]), True, 5.25, "공용 2 + f3/b1 (inner 1.0) k = 2: c 0.5 는 경계 가정에서 공용 차로 [0, 1] 안 → inner + 0.5 = 1.5"),
+            (edge(4, 3, 3, turn_f=["left", "", "right"]), True, 5.25, "어긋난 값(합 > 전체): 대칭 그대로"),
+            (edge(4, None, None), True, 5.25, "방향 태그 없음: 대칭 그대로"),
+            (edge(3, None, None), False, 3.5, "3차로 대칭(1.5 차로씩) 그대로"),
+        ]
+        for e, fwd, want, why in cases:
+            self.assertAlmostEqual(rs.lane_offset(e, fwd), want, places=9, msg="%d차로 f%s/b%s %s: %s" % (e.lanes, e.lanes_f, e.lanes_b, fwd, why))
+        # 모든 조합 (차로 2 ~ 8, 방향별 차로, 가운데 공용 차로, 직진 차로의 자리 k): 원칙 그대로인지
+        count = 0
+        for lanes in range(2, 9):
+            for f in range(1, lanes):
+                for b in range(1, lanes - f + 1):
+                    for k in range(0, f):
+                        turns = ["through"] * (f - k) + ["right"] * k
+                        e = edge(lanes, f, b, turn_f=turns)
+                        o = rs.lane_offset(e, True) / 3.5
+                        inner = (lanes - f - b) * 0.5
+                        bnd, cen = inner + f - k - 0.5, lanes * 0.5 - k - 0.5
+                        msg = "%d차로 f%d/b%d k=%d" % (lanes, f, b, k)
+                        count += 1
+                        self.assertGreaterEqual(o, lanes * 0.5 - f + 0.5 - 1e-9, msg)   # 한가운데 가정: 그 방향 차로 (반대 방향·공용 차로가 아님)
+                        self.assertLessEqual(o, lanes * 0.5 - 0.5 + 1e-9, msg)          # 한가운데 가정: 포장 안 (= 충돌면의 차도 안)
+                        self.assertGreaterEqual(o, inner + 0.5 - 1e-9, msg)             # 경계 가정: 반대 방향·공용 차로가 아님 → 양수
+                        self.assertGreaterEqual(o, min(bnd, cen) - 1e-9, msg)           # WD-054 의 값보다 안쪽이 아님
+                        # 바깥으로 올린 것은 받침까지만: 그보다 안쪽인 자리는 어느 한 가정에서 반대 방향·공용 차로다
+                        self.assertAlmostEqual(o, max(min(bnd, cen), lanes * 0.5 - f + 0.5, inner + 0.5), places=9, msg=msg)
+                        # 한가운데 가정의 자리(WD-054 전의 식)보다 바깥인 것은 그 자리가 경계 가정에서 반대 방향·공용 차로일 때뿐이다
+                        if o > cen + 1e-9:
+                            self.assertLess(cen, inner + 0.5, msg)
+                            self.assertAlmostEqual(o, inner + 0.5, places=9, msg=msg)
+        self.assertEqual(count, 210)
 
     def test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists(self):
         # 차로 이음의 유지 폭은 직진 가능한 차로만으로 (WD-054) — 다만 회전 전용 차로를 빼는 것은 **그 노드에 그 회전의 출구가 있을 때만** (CONSULT-050).
