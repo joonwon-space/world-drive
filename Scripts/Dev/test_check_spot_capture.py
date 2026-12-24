@@ -665,6 +665,7 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertIn("a criterion failed: stay at 16", end(laps={"b_new": {"o24": 9.0}}))   # b 의 첫 통과가 떨어지면 c 도
         self.assertIn("a criterion failed: stay at 16", end(laps={"b": {"median": 20.0}, "c": {"max": 1100}, "c_r": {"max": 1100}}))
         self.assertIn("undecided (모름, stays 16)", end(laps={"b_new": {"max": 1100}, "b_new_r": {}}))
+        self.assertIn("b FAIL(실패), c PASS(통과)", end(change=self.late("b driver")))   # 덜 들어온 사진 하나만으로도 떨어진다
         # 눈가림에 쓸 자리가 모자라면 보류다
         four = lambda ls: [l for l in ls if not any("세밀도 %02d turn1_m20 c driver" % n in l or "세밀도 %02d turn1_m20 c chase" % n in l for n in (20, 26))]   # noqa: E731
         got, text, _ = self.coarse(change=four)
@@ -672,6 +673,7 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertIn("decides: 24 (b)", text)
         for kwargs in ({"end": (2, 1)}, {"size": (1280, 720)}, {"world": "OfflineTestTrack"}):
             got, text, _ = self.coarse(**kwargs)
+            self.assertEqual(sorted(got), [(n, k) for n in range(1, 6) for k in "bc"])
             self.assertTrue(set(got.values()) == {"HOLD"} and "undecided" in text or "NOT A VERDICT ON THE MAP" in text and "DECISION: none" in text)
         self.assertIn("not 16/24/32 at 2560x1440", self.coarse(size=(1280, 720))[1])
 

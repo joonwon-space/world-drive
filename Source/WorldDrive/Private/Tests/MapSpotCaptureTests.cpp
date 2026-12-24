@@ -1396,7 +1396,8 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 					bRehearsal ? Lap.bDiscarded == (Lap.Frames.MaxMs > 1000.0) : Lap.Plan.bFirstPass == Want->bFirst && Lap.Plan.bRetry == Want->bRetry && Lap.bDiscarded == Want->bDiscarded);
 				TestEqual(FString::Printf(TEXT("주행 %s: 화면 오차를 잴 수 없던 프레임"), *Lap.Plan.Key), Lap.Unmeasured, !bRehearsal && Lap.Plan.Key == TEXT("b_new") ? 3 : 0);
 				TestTrue(FString::Printf(TEXT("주행 %s: 표가 남아 있다"), *Lap.Plan.Key), IFileManager::Get().FileSize(*(C->DriveDir / FDetailDriveRun::CsvFile(Lap.Plan.Key))) > 0);
-				TestTrue(FString::Printf(TEXT("주행 %s: 비율은 0 ~ 100%%"), *Lap.Plan.Key), Lap.IncompletePct >= 0.0 && Lap.IncompletePct <= 100.0 && Lap.CoarseShare <= Lap.CoarsePct + 1.0e-6 && Lap.ReferencePct <= 100.0 && Lap.CoarsePct <= 100.0);
+				TestTrue(FString::Printf(TEXT("주행 %s: 비율은 0 ~ 100%%"), *Lap.Plan.Key), Lap.IncompletePct >= 0.0 && Lap.IncompletePct <= 100.0 && Lap.CoarseShare <= Lap.CoarsePct + 1.0e-6
+					&& Lap.ReferencePct <= 100.0 + 1.0e-6 && Lap.CoarsePct <= 100.0 + 1.0e-6 && Lap.LowPct <= 100.0 + 1.0e-6 && Lap.HighPct <= Lap.LowPct + 1.0e-6); // 모든 프레임이 넘으면 더하기의 끝자리 오차로 100 을 조금 넘는다
 				if (!bRehearsal && Lap.Plan.bFirstPass)
 				{
 					const double Scale = 100.0 / FMath::Max(Lap.Frames.Samples - Lap.Unmeasured, 1);
