@@ -7,6 +7,7 @@
 - a2 (a 를 한 번 더, 추적만) 는 사본에 넣지 않는다 — 추적에만 있어 그 글자가 a2 인 것이, 그와 똑같은 사진이 a 인 것이 드러난다. 순서의 영향은 원본으로 본다.
 - --detail (세밀도 비교): a-b 와 a-c 두 묶음을 <사본 폴더>/set1 · set2 에 따로 만든다 (어느 쪽이 어느 묶음인지도 무작위). 묶음마다 자리마다 글자 p·q 를 새로 섞고, 시점은 추적·운전자다. a2·b2 는 넣지 않는다.
   지도 안내(WD-070)가 떠 있을 때 찍은 사진은 그 짝의 시점째로 뺀다 (<캡처 폴더>/capture.log 를 읽는다). 한 자리를 놓친 실행(사진이 없는 자리)은 그 짝을 빼고, 뺀 것을 글로 적는다.
+  쓸 수 있는 자리가 5곳보다 적은 묶음은 TOO FEW SPOTS 로 알린다: 그 묶음의 기준 1 은 보류다 (criteria.md 3판).
   **한 사람에게 한 묶음만 준다**: 두 묶음에 똑같은 a 사진이 들어 있어, 둘 다 보면 어느 것이 a 인지 드러난다.
 - PNG 는 그림에 필요한 청크만 남긴다 (글·시각·그 밖의 부가 정보와 파일 끝의 덧붙은 것을 버린다). 화소는 그대로다.
 - 파일은 새 이름의 순서로 쓰고 시각을 모두 같게 한다. 로그는 옮기지 않는다.
@@ -25,7 +26,7 @@ import zlib
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from check_spot_capture import DATUM_SPOTS, DATUM_VIEWS, DETAIL_SPOTS, DETAIL_VIEWS, check_detail, detail_file  # noqa: E402
+from check_spot_capture import BLIND_SPOTS, DATUM_SPOTS, DATUM_VIEWS, check_detail, detail_file, pair_views  # noqa: E402
 
 CASES = ("a", "b", "c", "d")
 LETTERS = ("p", "q", "r", "s")
@@ -129,37 +130,31 @@ def blind(run_dir, out_dir, key_path, rng=None):
 
 
 def blind_detail(run_dir, out_dir, key_path, rng=None, log_path=None):
-    """세밀도 비교: a-b, a-c 두 묶음. (만든 파일 수, 뺀 것의 목록)을 돌려준다."""
+    """세밀도 비교: a-b, a-c 두 묶음. (만든 파일 수, 뺀 것의 목록, 묶음마다 쓸 수 있는 자리 수)를 돌려준다."""
     rng = rng or random.SystemRandom()
     check_places(run_dir, out_dir, key_path)
     log_path = log_path or os.path.join(run_dir, "capture.log")
     if not os.path.isfile(log_path):
         raise BlindError("log not found (needed to leave out shots with the map notice): %s" % log_path)
-    shots = {(s["number"], s["key"], s["view"]): s for s in check_detail(run_dir, log_path)[1]}
+    shots = check_detail(run_dir, log_path)[1]
     if not shots:
         raise BlindError("no detail shots in the log: %s" % log_path)
     pairs = list(DETAIL_PAIRS)
     rng.shuffle(pairs)
-    sets, images, left_out = {}, {}, []
+    sets, images, left_out, spots = {}, {}, [], {}
     for index, pair in enumerate(pairs):
         folder = "set%d" % (index + 1)
         mapping = {}
-        for number in sorted(DETAIL_SPOTS):
-            views = []
-            for view in DETAIL_VIEWS:
-                rows = [shots.get((number, case, view)) for case in pair]
-                why = "not taken" if None in rows else "map notice on screen" if any(row["notice"] for row in rows) else ""
-                if why:
-                    left_out.append("%s spot %02d %s (%s)" % (folder, number, view, why))
-                else:
-                    views.append(view)
-            if views:
-                mapping["%02d" % number], more = letter_cases(number, pair, views, detail_file, run_dir, rng, folder)
-                images.update(more)
+        usable, out = pair_views(shots, pair)
+        left_out += ["%s spot %02d %s (%s)" % ((folder,) + item) for item in out]
+        spots[folder] = len(usable)
+        for number, views in usable.items():
+            mapping["%02d" % number], more = letter_cases(number, pair, views, detail_file, run_dir, rng, folder)
+            images.update(more)
         sets[folder] = {"pair": "%s-%s" % pair, "cases_by_letter": mapping}
     if not images:
         raise BlindError("nothing left to compare")
-    return write_copy(run_dir, out_dir, key_path, images, {"sets": sets, "left_out": left_out, "note": "a2 and b2 are not in the blinded folder; give each reviewer only one set"}), left_out
+    return write_copy(run_dir, out_dir, key_path, images, {"sets": sets, "left_out": left_out, "usable_spots": spots, "note": "a2 and b2 are not in the blinded folder; give each reviewer only one set"}), left_out, spots
 
 
 def main(argv=None):
@@ -172,9 +167,9 @@ def main(argv=None):
     args = ap.parse_args(argv)
     try:
         if args.detail:
-            count, left_out = blind_detail(args.run_dir, args.out_dir, args.key, log_path=args.log)
+            count, left_out, spots = blind_detail(args.run_dir, args.out_dir, args.key, log_path=args.log)
         else:
-            count, left_out = blind(args.run_dir, args.out_dir, args.key), []
+            count, left_out, spots = blind(args.run_dir, args.out_dir, args.key), [], {}
     except (BlindError, OSError) as error:
         sys.stdout.write("FAILED: %s\n" % error)
         return 1
@@ -183,6 +178,9 @@ def main(argv=None):
         sys.stdout.write("Two sets: set1 and set2. Give each reviewer ONLY ONE set - the same picture is in both, so seeing both tells which one is a.\n")
     for item in left_out:
         sys.stdout.write("LEFT OUT: %s\n" % item)
+    for folder, usable in sorted(spots.items()):
+        if usable < BLIND_SPOTS:
+            sys.stdout.write("TOO FEW SPOTS: %s has %d usable spots, %d are needed - criterion 1 is on hold for this set (보류)\n" % (folder, usable, BLIND_SPOTS))
     return 0
 
 

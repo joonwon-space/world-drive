@@ -421,6 +421,8 @@ namespace WorldDriveMapDrive
 		double StartAtCm = 0.0;
 		/** 0 보다 크면 출발한 곳에서 이만큼(cm) 달린 곳에서 멈추고 완주로 본다 (세밀도 비교의 짧은 주행) */
 		double StopAfterCm = 0.0;
+		/** 다 달린 뒤 차가 설 때까지 기다린다. false 면 그 자리에서 되돌린다 — 구르는 동안 다음 주행의 길을 미리 받지 않게 (세밀도 비교의 첫 통과) */
+		bool bStopAtEnd = true;
 		/** 달리는 동안 프레임마다 (프레임 기록을 더한 뒤) */
 		TFunction<void()> OnRunFrame;
 		/** 복귀 자리 장면의 대기 (자리 캡처의 진행기를 그대로 쓴다 — Dir · Shoot · TileProgress · AbortReason 은 위의 것을 넣는다) */
@@ -904,6 +906,12 @@ namespace WorldDriveMapDrive
 			if (Driver.Progress >= Path.Length() - 150.0 || (Options.StopAfterCm > 0.0 && Driver.Progress >= Options.StartAtCm + Options.StopAfterCm))
 			{
 				bCompleted = true;
+				if (!Options.bStopAtEnd)
+				{
+					Summarize();
+					Enter(EPhase::Verify, Now);
+					return false;
+				}
 				StopDeadline = WorldDriveTest::FDeadline();
 				Enter(EPhase::Stopping, Now);
 				return false;

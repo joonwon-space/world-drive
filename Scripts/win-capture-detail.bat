@@ -1,15 +1,24 @@
 @echo off
 REM Map detail comparison on Windows (WD-069): screen-space error 16 (now) / 8 / 11 at 2560x1440 in ONE session.
 REM DRAFT - NOT RUN ON WINDOWS YET (2026-12-25). Read it before the first run.
-REM   Scripts\win-capture-detail.bat          REHEARSAL (default): no network, the same shots and drives on the test track
+REM   Scripts\win-capture-detail.bat          REHEARSAL (default): no network, the same 42 shots and six drives on the test track
 REM   set WD_ALLOW_MAP_CAPTURE=1
 REM   Scripts\win-capture-detail.bat map      THE REAL MAP: real requests to Cesium ion and Google (free quota)
 REM Both the word "map" and WD_ALLOW_MAP_CAPTURE=1 are needed for the real map. Run it only after the PO approved it,
 REM and only after the rehearsal passed on this PC with this build.
+REM RIGHT BEFORE THE REAL MAP: run Scripts\win-build.bat, then the rehearsal, then the map run - the SAME build, nothing in
+REM between. An older executable has neither the argument gate nor this test: it would only open the map.
+REM SLEEP: the PC must not go to sleep during the run (up to about 75 minutes). Look, this script changes no setting:
+REM   powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE     "Current AC Power Setting Index: 0x00000000" = never sleeps
+REM   powercfg /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE   the same for hibernation
+REM   powercfg /requests                                      what keeps the PC awake now (needs an administrator prompt)
+REM The index is in seconds, in hex: 0x00000708 = 30 minutes. If it is shorter than the run, the owner of the PC decides.
 REM The real map run is NEVER repeated automatically. If it fails, read the CRITERIA lines first and ask before a new run:
-REM one failed spot or drive does not throw the rest away.
+REM one failed spot or drive does not throw the rest away. If no map tile is on screen after 300 s, the run stops by itself.
 REM What it makes: a NEW folder Saved\Screenshots\WorldDrive\<time>-<random>-detail-<rehearsal or map> with 42 PNG files,
-REM detail-drive-*.csv and capture.log, then the verdict on criteria 2-6 (Scripts\Dev\check_spot_capture.py --detail).
+REM six or more detail-drive-*.csv and capture.log, then the verdict on criteria 2-6 (Scripts\Dev\check_spot_capture.py --detail).
+REM Drives: b (preparation, not judged), a, b2, c on the first 800 m of the default drill, then on a road this session has
+REM not seen: b_new (400 m) and a_new (the next 400 m). The rehearsal drives the same six in the same order.
 REM Time (estimate, the real map has never been run): about 15 minutes, up to about 75 when the map is slow.
 REM From a Mac over SSH keep both ends awake, for example:
 REM   caffeinate -is ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 <user>@<pc> "cd /d <checkout> && Scripts\win-capture-detail.bat"

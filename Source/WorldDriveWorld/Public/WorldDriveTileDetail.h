@@ -48,7 +48,11 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	double ScreenSpaceError = 0.0, CacheMB = 0.0;
 	/** 이번 프레임에 그리기로 고른 타일 수, 올라와 있는 타일 수, 타일 자료의 크기 (MB) */
 	int32 Drawn = 0, Loaded = 0;
+	/** 그린 타일 가운데 그릴 내용이 실제로 들어온 것. 0 이면 화면에 지도가 없다 (목록에는 아직 안 온 타일도 든다) */
+	int32 Shown = 0;
 	double DataMB = 0.0;
+	/** 화면 오차를 잴 수 있었는가. 플러그인이 내준 화면 오차의 수가 그린 타일의 수와 다르면 false 이고, 그때 Coarse · CoarseByReference 의 0 은 "거친 것이 없다" 가 아니다 */
+	bool bMeasured = false;
 	/** 그린 타일 가운데: 걸린 값보다 거친데 더 세밀한 타일이 있는 것 = 아직 덜 들어온 것 */
 	int32 Coarse = 0;
 	/** 그린 타일 가운데: 화면 오차가 ReferenceError 를 넘고 더 세밀한 타일이 있는 것 (값이 다른 두 판을 같은 자로 견준다) */

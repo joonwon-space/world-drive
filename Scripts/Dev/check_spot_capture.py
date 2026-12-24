@@ -26,10 +26,11 @@
 지도 세밀도 비교 캡처 (WD-069, WorldDrive.Capture.MapDetail) 는 --detail 로 본다:
     python3 -I Scripts/Dev/check_spot_capture.py <결과 폴더> --detail [--log <로그 파일>] [--size 2560x1440] [--no-drive]
   - 온전한가 (첫 줄의 OK / FAILED): "[캡처] 세밀도 NN <이름> <판> <시점> | …" 줄이 여섯 자리 × (a·b·c × 추적·운전자 + a·b 가운데 먼저 찍은 판을 한 번 더) = 42줄이고, 찍는 순간에 읽은 화면 오차가
-    그 판의 것이며, 순서와 카메라(판끼리 같음, 추적은 정착한 뒤)가 맞고, 42장이 모두 있고 크기가 같다(--size 를 주면 그 크기). 주행 b · a · b2 · c · a_new 와 그 재주행(_r)의 줄과 표가 있고 완주했다.
+    그 판의 것이며, 순서와 카메라(판끼리 같음, 추적은 정착한 뒤)가 맞고, 42장이 모두 있고 크기가 같다(--size 를 주면 그 크기). 주행 b(준비) · a · b2 · c · b_new · a_new 와 그 재주행(_r)의 줄과 표가 있고 완주했다.
     타일셋 로드 시작 수가 늘지 않았다. FAILED 여도 자리 하나·주행 하나의 문제면 남은 것으로 아래의 기준을 판정한다.
-  - 채택 기준 (Saved/Evidence/WD-069/criteria.md 2판) 2 ~ 6 을 후보 b · c 마다 통과 / 실패 / 보류로 적는다. 기준 1(눈가림)은 "사람 판정 필요" 다. 보류 = 판정할 자료가 없거나 버려졌다.
-    1초 넘는 프레임으로 폐기한 주행의 수치는 쓰지 않는다. 재주행(_r)은 다시 지나는 주행(기준 2 · 3)에는 쓰고, 첫 통과(기준 4)에는 쓰지 않는다.
+  - 채택 기준 (Saved/Evidence/WD-069/criteria.md 3판) 2 ~ 6 을 후보 b · c 마다 통과 / 실패 / 보류로 적는다. 기준 1(눈가림)은 "사람 판정 필요" 이고, 쓸 수 있는 자리가 5곳보다 적으면 보류다. 보류 = 판정할 자료가 없거나 버려졌다.
+    1초 넘는 프레임으로 폐기한 주행의 수치는 쓰지 않는다. 재주행(_r)은 다시 지나는 주행(기준 2 · 3)에는 쓰고, 첫 통과(기준 4, b_new · a_new)에는 쓰지 않는다. 준비 주행 b 는 판정에 쓰지 않는다.
+    화면 오차를 잴 수 없는 프레임이 하나라도 있으면 기준 3 · 4 는 보류, 처음 타일이나 a 의 판이 덜 들어왔으면 망 의심이라 기준 5 는 보류다. 실패가 있으면 "stay at 16", 보류뿐이면 "undecided" 로 적는다.
     기준 값은 읽은 그대로 견준다: 상한과 같으면 통과다. 전체가 멈췄거나 크기·값·캐시가 다르면 모두 보류, 연습 실행이면 "연습" 으로 적는다 (지도의 판정이 아니다).
   - 상한까지 다 들어오지 않은 사진은 "TILES INCOMPLETE", 지도 안내(WD-070)가 떠 있을 때 찍은 사진은 "MAP NOTICE" 로 표시한다 — 뒤의 것은 눈가림 사본에서 빠진다 (blind_datum_capture.py --detail).
 그림의 내용(차가 차도 위인가 보도·건물 위인가)은 판정하지 않는다 — 사람이나 다른 눈이 본다 (docs/management/SCREEN_REVIEW.md).
@@ -50,25 +51,27 @@ CONTACT_RE = re.compile(r"\[캡처\] 접지 (\d+) (\S+) (chase|left|right|rhigh)
 CONTACT_SPOT_RE = re.compile(r"\[캡처\] 접지 자리 (\d+) (\S+) \| .*\| 놓기 (\S.*?) \(닿은 바퀴 (\d+), 원점은 노면 위 %s cm\)" % _N)
 CHASE_LEFT_RE = re.compile(r"추적 카메라 남은 각 %s°" % _N)
 DETAIL_RE = re.compile(r"\[캡처\] 세밀도 (\d+) (\S+) (a|b|c|a2|b2) (chase|driver) \| 화면 오차 %s · 캐시 %s MB \| 로드\((자리|값|시점)\) %s초 \((\d+)%%( — 상한까지 다 들어오지 않음)?\), 가장 긴 프레임 %s ms"
-                       r" \| 프레임 표본 (\d+) · 중앙값 %s ms · 95%% %s ms · 최대 %s ms \| 타일 그림 (\d+) · 올라옴 (\d+) · 거침 (\d+) · 끝 (\d+) · 안 펼침 (\d+) · 대기 (\d+) · 깊이 (\d+) · 자료 %s MB \| 프로세스 %s MB · VRAM (?:미확인|%s/%s MB)"
+                       r" \| 프레임 표본 (\d+) · 중앙값 %s ms · 95%% %s ms · 최대 %s ms \| 타일 그림 (\d+) · 올라옴 (\d+) · 거침 (\d+|잴 수 없음) · 끝 (\d+) · 안 펼침 (\d+) · 대기 (\d+) · 깊이 (\d+) · 자료 %s MB \| 프로세스 %s MB · VRAM (?:미확인|%s/%s MB)"
                        r" \| 카메라 (?:chase|driver) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)? \| 파일 (\S+\.png)" % ((_N,) * 18))
 DETAIL_VALUES_RE = re.compile(r"\[캡처\] 세밀도 비교: 값 a=%s b=%s c=%s \| 화면 (\d+)x(\d+) (.*)" % (_N, _N, _N))
 DETAIL_LAP_RE = re.compile(r"\[캡처\] 세밀도 주행 (\S+) \| 구간 (\d) · 첫 통과 (\d) · 재주행 (\d) · 폐기 (\d) \| 화면 오차 %s · 캐시 %s MB \| 완주 (\d) · %s m · %s초 \| 프레임 표본 (\d+) · 중앙값 %s ms · 95%% %s ms · 최대 %s ms \| 타일 100%% 미만인 프레임 %s%%"
-                           r" \| 덜 들어온 타일을 그린 프레임 %s%% \(그린 타일의 평균 %s%%\) \| 화면 오차 %s 를 넘는 타일을 그린 프레임 %s%% \(평균 %s%%\) \| 타일 그림 최대 (\d+) · 끝 최대 (\d+) · 안 펼침 최대 (\d+) · 올라옴 최대 (\d+) · 자료 최대 %s MB"
+                           r" \| 덜 들어온 타일을 그린 프레임 %s%% \(그린 타일의 평균 %s%%\) \| 화면 오차 %s 를 넘는 타일을 그린 프레임 %s%% \(평균 %s%%\) \| 화면 오차를 잴 수 없는 프레임 (\d+) \| 타일 그림 최대 (\d+) · 끝 최대 (\d+) · 안 펼침 최대 (\d+) · 올라옴 최대 (\d+) · 자료 최대 %s MB"
                            r" \| 프로세스 %s MB · VRAM (?:미확인|최대 %s MB) \| 표 (\S+\.csv)" % ((_N,) * 16))
 DETAIL_SPOT_FAILED_RE = re.compile(r"\[캡처\] 세밀도 자리 (\d+) 실패: (.*)")
 DETAIL_LAP_FAILED_RE = re.compile(r"\[캡처\] 세밀도 주행 (\S+) 실패: (.*)")
 DETAIL_SPOTS = (20, 22, 19, 13, 26, 2)   # 찍는 순서 (MapDetailCapture.h 의 DetailSpotNumbers)
 DETAIL_ORDERS = ("abc", "bca", "cab", "cba", "acb", "bac")   # 자리마다의 순서 (MapSpotCapture.h 의 DetailSteps)
 DETAIL_VIEWS = ("chase", "driver")
-DETAIL_LAPS = {"b": (1, True), "a": (1, False), "b2": (1, False), "c": (1, False), "a_new": (2, True)}   # 차례대로: 구간, 첫 통과 (MapDetailCapture.h 의 DetailLapPlans)
+DETAIL_LAPS = {"b": (1, False), "a": (1, False), "b2": (1, False), "c": (1, False), "b_new": (2, True), "a_new": (3, True)}   # 차례대로: 구간, 첫 통과 (MapDetailCapture.h 의 DetailLapPlans)
+DETAIL_SEGMENT_M = {1: 800.0, 2: 400.0, 3: 400.0}
 DETAIL_VALUES = {"a": 16.0, "b": 8.0, "c": 11.0}   # 기준이 정해진 조건
 DETAIL_SIZE = (2560, 1440)
 DISCARD_FRAME_MS = 1000.0   # 이보다 긴 프레임이 있는 주행의 수치는 버린다
-# 채택 기준 2 ~ 6 (criteria.md 2판. 사진을 보기 전에 정했다 — 결과를 보고 고치지 않는다)
+# 채택 기준 2 ~ 6 (criteria.md 3판. 사진을 보기 전에 정했다 — 결과를 보고 고치지 않는다)
 REPEAT_MEDIAN_MS, REPEAT_P95_MS, REPEAT_WORSE_MS, REPEAT_OVER_WORSE = 18.0, 22.0, 3.0, 5.0
 FIRST_OVER, FIRST_OVER_WORSE, FIRST_P95_MS = 50.0, 10.0, 25.0
 STILL_LOAD_S, TILE_DATA_MB = 20.0, 1536.0   # 1.5 GB
+BLIND_SPOTS = 5   # 눈가림에 쓸 수 있어야 하는 자리 수
 PASS, FAIL, HOLD, HUMAN = "PASS(통과)", "FAIL(실패)", "HOLD(보류)", "HUMAN(사람 판정 필요)"
 CONTACT_SPOTS = 25
 CONTACT_VIEWS = ("chase", "left", "right", "rhigh")
@@ -390,6 +393,21 @@ def value_of(key):
     return key[0]
 
 
+def pair_views(shots, pair):
+    """눈가림에 쓸 수 있는 것: {자리: [시점]}, 그리고 뺀 것 [(자리, 시점, 까닭)]. 두 판이 다 있고 어느 쪽에도 지도 안내가 없어야 한다."""
+    by_key = {(s["number"], s["key"], s["view"]): s for s in shots}
+    usable, left_out = {}, []
+    for number in sorted(DETAIL_SPOTS):
+        for view in DETAIL_VIEWS:
+            rows = [by_key.get((number, case, view)) for case in pair]
+            why = "not taken" if None in rows else "map notice on screen" if any(row["notice"] for row in rows) else ""
+            if why:
+                left_out.append((number, view, why))
+            else:
+                usable.setdefault(number, []).append(view)
+    return usable, left_out
+
+
 def check_detail(run_dir, log_path, size=None, drive=True):
     """세밀도 비교 캡처 (WD-069). (문제 목록, 장 목록, 주행 목록, 그 밖의 것).
 
@@ -436,7 +454,7 @@ def check_detail(run_dir, log_path, size=None, drive=True):
         if m:
             g = m.groups()
             shots.append({"number": int(g[0]), "name": g[1], "key": g[2], "view": g[3], "error": float(g[4]), "cache": float(g[5]), "cause": g[6], "load": float(g[7]), "progress": int(g[8]), "complete": g[9] is None,
-                          "load_max": float(g[10]), "samples": int(g[11]), "median": float(g[12]), "p95": float(g[13]), "max": float(g[14]), "drawn": int(g[15]), "loaded": int(g[16]), "coarse": int(g[17]), "leaf": int(g[18]),
+                          "load_max": float(g[10]), "samples": int(g[11]), "median": float(g[12]), "p95": float(g[13]), "max": float(g[14]), "drawn": int(g[15]), "loaded": int(g[16]), "coarse": int(g[17]) if g[17].isdigit() else None, "leaf": int(g[18]),
                           "unopened": int(g[19]), "queue": int(g[20]), "depth": int(g[21]), "data": float(g[22]), "process": float(g[23]), "vram": float(g[24]) if g[24] else None, "vram_budget": float(g[25]) if g[25] else None,
                           "camera": tuple(float(v) for v in g[26:32]), "left": float(g[32]) if g[32] else None, "file": g[33], "notice": notice})
         m = DETAIL_LAP_RE.search(line)
@@ -444,8 +462,8 @@ def check_detail(run_dir, log_path, size=None, drive=True):
             g = m.groups()
             laps.append({"key": g[0], "segment": int(g[1]), "first": g[2] == "1", "retry": g[3] == "1", "discarded": g[4] == "1", "error": float(g[5]), "cache": float(g[6]), "done": g[7] == "1", "meters": float(g[8]),
                          "seconds": float(g[9]), "samples": int(g[10]), "median": float(g[11]), "p95": float(g[12]), "max": float(g[13]), "incomplete": float(g[14]), "coarse": float(g[15]), "coarse_share": float(g[16]),
-                         "reference": float(g[17]), "over": float(g[18]), "over_share": float(g[19]), "drawn": int(g[20]), "leaf": int(g[21]), "unopened": int(g[22]), "loaded": int(g[23]), "data": float(g[24]),
-                         "process": float(g[25]), "vram": float(g[26]) if g[26] else None, "csv": g[27]})
+                         "reference": float(g[17]), "over": float(g[18]), "over_share": float(g[19]), "unmeasured": int(g[20]), "drawn": int(g[21]), "leaf": int(g[22]), "unopened": int(g[23]), "loaded": int(g[24]),
+                         "data": float(g[25]), "process": float(g[26]), "vram": float(g[27]) if g[27] else None, "csv": g[28]})
     values = info["values"]
     if stopped:
         unusable("the capture stopped early (log has '자리 캡처를 멈춥니다' or '전체를 멈춤' — tileset reload, request-storm breaker, or the map went away)")
@@ -505,6 +523,8 @@ def check_detail(run_dir, log_path, size=None, drive=True):
                 unusable("drive %s: its segment, first-pass, repeat or discard mark is wrong" % lap["key"])
             if not lap["done"] or lap["samples"] < 1:
                 problems.append("drive %s was not completed" % lap["key"])
+            elif abs(lap["meters"] - DETAIL_SEGMENT_M.get(segment, 0.0)) > 5.0:
+                unusable("drive %s: %.0f m, expected %.0f" % (lap["key"], lap["meters"], DETAIL_SEGMENT_M.get(segment, 0.0)))
             if values and lap["error"] != values[value_of(lap["key"])]:
                 unusable("drive %s: the tileset had screen-space error %s" % (lap["key"], lap["error"]))
             if lap["csv"] != "detail-drive-%s.csv" % lap["key"] or not os.path.isfile(os.path.join(run_dir, lap["csv"])):
@@ -532,31 +552,46 @@ def usable_lap(laps, key, first_pass=False):
     return None, "drive %s was not completed" % key
 
 
+def vram_text(shots, rows):
+    used = [r["vram"] for r in rows if r["vram"] is not None]
+    budget = [s["vram_budget"] for s in shots if s["vram_budget"]]
+    return "VRAM max %.0f MB%s" % (max(used), " of %.0f MB budget" % min(budget) if budget else "") if used else "VRAM not measured (VRAM 미확인)"
+
+
 def detail_verdicts(shots, laps, info):
-    """채택 기준 1 ~ 6: {(기준, 후보): (판정, 까닭)}. 기준 4 는 b 에만 있다."""
+    """채택 기준 1 ~ 6 (criteria.md 3판): {(기준, 후보): (판정, 까닭)}. 기준 4 는 b 에만 있다."""
     out = {}
     under = lambda value, limit: round(value, 2) <= limit   # noqa: E731   로그의 자릿수에서 견준다 (뺄셈의 끝자리 오차가 경계를 넘기지 않게)
 
     def judge(tests):
         """[(맞는가, 글)] → 판정."""
         return PASS if all(ok for ok, _ in tests) else FAIL, "; ".join("%s%s" % (text, "" if ok else " <-- over") for ok, text in tests)
+
+    def shares(lap):
+        """함께 보는 값 (판정에는 쓰지 않는다)."""
+        return "%s: mean share of such tiles %.2f%%, of unrefined tiles %.2f%%, unopened max %d" % (lap["key"], lap["over_share"], lap["coarse_share"], lap["unopened"])
+    unmeasured = ["%s %d" % (lap["key"], lap["unmeasured"]) for lap in laps if lap["unmeasured"]]
+    unmeasured = "the screen-space error could not be measured in some frames (잴 수 없음): %s" % ", ".join(unmeasured) if unmeasured else ""
     a, why_a = usable_lap(laps, "a")
-    seen, _ = usable_lap(laps, "b")
-    if a and not (seen or any(lap["key"] in ("b", "b_r") and lap["done"] for lap in laps)):
-        a, why_a = None, "no drive completed segment 1 before drive a, so a was not a repeat pass"
+    if a and not any(lap["key"] in ("b", "b_r") and lap["done"] for lap in laps):
+        a, why_a = None, "the preparation drive b did not complete segment 1, so a was not a repeat pass"
+    # 망 의심: 후보의 탓으로 돌릴 수 없다
+    slow_a = sum(not s["complete"] for s in shots if value_of(s["key"]) == "a")
+    network = "the first tiles were not all loaded when the shots began" if info["initial_incomplete"] else "%d shots of a were incomplete too" % slow_a if slow_a else ""
     for key in ("b", "c"):
-        out[1, key] = (HUMAN, "blinded pair a-%s (blind_datum_capture.py --detail): better at 5 of 6 spots or more, and no spot where a is clearly better" % key)
+        usable = len(pair_views(shots, ("a", key))[0])
+        out[1, key] = (HUMAN, "blinded pair a-%s (blind_datum_capture.py --detail), %d usable spots: better at %d or more, and no spot where a is clearly better" % (key, usable, BLIND_SPOTS)) if usable >= BLIND_SPOTS \
+            else (HOLD, "only %d usable spots for the blinded pair a-%s (%d needed)" % (usable, key, BLIND_SPOTS))
         lap, why = usable_lap(laps, "b2" if key == "b" else "c")
         if lap and a:
             out[2, key] = judge([(under(lap["median"], REPEAT_MEDIAN_MS), "median %.2f ms (limit %.0f)" % (lap["median"], REPEAT_MEDIAN_MS)), (under(lap["p95"], REPEAT_P95_MS), "p95 %.2f ms (limit %.0f)" % (lap["p95"], REPEAT_P95_MS)),
                                  (under(lap["median"] - a["median"], REPEAT_WORSE_MS), "median %+.2f ms against a (limit +%.0f)" % (lap["median"] - a["median"], REPEAT_WORSE_MS)),
                                  (under(lap["p95"] - a["p95"], REPEAT_WORSE_MS), "p95 %+.2f ms against a (limit +%.0f)" % (lap["p95"] - a["p95"], REPEAT_WORSE_MS))])
-            out[3, key] = judge([(under(lap["over"] - a["over"], REPEAT_OVER_WORSE), "frames with tiles above SSE %.0f: %.2f%% against %.2f%%, %+.2f points (limit +%.0f)" % (lap["reference"], lap["over"], a["over"], lap["over"] - a["over"], REPEAT_OVER_WORSE))])
+            out[3, key] = (HOLD, unmeasured) if unmeasured else judge([(under(lap["over"] - a["over"], REPEAT_OVER_WORSE), "frames with tiles above SSE %.0f: %.2f%% against %.2f%%, %+.2f points (limit +%.0f)" % (
+                lap["reference"], lap["over"], a["over"], lap["over"] - a["over"], REPEAT_OVER_WORSE))])
+            out[3, key] = (out[3, key][0], "%s; %s; %s" % (out[3, key][1], shares(lap), shares(a)))
         else:
-            # 후보 혼자서도 넘는 상한은 a 가 없어도 실패다
-            alone = judge([(under(lap["median"], REPEAT_MEDIAN_MS), "median %.2f ms (limit %.0f)" % (lap["median"], REPEAT_MEDIAN_MS)), (under(lap["p95"], REPEAT_P95_MS), "p95 %.2f ms (limit %.0f)" % (lap["p95"], REPEAT_P95_MS))]) if lap else (HOLD, "")
-            out[2, key] = alone if alone[0] == FAIL else (HOLD, why or why_a)
-            out[3, key] = (HOLD, why or why_a)
+            out[2, key] = out[3, key] = (HOLD, why or why_a)
         rows = [s for s in shots if value_of(s["key"]) == key]
         arrived = [s for s in rows if s["cause"] == "자리"]
         want_rows = [(number, k) for i, number in enumerate(DETAIL_SPOTS) for k, _ in detail_steps(i) if value_of(k) == key]
@@ -564,41 +599,43 @@ def detail_verdicts(shots, laps, info):
         tests = [(under(max(s["load"] for s in arrived), STILL_LOAD_S), "first load on arrival %s s (limit %.0f)" % ("/".join("%.1f" % s["load"] for s in arrived), STILL_LOAD_S))] if arrived else []
         incomplete = sum(not s["complete"] for s in rows)
         verdict = judge(tests + [(incomplete == 0, "%d of %d shots incomplete" % (incomplete, len(rows)))]) if rows else (HOLD, "no shots")
-        if verdict[0] == PASS and (len(arrived) != want_arrived or len(rows) != len(want_rows)):
+        if network:
+            verdict = (HOLD, "network suspected (망 의심): %s; %s" % (network, verdict[1]))
+        elif verdict[0] == PASS and (len(arrived) != want_arrived or len(rows) != len(want_rows)):
             verdict = (HOLD, verdict[1] + "; shots are missing (%d of %d arrivals, %d of %d shots)" % (len(arrived), want_arrived, len(rows), len(want_rows)))
         out[5, key] = verdict
         own = rows + [lap for lap in laps if value_of(lap["key"]) == key]
-        vram = [r["vram"] for r in own if r["vram"] is not None]
-        budget = [s["vram_budget"] for s in shots if s["vram_budget"]]
-        memory = "VRAM max %.0f MB%s" % (max(vram), " of %.0f MB budget" % min(budget) if budget else "") if vram else "VRAM not measured (VRAM 미확인)"
         if own:
             most = max(r["data"] for r in own)
             verdict = judge([(under(most, TILE_DATA_MB), "tile data max %.0f MB (limit %.0f)" % (most, TILE_DATA_MB))])
             if verdict[0] == PASS and not any(lap["done"] for lap in laps if value_of(lap["key"]) == key):
                 verdict = (HOLD, verdict[1] + "; no completed drive")
-            out[6, key] = (verdict[0], verdict[1] + "; " + memory)
+            out[6, key] = (verdict[0], verdict[1] + "; " + vram_text(shots, own))
         else:
-            out[6, key] = (HOLD, "nothing measured; " + memory)
-    lap, why = usable_lap(laps, "b", first_pass=True)
+            out[6, key] = (HOLD, "nothing measured; " + vram_text(shots, own))
+    lap, why = usable_lap(laps, "b_new", first_pass=True)
     fresh, why_fresh = usable_lap(laps, "a_new", first_pass=True)
-    if lap:
-        tests = [(under(lap["over"], FIRST_OVER), "frames with tiles above SSE %.0f: %.2f%% (limit %.0f)" % (lap["reference"], lap["over"], FIRST_OVER)), (under(lap["p95"], FIRST_P95_MS), "p95 %.2f ms (limit %.0f)" % (lap["p95"], FIRST_P95_MS))]
-        if fresh:
-            tests.append((under(lap["over"] - fresh["over"], FIRST_OVER_WORSE), "%+.2f points against the first pass of a on segment 2, %.2f%% (limit +%.0f)" % (lap["over"] - fresh["over"], fresh["over"], FIRST_OVER_WORSE)))
-        verdict = judge(tests)
-        out[4, "b"] = verdict if fresh or verdict[0] == FAIL else (HOLD, verdict[1] + "; " + why_fresh)
+    if not lap or not fresh:
+        out[4, "b"] = (HOLD, why or why_fresh)
     else:
-        out[4, "b"] = (HOLD, why)
+        tests = [(under(lap["over"] - fresh["over"], FIRST_OVER_WORSE), "frames with tiles above SSE %.0f: %.2f%% against %.2f%% of a_new, %+.2f points (limit +%.0f)" % (lap["reference"], lap["over"], fresh["over"], lap["over"] - fresh["over"], FIRST_OVER_WORSE)),
+                 (under(lap["p95"], FIRST_P95_MS), "p95 %.2f ms (limit %.0f)" % (lap["p95"], FIRST_P95_MS))]
+        # 지금 값도 절대 상한을 넘는 길이면 견주는 것만 뜻이 있다
+        absolute = under(fresh["over"], FIRST_OVER)
+        if absolute:
+            tests.append((under(lap["over"], FIRST_OVER), "absolute limit %.0f%%" % FIRST_OVER))
+        verdict = (HOLD, unmeasured) if unmeasured else judge(tests)
+        out[4, "b"] = (verdict[0], "%s%s; %s; %s" % (verdict[1], "" if absolute else "; absolute limit %.0f%% not applied (a_new is above it)" % FIRST_OVER, shares(lap), shares(fresh)))
     if info["unusable"]:
-        out = {k: v if v[0] == HUMAN else (HOLD, "the numbers of this run cannot be used (see FAILED above)") for k, v in out.items()}
+        out = {k: (HOLD, "the numbers of this run cannot be used (see FAILED above)") for k in out}
     return out
 
 
 def detail_decision(shots, laps, info):
     """기준마다 한 줄, 그리고 결정에 무엇이 남았는가."""
     verdicts = detail_verdicts(shots, laps, info)
-    judged = info["map"] and info["values"] == DETAIL_VALUES and info["size"] == DETAIL_SIZE
-    out = ["CRITERIA 2-6 (WD-069 criteria.md, 2nd edition)%s" % ("" if judged else " -- NOT A VERDICT ON THE MAP: %s. The lines below only show that the tool works." % (
+    judged = info["map"] and info["values"] == DETAIL_VALUES and (info["size"] == DETAIL_SIZE or not shots)
+    out = ["CRITERIA 2-6 (WD-069 criteria.md, 3rd edition)%s" % ("" if judged else " -- NOT A VERDICT ON THE MAP: %s. The lines below only show that the tool works." % (
         "this was a rehearsal without the map (연습)" if not info["map"] else "values or size are not 16/8/11 at 2560x1440"))]
     for (number, key), (verdict, why) in sorted(verdicts.items()):
         out.append("  criterion %d, %s (SSE %s): %-22s %s" % (number, key, "%.0f" % info["values"][key] if info["values"] else "?", verdict, why))
@@ -608,12 +645,21 @@ def detail_decision(shots, laps, info):
     def state(keys):
         found = [verdicts[k][0] for k in keys]
         return FAIL if FAIL in found else HOLD if HOLD in found else PASS
-    b, c = state([(n, "b") for n in range(2, 7)]), state([(n, "c") for n in (2, 3, 5, 6)])
-    c = HOLD if c == PASS and verdicts[4, "b"][0] != PASS else c   # 11 의 첫 통과는 재지 않는다: b 의 첫 통과가 기준 4 를 만족할 때만 채택할 수 있다
-    out.append("DECISION: b %s, c %s before criterion 1. %s" % (b, c, "Criterion 1 (사람 판정 필요) decides: b if a-b is won, otherwise c if a-c is won, otherwise stay at 16." if (b, c) == (PASS, PASS)
-               else "Criterion 1 (사람 판정 필요) decides: %s if its pair is won, otherwise stay at 16." % ("b" if b == PASS else "c") if PASS in (b, c)
-               else "Neither candidate can be adopted from this run: stay at 16."))
-    return out + ["  Do not write 'loads as fast as a'. A failed or held run is not repeated automatically."]
+    b, c = state([(n, "b") for n in range(1, 7)]), state([(n, "c") for n in (1, 2, 3, 5, 6)])
+    first = verdicts[4, "b"][0]
+    c = c if first == PASS or c == FAIL else first   # 11 의 첫 통과는 재지 않는다: 더 무거운 b 가 기준 4 를 통과할 때만 채택할 수 있다
+    lost = "stay at 16" if FAIL in (b, c) else "stay at 16 if the reviewers did not prefer it, undecided if they could not tell"
+    if (b, c) == (PASS, PASS):
+        text = "Criterion 1 (사람 판정 필요) decides: 8 if a-b is won, otherwise 11 if a-c is won, otherwise %s." % lost
+    elif PASS in (b, c):
+        text = "Criterion 1 (사람 판정 필요) decides: %s if its pair is won, otherwise %s." % ("8 (b)" if b == PASS else "11 (c)", lost)
+    elif FAIL in (b, c):
+        text = "Neither candidate can be adopted and a criterion failed: stay at 16."
+    else:
+        text = "Nothing failed, but the run cannot tell: undecided (default stays 16)."
+    out.append("DECISION: b %s, c %s before the reviewers. %s" % (b, c, text))
+    return out + ["  Write with the result: %s; one drive per value, first-load times from two spots per candidate, this PC, this network, this hour; the first pass of c was not measured and c drove right after b2." % vram_text(shots, shots + laps),
+                  "  Do not write 'loads as fast as a'. A failed or undecided run is not repeated automatically."]
 
 
 def detail_report(shots, laps, info):
@@ -623,9 +669,9 @@ def detail_report(shots, laps, info):
     if info["initial_incomplete"]:
         out.append("  <-- the first tiles were NOT all loaded when the shots began (처음 타일이 덜 들어옴)")
     for s in shots:
-        out.append("  %02d %-18s %-2s %-6s SSE %4.1f | load after %s %5.1f s%s%s | frame median %6.2f · p95 %6.2f · max %6.2f ms (while loading max %.1f) | tiles drawn %d (leaf %d, unopened %d, coarse %d) · loaded %d · %.0f MB | process %.0f MB · %s" % (
+        out.append("  %02d %-18s %-2s %-6s SSE %4.1f | load after %s %5.1f s%s%s | frame median %6.2f · p95 %6.2f · max %6.2f ms (while loading max %.1f) | tiles drawn %d (leaf %d, unopened %d, coarse %s) · loaded %d · %.0f MB | process %.0f MB · %s" % (
             s["number"], s["name"], s["key"], s["view"], s["error"], {"자리": "move ", "값": "value", "시점": "view "}[s["cause"]], s["load"], "" if s["complete"] else " <-- TILES INCOMPLETE (%d%%)" % s["progress"],
-            " <-- MAP NOTICE on screen" if s["notice"] else "", s["median"], s["p95"], s["max"], s["load_max"], s["drawn"], s["leaf"], s["unopened"], s["coarse"], s["loaded"], s["data"], s["process"], vram(s)))
+            " <-- MAP NOTICE on screen" if s["notice"] else "", s["median"], s["p95"], s["max"], s["load_max"], s["drawn"], s["leaf"], s["unopened"], "?" if s["coarse"] is None else s["coarse"], s["loaded"], s["data"], s["process"], vram(s)))
     middle = lambda rows, key: sorted(r[key] for r in rows)[(len(rows) - 1) // 2] if rows else float("nan")   # noqa: E731
     for key in ("a", "b", "c"):
         rows = [s for s in shots if s["key"] == key]
@@ -635,7 +681,7 @@ def detail_report(shots, laps, info):
             key, middle(rows, "median"), middle(rows, "p95"), middle(rows, "drawn") if rows else 0, middle(rows, "data"), len(rows), "/".join("%.1f" % s["load"] for s in arrived) or "-",
             "/".join("%.1f" % s["load"] for s in again) or "-", sum(not s["complete"] for s in rows + again)))
     for lap in laps:
-        marks = ["segment %d" % lap["segment"]] + ["first pass"] * lap["first"] + ["repeat of a discarded drive"] * lap["retry"] + ["DISCARDED: a frame over 1 s"] * lap["discarded"] + ["NOT COMPLETED"] * (not lap["done"])
+        marks = ["segment %d" % lap["segment"]] + ["first pass"] * lap["first"] + ["preparation, not judged"] * (lap["key"] in ("b", "b_r")) + ["%d FRAMES NOT MEASURED" % lap["unmeasured"]] * bool(lap["unmeasured"]) + ["repeat of a discarded drive"] * lap["retry"] + ["DISCARDED: a frame over 1 s"] * lap["discarded"] + ["NOT COMPLETED"] * (not lap["done"])
         out.append("  drive %-5s SSE %4.1f | %.0f m in %.1f s | frame median %.2f · p95 %.2f · max %.2f ms | frames with loading %.1f%% | with unrefined tiles %.1f%% (share %.2f%%) | above SSE %.0f %.1f%% (share %.2f%%) | drawn max %d (leaf %d, unopened %d) · %.0f MB | process %.0f MB · %s | %s" % (
             lap["key"], lap["error"], lap["meters"], lap["seconds"], lap["median"], lap["p95"], lap["max"], lap["incomplete"], lap["coarse"], lap["coarse_share"], lap["reference"], lap["over"], lap["over_share"], lap["drawn"],
             lap["leaf"], lap["unopened"], lap["data"], lap["process"], vram(lap), ", ".join(marks)))
@@ -688,7 +734,7 @@ def main(argv=None):
         problems, contacts = check_contact(args.run_dir, log_path)
     elif args.detail:
         problems, details, laps, info = check_detail(args.run_dir, log_path, args.size, not args.no_drive)
-        detail = detail_report(details, laps, info) + detail_decision(details, laps, info) if details else []
+        detail = detail_report(details, laps, info) + detail_decision(details, laps, info) if details or info["map"] else []
     else:
         problems, spots = check(args.run_dir, log_path, args.min_spots, tuple(args.require), args.lane_width_shots, lanes)
     out = sys.stdout

@@ -328,14 +328,14 @@ class SpotCaptureTest(unittest.TestCase):
                         f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h))
         laps = laps or {}
         for key in [k for base in csc.DETAIL_LAPS for k in (base, base + "_r") if k in csc.DETAIL_LAPS or k in laps]:
-            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB"}, **laps.get(key, {}))
+            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB", "unmeasured": 0}, **laps.get(key, {}))
             base = key.replace("_r", "")
             segment, first = csc.DETAIL_LAPS[base]
             retry = base != key
             lines.append(head + "[캡처] 세밀도 주행 %s 시작: 구간 1, 기본 과제 0 m 부터 800 m, 화면 오차 8.0 · 캐시 256 MB" % key)
-            lines.append(head + "[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | 화면 오차 %s · 캐시 256 MB | 완주 %d · 800 m · 82.4초 | 프레임 표본 4943 · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 61.00%%"
-                         " | 덜 들어온 타일을 그린 프레임 12.50%% (그린 타일의 평균 1.20%%) | 화면 오차 16.0 를 넘는 타일을 그린 프레임 %.2f%% (평균 0.10%%) | 타일 그림 최대 876 · 끝 최대 20 · 안 펼침 최대 4 · 올라옴 최대 1491 · 자료 최대 %d MB | 프로세스 3594 MB · %s | 표 detail-drive-%s.csv"
-                         % (key, segment, first and not retry, retry, lap["max"] > 1000, self.VALUES[key[0]], lap["done"], lap["median"], lap["p95"], lap["max"], lap["over"], lap["data"], lap["vram"], key))
+            lines.append(head + "[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | 화면 오차 %s · 캐시 256 MB | 완주 %d · %.0f m · 82.4초 | 프레임 표본 4943 · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 61.00%%"
+                         " | 덜 들어온 타일을 그린 프레임 12.50%% (그린 타일의 평균 1.20%%) | 화면 오차 16.0 를 넘는 타일을 그린 프레임 %.2f%% (평균 0.10%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 876 · 끝 최대 20 · 안 펼침 최대 4 · 올라옴 최대 1491 · 자료 최대 %d MB | 프로세스 3594 MB · %s | 표 detail-drive-%s.csv"
+                         % (key, segment, first and not retry, retry, lap["max"] > 1000, self.VALUES[key[0]], lap["done"], csc.DETAIL_SEGMENT_M[segment], lap["median"], lap["p95"], lap["max"], lap["over"], lap["unmeasured"], lap["data"], lap["vram"], key))
             with open(os.path.join(run, "detail-drive-%s.csv" % key), "w") as f:
                 f.write("x\n")
         if saved:
@@ -356,7 +356,7 @@ class SpotCaptureTest(unittest.TestCase):
         run, log = self.make_detail()
         problems, shots, laps, info = csc.check_detail(run, log, (2560, 1440))
         self.assertEqual(problems, [])
-        self.assertEqual((len(shots), len(laps)), (42, 5))
+        self.assertEqual((len(shots), len(laps)), (42, 6))
         self.assertIn("2560x1440", info["screen"])
         self.assertTrue(info["map"])
         self.assertEqual(csc.main([run, "--detail", "--size", "2560x1440"]), 0)
@@ -381,10 +381,12 @@ class SpotCaptureTest(unittest.TestCase):
         expect("PNG sizes are 1280x720, 2560x1440", odd="cesium_detail_20_a_chase.png")
         expect("tileset load starts changed during the capture: 1 -> 2", end=(2, 1))
         expect("did not reach the end", saved=False)
-        expect("the short drives are not b, a, b2, c, a_new", change=lambda ls: [l for l in ls if "세밀도 주행 a |" not in l])
-        expect("the short drives are not b, b_r, a, b2, c, a_new", laps={"b": {"max": 1100}})   # 폐기했는데 다시 달리지 않았다
+        expect("the short drives are not b, a, b2, c, b_new, a_new", change=lambda ls: [l for l in ls if "세밀도 주행 a |" not in l])
+        expect("the short drives are not b, b_r, a, b2, c, b_new, a_new", laps={"b": {"max": 1100}})   # 폐기했는데 다시 달리지 않았다
         expect("drive a: its segment, first-pass, repeat or discard mark is wrong", change=edit("세밀도 주행 a |", "최대 47.59 ms", "최대 1147.59 ms"))
-        expect("drive a_new: its segment, first-pass", change=edit("세밀도 주행 a_new |", "구간 2", "구간 1"))
+        expect("drive a_new: its segment, first-pass", change=edit("세밀도 주행 a_new |", "구간 3", "구간 2"))
+        expect("drive b: its segment, first-pass", change=edit("세밀도 주행 b |", "첫 통과 0", "첫 통과 1"))
+        expect("drive b_new: 800 m, expected 400", change=edit("세밀도 주행 b_new |", "400 m", "800 m"))
         expect("drive b2 was not completed", change=edit("세밀도 주행 b2 |", "완주 1", "완주 0"))
         expect("drive c could not start: 과제", change=lambda ls: ls + ["LogWorldDrive: Warning: [캡처] 세밀도 주행 c 실패: 과제를 만들지 못했습니다"])
         expect("spot 26 failed and was left: 카메라", change=lambda ls: ls + ["LogWorldDrive: Warning: [캡처] 세밀도 자리 26 실패: 카메라가 판끼리 다릅니다"])
@@ -405,13 +407,14 @@ class SpotCaptureTest(unittest.TestCase):
         got, text, problems = self.verdicts()
         self.assertEqual(problems, [])
         self.assertEqual(got, {(1, "b"): "HUMAN", (1, "c"): "HUMAN", (4, "b"): "PASS", **{(n, k): "PASS" for n in (2, 3, 5, 6) for k in "bc"}})
-        self.assertIn("DECISION: b PASS(통과), c PASS(통과) before criterion 1", text)
-        self.assertIn("사람 판정 필요", text)
+        self.assertIn("DECISION: b PASS(통과), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 8 if a-b is won, otherwise 11 if a-c is won, otherwise stay at 16", text)
+        self.assertIn("mean share of such tiles 0.10%, of unrefined tiles 1.20%, unopened max 4", text)   # 함께 보고하는 값
+        self.assertIn("Write with the result: VRAM max 3100 MB", text)
         self.assertIn("VRAM max 3100 MB of 7600 MB budget", text)
         self.assertNotIn("NOT A VERDICT", text)
 
     def test_detail_criteria_edges(self):
-        """criteria.md 2판의 상한마다: 같으면 통과, 로그의 가장 작은 자리만큼 넘으면 실패."""
+        """criteria.md 3판의 상한마다: 같으면 통과, 로그의 가장 작은 자리만큼 넘으면 실패."""
         def edge(criterion, passing, failing, **more):
             for laps, want in ((passing, "PASS"), (failing, "FAIL")):
                 got = self.verdicts(laps=laps, **more)[0]
@@ -424,18 +427,62 @@ class SpotCaptureTest(unittest.TestCase):
             edge((3, key), {drive: {"over": 8.0}}, {drive: {"over": 8.01}})
             edge((3, key), {drive: {"over": 90.0}, "a": {"over": 85.0}}, {drive: {"over": 90.01}, "a": {"over": 85.0}})
             edge((6, key), {drive: {"data": 1536}}, {drive: {"data": 1537}})
-        edge((4, "b"), {"b": {"over": 50.0}, "a_new": {"over": 45.0}}, {"b": {"over": 50.01}, "a_new": {"over": 45.0}})
-        edge((4, "b"), {"b": {"over": 13.0}}, {"b": {"over": 13.01}})   # 구간 2 의 a 3.00 보다 10%p
-        edge((4, "b"), {"b": {"p95": 25.0}}, {"b": {"p95": 25.01}})
+        edge((4, "b"), {"b_new": {"over": 50.0}, "a_new": {"over": 45.0}}, {"b_new": {"over": 50.01}, "a_new": {"over": 45.0}})
+        edge((4, "b"), {"b_new": {"over": 13.0}}, {"b_new": {"over": 13.01}})   # a_new 3.00 보다 10%p
+        edge((4, "b"), {"b_new": {"p95": 25.0}}, {"b_new": {"p95": 25.01}})
+        # 절대 상한은 a_new 가 50% 이하일 때만: 50.00 이면 걸리고 50.01 이면 견주는 것만 남는다
+        edge((4, "b"), {"b_new": {"over": 60.01}, "a_new": {"over": 50.01}}, {"b_new": {"over": 60.0}, "a_new": {"over": 50.0}})
+        edge((4, "b"), {"b_new": {"over": 80.0}, "a_new": {"over": 70.0}}, {"b_new": {"over": 80.01}, "a_new": {"over": 70.0}})
+        self.assertEqual(self.verdicts(laps={"b": {"over": 99.0, "p95": 99.0, "median": 99.0}})[0][4, "b"], "PASS")   # 준비 주행은 판정에 쓰지 않는다
         for number, key in ((22, "b"), (2, "b"), (19, "c"), (13, "c")):   # 그 값이 처음 찍히는 자리
             for seconds, want in (("20.0초", "PASS"), ("20.1초", "FAIL")):
                 got = self.verdicts(change=lambda ls: [l.replace("3.2초", seconds) if "세밀도 %02d turn1_m20 %s chase" % (number, key) in l else l for l in ls])[0]
                 self.assertEqual(got[5, key], want)
                 self.assertEqual(got[5, "c" if key == "b" else "b"], "PASS")
-        # 앞 판이 받아 둔 타일로 시작한 장의 로드 시간은 보지 않는다. 다 들어오지 않은 장은 한 장이라도 실패다 (a 의 것은 후보와 무관)
+        # 앞 판이 받아 둔 타일로 시작한 장의 로드 시간은 보지 않는다
         self.assertEqual(self.verdicts(change=lambda ls: [l.replace("3.2초", "30.0초") if "turn1_m20 b driver" in l else l for l in ls])[0][5, "b"], "PASS")
-        late = lambda key: lambda ls: [l.replace("3.2초 (100%)", "45.0초 (97% — 상한까지 다 들어오지 않음)") if "세밀도 20 turn1_m20 %s driver" % key in l else l for l in ls]   # noqa: E731
-        self.assertEqual([self.verdicts(change=late(k))[0][5, "c"] for k in "abc"], ["PASS", "PASS", "FAIL"])
+
+    @staticmethod
+    def late(*tags):
+        """이 장들이 상한까지 다 들어오지 않았다."""
+        return lambda ls: [l.replace("3.2초 (100%)", "45.0초 (97% — 상한까지 다 들어오지 않음)") if any("turn1_m20 %s |" % t in l and "세밀도 20" in l or t in l and "로드(" in l and t[0].isdigit() for t in tags) else l for l in ls]
+
+    def test_detail_criteria_network(self):
+        """후보만 덜 들어왔으면 실패, a 도 덜 들어왔거나 처음부터 덜 들어왔으면 망 의심이라 보류."""
+        fives = lambda change: tuple(self.verdicts(change=change)[0][5, k] for k in "bc")   # noqa: E731
+        self.assertEqual(fives(self.late("b driver")), ("FAIL", "PASS"))
+        self.assertEqual(fives(self.late("c driver")), ("PASS", "FAIL"))
+        self.assertEqual(fives(self.late("22 turn1_m20 b2 chase")), ("FAIL", "PASS"))   # 다시 찍은 b2 도 센다
+        self.assertEqual(fives(self.late("b driver", "a driver")), ("HOLD", "HOLD"))
+        self.assertEqual(fives(self.late("a2 chase")), ("HOLD", "HOLD"))
+        start = "LogWorldDrive: Warning: [캡처] 자리 캡처: 처음 타일 로드가 덜 들어옴 (62%, 300초) — 적고 계속합니다."
+        self.assertEqual(fives(lambda ls: [start] + self.late("b driver")(ls)), ("HOLD", "HOLD"))
+        got, text, _ = self.verdicts(change=lambda ls: [start] + ls)
+        self.assertEqual((got[5, "b"], got[5, "c"], got[2, "b"]), ("HOLD", "HOLD", "PASS"))
+        self.assertIn("undecided (default stays 16)", text)
+        self.assertNotIn(": stay at 16", text)
+
+    def test_detail_unmeasured(self):
+        """화면 오차를 잴 수 없던 프레임이 하나라도 있으면 기준 3 · 4 는 보류다. 0% 로 통과하지 않는다."""
+        for key in ("a", "b2", "c", "b_new", "a_new"):
+            got, text, problems = self.verdicts(laps={key: {"unmeasured": 1, "over": 0.0}})
+            self.assertEqual([got[k] for k in ((3, "b"), (3, "c"), (4, "b"))], ["HOLD"] * 3)
+            self.assertEqual((got[2, "b"], got[2, "c"]), ("PASS", "PASS"))
+            self.assertIn("잴 수 없음): %s 1" % key, text)
+            self.assertIn("undecided (default stays 16)", text)
+            self.assertEqual(problems, [])
+        run, log = self.make_detail(change=lambda ls: [l.replace("거침 0", "거침 잴 수 없음") if "세밀도 20" in l else l for l in ls])
+        problems, shots, laps, info = csc.check_detail(run, log)
+        self.assertEqual((problems, len(shots), shots[0]["coarse"]), ([], 42, None))
+        self.assertIn("coarse ?", "\n".join(csc.detail_report(shots, laps, info)))
+
+    def test_detail_too_few_blind_spots(self):
+        """쓸 수 있는 자리가 다섯이면 사람에게, 넷이면 기준 1 은 보류."""
+        def drop(*numbers):
+            return lambda ls: [l for l in ls if not any("세밀도 %02d turn1_m20 c " % n in l for n in numbers)]
+        self.assertEqual(self.verdicts(change=drop(20))[0][1, "c"], "HUMAN")
+        got = self.verdicts(change=drop(20, 26))[0]
+        self.assertEqual((got[1, "c"], got[1, "b"]), ("HOLD", "HUMAN"))
 
     def test_detail_criteria_hold(self):
         # 1초 프레임으로 폐기 → 재주행이 멀쩡하면 다시 지나는 주행의 판정은 재주행으로 한다. 정확히 1000 ms 는 폐기가 아니다
@@ -446,22 +493,31 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual((got[2, "b"], got[3, "b"], got[2, "c"]), ("HOLD", "HOLD", "PASS"))
         got = self.verdicts(laps={"a": {"max": 1100}, "a_r": {"max": 1200}})[0]
         self.assertEqual({got[n, k] for n in (2, 3) for k in "bc"}, {"HOLD"})
-        # a 가 없어도 후보 혼자 넘는 상한은 실패다
-        self.assertEqual(self.verdicts(laps={"a": {"done": 0}, "c": {"median": 18.01}})[0][2, "c"], "FAIL")
-        # 첫 통과의 재주행은 첫 통과가 아니다 → 기준 4 보류. c 도 채택할 수 없다
-        got, text, _ = self.verdicts(laps={"b": {"max": 1100}, "b_r": {}})
-        self.assertEqual(got[4, "b"], "HOLD")
-        self.assertIn("DECISION: b HOLD(보류), c HOLD(보류)", text)
-        self.assertEqual(self.verdicts(laps={"a_new": {"max": 1100}, "a_new_r": {}})[0][4, "b"], "HOLD")
-        self.assertEqual(self.verdicts(laps={"a_new": {"max": 1100}, "a_new_r": {}, "b": {"over": 50.01}})[0][4, "b"], "FAIL")
+        # a 가 없으면 후보가 상한을 넘어도 보류다 (3판: 두 번 다 폐기면 보류)
+        self.assertEqual(self.verdicts(laps={"a": {"done": 0}, "c": {"median": 18.01}})[0][2, "c"], "HOLD")
+        # 준비 주행이 구간 1 을 다 지나지 못했으면 a 는 다시 지나는 주행이 아니다. 폐기된 것은 괜찮다
+        self.assertEqual(self.verdicts(laps={"b": {"done": 0}})[0][2, "c"], "HOLD")
+        self.assertEqual(self.verdicts(laps={"b": {"max": 1100}, "b_r": {"max": 1100}})[0][2, "c"], "PASS")
+        # 첫 통과(b_new · a_new)의 재주행은 첫 통과가 아니다 → 기준 4 보류, b 와 c 모두 채택하지 않는다. 다른 상한을 넘었어도 보류다
+        for laps in ({"b_new": {"max": 1100}, "b_new_r": {}}, {"a_new": {"max": 1100}, "a_new_r": {}}, {"a_new": {"max": 1100}, "a_new_r": {}, "b_new": {"over": 50.01, "p95": 30.0}}, {"b_new": {"done": 0}}):
+            got, text, _ = self.verdicts(laps=laps)
+            self.assertEqual(got[4, "b"], "HOLD")
+            self.assertIn("DECISION: b HOLD(보류), c HOLD(보류)", text)
+            self.assertIn("undecided (default stays 16)", text)
         # b 의 첫 통과가 실패면 c 의 나머지가 모두 통과여도 채택할 수 없다. b 가 다른 까닭으로 떨어지면 c 가 남는다
-        self.assertIn("stay at 16", self.verdicts(laps={"b": {"over": 60.0}})[1].split("DECISION: ")[1].split("\n")[0])
-        self.assertIn("decides: c if its pair is won", self.verdicts(laps={"b2": {"median": 19.0}})[1])
-        # 사진이 빠진 자리가 있으면 기준 5 는 보류, 전체를 멈춘 실행이면 모두 보류
+        self.assertIn("a criterion failed: stay at 16", self.verdicts(laps={"b_new": {"over": 60.0}})[1])
+        self.assertIn("decides: 11 (c) if its pair is won, otherwise stay at 16", self.verdicts(laps={"b2": {"median": 19.0}})[1])
+        self.assertIn("decides: 8 (b) if its pair is won", self.verdicts(laps={"c": {"median": 19.0}})[1])
+        # 실패와 보류가 섞이면 실패가 이긴다
+        self.assertIn("stay at 16", self.verdicts(laps={"b2": {"median": 19.0}, "c": {"max": 1100}, "c_r": {"max": 1100}})[1].split("failed: ")[1])
+        # 사진이 빠진 자리가 있으면 기준 5 는 보류, 전체를 멈춘 실행이면 모두 보류 → 모름
         self.assertEqual(self.verdicts(change=lambda ls: [l for l in ls if "세밀도 19 turn1_m20 c" not in l])[0][5, "c"], "HOLD")
-        got = self.verdicts(change=lambda ls: ls + ["LogWorldDrive: Error: [캡처] 자리 캡처를 멈춥니다: 지도 요청 폭주 차단기가 발동했습니다"])[0]
-        self.assertEqual({v for k, v in got.items() if k[0] > 1}, {"HOLD"})
-        self.assertEqual({v for k, v in self.verdicts(end=(2, 1))[0].items() if k[0] > 1}, {"HOLD"})
+        for kwargs in ({"end": (2, 1)}, {"change": lambda ls: ls + ["LogWorldDrive: Error: [캡처] 자리 캡처를 멈춥니다: 지도 요청 폭주 차단기가 발동했습니다"]},
+                       {"change": lambda ls: ls[:2] + ["LogWorldDrive: Error: [캡처] 자리 캡처를 멈춥니다: 300초 동안 화면에 나온 지도 타일이 없습니다 (망 의심, 0%). 찍지 않습니다."]}):
+            got, text, problems = self.verdicts(**kwargs)
+            self.assertEqual(set(got.values()), {"HOLD"})
+            self.assertIn("undecided (default stays 16)", text)
+            self.assertTrue(problems)
 
     def test_detail_not_a_map_verdict(self):
         for kwargs in ({"world": "OfflineTestTrack"}, {"size": (1280, 720)}, {"change": lambda ls: [l.replace("c=11.0", "c=12.0").replace("화면 오차 11.0", "화면 오차 12.0") for l in ls]}):

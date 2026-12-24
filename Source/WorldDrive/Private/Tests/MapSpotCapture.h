@@ -909,7 +909,7 @@ namespace WorldDriveMapSpots
 		/**
 		 * 세밀도 비교 (WD-069): Variants 는 a · b · c · a2 · b2 이고 자리마다 DetailSteps 의 순서로 찍는다 (cesium_detail_<자리>_<판>_<chase|driver>.png).
 		 * 한 자리의 문제(추적 카메라가 정착하지 않음 · 판끼리 카메라가 다름 · 시점이 다름)는 그 자리만 실패로 적고 다음 자리로 간다 — 지도 요청 한 번을 헛되이 끝내지 않는다.
-		 * 전체를 멈추는 것은 AbortReason(지도가 사라짐 · 로드 실패 · 차단기 발동 · 로드 시작 증가)과 월드가 바뀐 것뿐이다. 처음 타일이 InitialMax 초 안에 다 들어오지 않아도 적고 계속한다.
+		 * 전체를 멈추는 것은 AbortReason(지도가 사라짐 · 로드 실패 · 차단기 발동 · 로드 시작 증가)과 월드가 바뀐 것뿐이다. 처음 타일이 InitialMax 초 안에 다 들어오지 않아도 적고 계속한다 (화면에 나온 타일이 하나도 없으면 전체를 멈춘다).
 		 * 한 장마다: 바꾼 때부터 타일 100% 가 DetailHold 초 이어지거나 DetailMax 초(그러면 "다 들어오지 않음" 으로 적고 찍는다) → DetailSample 초 동안 프레임 시간을 잰 뒤 → 찍는다.
 		 */
 		bool bDetail = false;
@@ -1130,6 +1130,9 @@ namespace WorldDriveMapSpots
 				if (Elapsed > Options.InitialMaxSeconds)
 				{
 					if (!Options.bDetail) { return Abort(FString::Printf(TEXT("처음 타일 로드가 끝나지 않았습니다 (%.0f%%, %.0f초). 찍지 않습니다."), Progress(), Elapsed)); }
+					// 하나도 오지 않았다: 덜 들어온 것이 아니라 망이나 지도의 장애다. 빈 화면 42장을 찍지 않는다 (CONSULT-065 재심 P2)
+					const FTileDetailStats Tiles = Options.TileStats ? Options.TileStats() : FTileDetailStats();
+					if (Tiles.Shown == 0) { return Abort(FString::Printf(TEXT("%.0f초 동안 화면에 나온 지도 타일이 없습니다 (망 의심, %.0f%%). 찍지 않습니다."), Elapsed, Progress())); }
 					bInitialIncomplete = true;
 					UE_LOG(LogWorldDrive, Warning, TEXT("[캡처] 자리 캡처: 처음 타일 로드가 덜 들어옴 (%.0f%%, %.0f초) — 적고 계속합니다."), Progress(), Elapsed);
 					Begin();
@@ -1495,9 +1498,9 @@ namespace WorldDriveMapSpots
 		/** 세밀도 비교의 한 장: 찍는 즉시 한 줄 (판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다). */
 		void LogDetailShot(const FVariantShot& S) const
 		{
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 %02d %s %s %s | %s | 로드(%s) %.1f초 (%.0f%%%s), 가장 긴 프레임 %.1f ms | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 그림 %d · 올라옴 %d · 거침 %d · 끝 %d · 안 펼침 %d · 대기 %d · 깊이 %d · 자료 %.0f MB | 프로세스 %.0f MB · %s | 카메라 %s | 파일 %s"),
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 %02d %s %s %s | %s | 로드(%s) %.1f초 (%.0f%%%s), 가장 긴 프레임 %.1f ms | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 그림 %d · 올라옴 %d · 거침 %s · 끝 %d · 안 펼침 %d · 대기 %d · 깊이 %d · 자료 %.0f MB | 프로세스 %.0f MB · %s | 카메라 %s | 파일 %s"),
 				S.SpotNumber, *Spots[SpotIndex].ShortName, *S.Key, SpotViewName(S.View), *S.State, *S.Cause, S.LoadSeconds, S.TileProgress, S.bComplete ? TEXT("") : TEXT(" — 상한까지 다 들어오지 않음"), S.LoadMaxFrameMs,
-				S.Frames.Samples, S.Frames.MedianMs, S.Frames.P95Ms, S.Frames.MaxMs, S.Tiles.Drawn, S.Tiles.Loaded, S.Tiles.Coarse, S.Tiles.Leaf, S.Tiles.Unopened, S.Tiles.Queue, S.Tiles.MaxDepth, S.Tiles.DataMB, S.ProcessMB, *S.VideoMemory,
+				S.Frames.Samples, S.Frames.MedianMs, S.Frames.P95Ms, S.Frames.MaxMs, S.Tiles.Drawn, S.Tiles.Loaded, S.Tiles.bMeasured ? *FString::FromInt(S.Tiles.Coarse) : TEXT("잴 수 없음"), S.Tiles.Leaf, S.Tiles.Unopened, S.Tiles.Queue, S.Tiles.MaxDepth, S.Tiles.DataMB, S.ProcessMB, *S.VideoMemory,
 				*DescribeCamera(S, SpotViewName(S.View)), *S.File);
 		}
 

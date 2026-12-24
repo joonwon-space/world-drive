@@ -171,6 +171,17 @@ class BlindTest(unittest.TestCase):
         self.assertEqual(text.count("LEFT OUT"), 5)
         self.assertIn("LEFT OUT: %s spot 20 chase (map notice on screen)" % folder["a-b"], text)
 
+    def test_detail_too_few_spots(self):
+        """한 묶음의 쓸 수 있는 자리가 다섯이면 조용하고, 넷이면 알린다."""
+        gone = lambda *numbers: {(n, "c", v) for n in numbers for v in csc.DETAIL_VIEWS}   # noqa: E731
+        self.write_detail(skip=gone(19))
+        self.assertNotIn("TOO FEW SPOTS", self.run_detail()[1])
+        self.out, self.key = self.out + "2", self.key + "2"
+        self.write_detail(skip=gone(19, 26))
+        code, text = self.run_detail()
+        self.assertEqual((code, text.count("TOO FEW SPOTS")), (0, 1))
+        self.assertIn("has 4 usable spots, 5 are needed", text)
+
     def test_detail_needs_the_log(self):
         self.write_detail()
         os.remove(os.path.join(self.run_dir, "capture.log"))

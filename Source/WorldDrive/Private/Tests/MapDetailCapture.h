@@ -12,7 +12,7 @@
 /**
  * 지도 세밀도 비교(WD-069)의 시험 전용 도구: 화면 오차(타일이 얼마나 거칠어도 되는가)의 값 셋 — a(지금) · b · c(후보 둘) — 을 한 세션에서 견준다.
  *  ① 정지: 여섯 자리에서 세 값을 같은 카메라로 찍고, 로드 시간 · 프레임 시간 · 타일 수 · 메모리를 읽는다 (진행기는 자리 캡처의 FSpotSession, bDetail).
- *  ② 주행: 구간 1 을 b(첫 통과) → a → b → c 로, 아직 안 간 구간 2 를 a(첫 통과)로 달리며 프레임 시간과 덜 들어온 타일을 그린 프레임의 비율을 잰다 (진행기는 주행 캡처의 FDriveCaptureSession).
+ *  ② 주행: 구간 1 을 b(준비) → a → b → c 로, 이어서 안 간 길을 b(첫 통과, 구간 2) → a(첫 통과, 구간 3)로 달리며 프레임 시간과 덜 들어온 타일을 그린 프레임의 비율을 잰다 (진행기는 주행 캡처의 FDriveCaptureSession).
  * 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 세션 전체에서 1회다. 늘면 그 자리에서 멈춘다 (AbortReason). 자리 하나 · 주행 하나의 실패로는 멈추지 않는다.
  * 채택 기준의 판정은 Scripts/Dev/check_spot_capture.py --detail 이 한다. 타일의 기하·텍스처를 읽지 않는다 — 플러그인이 내주는 수만 읽는다.
  */
@@ -211,7 +211,7 @@ namespace WorldDriveMapDetail
 	{
 		FString Key;
 		double Value = 0.0;
-		/** 1 = 과제 A 의 앞 800 m, 2 = 아직 안 간 길 (Ocean Ave 북쪽) */
+		/** 1 = 과제 A 의 앞 800 m, 2 · 3 = 아직 안 간 길의 앞 · 뒤 400 m (Ocean Ave 북쪽) */
 		int32 Segment = 1;
 		/** 그 길을 이 세션에서 처음 지나는 주행인가 (타일이 없다 — 새 길을 달릴 때의 값) */
 		bool bFirstPass = false;
@@ -219,10 +219,13 @@ namespace WorldDriveMapDetail
 		bool bRetry = false;
 	};
 
-	/** 주행의 차례: 구간 1 을 b(첫 통과) → a → b2 → c, 구간 2 를 a(첫 통과). */
+	/**
+	 * 주행의 차례 (criteria.md 3판). 구간 1: b(준비 — 뒤의 셋을 "지나간 길" 로 만들 뿐 판정에 쓰지 않는다. 정지 장면과 조향 보정이 이미 지난 길이라 첫 통과가 아니다) → a → b2 → c.
+	 * 이어서 안 간 길을 b_new(구간 2) → a_new(구간 3). 첫 통과의 판정은 이 둘로 한다.
+	 */
 	inline TArray<FDetailLapPlan> DetailLapPlans(const FDetailValues& Values)
 	{
-		return { { TEXT("b"), Values.B, 1, true }, { TEXT("a"), Values.A, 1 }, { TEXT("b2"), Values.B, 1 }, { TEXT("c"), Values.C, 1 }, { TEXT("a_new"), Values.A, 2, true } };
+		return { { TEXT("b"), Values.B, 1 }, { TEXT("a"), Values.A, 1 }, { TEXT("b2"), Values.B, 1 }, { TEXT("c"), Values.C, 1 }, { TEXT("b_new"), Values.B, 2, true }, { TEXT("a_new"), Values.A, 3, true } };
 	}
 
 	/** 주행 한 번의 결과. */
@@ -236,6 +239,8 @@ namespace WorldDriveMapDetail
 		double Meters = 0.0, Seconds = 0.0;
 		/** 프레임의 비율 (%): 진행률 100% 미만 · 덜 들어온(걸린 값보다 거친) 타일을 그림 · 기준 화면 오차를 넘는 타일을 그림. 뒤의 둘은 그린 타일 가운데의 평균 비율도 */
 		double IncompletePct = 0.0, CoarsePct = 0.0, CoarseShare = 0.0, ReferencePct = 0.0, ReferenceShare = 0.0;
+		/** 화면 오차를 잴 수 없던 프레임. 위의 거친 비율은 잰 프레임만의 것이고, 하나라도 있으면 판정 도구가 기준 3 · 4 를 보류한다 */
+		int32 Unmeasured = 0;
 		int32 MaxDrawn = 0, MaxLoaded = 0, MaxLeaf = 0, MaxUnopened = 0;
 		double MaxDataMB = 0.0, ProcessMB = 0.0;
 		/** GPU 메모리 최대 (MB). 모르면 -1 */
@@ -243,7 +248,7 @@ namespace WorldDriveMapDetail
 	};
 
 	/**
-	 * 짧은 주행 다섯 번 (DetailLapPlans). 첫 통과(b, a_new)는 타일이 없는 길이고, 구간 1 의 뒤 셋(a · b2 · c)은 모두 지나간 길이라 서로 견줄 수 있다.
+	 * 짧은 주행 여섯 번 (DetailLapPlans). 첫 통과(b_new, a_new)는 이 세션에서 안 간 길이고, 구간 1 의 뒤 셋(a · b2 · c)은 모두 지나간 길이라 서로 견줄 수 있다.
 	 * 1초 넘는 프레임이 있는 주행은 폐기로 적고 같은 값으로 바로 한 번만 더 달린다 (열쇠 뒤에 _r. 첫 통과의 재주행은 더는 첫 통과가 아니다).
 	 * 주행 하나가 실패해도 그 주행만 실패로 적고 다음으로 간다. 멈추는 것은 AbortReason 이 있거나 차·주행면이 사라졌을 때뿐이다 (HasFailed).
 	 * 조향 보정은 처음 한 번만 하고 표를 넘긴다. 프레임마다 Tick() 을 부른다 (끝나면 true).
@@ -253,11 +258,18 @@ namespace WorldDriveMapDetail
 	public:
 		/**
 		 * 구간 1: 다운타운 한 바퀴 A 의 앞 800 m (Ocean Ave 직선 → 우회전 → Wilshire Blvd → 우회전 → 2nd St).
-		 * 구간 2: 열린 과제 "Ocean Ave 끝까지" 의 1,850 ~ 2,650 m (Ocean Ave 북쪽 직선). 도로망에서 구간 1 과 정지 장면의 여섯 자리에서 가장 먼 800 m 다 — 가장 가까운 곳이 구간 1 의 첫 회전에서 약 460 m, 자리 20 에서 약 490 m.
-		 * 회전이 없고 건물이 낮은 길이라 구간 1 보다 새 타일이 적게 필요할 수 있다: 두 첫 통과의 차이에는 값과 길이 함께 들어 있다 (criteria.md 4 는 그 차이에 10%p 를 준다).
+		 * 구간 2 · 3: 열린 과제 "Ocean Ave 끝까지" 의 1,850 ~ 2,250 m 와 2,250 ~ 2,650 m (Ocean Ave 북쪽 직선). 도로망에서 구간 1 과 정지 장면의 여섯 자리에서 가장 먼 길이다 —
+		 * 가장 가까운 곳이 구간 1 의 첫 회전에서 약 460 m, 자리 20 에서 약 490 m. 가벼운 길이 아니다: 2026-12-24 의 Windows 주행(화면 오차 16)에서 타일 100% 미만인 프레임이
+		 * 0 ~ 800 m 는 20 ~ 30%, 여기는 68 ~ 73% 였고 두 반쪽이 비슷했다. 그래서 첫 통과의 두 값을 이 두 반쪽으로 견준다.
+		 * 구간 3 의 길을 미리 받지 않게: 조향 보정이 없으면 달리지 않고(보정은 출발 자리 위에서 80초를 머문다), 다 달리면 멈출 때까지 구르지 않고 바로 과제의 출발선으로 되돌린다.
+		 * **막을 수 없는 몫**: 구간 2 에서 앞(북쪽)을 보므로 구간 3 이 멀리서 보이는 만큼의 거친 타일과, 끝(2,250 m)에서 본 구간 3 첫머리의 타일은 b 의 값으로 이미 받아 둔다.
+		 * 이 이득은 a_new 가 본다 — b 에 엄격한 쪽이다. b_new 가 폐기돼 다시 달리면 그 이득이 커지지만, 그때는 기준 4 가 보류다.
 		 */
 		static constexpr double DriveCm = 80000.0;
-		static constexpr double SecondStartCm = 185000.0;
+		static constexpr double NewDriveCm = 40000.0;
+		static constexpr double NewStartCm = 185000.0;
+		static double StartCm(int32 InSegment) { return InSegment == 1 ? 0.0 : NewStartCm + (InSegment - 2) * NewDriveCm; }
+		static double LengthCm(int32 InSegment) { return InSegment == 1 ? DriveCm : NewDriveCm; }
 		static const TCHAR* SecondDrillId() { return TEXT("ocean.northbound"); }
 		/** 이보다 긴 프레임이 있으면 그 주행의 수치를 버린다 (criteria.md) */
 		static constexpr double DiscardFrameMs = 1000.0;
@@ -270,15 +282,15 @@ namespace WorldDriveMapDetail
 			Options.bVerifyFiles = false;
 			Options.bContinueWhenIncomplete = true;
 			Options.InitialMaxSeconds = 45.0;
-			Options.StopAfterCm = DriveCm;
+			Options.bStopAtEnd = false;
 		}
 
 		static FString CsvFile(const FString& Key) { return FString::Printf(TEXT("detail-drive-%s.csv"), *Key); }
 		const TArray<FDetailLap>& GetLaps() const { return Laps; }
 		/** 전체를 멈췄는가 (주행 하나의 실패·폐기는 아니다) */
 		bool HasFailed() const { return bFailed; }
-		/** 시험용: 달리는 동안 프레임마다 (주행의 열쇠, 그 주행에서 몇째 프레임) */
-		TFunction<void(const FString& Key, int32 Frame)> OnFrameForTest;
+		/** 시험용: 달리는 동안 프레임마다 (주행의 열쇠, 그 주행에서 몇째 프레임, 그 프레임에 읽은 수 — 바꿀 수 있다) */
+		TFunction<void(const FString& Key, int32 Frame, FTileDetailStats& Stats)> OnFrameForTest;
 
 		bool Tick()
 		{
@@ -311,17 +323,21 @@ namespace WorldDriveMapDetail
 			Todo.RemoveAt(0);
 			const FDetailLapPlan& Plan = Lap.Plan;
 			FString Why;
-			const FString DrillId = Plan.Segment == 2 ? FString(SecondDrillId()) : FString();
+			const bool bNewRoad = Plan.Segment > 1;
+			// 보정은 출발 자리 위에서 오래 머문다: 안 간 길에서 하면 첫 통과가 아니게 된다
+			if (bNewRoad && !Calibrated.IsValid()) { return SkipLap(TEXT("구간 1 에서 조향 보정을 하지 못했습니다. 안 간 길 위에서는 보정하지 않습니다.")); }
+			const FString DrillId = bNewRoad ? FString(SecondDrillId()) : FString();
 			const FRoadLoopPlan* const Now = Gm->GetNetworkLoopPlan();
-			const bool bHasDrill = Segment == Plan.Segment && Now && Gm->IsNetworkLoopActive();
+			const bool bHasDrill = bOnNewRoad == bNewRoad && Now && Gm->IsNetworkLoopActive();
 			if (!bHasDrill && !Gm->StartNetworkDrill(Why, FString(), DrillId)) { return SkipLap(Why); }
-			Segment = Plan.Segment;
+			bOnNewRoad = bNewRoad;
 			if (!WorldDriveTileDetail::SetScreenSpaceError(Tiles.Get(), Plan.Value)) { return SkipLap(TEXT("화면 오차를 바꾸지 못했습니다.")); }
 			Drive = MakeSession(Test);
 			if (!Drive.IsValid()) { return SkipLap(TEXT("차량·게임 모드를 준비하지 못했습니다.")); }
 			Drive->Routes = Routes;
 			FDriveCaptureOptions LapOptions = Options;
-			LapOptions.StartAtCm = Plan.Segment == 2 ? SecondStartCm : 0.0;
+			LapOptions.StartAtCm = StartCm(Plan.Segment);
+			LapOptions.StopAfterCm = LengthCm(Plan.Segment);
 			LapOptions.CsvPath = Options.Dir / CsvFile(Plan.Key);
 			if (Calibrated.IsValid())
 			{
@@ -335,14 +351,14 @@ namespace WorldDriveMapDetail
 			MaxVideoMB = -1.0;
 			LapOptions.OnRunFrame = [this]()
 			{
-				Samples.Add(WorldDriveTileDetail::ReadStats(Tiles.Get(), Values.Reference()));
+				FTileDetailStats& Sample = Samples.Add_GetRef(WorldDriveTileDetail::ReadStats(Tiles.Get(), Values.Reference()));
 				FRHIMemoryStats Gpu;
 				if (GDynamicRHI) { RHIGetMemoryStats(Gpu); }
 				if (Gpu.BudgetLocal > 0 && Gpu.UsedLocal > 0) { MaxVideoMB = FMath::Max(MaxVideoMB, static_cast<double>(Gpu.UsedLocal) / (1024.0 * 1024.0)); }
-				if (OnFrameForTest) { OnFrameForTest(Laps.Last().Plan.Key, Samples.Num()); }
+				if (OnFrameForTest) { OnFrameForTest(Laps.Last().Plan.Key, Samples.Num(), Sample); }
 			};
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s 시작: 구간 %d%s%s, %s %.0f m 부터 %.0f m, %s"), *Plan.Key, Plan.Segment, Plan.bFirstPass ? TEXT(" 첫 통과") : TEXT(""), Plan.bRetry ? TEXT(" 재주행") : TEXT(""),
-				Plan.Segment == 2 ? SecondDrillId() : TEXT("기본 과제"), LapOptions.StartAtCm / 100.0, DriveCm / 100.0, *WorldDriveTileDetail::Describe(Tiles.Get()));
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s 시작: 구간 %d%s%s, %s %.0f m 부터 %.0f m, %s"), *Plan.Key, Plan.Segment, Plan.bFirstPass ? TEXT(" 첫 통과") : Plan.Key == TEXT("b") ? TEXT(" 준비") : TEXT(""), Plan.bRetry ? TEXT(" 재주행") : TEXT(""),
+				bNewRoad ? SecondDrillId() : TEXT("기본 과제"), LapOptions.StartAtCm / 100.0, LapOptions.StopAfterCm / 100.0, *WorldDriveTileDetail::Describe(Tiles.Get()));
 			Session = MakeShared<FDriveCaptureSession>(Test, Drive, LapOptions);
 			return true;
 		}
@@ -361,7 +377,7 @@ namespace WorldDriveMapDetail
 			Lap.bOk = !Session->HasFailed() && Session->WasCompleted();
 			Lap.Frames = ComputeFrameStats(FrameMsOf(Frames, -1));
 			Lap.bDiscarded = Lap.Frames.MaxMs > DiscardFrameMs;
-			Lap.Meters = Frames.Num() > 0 ? (Frames.Last().RefProgressCm - (Lap.Plan.Segment == 2 ? SecondStartCm : 0.0)) / 100.0 : 0.0;
+			Lap.Meters = Frames.Num() > 0 ? (Frames.Last().RefProgressCm - StartCm(Lap.Plan.Segment)) / 100.0 : 0.0;
 			Lap.Seconds = Session->GetRunWorldSeconds();
 			Lap.AtEnd = WorldDriveTileDetail::ReadStats(Tiles.Get(), Values.Reference());
 			Lap.ProcessMB = static_cast<double>(FPlatformMemory::GetStats().UsedPhysical) / (1024.0 * 1024.0);
@@ -370,10 +386,14 @@ namespace WorldDriveMapDetail
 			for (const FTileDetailStats& S : Samples)
 			{
 				const double Drawn = FMath::Max(S.Drawn, 1);
-				Lap.CoarsePct += S.Coarse > 0 ? 1.0 : 0.0;
-				Lap.CoarseShare += S.Coarse / Drawn;
-				Lap.ReferencePct += S.CoarseByReference > 0 ? 1.0 : 0.0;
-				Lap.ReferenceShare += S.CoarseByReference / Drawn;
+				Lap.Unmeasured += S.bMeasured ? 0 : 1;
+				if (S.bMeasured)
+				{
+					Lap.CoarsePct += S.Coarse > 0 ? 1.0 : 0.0;
+					Lap.CoarseShare += S.Coarse / Drawn;
+					Lap.ReferencePct += S.CoarseByReference > 0 ? 1.0 : 0.0;
+					Lap.ReferenceShare += S.CoarseByReference / Drawn;
+				}
 				Lap.MaxDrawn = FMath::Max(Lap.MaxDrawn, S.Drawn);
 				Lap.MaxLoaded = FMath::Max(Lap.MaxLoaded, S.Loaded);
 				Lap.MaxLeaf = FMath::Max(Lap.MaxLeaf, S.Leaf);
@@ -381,12 +401,12 @@ namespace WorldDriveMapDetail
 				Lap.MaxDataMB = FMath::Max(Lap.MaxDataMB, S.DataMB);
 			}
 			Lap.IncompletePct *= 100.0 / FMath::Max(Frames.Num(), 1);
-			for (double* Value : { &Lap.CoarsePct, &Lap.CoarseShare, &Lap.ReferencePct, &Lap.ReferenceShare }) { *Value *= 100.0 / FMath::Max(Samples.Num(), 1); }
+			for (double* Value : { &Lap.CoarsePct, &Lap.CoarseShare, &Lap.ReferencePct, &Lap.ReferenceShare }) { *Value *= 100.0 / FMath::Max(Samples.Num() - Lap.Unmeasured, 1); }
 			const FString Video = Lap.MaxVideoMB < 0.0 ? FString(TEXT("VRAM 미확인")) : FString::Printf(TEXT("VRAM 최대 %.0f MB"), Lap.MaxVideoMB);
 			// 판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | %s | 완주 %d · %.0f m · %.1f초 | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 %.2f%% | 덜 들어온 타일을 그린 프레임 %.2f%% (그린 타일의 평균 %.2f%%) | 화면 오차 %.1f 를 넘는 타일을 그린 프레임 %.2f%% (평균 %.2f%%) | 타일 그림 최대 %d · 끝 최대 %d · 안 펼침 최대 %d · 올라옴 최대 %d · 자료 최대 %.0f MB | 프로세스 %.0f MB · %s | 표 %s"),
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | %s | 완주 %d · %.0f m · %.1f초 | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 %.2f%% | 덜 들어온 타일을 그린 프레임 %.2f%% (그린 타일의 평균 %.2f%%) | 화면 오차 %.1f 를 넘는 타일을 그린 프레임 %.2f%% (평균 %.2f%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 %d · 끝 최대 %d · 안 펼침 최대 %d · 올라옴 최대 %d · 자료 최대 %.0f MB | 프로세스 %.0f MB · %s | 표 %s"),
 				*Lap.Plan.Key, Lap.Plan.Segment, Lap.Plan.bFirstPass ? 1 : 0, Lap.Plan.bRetry ? 1 : 0, Lap.bDiscarded ? 1 : 0, *WorldDriveTileDetail::Describe(Tiles.Get()), Lap.bOk ? 1 : 0, Lap.Meters, Lap.Seconds,
-				Lap.Frames.Samples, Lap.Frames.MedianMs, Lap.Frames.P95Ms, Lap.Frames.MaxMs, Lap.IncompletePct, Lap.CoarsePct, Lap.CoarseShare, Values.Reference(), Lap.ReferencePct, Lap.ReferenceShare,
+				Lap.Frames.Samples, Lap.Frames.MedianMs, Lap.Frames.P95Ms, Lap.Frames.MaxMs, Lap.IncompletePct, Lap.CoarsePct, Lap.CoarseShare, Values.Reference(), Lap.ReferencePct, Lap.ReferenceShare, Lap.Unmeasured,
 				Lap.MaxDrawn, Lap.MaxLeaf, Lap.MaxUnopened, Lap.MaxLoaded, Lap.MaxDataMB, Lap.ProcessMB, *Video, *CsvFile(Lap.Plan.Key));
 			if (Lap.bDiscarded && !Lap.Plan.bRetry)
 			{
@@ -405,7 +425,7 @@ namespace WorldDriveMapDetail
 			bFailed = bInFailed;
 			WorldDriveTileDetail::SetScreenSpaceError(Tiles.Get(), ValueWas);
 			FString Why;
-			if (Segment == 2 && Gm.IsValid() && Gm->GetNetworkRoadSurface()) { Gm->StartNetworkDrill(Why); } // 기본 과제로 되돌린다
+			if (bOnNewRoad && Gm.IsValid() && Gm->GetNetworkRoadSurface()) { Gm->StartNetworkDrill(Why); } // 기본 과제로 되돌린다
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 끝: %d번%s. 되돌린 값 %s"), Laps.Num(), bFailed ? TEXT(" (전체를 멈춤)") : TEXT(""), *WorldDriveTileDetail::Describe(Tiles.Get()));
 			return true;
 		}
@@ -418,8 +438,8 @@ namespace WorldDriveMapDetail
 		FSurfaceRoutes Routes;
 		double ValueWas = 0.0, MaxVideoMB = -1.0;
 		TArray<FDetailLapPlan> Todo;
-		/** 지금 걸린 과제의 구간 (시작 때는 기본 과제 = 1) */
-		int32 Segment = 1;
+		/** 지금 걸린 과제가 안 간 길의 것인가 (시작 때는 기본 과제) */
+		bool bOnNewRoad = false;
 		TSharedPtr<FDriveSession> Drive, Calibrated;
 		TSharedPtr<FDriveCaptureSession> Session;
 		TArray<FTileDetailStats> Samples;
