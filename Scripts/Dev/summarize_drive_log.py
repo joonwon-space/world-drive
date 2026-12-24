@@ -2,17 +2,23 @@
 # -*- coding: utf-8 -*-
 """주행 기록(drive.csv, WD-019) 요약. 사람이 운전한 뒤 폴더 하나만 돌려주면 무슨 일이 있었는지 한 쪽으로 본다.
 
-  python3 Scripts/Dev/summarize_drive_log.py <drive.csv 또는 그 폴더> [--window 5]
+  python3 Scripts/Dev/summarize_drive_log.py <drive.csv 또는 그 폴더> [--window 5] [--roads <santa_monica_network.json>] [--network]
       폴더를 주면 그 안의 drive.csv, drive-2.csv … 를 차례로 요약한다 (한 실행에서 월드가 다시 열리면 기록이 나뉜다).
   python3 Scripts/Dev/summarize_drive_log.py --self-test
 
 내는 것: 주행 시간·거리·최고 속도, 프레임 시간(평균·최대·최소, 아주 짧은 프레임 수), 변속 횟수와 짧은 간격의 왕복 변속,
 사건 목록, 표시(MARK)마다 앞뒤 N초의 속도·기어·rpm·입력.
-값을 제안하지 않는다 — 있었던 일만 적는다. 표준 라이브러리만 쓴다.
+다운타운 블록 도로망을 달린 기록이면 (WD-060) 길마다의 시간·거리·속도, 도로로 되돌려진 자리, 과제마다의 시도, 길을 벗어난 시간·멈춘 시간을
+더하고 표시마다 길 이름을 붙인다. 길 이름은 기록에 없다 — 위치를 도로망 그래프(Content/WorldData/Roads/santa_monica_network.json, OSM ODbL)에
+맞춰 낸다(글자만. 지도로 그리지 않는다). 그래프를 못 찾으면 길 이름이 필요한 것만 빠진다.
+도로망 기록인지는 START 사건의 source= 와 drill= 로 안다. 확실하지 않으면 내지 않고 까닭을 적는다 (--network 로 강제).
+값을 제안하지 않는다 — 있었던 일만 적는다. 표준 라이브러리만 쓴다. 네트워크 요청 없음.
 """
 import argparse
 import csv
 import io
+import json
+import math
 import os
 import sys
 
@@ -22,6 +28,17 @@ COLUMNS = ["kind", "world_s", "real_s", "dt_s", "x_m", "y_m", "z_m", "yaw_deg", 
 TINY_DT = 0.002
 # 이 시간 안에 올렸다 내리면(또는 반대) 왕복 변속으로 센다 (KI-16)
 HUNT_SECONDS = 3.0
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROADS_FILE = os.path.join(ROOT, "Content", "WorldData", "Roads", "santa_monica_network.json")
+DRILLS_NAME = "santa_monica_drills.json"   # 그래프와 같은 폴더. 과제 이름에만 쓴다
+FREE_DRILL = "network.free"                # AWorldDriveGameMode::NetworkFreeDriveId
+# 연습 코스·v1 의 과제 id. 도로망 과제는 이 이름으로 시작할 수 없다 (FRoadDrillFile::IsReservedDrillId)
+OTHER_DRILL_PREFIXES = ("track.", "oceanave.")
+SHOULDER_M = 1.0        # 주행면의 갓길 (road_surface.P["shoulder_m"])
+ROAD_MARGIN_M = 1.0     # 차도+갓길에서 이만큼까지는 "길 위". 지금 주행면의 삼각형 중심이 모두 이 안에 든다 (굴곡·차로 이음에서 최대 1 m 남짓 넓다)
+GRID_M = 25.0
+STOPPED_KMH = 1.0
 
 
 def find_logs(path):
@@ -52,8 +69,10 @@ def load(path):
             d["world_s"] = float(d["world_s"])
             d["real_s"] = float(d["real_s"])
             if d["kind"] == "S":
-                for k in ("dt_s", "x_m", "y_m", "z_m", "speed_kmh", "rpm", "throttle", "brake", "steer"):
+                for k in ("dt_s", "x_m", "y_m", "z_m", "yaw_deg", "speed_kmh", "rpm", "throttle", "brake", "steer"):
                     d[k] = float(d[k])
+                    if not math.isfinite(d[k]):
+                        raise ValueError(k)
                 d["gear"] = int(d["gear"])
                 d["wheels_contact"] = int(d["wheels_contact"])
                 samples.append(d)
@@ -147,6 +166,348 @@ def window_text(samples, t, before, after):
     return "\n".join(lines)
 
 
+# ── 길 이름 (WD-060) ────────────────────────────────────────────────────────────────
+def short_road_name(name):
+    """게임 화면과 같은 짧은 이름 (RoadGuideText::ShortRoadName)."""
+    name = (name or "").strip()
+    if not name:
+        return "이름 없는 길"
+    for full, short in ((" Boulevard", " Blvd"), (" Avenue", " Ave"), (" Street", " St"), (" Drive", " Dr"), (" Terrace", " Ter"),
+                        (" Place", " Pl"), (" Road", " Rd"), (" Court", " Ct"), (" Highway", " Hwy")):
+        if name.endswith(full):
+            return name[:-len(full)] + short
+    return name
+
+
+def make_projection(origin_llh):
+    """(경도, 위도, 타원체고) → 기록의 (x_m, y_m). 원점 접평면의 ENU 에서 X = 동, Y = -북 (docs/ROAD_NETWORK_PLAN.md 8.2).
+    도로망 주행면은 월드 원점에 놓이므로(AWorldDriveGameMode::StartCesiumWorld) 더할 값이 없다."""
+    a, f = 6378137.0, 1.0 / 298.257223563
+    e2 = f * (2.0 - f)
+
+    def ecef(lon, lat, h):
+        lam, phi = math.radians(lon), math.radians(lat)
+        n = a / math.sqrt(1.0 - e2 * math.sin(phi) ** 2)
+        return (n + h) * math.cos(phi) * math.cos(lam), (n + h) * math.cos(phi) * math.sin(lam), (n * (1.0 - e2) + h) * math.sin(phi)
+    ox, oy, oz = ecef(*origin_llh)
+    lam0, phi0 = math.radians(origin_llh[0]), math.radians(origin_llh[1])
+    sl, cl, sp, cp = math.sin(lam0), math.cos(lam0), math.sin(phi0), math.cos(phi0)
+
+    def project(lon, lat, h):
+        x, y, z = ecef(lon, lat, h)
+        dx, dy, dz = x - ox, y - oy, z - oz
+        return -sl * dx + cl * dy, -(-sp * cl * dx - sp * sl * dy + cp * dz)
+    return project
+
+
+# 지오레퍼런스 원점 (Source/WorldDriveWorld/Private/GeoOrigin.cpp, Scripts/Data/road_surface.py 의 ORIGIN_LLH 와 같은 값)
+to_local = make_projection((-118.495715430707, 34.012023653627, -16.4))
+
+
+class Roads:
+    """도로망 그래프에서 위치 → 길 이름. 좌표는 기록과 같은 m (X 동, Y 남)."""
+
+    def __init__(self, graph):
+        if graph.get("format") != "worlddrive-road-network-v2":
+            raise ValueError("도로망 그래프의 형식이 아닙니다")
+        nodes = {n["id"]: n for n in graph["nodes"]}
+        self.segments, self.grid, self.crossings = [], {}, {}
+        names_at = {}
+        for e in graph["edges"]:
+            if e["max_grade"] > 0.2:   # 주행면을 만들지 않은 길 (road_surface.P["exclude_max_grade"])
+                continue
+            name = short_road_name(e["name"])
+            half = e["width_m"] * 0.5 + SHOULDER_M
+            pts = [to_local(p[0], p[1], p[3]) for p in e["points"]]
+            for end in ("from", "to"):
+                if e["name"].strip():
+                    names_at.setdefault(e[end], set()).add(name)
+            for i, (a, b) in enumerate(zip(pts, pts[1:])):
+                if a == b:
+                    continue
+                # 길이 거기서 끝나면(이어지는 길 없음) 그 너머는 길 밖이다
+                open_a = i == 0 and nodes[e["from"]]["degree"] == 1
+                open_b = i == len(pts) - 2 and nodes[e["to"]]["degree"] == 1
+                k = len(self.segments)
+                self.segments.append((a[0], a[1], b[0], b[1], half, name, open_a, open_b))
+                r = half + ROAD_MARGIN_M
+                for gx in range(int((min(a[0], b[0]) - r) // GRID_M), int((max(a[0], b[0]) + r) // GRID_M) + 1):
+                    for gy in range(int((min(a[1], b[1]) - r) // GRID_M), int((max(a[1], b[1]) + r) // GRID_M) + 1):
+                        self.grid.setdefault((gx, gy), []).append(k)
+        for node, names in names_at.items():
+            n = nodes[node]
+            at = to_local(n["lon"], n["lat"], n["ellipsoid_height_m"])
+            for name in names:
+                if len(names) > 1:
+                    self.crossings.setdefault(name, []).append((at, "·".join(sorted(names - {name}))))
+        if not self.segments:
+            raise ValueError("도로망 그래프에 길이 없습니다")
+
+    @staticmethod
+    def _gap(seg, x, y):
+        """(길 가장자리에서 밖으로 나간 거리 m — 안쪽이면 음수, 중심선 방향)."""
+        ax, ay, bx, by, half, _, open_a, open_b = seg
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy)
+        along = ((x - ax) * dx + (y - ay) * dy) / length
+        beyond = max(-along if open_a else 0.0, along - length if open_b else 0.0)
+        c = max(0.0, min(length, along)) / length
+        d = math.hypot(x - ax - c * dx, y - ay - c * dy)
+        return max(d - half, beyond), (dx / length, dy / length)
+
+    def locate(self, x, y, yaw_deg, previous=None):
+        """길 이름. 없으면 None. 교차로에서는 지금까지 달리던 길(previous)의 폭을 벗어날 때까지 그 이름을 지킨다."""
+        near = []
+        hx, hy = math.cos(math.radians(yaw_deg)), math.sin(math.radians(yaw_deg))
+        for k in self.grid.get((int(x // GRID_M), int(y // GRID_M)), ()):
+            gap, (dx, dy) = self._gap(self.segments[k], x, y)
+            if gap <= ROAD_MARGIN_M:
+                near.append((gap, abs(hx * dy - hy * dx) + 0.5 * (1.0 + gap / self.segments[k][4]), self.segments[k][5]))
+        near = [n for n in near if n[0] <= 0.0] or near
+        if any(n[2] == previous for n in near):
+            return previous
+        return min(near, key=lambda n: n[1])[2] if near else None
+
+    def describe(self, x, y, yaw_deg=0.0, name=None):
+        """"Wilshire Blvd, 4th St 교차로에서 35 m". 길 밖이면 가장 가까운 길과 벗어난 거리도."""
+        name = name or self.locate(x, y, yaw_deg)
+        outside = 0.0
+        if name is None:
+            outside, name = min((self._gap(s, x, y)[0], s[5]) for s in self.segments)
+        cross = [(math.hypot(x - at[0], y - at[1]), other) for at, other in self.crossings.get(name, ())]
+        text = name
+        if cross:
+            d, other = min(cross)
+            text += ", %s 교차로에서 %.0f m" % (other, d)
+        return text + (" (길 가장자리에서 %.0f m 밖)" % outside if outside > ROAD_MARGIN_M else "")
+
+
+def load_roads(path):
+    """그래프를 읽는다. 못 읽으면 None (길 이름이 필요한 절만 빠진다)."""
+    try:
+        with io.open(path, encoding="utf-8") as f:
+            return Roads(json.load(f))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None
+
+
+def load_drill_names(roads_path):
+    names = {FREE_DRILL: "자유 주행"}
+    try:
+        with io.open(os.path.join(os.path.dirname(roads_path), DRILLS_NAME), encoding="utf-8") as f:
+            names.update((d["id"], d["name"]) for d in json.load(f)["drills"])
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return names
+
+
+def start_fields(events):
+    """START 사건의 이름=값 들. (빌드 표시에는 빈칸이 들어갈 수 있다 — 이름=값 이 아닌 낱말은 버린다.)"""
+    for e in events:
+        if e["event"] == "START":
+            return dict(w.split("=", 1) for w in e["text"].split() if "=" in w)
+    return {}
+
+
+def network_drive(events):
+    """(도로망 기록인가, 확실하지 않을 때의 까닭). 도로망과 v1 은 둘 다 source=real_map 이라 과제 id 로 가른다."""
+    start = start_fields(events)
+    source, drill = start.get("source"), start.get("drill")
+    if source == "real_map":
+        if drill and drill != "none":
+            return not drill.startswith(OTHER_DRILL_PREFIXES), ""
+        return False, "실제 지도 기록이지만 과제 표시가 없어 다운타운 블록인지 예전 한 길(v1)인지 알 수 없습니다. 다운타운 블록이 맞으면 --network 를 붙이십시오"
+    if source is None and start:
+        return False, "예전 형식의 기록이라 어느 지도를 달렸는지 표시가 없습니다"
+    return False, ""
+
+
+# 차를 다른 자리로 옮기는 사건: 그 앞뒤의 길 이름을 잇지 않는다
+MOVE_EVENTS = ("RECOVERY", "RESET", "DRILL", "ROUTE_RESTART")
+
+
+def match_roads(samples, events, roads):
+    """프레임마다의 길 이름 (길 밖이면 None)."""
+    moves = sorted(e["world_s"] for e in events if e["event"] in MOVE_EVENTS)
+    out, previous, mi = [], None, 0
+    for s in samples:
+        while mi < len(moves) and moves[mi] <= s["world_s"]:
+            previous, mi = None, mi + 1
+        previous = roads.locate(s["x_m"], s["y_m"], s["yaw_deg"], previous)
+        out.append(previous)
+    return out
+
+
+def duration(seconds):
+    seconds = int(round(seconds))
+    return "%d분 %02d초" % (seconds // 60, seconds % 60) if seconds >= 60 else "%d초" % seconds
+
+
+def distance(m):
+    return "%.1f km" % (m / 1000.0) if m >= 1000.0 else "%.0f m" % m
+
+
+def travelled(s):
+    return abs(s["speed_kmh"]) / 3.6 * s["dt_s"]
+
+
+def road_text(samples, streets):
+    """길마다 한 줄 + 지나간 순서."""
+    stats, visits = {}, []
+    for s, name in zip(samples, streets):
+        name = name or "길 밖"
+        st = stats.setdefault(name, [0.0, 0.0, 0.0])
+        st[0] += s["dt_s"]
+        st[1] += travelled(s)
+        st[2] = max(st[2], abs(s["speed_kmh"]))
+        if not visits or visits[-1][0] != name:
+            visits.append([name, 0.0])
+        visits[-1][1] += s["dt_s"]
+    out = ["", "달린 길"]
+    for name, (t, d, top) in sorted(stats.items(), key=lambda kv: (kv[0] == "길 밖", -kv[1][0])):
+        out.append("  %s: %s, %s, 평균 %.0f km/h, 최고 %.0f km/h" % (name, duration(t), distance(d), d / t * 3.6 if t > 0 else 0.0, top))
+    order = []
+    for name, t in visits:   # 교차로 모퉁이를 스친 1초 미만은 뺀다
+        if t >= 1.0 and name != "길 밖" and (not order or order[-1] != name):
+            order.append(name)
+    if len(order) > 1:
+        out.append("  지나간 순서: " + " → ".join(order[:20]) + (" → … (모두 %d번 바뀜)" % (len(order) - 1) if len(order) > 20 else ""))
+    off = [t for name, t in visits if name == "길 밖"]
+    out.append("  길을 벗어나 있던 시간: " + ("%.1f초 (%d번)" % (sum(off), len(off)) if off else "없음"))
+    return out
+
+
+def stopped_text(samples):
+    total = before = 0.0
+    moved = False
+    for s in samples:
+        if abs(s["speed_kmh"]) >= STOPPED_KMH:
+            moved = True
+            continue
+        total += s["dt_s"]
+        before += 0.0 if moved else s["dt_s"]
+    return "  멈춰 있던 시간: %s%s — 일시정지는 세지 않음" % (duration(total), " (그중 처음 출발하기 전 %s)" % duration(before) if before >= 0.5 else "")
+
+
+def place_text(s, roads, name=None):
+    at = "[x %.0f, y %.0f]" % (s["x_m"], s["y_m"])
+    return "%s %s" % (roads.describe(s["x_m"], s["y_m"], s["yaw_deg"], name), at) if roads else at
+
+
+def recovery_text(samples, events, roads):
+    """도로로 되돌려진 자리. 같은 프레임의 RESET·RECOVERY 는 한 번이다 (R 을 누르면 RESET 뒤에 RECOVERY 가 남는다)."""
+    spots = []
+    for e in events:
+        if e["event"] == "RESET":
+            spots.append([e["world_s"], True, False])
+        elif e["event"] == "RECOVERY":
+            if spots and spots[-1][1] and not spots[-1][2] and abs(e["world_s"] - spots[-1][0]) < 0.05:
+                spots[-1][2] = True
+            else:
+                spots.append([e["world_s"], False, True])
+    out = ["", "차가 도로로 되돌려진 자리: " + ("%d번" % len(spots) if spots else "없음")]
+    for i, (t, pressed, moved) in enumerate(spots):
+        # 사건과 같은 프레임의 줄은 이미 옮겨진 뒤다 — 그 앞의 줄이 되돌려지기 직전이다
+        before = [s for s in samples if s["world_s"] < t - 1e-6]
+        after = next((s for s in samples if s["world_s"] >= t + 0.5), None)
+        what = ("R 을 누름" if moved else "R 을 눌렀지만 되돌린 기록이 없음") if pressed else "저절로 되돌려짐"
+        line = "  %d) %s  %s" % (i + 1, clock(max(0.0, t - samples[0]["world_s"])), what)
+        if before:
+            line += " — %s, 직전 속도 %.0f km/h" % (place_text(before[-1], roads), before[-1]["speed_kmh"])
+        if moved and after and roads:
+            name = roads.locate(after["x_m"], after["y_m"], after["yaw_deg"])
+            line += " → %s에 놓임" % (name + " " if name else "길 밖")
+        out.append(line)
+    return out
+
+
+def drill_text(samples, events, names):
+    """과제마다: 보낸 시간·거리와 시도 하나에 한 줄 (출발 → 도착 / 무효 / 그만둠)."""
+    t0, drill = samples[0]["world_s"], start_fields(events).get("drill", "none")
+    spans, attempts, current = [(-1e9, drill)], {}, None
+
+    def close(how):
+        nonlocal current
+        if current is not None:
+            current[2] = how
+        current = None
+    for e in events:
+        kind, fields = e["event"], dict(w.split("=", 1) for w in e["text"].split() if "=" in w)
+        at = clock(max(0.0, e["world_s"] - t0))
+        if kind == "DRILL":
+            close("%s 다른 과제로 바꿈" % at)
+            drill = e["text"].strip()
+            spans.append((e["world_s"], drill))
+        elif kind == "ROUTE_RESTART":
+            close("%s 다시 시작함" % at)
+        elif kind == "END":
+            close("%s 달리는 중에 기록이 끝남" % at)
+        elif kind == "LAP_START":
+            close("%s 새 바퀴 시작" % at)
+            current = [at, "연습 바퀴 (달리며 시작 — 기록 안 함)" if fields.get("rolling") == "1" else "정지 출발", "결과 기록 없음"]
+            attempts.setdefault(drill, []).append(current)
+        elif kind in ("LAP_VOID", "ARRIVED"):
+            if kind == "LAP_VOID":
+                how = "%s 무효 (체크포인트 %s 통과 뒤, 차가 도로로 되돌려짐)" % (at, fields.get("passed", "?"))
+            else:
+                try:
+                    how = "%s 도착 — %s초 (평균 %s km/h)" % (at, "%d분 %04.1f" % divmod(float(fields["seconds"]), 60.0), fields.get("avg_kmh", "?"))
+                except (KeyError, ValueError):
+                    how = "%s 도착 — 시간 기록 없음" % at
+            if current is None:   # LAP_START 가 없던 때의 기록 (WD-058 이전)
+                current = ["?", "출발 기록 없음", ""]
+                attempts.setdefault(drill, []).append(current)
+            close(how)
+    used, si = {}, 0
+    for s in samples:
+        while si + 1 < len(spans) and spans[si + 1][0] <= s["world_s"]:
+            si += 1
+        u = used.setdefault(spans[si][1], [0.0, 0.0])
+        u[0] += s["dt_s"]
+        u[1] += travelled(s)
+    out = ["", "과제"]
+    for d, (t, m) in used.items():
+        out.append("  %s: %s, %s%s" % (names.get(d, "과제 표시 없음" if d == "none" else d), duration(t), distance(m),
+                                      "" if d in (FREE_DRILL, "none") or d in attempts else " — 출발한 바퀴 없음"))
+        out += ["    %s 출발, %s → %s" % tuple(a) for a in attempts.get(d, ())]
+    return out
+
+
+def network_text(samples, events, roads, names):
+    """도로망 기록의 절 (문자열). roads 가 None 이면 길별 절만 뺀다."""
+    if roads:
+        out = road_text(samples, match_roads(samples, events, roads))
+    else:
+        out = ["", "달린 길: 길 이름 자료(santa_monica_network.json)를 찾지 못해 건너뜁니다"]
+    out.append(stopped_text(samples))
+    out += recovery_text(samples, events, roads)
+    out += drill_text(samples, events, names)
+    if roads:
+        out.append("")
+        out.append("(길 이름: © OpenStreetMap contributors, ODbL. 기록된 위치를 도로망에 맞춰 낸 것입니다)")
+    return "\n".join(out)
+
+
+def mark_road_text(samples, events, t, before, after, roads):
+    """표시 구간의 길과, 그 사이에 있었던 되돌려짐."""
+    lines = []
+    w = [s for s in samples if t - before <= s["world_s"] <= t + after]
+    if roads and w:
+        order = []
+        for name in match_roads(w, events, roads):
+            name = name or "길 밖"
+            if not order or order[-1] != name:
+                order.append(name)
+        at = [s for s in w if s["world_s"] <= t] or w
+        lines.append("    자리: %s" % place_text(at[-1], roads))
+        if len(order) > 1:
+            lines.append("    이 구간에 지난 길: %s" % " → ".join(order))
+    for e in events:
+        if e["event"] == "RECOVERY" and t - before <= e["world_s"] <= t + after:
+            lines.append("    표시 %.1f초 %s 차가 도로로 되돌려졌습니다" % (abs(e["world_s"] - t), "앞에" if e["world_s"] <= t else "뒤에"))
+    return "\n".join(lines)
+
+
 def lap_text(events):
     """한 바퀴 과제의 사건(LAP_START·LAP_VOID, WD-058) — 과제마다 한 줄. 없으면 빈 문자열 (예전 기록 — ARRIVED 만으로는 어느 과제인지 알 수 없다).
     과제는 START 의 drill= 과 그 뒤의 DRILL 사건으로 안다 (WD-059). 모르면 이름 없이 적는다."""
@@ -167,7 +528,7 @@ def lap_text(events):
                      % (" " + name if name else "", starts, starts - rolling, rolling, voids) for name, (starts, rolling, voids) in laps.items())
 
 
-def summarize(samples, events, bad, window):
+def summarize(samples, events, bad, window, roads_path=ROADS_FILE, force_network=False):
     out = []
     if not samples:
         return "프레임 줄이 없습니다 (기록이 시작되자마자 끝났습니다)."
@@ -207,10 +568,16 @@ def summarize(samples, events, bad, window):
     for e in events:
         counts[e["event"]] = counts.get(e["event"], 0) + 1
     out.append("  사건: " + (", ".join("%s %d" % (k, counts[k]) for k in sorted(counts)) or "없음"))
-    if lap_text(events):
+    network, unsure = (True, "") if force_network else network_drive(events)
+    roads = load_roads(roads_path) if network else None
+    if lap_text(events) and not network:   # 도로망 기록은 아래 "과제" 에 시도마다 적는다
         out.append(lap_text(events))
     if "END" not in counts:
         out.append("  ※ END 사건이 없습니다 — 게임이 정상 종료되지 않았을 수 있습니다(강제 종료·충돌).")
+    if network:
+        out.append(network_text(samples, events, roads, load_drill_names(roads_path)))
+    elif unsure:
+        out.append("  (길별 요약은 내지 않습니다: %s)" % unsure)
     notable = [e for e in events if e["event"] not in ("START", "END", "MARK")]
     if notable:
         out.append("")
@@ -222,13 +589,160 @@ def summarize(samples, events, bad, window):
     out.append("표시 %d개 (앞 %.0f초 ~ 뒤 %.0f초)" % (len(marks), window, window))
     for e in marks:
         out.append("  %s  %s" % (clock(e["world_s"] - samples[0]["world_s"]), e["text"]))
+        where = mark_road_text(samples, events, e["world_s"], window, window, roads) if network else ""
+        if where:
+            out.append(where)
         out.append(window_text(samples, e["world_s"], window, window))
     return "\n".join(out)
 
 
+def fake_network_drive(graph, drills):
+    """합성 기록 (사람이 달린 것이 아니다): 정의 파일의 한 바퀴 A 를 가운데 선의 오른쪽 3 m 로 36 km/h 에 돈다 — 표시 하나, 완주.
+    이어 무효가 되는 바퀴(길 밖으로 떨어져 복귀), 연습 바퀴 도중의 과제 B 전환, B 에서 멈춤, R."""
+    edges = {e["id"]: e for e in graph["edges"]}
+
+    def path(drill):
+        node, pts = drill["start_node"], []
+        for eid in drill["edges"]:
+            e = edges[eid]
+            line = [to_local(p[0], p[1], p[3]) for p in e["points"]]
+            if e["from"] != node:
+                line.reverse()
+            node = e["to"] if e["from"] == node else e["from"]
+            pts += line[1:] if pts else line
+        return pts
+
+    def walk(pts, step, limit=1e9):
+        done = 0.0
+        for a, b in zip(pts, pts[1:]):
+            length = math.hypot(b[0] - a[0], b[1] - a[1])
+            ux, uy = ((b[0] - a[0]) / length, (b[1] - a[1]) / length) if length else (1.0, 0.0)
+            for i in range(int(length // step)):
+                if done >= limit:
+                    return
+                done += step
+                # X 동, Y 남에서 진행 방향의 오른쪽은 (-uy, ux)
+                yield a[0] + ux * step * i - uy * 3.0, a[1] + uy * step * i + ux * 3.0, math.degrees(math.atan2(uy, ux))
+    samples, events, clock_s = [], [], [0.0]
+
+    def put(x, y, yaw, speed):
+        t = clock_s[0]
+        samples.append({"kind": "S", "world_s": t, "real_s": t, "dt_s": 0.1, "x_m": x, "y_m": y, "z_m": 0.0, "yaw_deg": yaw, "speed_kmh": speed, "gear": 2,
+                        "rpm": 2000.0, "throttle": 0.3, "brake": 0.0, "steer": 0.0, "handbrake": "0", "wheels_contact": 4, "input": "Keyboard",
+                        "camera": "chase", "event": "", "text": ""})
+        clock_s[0] += 0.1
+
+    def event(name, text=""):   # 사건은 그 프레임의 줄보다 먼저, 같은 시각으로 남는다
+        events.append({"kind": "E", "world_s": clock_s[0], "real_s": clock_s[0], "event": name, "text": text})
+    loop_a, loop_b = (path(d) for d in drills["drills"][:2])
+    event("START", "map=TestTrack source=real_map build=abc123 win64 2026-12-24 drill=downtown.loop.a")
+    first = next(walk(loop_a, 1.0))
+    for _ in range(50):
+        put(*first, 0.0)
+    event("LAP_START", "rolling=0 clock_start_m=0.01")
+    for i, p in enumerate(walk(loop_a, 1.0)):
+        if i == 700:
+            event("MARK", "#1 speed=36 gear=2")
+        put(*p, 36.0)
+    event("ARRIVED", "seconds=148.4 avg_kmh=36")
+    event("ROUTE_RESTART")
+    for _ in range(20):
+        put(*first, 0.0)
+    event("LAP_START", "rolling=0 clock_start_m=0.01")
+    for p in walk(loop_a, 1.0, 100):
+        put(*p, 36.0)
+    x, y, yaw = p
+    for i in range(30):   # 길의 오른쪽으로 벗어난다
+        put(x - math.sin(math.radians(yaw)) * i, y + math.cos(math.radians(yaw)) * i, yaw, 25.0)
+    event("RECOVERY", "count=1")
+    event("LAP_VOID", "passed=0/9 to_start_m=1384")
+    for _ in range(10):
+        put(x, y, yaw, 0.0)
+    event("LAP_START", "rolling=1 clock_start_m=0.40")
+    for p in walk(loop_a, 1.0, 50):
+        put(*p, 36.0)
+    event("DRILL", "downtown.loop.b")
+    for p in walk(loop_b, 1.0, 150):
+        put(*p, 36.0)
+    for _ in range(40):
+        put(*p, 0.0)
+    event("RESET")
+    event("RECOVERY", "count=2")
+    for _ in range(10):
+        put(*p, 0.0)
+    event("END", "samples=%d" % len(samples))
+    return samples, events
+
+
+def network_self_test(check):
+    def read(name):
+        with io.open(os.path.join(os.path.dirname(ROADS_FILE), name), encoding="utf-8") as f:
+            return json.load(f)
+    graph, surface = read(os.path.basename(ROADS_FILE)), read("santa_monica_surface.json")
+    roads = load_roads(ROADS_FILE)
+    check("도로망 그래프를 읽는다", roads is not None)
+    # 게임이 쓰는 주행면과 대조: 모든 삼각형의 중심이 "길 위" 이고, 띠의 이름이 그 엣지의 이름이다 (좌표 변환·부호·여유가 틀리면 어긋난다)
+    v, tri = surface["vertices_mm"], surface["triangles"]
+    names = {e["id"]: short_road_name(e["name"]) for e in graph["edges"]}
+    outside = wrong = strips = 0
+    for r in surface["regions"]:
+        for k in range(r["tri_first"], r["tri_first"] + r["tri_count"]):
+            ids = tri[3 * k:3 * k + 3]
+            x, y = sum(v[3 * i] for i in ids) / 3000.0, -sum(v[3 * i + 1] for i in ids) / 3000.0
+            yaw = 0.0
+            if "edge" in r:
+                a, b = r["right"][0], r["right"][-1]
+                yaw = math.degrees(math.atan2(-(v[3 * b + 1] - v[3 * a + 1]), v[3 * b] - v[3 * a]))
+            name = roads.locate(x, y, yaw)
+            outside += name is None
+            if "edge" in r:
+                strips += 1
+                wrong += name != names[r["edge"]]
+    check("주행면의 모든 삼각형이 길 위 (밖 %d)" % outside, outside == 0)
+    check("띠의 길 이름이 엣지와 같다 (%d개 중 다름 %d)" % (strips, wrong), strips > 1000 and wrong <= strips * 0.01)
+    check("멀리 있으면 길 밖", roads.locate(-3000.0, 3000.0, 0.0) is None)
+    check("길 이름 줄임", [short_road_name(n) for n in ("Wilshire Boulevard", "4th Street", "Broadway", " ")] == ["Wilshire Blvd", "4th St", "Broadway", "이름 없는 길"])
+
+    samples, events = fake_network_drive(graph, read(DRILLS_NAME))
+    text = summarize(samples, events, 0, 5.0)
+    lap = [s for s in samples if 5.0 <= s["world_s"] < 150.0]
+    order = []
+    for name in match_roads(lap, [], roads):
+        if not order or order[-1] != name:
+            order.append(name)
+    check("한 바퀴 A 의 길 순서가 깜박이지 않는다: %s" % order, order == ["Ocean Ave", "Wilshire Blvd", "2nd St", "Broadway", "Ocean Ave"])
+    check("길마다 한 줄", all("  %s: " % n in text for n in ("Ocean Ave", "Wilshire Blvd", "2nd St", "Broadway")))
+    check("길을 벗어난 시간", "길을 벗어나 있던 시간: " in text and "(1번)" in text)
+    check("멈춘 시간과 출발 전", "그중 처음 출발하기 전 5초" in text)
+    back = text.split("되돌려진 자리: 2번")[1].split("\n과제")[0]
+    check("저절로 복귀와 R 을 가른다", back.count("저절로 되돌려짐 — ") == 1 and back.count("R 을 누름 — ") == 1 and "m 밖)" in back)
+    check("복귀 직전 속도·교차 길·놓인 길", "직전 속도 25 km/h" in back and "교차로에서" in back and "→ Ocean Ave 에 놓임" in back)
+    task = text.split("\n과제\n")[1]
+    check("A 의 시도 셋", "정지 출발 → " in task and "도착 — 2분 28.4초 (평균 36 km/h)" in task and "무효 (체크포인트 0/9" in task
+          and "연습 바퀴 (달리며 시작 — 기록 안 함) → " in task and "다른 과제로 바꿈" in task)
+    check("B 는 출발한 바퀴 없음", "다운타운 한 바퀴 B: " in task and "출발한 바퀴 없음" in task)
+    check("표시의 길 이름", "    자리: " in text.split("표시 1개")[1])
+    check("예전 한 바퀴 줄과 겹치지 않는다", "한 바퀴 downtown.loop.a: 시작" not in text)
+    check("길 이름의 출처", "OpenStreetMap" in text)
+
+    blind = summarize(samples, events, 0, 5.0, os.path.join(ROOT, "없는 폴더", "없음.json"))
+    check("도로망 파일이 없으면 길별 절만 빠진다", "찾지 못해 건너뜁니다" in blind and "Ocean Ave" not in blind and "\n과제\n" in blind
+          and "되돌려진 자리: 2번" in blind and "멈춰 있던 시간" in blind)
+
+    def starting(text_of_start):
+        return summarize(samples, [dict(events[0], text=text_of_start)] + events[1:], 0, 5.0)
+    for label, start in (("연습 코스", "map=TestTrack source=offline_test_track build=x drill=track.sprint"), ("v1", "map=TestTrack source=real_map build=x drill=oceanave.north")):
+        other = starting(start)
+        check("%s 기록에는 길별 절이 없다" % label, "달린 길" not in other and "길별 요약" not in other and "자리: " not in other)
+    check("과제 표시가 없는 실제 지도: 까닭을 적는다", "예전 한 길(v1)인지 알 수 없습니다" in starting("map=TestTrack source=real_map build=x drill=none"))
+    check("--network 로 강제", "달린 길" in summarize(samples, [dict(events[0], text="map=TestTrack")] + events[1:], 0, 5.0, force_network=True))
+    old = [e for e in events if e["event"] not in ("LAP_START", "LAP_VOID")]
+    check("시작·무효 사건이 없던 기록도 도착을 말한다", "출발 기록 없음" in summarize(samples, old, 0, 5.0))
+
+
 def self_test():
     def s(t, speed, gear, thr=0.0, dt=1 / 60.0, contact=4):
-        return {"kind": "S", "world_s": t, "real_s": t, "dt_s": dt, "x_m": t * 10, "y_m": 0.0, "z_m": 0.0, "yaw_deg": "0",
+        return {"kind": "S", "world_s": t, "real_s": t, "dt_s": dt, "x_m": t * 10, "y_m": 0.0, "z_m": 0.0, "yaw_deg": 0.0,
                 "speed_kmh": speed, "gear": gear, "rpm": 1000 + speed * 30, "throttle": thr, "brake": 0.0, "steer": 0.1,
                 "handbrake": "0", "wheels_contact": contact, "input": "Keyboard", "camera": "chase", "event": "", "text": ""}
     samples = []
@@ -293,6 +807,8 @@ def self_test():
         "  한 바퀴 downtown.loop.b: 시작 1회 (정지 출발 1, 달리며 시작한 연습 바퀴 0 — 기록 안 함), 무효 0회"])
     check("모르는 사건도 그대로 싣는다", "SOMETHING_NEW a=1" in lap_out.split("사건 순서")[1] and "LAP_VOID passed=1/8" in lap_out)
     check("한 바퀴 사건이 없으면 줄도 없다", "한 바퀴:" not in text)
+    check("예전 형식(표시 없음)은 길별 절 대신 까닭", "예전 형식의 기록" in ended_paused and "달린 길" not in ended_paused)
+    network_self_test(check)
     check("빈 기록", "프레임 줄이 없습니다" in summarize([], [], 0, 5.0))
     # 파일로 한 바퀴: 쓰고 읽어 같은 요약이 나오는지
     import tempfile
@@ -326,31 +842,44 @@ def self_test():
     return 0 if ok else 1
 
 
+def summarize_path(path, window=5.0, roads_path=ROADS_FILE, force_network=False):
+    """파일 또는 폴더의 기록 전부. (글, 종료 코드) — 하나라도 못 읽으면 1. 글에는 폴더 경로를 넣지 않는다 (공유 폴더에도 쓴다)."""
+    logs = find_logs(path)
+    if not logs:
+        return "실패: 주행 기록(drive.csv)이 없습니다", 1
+    out, rc = [], 0
+    for i, log in enumerate(logs):
+        if len(logs) > 1:
+            out.append("%s[%d/%d] %s" % ("\n" if i else "", i + 1, len(logs), os.path.basename(log)))
+        try:
+            samples, events, bad = load(log)
+        except OSError:
+            out.append("실패: 읽을 수 없습니다: %s" % os.path.basename(log))
+            rc = 1
+        except (ValueError, csv.Error):
+            out.append("실패: 주행 기록의 머리줄이 아니거나 깨진 파일입니다: %s" % os.path.basename(log))
+            rc = 1
+        else:
+            out.append(summarize(samples, events, bad, window, roads_path, force_network))
+    return "\n".join(out), rc
+
+
 def main():
     ap = argparse.ArgumentParser(description="주행 기록(drive.csv) 요약")
     ap.add_argument("path", nargs="?")
     ap.add_argument("--window", type=float, default=5.0, help="표시 앞뒤로 볼 시간 (초)")
+    ap.add_argument("--roads", default=ROADS_FILE, help="길 이름을 찾을 도로망 그래프 (기본: 이 저장소의 것)")
+    ap.add_argument("--network", action="store_true", help="표시가 없어도 다운타운 블록 도로망의 기록으로 본다")
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
     if not args.path:
         ap.error("drive.csv 또는 그 폴더를 주십시오")
-    logs = find_logs(args.path)
-    if not logs:
-        print("실패: 주행 기록(drive.csv)이 없습니다: %s" % args.path)
-        return 1
-    rc = 0
-    for i, log in enumerate(logs):
-        if len(logs) > 1:
-            print("%s[%d/%d] %s" % ("\n" if i else "", i + 1, len(logs), os.path.basename(log)))
-        try:
-            samples, events, bad = load(log)
-        except (OSError, ValueError) as e:
-            print("실패: %s" % e)
-            rc = 1
-            continue
-        print(summarize(samples, events, bad, args.window))
+    text, rc = summarize_path(args.path, args.window, args.roads, args.network)
+    if hasattr(sys.stdout, "reconfigure"):   # 한국어가 아닌 콘솔에서도 글자 하나 때문에 멈추지 않게
+        sys.stdout.reconfigure(errors="replace")
+    print(text)
     return rc
 
 
