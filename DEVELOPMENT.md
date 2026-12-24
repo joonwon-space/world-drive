@@ -59,11 +59,20 @@
 | 위도·경도 | 34.012023653627, -118.495715430707 | 미국 인구조사국 Geocoder (TIGER, Public_AR_Current) — 퍼블릭 도메인 |
 | 지반고 | 19.34 m (NAVD88) | USGS 3DEP Elevation Point Query Service (1 m 해상도) |
 | 지오이드고 | -35.756 m | NOAA NGS GEOID18 API |
-| 타원체고 | **-16.4 m** (= 19.34 - 35.76) | 계산. NAD83 기준이라 WGS84 와 1~2 m 차이 가능 |
+| 타원체고 (NAD83) | **-16.4 m** (= 19.34 - 35.76) | 계산. GEOID18 이 주는 것은 **NAD83(2011)** 타원체고다. 주행면 파일의 원점과 같은 값 — 바꾸지 않는다 |
+| Cesium 에 넘기는 타원체고 (WGS84) | **-17.08 m** (= -16.4 - 0.68) | 수직 기준 보정 (WD-066, D-22). 이 자리에서 NAD83 높이가 ITRF/WGS84 보다 0.68 m 크다 — EPSG:8970(ITRF2014) · EPSG:7807(ITRF2008) 의 공개 계수로 계산(두 식이 같고, 시점 2010 ~ 2026 에서 0.676 ~ 0.696 m) |
 | 차량 방향 | 방위각 315.3° (북서) | TIGER 결과 1700 → 1500 Ocean Ave 방향 |
 
 - Google 데이터에서 얻은 값은 없다. OSM(Nominatim/Overpass)도 시도했으나 해당 교차점 형상을 얻지 못해 쓰지 않았다.
 - Cesium Unreal 좌표 규약: 원점 기준 +X 동, +Y 남, +Z 위 (`WorldDrive.World.Cesium.GeoreferenceOrigin` 테스트로 확인).
+- **수직 기준 보정 (WD-066)**: Cesium 에 넘기는 원점 높이에서만 0.68 m 를 뺀다(`WorldDriveGeo::Nad83HeightAboveWgs84M`, `AWorldDriveCesiumWorld::SpawnGeoreference`). 화면의 타일이 보이지 않는 주행면에 대해 0.68 m 올라오고, 주행면·v1 도로·물리·시작·복귀 자리의 Unreal 좌표는 그대로다. 수평은 다루지 않는다. 끄기: `Config/DefaultGame.ini` `[WorldDrive.World] VerticalDatumCorrection=False` (재컴파일 없음, 패키지는 다시 만든다). 한 번만: 실행 인자 `-ini:Game:[WorldDrive.World]:VerticalDatumCorrection=False`. 시작 로그의 "수직 기준 보정:" 줄이 켬/끔과 값을 말한다.
+  - 가정: Google 타일의 높이가 WGS84/ITRF 타원체고라는 것 — 원문 **미확인**. 값은 타일이나 사진에서 잰 것이 아니고 화면을 보고 바꾸지 않는다. 맞지 않으면 끈다.
+  - 비교 캡처(실제 지도, PO 승인 뒤): Mac `WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-datum`. Windows 는 [화면 검수 7.1](docs/management/SCREEN_REVIEW.md) 의 에디터 명령에서 필터를 `WorldDrive.Capture.MapDatum`, `-WDCaptureSpots` 를 `-WDCaptureDatum` 으로 바꾼다:
+    ```bat
+    "%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe" "<저장소>\WorldDrive.uproject" "/Game/Maps/TestTrack" -game -RenderOffscreen -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture.MapDatum; Quit" -unattended -nosplash -nosound -NoP4 "-abslog=<폴더>\capture.log" "-WDCaptureDir=<폴더>" -WDCaptureExpect=Map -WDCaptureDatum -WDMapConnectTimeout=120
+    python -I Scripts\Dev\check_spot_capture.py "<폴더>" --datum
+    ```
+    여섯 자리 × 시점 셋(추적 · 위 · 바퀴 높이의 옆) × 판 넷(a 보정 끔 + 데칼 0.9/120 · b 보정 + 데칼 끔 · c 보정 + 데칼 0.9/120 · d 보정 + 데칼 0.5/120) = 72장, `cesium_datum_<자리>_<판>_<시점>.png`. 어림 4분 안팎. **실제 지도로 돌려 본 적은 없다** — 연습 실행(`WorldDrive.Functional.MapSpots.DatumDryRun`)만 확인했다.
 - 높이가 3D 타일 지면과 얼마나 맞는지는 **유효 토큰으로 렌더링해 봐야 확인 가능(미검증)**.
 
 ## Cesium 요청 캐시 (결정: Cesium 기본 캐시 허용, 2026-12-21)
