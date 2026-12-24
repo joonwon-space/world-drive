@@ -55,9 +55,18 @@ case "${1:-offline}" in
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
   *) echo "사용법: $0 [drive-rehearsal [과제 id]|cesium|cesium-v1|cesium-spots|cesium-drive [과제 id]]"; exit 2 ;;
 esac
+[ $# -lt 2 ] || [ -n "$DRILL" ] || { echo "거부: 과제 id 가 비어 있습니다."; exit 2; }
 if [ -n "$DRILL" ]; then
   case "$MODE" in cesium-drive|drive-rehearsal) ;; *) echo "거부: 과제 id 는 cesium-drive · drive-rehearsal 에서만 고릅니다."; exit 2 ;; esac
   case "$DRILL" in *[!a-z0-9._-]*) echo "거부: 과제 id 의 글자가 다릅니다: $DRILL"; exit 2 ;; esac
+  # 엔진을 띄우기 전에 정의 파일에 그 과제가 있는지 본다 — 실제 지도 모드에서 오타로 지도 요청을 버리지 않게 (CONSULT-054 5-2).
+  PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
+  [ -x "$PYTHON" ] || PYTHON=python3
+  "$PYTHON" -I -c 'import json, sys
+ids = [d.get("id") for d in json.load(open(sys.argv[1], encoding="utf-8"))["drills"] if d.get("kind") == "loop"]
+if sys.argv[2] not in ids:
+    print("거부: 과제 정의 파일에 없는 과제입니다: %s (있는 것: %s)" % (sys.argv[2], ", ".join(ids)))
+    sys.exit(1)' "$ROOT/Content/WorldData/Roads/santa_monica_drills.json" "$DRILL" || exit 2
   DRILL_ARG="-WDCaptureDriveDrill=$DRILL"
 fi
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"

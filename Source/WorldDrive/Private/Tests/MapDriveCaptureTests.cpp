@@ -4,7 +4,9 @@
 
 #include "MapDriveCapture.h"
 #include "Internationalization/Regex.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/DateTime.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Tests/AutomationCommon.h"
 #include "WorldDriveCesiumWorld.h"
 
@@ -56,18 +58,82 @@ namespace WorldDriveMapDrive
 	}
 
 	/**
+	 * 실행 인자에서 과제 id 를 읽는다. 인자가 없으면 true 와 빈 Id. 이름은 있는데 값이 없으면(`=` 를 빠뜨림·빈 값) false — 조용히 A 를 달리지 않는다 (CONSULT-054 5-3).
+	 */
+	static bool DriveParseDrillArg(const TCHAR* CommandLine, FString& OutId, FString& OutError)
+	{
+		OutId.Reset();
+		if (!FCString::Stristr(CommandLine, TEXT("-WDCaptureDriveDrill")))
+		{
+			return true;
+		}
+		if (!FParse::Value(CommandLine, TEXT("-WDCaptureDriveDrill="), OutId) || OutId.IsEmpty() || OutId.StartsWith(TEXT("-")))
+		{
+			OutId.Reset();
+			OutError = TEXT("-WDCaptureDriveDrill 에 과제 id 가 없습니다 (-WDCaptureDriveDrill=downtown.loop.b 처럼 = 와 id 를 붙여 준다)");
+			return false;
+		}
+		return true;
+	}
+
+	/** 그 id 의 한 바퀴 과제가 정의 파일에 있는가 (지도·월드 없이 파일만 읽는다). */
+	static bool DriveDrillExists(const FString& Id, FString& OutError)
+	{
+		FRoadDrillFile File;
+		if (!FRoadDrillFile::LoadFromFile(FRoadDrillFile::DefaultPath(), File, OutError))
+		{
+			return false;
+		}
+		if (Id.IsEmpty() || !File.FindLoop(Id))
+		{
+			OutError = FString::Printf(TEXT("과제 정의 파일에 한 바퀴 과제 \"%s\" 가 없습니다"), *Id);
+			return false;
+		}
+		return true;
+	}
+
+	/**
+	 * 잘못된 과제 인자는 **맵을 열기 전에** 끝낸다 (CONSULT-054 5-2): 자동화 시험의 본문은 맵이 열리고 지도 요청이 나간 뒤에야 돌기 때문에,
+	 * 엔진 초기화 직후(첫 맵을 열기 전)에 주행 캡처의 인자를 확인한다. 주행 캡처를 켜는 인자가 있을 때만 움직인다.
+	 * 종료 코드는 Windows 에서 2 다. macOS 의 엔진은 코드를 무시해 0 이다 — 시험 완료 줄과 장면이 없으므로 mac-capture.sh 와 판정 도구가 실패로 본다.
+	 */
+	static FDelayedAutoRegisterHelper GDriveDrillArgGate(EDelayedRegisterRunPhase::ObjectSystemReady, []()
+	{
+		FCoreDelegates::GetOnPostEngineInit().AddLambda([]()
+		{
+			const TCHAR* CommandLine = FCommandLine::Get();
+			if (!FParse::Param(CommandLine, TEXT("WDCaptureDrive")) && !FParse::Param(CommandLine, TEXT("WDCaptureDriveRehearsal")))
+			{
+				return;
+			}
+			FString Id, Error;
+			if (DriveParseDrillArg(CommandLine, Id, Error) && (Id.IsEmpty() || DriveDrillExists(Id, Error)))
+			{
+				return;
+			}
+			UE_LOG(LogWorldDrive, Error, TEXT("[캡처] 주행 캡처를 시작하지 않습니다 (맵을 열기 전, 지도 요청 없음): %s"), *Error);
+			GLog->Flush();
+			FPlatformMisc::RequestExitWithStatus(true, 2);
+		});
+	});
+
+	/**
 	 * 달릴 과제를 고른다 (WD-059): 실행 인자 `-WDCaptureDriveDrill=<과제 id>` (예: downtown.loop.b). 없으면 아무것도 바꾸지 않는다 — 게임이 건 기본 과제(A) 그대로.
 	 * 지도 요청과 무관하다 (과제 정의 파일을 다시 읽고 차를 그 출발선에 세울 뿐이다). 없는 과제면 오류로 끝낸다 — 다른 과제를 대신 달리지 않는다.
 	 */
 	static bool DriveSelectDrill(FAutomationTestBase& Test, AWorldDriveGameMode* Gm, AWorldDriveVehiclePawn* Vehicle)
 	{
-		FString Id;
-		if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDriveDrill="), Id))
+		FString Id, Error;
+		if (!DriveParseDrillArg(FCommandLine::Get(), Id, Error))
+		{
+			Test.AddError(Error);
+			return false;
+		}
+		if (Id.IsEmpty())
 		{
 			return true;
 		}
-		FString Error;
-		if (Id.IsEmpty() || !Gm->StartNetworkDrill(Error, FString(), Id) || !Gm->RestartDriveRoute(Vehicle))
+		if (!Gm->StartNetworkDrill(Error, FString(), Id) || !Gm->RestartDriveRoute(Vehicle))
 		{
 			Test.AddError(FString::Printf(TEXT("-WDCaptureDriveDrill=%s: 그 과제를 걸지 못했습니다 (%s)."), *Id, *Error));
 			return false;
@@ -491,6 +557,19 @@ bool FWorldDriveMapDrivePlanBTest::RunTest(const FString& Parameters)
 	// 달리는 방향이 1차로이고 반대 방향이 더 많은 조각 (그래프 파일의 lanes_forward · lanes_backward 로 손으로 센 것)
 	TestEqual(TEXT("복귀 자리 5곳"), FString::Join(LaneNames, TEXT(" ")), FString(TEXT("broadway_1 4th_st_1 4th_st_2 wilshire_blvd_1 wilshire_blvd_2")));
 	SpotBackToTrack(Gm, Vehicle);
+
+	// 과제를 고르는 실행 인자: 없으면 A 그대로, 이름만 있고 값이 없거나 모르는 id 면 실패 (CONSULT-054 5-2 · 5-3).
+	{
+		FString Id, Why;
+		TestTrue(TEXT("인자 없음: 기본 과제"), DriveParseDrillArg(TEXT("-game -WDCaptureDrive -WDCaptureExpect=Map"), Id, Why) && Id.IsEmpty());
+		TestTrue(TEXT("인자의 id"), DriveParseDrillArg(TEXT("-WDCaptureDrive -WDCaptureDriveDrill=downtown.loop.b -nosound"), Id, Why) && Id == TEXT("downtown.loop.b") && DriveDrillExists(Id, Why));
+		for (const TCHAR* Bad : { TEXT("-WDCaptureDrive -WDCaptureDriveDrill"), TEXT("-WDCaptureDriveDrill -nosound"), TEXT("-WDCaptureDriveDrill= -nosound"), TEXT("-WDCaptureDriveDrill downtown.loop.b") })
+		{
+			Why.Reset();
+			TestTrue(FString::Printf(TEXT("값이 없는 인자는 실패: \"%s\""), Bad), !DriveParseDrillArg(Bad, Id, Why) && Id.IsEmpty() && !Why.IsEmpty());
+		}
+		TestTrue(TEXT("없는 과제 id"), !DriveDrillExists(TEXT("downtown.loop.c"), Why) && Why.Contains(TEXT("downtown.loop.c")));
+	}
 	return true;
 }
 
@@ -779,7 +858,7 @@ bool FWorldDriveMapDriveDryRunTest::RunTest(const FString& Parameters)
  * 달린 뒤 복귀 자리 확인 장면 (cesium_drive_lane_<번호>_<길>_<N>_chase|top.png — 차를 차로 모델의 기본 차로에 놓는다. KI-51 의 화면 미검증분).
  * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게). 타일셋의 속성을 바꾸지 않는다.
  * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다. 운전자가 완주하지 못하면 어디서 멈췄는지 적고 실패로 끝낸다.
- * **실제 지도로 돌려 본 적은 아직 없다** (2026-12-24 — 화면 없는 연습 실행으로만 확인).
+ * 실제 지도로는 Windows 에서 과제 A 를 돌려 봤다 (2026-12-24, WD-055 · WD-056). Mac 의 cesium-drive 모드는 실제 지도로 돌려 보지 않았다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDriveCaptureTest, "WorldDrive.Capture.MapDrive",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)

@@ -128,7 +128,19 @@ class DriveCaptureTest(unittest.TestCase):
         self.assertTrue(any("not downtown.loop.a" in p for p in cdc.check(run, log, drill="downtown.loop.a")[0]))
         # 계획보다 복귀 자리·장면이 적다 (최솟값은 넘어도)
         run, log = self.make(drill="downtown.loop.b", lanes=lanes[:4], plan=(12, 5))
-        self.assertEqual(cdc.check(run, log)[0], ["the plan says 5 lane spots, but the log has 4"])
+        self.assertEqual(cdc.check(run, log)[0], ["the plan says 5 lane spots, but the log has 4", "downtown.loop.b must have 5 lane spots, but the log has 4"])
+        # 게임이 자리를 못 만들어 계획 줄도 함께 줄었다 — 최솟값 3 은 넘지만 과제의 기대값(5)에 못 미친다 (CONSULT-054 5-1)
+        memo = P + "[캡처] 주행 계획 메모: 복귀 자리 05 (e404024408_0_0): 놓인 곳이 그 엣지의 띠가 아니다 (?)"
+        for count in (3, 4):
+            run, log = self.make(drill="downtown.loop.b", lanes=lanes[:count], extra_lines=[memo])
+            problems, notes, _ = cdc.check(run, log)
+            self.assertEqual(problems, ["downtown.loop.b must have 5 lane spots, but the log has %d" % count])
+            self.assertTrue(any("plan memo: 복귀 자리 05" in n for n in notes), notes)
+        # 기대값이 없는 과제는 알림으로 남긴다
+        run, log = self.make(drill="downtown.loop.x")
+        problems, notes, _ = cdc.check(run, log)
+        self.assertEqual(problems, [])
+        self.assertTrue(any("no expected lane-spot count" in n for n in notes), notes)
         run, log = self.make(plan=(15, 3))
         self.assertTrue(any("the plan says 15 scenes" in p for p in cdc.check(run, log)[0]))
         # 계획 줄이 없는 로그: 과제를 묻지 않으면 예전처럼, 물으면 확인할 수 없다고 한다
@@ -172,9 +184,9 @@ class DriveCaptureTest(unittest.TestCase):
     def test_too_few_lane_spots(self):
         run, log = self.make(lanes=LANES[:2])
         problems, _, _ = cdc.check(run, log)
-        self.assertEqual(len(problems), 1)
-        self.assertIn("only 2 lane-spot lines", problems[0])
-        self.assertEqual(cdc.check(run, log, min_lane_spots=2)[0], [])
+        self.assertEqual(len(problems), 2)
+        self.assertIn("downtown.loop.a must have 3 lane spots", problems[0])
+        self.assertIn("only 2 lane-spot lines", problems[1])
 
     def test_stat_line_without_samples(self):
         run, log = self.make(stats={"전체": 40, "직선": 40, "회전 1": 0, "회전 2": 4, "회전 3": 4, "회전 4": 4})

@@ -34,6 +34,7 @@ WorldDrive.Functional.Guide.LoopFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.NetworkDrill
 WorldDrive.Functional.Guide.RollingLapNotRecorded
+WorldDrive.Functional.Guide.SwitchDuringLap
 WorldDrive.Functional.Guide.VoidedLapContinues
 WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan

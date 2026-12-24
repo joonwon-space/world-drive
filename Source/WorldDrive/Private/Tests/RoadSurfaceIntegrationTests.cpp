@@ -2081,7 +2081,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		// "다음" 안내는 진행거리로 정해지는 다음 지점의 것이고 거리가 맞다 (틱마다, 시험이 따로 센다 — WD-059).
 		if (View.Notice.StartsWith(TEXT("다음: ")))
 		{
-			const int32 NextTurn = W->TurnS.IndexOfByPredicate([Progress](double S) { return S >= Progress; });
+			const int32 NextTurn = W->TurnS.IndexOfByPredicate([Progress](double TurnAt) { return TurnAt >= Progress; });
 			const FString WantNotice = FString::Printf(TEXT("%s · %s"), NextTurn != INDEX_NONE ? *W->TurnText[NextTurn] : TEXT("다음: 결승선"),
 				*RoadGuideText::FormatGuideDistance((NextTurn != INDEX_NONE ? W->TurnS[NextTurn] : W->LengthCm) - Progress));
 			if (View.Notice != WantNotice)

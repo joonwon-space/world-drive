@@ -846,6 +846,8 @@ bool FWorldDriveRoadGuideTurnInProgressTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FRoadGuideConfig Config;
+	/** 아래의 두 예외가 실제로 적용된 자리 ("과제 회전 옆거리cm"). 조용히 늘지 않게 끝에서 글자로 고정한다 (CONSULT-054). */
+	TArray<FString> Exceptions;
 
 	// 문구 (제안값).
 	{
@@ -982,22 +984,28 @@ bool FWorldDriveRoadGuideTurnInProgressTest::RunTest(const FString& Parameters)
 					*Def.Id, t + 1, *Before->Name, *After->Name, LateralCm / 100.0, Samples, Approach, Held, HeldFromS / 100.0, HeldToS / 100.0, Turn.S / 100.0, OnNew, NameChangeS / 100.0, After->StartS / 100.0, OffSurface));
 				const FString Tag = FString::Printf(TEXT("%s 회전 %d (옆 %.1f m)"), *Def.Id, t + 1, LateralCm / 100.0);
 				// 옆 거리가 새 길의 반폭보다 크면(2차로 길에서 5.25 m) 새 길 띠에 올라서지 않는다 — 그때는 문구 규칙만 본다.
-				const bool bReachesNewRoad = FMath::Abs(LateralCm) < W->Bundle.Graph.Edges[After->EdgeIndex].WidthM * 50.0;
+				const bool bMissesNewRoad = OnNew == 0 && FMath::Abs(LateralCm) >= W->Bundle.Graph.Edges[After->EdgeIndex].WidthM * 50.0;
 				// 모퉁이를 5.25 m 안쪽으로 자르면 안내 지점을 지나자마자 새 길일 수 있다 (붙들 것이 없다).
 				const bool bCutsCorner = Held == 0 && FMath::Abs(LateralCm) > 500.0 && NameChangeS > Turn.S && NameChangeS < Turn.S + 200.0;
-				TestTrue(Tag + TEXT(": 다가가는 표본·붙든 표본·새 길 표본이 모두 있다"), Approach > 0 && (Held > 0 || bCutsCorner) && (OnNew > 0 || !bReachesNewRoad));
+				TestTrue(Tag + TEXT(": 다가가는 표본·붙든 표본·새 길 표본이 모두 있다"), Approach > 0 && (Held > 0 || bCutsCorner) && (OnNew > 0 || bMissesNewRoad));
+				if (bMissesNewRoad || bCutsCorner)
+				{
+					Exceptions.Add(FString::Printf(TEXT("%s %d %.0f"), *Def.Id, t + 1, LateralCm));
+				}
 				TestEqual(Tag + TEXT(": 앞 길 이름인 동안 안내가 빈 표본 0"), Empty, 0);
 				TestTrue(Tag + TEXT(": 문구가 규칙과 다른 표본 0 — ") + FirstWrong, Wrong == 0);
 				TestEqual(Tag + TEXT(": 경로의 두 길이 아닌 이름 0"), ThirdRoad, 0);
 				TestEqual(Tag + TEXT(": 안내 지점 앞에서 새 길 이름이 된 표본 0"), NewRoadBeforeTurnPoint, 0);
 				// 붙드는 구간은 안내 지점에서 시작해 길 이름이 바뀌는 자리에서 끝난다 (그 사이 0.5 m 표본 하나 차이).
 				TestTrue(Tag + TEXT(": 붙드는 구간이 안내 지점 바로 뒤에서 시작"), bCutsCorner || (HeldFromS > Turn.S && HeldFromS < Turn.S + 200.0));
-				TestTrue(Tag + TEXT(": 붙드는 구간의 끝 = 길 이름이 바뀌는 자리"), bCutsCorner || !bReachesNewRoad || (NameChangeS > HeldToS && NameChangeS - HeldToS < 200.0));
+				TestTrue(Tag + TEXT(": 붙드는 구간의 끝 = 길 이름이 바뀌는 자리"), bCutsCorner || bMissesNewRoad || (NameChangeS > HeldToS && NameChangeS - HeldToS < 200.0));
 			}
 		}
 		// 둘째 회전 뒤에는 다음 회전이 300 m 밖이다 — 새 길에 올라선 뒤의 빈 안내는 원래 없는 구간이다 (비는 것이 맞다).
 		TestTrue(FString::Printf(TEXT("새 길에 올라선 뒤 안내가 없는 표본이 있다 (%d — 다음 회전이 300 m 밖인 구간)"), LegitEmptyAfterTurn), LegitEmptyAfterTurn > 0);
 	}
+	// 2차로 2nd St 로 도는 A 의 둘째 회전(좌우 5.25 m 는 면 밖)과, 모퉁이를 안쪽으로 자르는 B 의 셋째 회전뿐이다.
+	TestEqual(TEXT("예외가 적용된 회전·옆 거리"), FString::Join(Exceptions, TEXT(" / ")), FString(TEXT("downtown.loop.a 2 -525 / downtown.loop.a 2 525 / downtown.loop.b 3 -525")));
 	return true;
 }
 

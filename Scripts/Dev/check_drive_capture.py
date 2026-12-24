@@ -15,7 +15,7 @@
   - "주행 캡처 파일 N개 저장 확인" 줄이 있다.
   - "주행 캡처 끝: 타일셋 로드 시작 A회 (시작 때 B회)" 에서 A = B 다 (차가 달리는 것만으로 타일셋을 다시 만들지 않았다).
   - 과제 (WD-059): 로그의 "[캡처] 주행 계획: 과제 <id> … 주행 장면 N장 + 복귀 자리 M곳" 과 "주행 계획 회전 K: …" 줄이 말하는 만큼 장면 · 복귀 자리 · 회전 통계가
-    있다 (과제마다 복귀 자리 수가 다르다 — A 는 3곳, B 는 5곳). --drill 을 주면 달린 과제가 그것이어야 한다. 계획 줄이 없는 로그는 위의 최솟값으로만 본다.
+    있다. 복귀 자리 수는 이 도구가 과제별로 정해 둔 값(EXPECTED_LANE_SPOTS — A 3곳, B 5곳)과 같아야 한다. "주행 계획 메모" 줄은 알림(NOTE)으로 올린다. --drill 을 주면 달린 과제가 그것이어야 한다. 계획 줄이 없는 로그는 위의 최솟값으로만 본다.
 첫 줄이 판정(OK: … / FAILED: …), 종료 코드 0 / 1. 그 아래에 구간별 프레임 통계, 주행 결과, 장면마다 한 줄을 적는다.
 프레임 시간이 좋은지 나쁜지, 그림의 내용(차가 차로 안인가, 타일이 따라 들어오는가)은 판정하지 않는다 — 수치는 사람이 읽고, 그림은 다른 눈이 본다
 (docs/management/SCREEN_REVIEW.md 8절). 게임의 도착 판정이 없었던 것(완주는 했는데 체크포인트를 놓침)은 실패로 보지 않고 알림으로 적는다.
@@ -36,6 +36,10 @@ RESULT_RE = re.compile(r"\[캡처\] 주행 결과: 완주 (\d) \| (.*)")
 END_RE = re.compile(r"\[캡처\] 주행 캡처 끝: 타일셋 로드 시작 (\d+)회 \(시작 때 (\d+)회\)")
 PLAN_RE = re.compile(r"\[캡처\] 주행 계획: 과제 (\S+) .*주행 장면 (\d+)장 \+ 복귀 자리 (\d+)곳")
 PLAN_TURN_RE = re.compile(r"\[캡처\] 주행 계획 회전 (\d+): .* 으로 (좌회전|우회전) ")
+MEMO_RE = re.compile(r"\[캡처\] 주행 계획 메모: (.*)")
+# 과제별 복귀 자리 수. 로그의 계획 줄은 게임이 스스로 센 것이라, 자리를 못 만들면 계획도 함께 줄어 어긋남이 드러나지 않는다 (CONSULT-054 5-1).
+# 시험 WorldDrive.Functional.MapDrive.Plan · PlanB 가 고정한 수와 같다 — 과제의 길을 바꾸면 함께 고친다.
+EXPECTED_LANE_SPOTS = {"downtown.loop.a": 3, "downtown.loop.b": 5}
 CSV_NAME = "drive-frames.csv"
 CSV_HEADER = "frame,real_s,frame_ms,world_dt_ms,segment,excluded,ref_progress_m,route_progress_m,speed_kmh,cross_track_cm,tile_progress,shot"
 
@@ -89,6 +93,9 @@ def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3, drill=Non
         m = PLAN_RE.search(line)
         if m:
             plan = {"drill": m.group(1), "scenes": int(m.group(2)), "spots": int(m.group(3))}
+        m = MEMO_RE.search(line)
+        if m:
+            notes.append("plan memo: %s" % m.group(1).strip())
         m = PLAN_TURN_RE.search(line)
         if m:
             plan_turns[int(m.group(1))] = m.group(2)
@@ -127,6 +134,12 @@ def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3, drill=Non
             problems.append("the plan says %d scenes and %d turns, but the log has %d scenes" % (plan["scenes"], len(plan_turns), len(scenes)))
         if len(spots) != plan["spots"]:
             problems.append("the plan says %d lane spots, but the log has %d" % (plan["spots"], len(spots)))
+    if plan:
+        expected = EXPECTED_LANE_SPOTS.get(plan["drill"])
+        if expected is None:
+            notes.append("no expected lane-spot count is set for %s (EXPECTED_LANE_SPOTS)" % plan["drill"])
+        elif not stopped and len(spots) != expected:
+            problems.append("%s must have %d lane spots, but the log has %d" % (plan["drill"], expected, len(spots)))
 
     if "주행 캡처를 멈춥니다" in stopped:
         problems.append("the capture stopped early (log has '주행 캡처를 멈춥니다' — tileset reload, request-storm breaker, the map went away, or the path could not be prepared)")

@@ -148,13 +148,23 @@ def window_text(samples, t, before, after):
 
 
 def lap_text(events):
-    """한 바퀴 과제의 사건(LAP_START·LAP_VOID, WD-058) 한 줄. 없으면 빈 문자열 (예전 기록 — ARRIVED 만으로는 어느 과제인지 알 수 없다)."""
-    starts = [e for e in events if e["event"] == "LAP_START"]
-    voids = sum(1 for e in events if e["event"] == "LAP_VOID")
-    if not starts and not voids:
-        return ""
-    rolling = sum(1 for e in starts if "rolling=1" in e["text"].split())
-    return "  한 바퀴: 시작 %d회 (정지 출발 %d, 달리며 시작한 연습 바퀴 %d — 기록 안 함), 무효 %d회" % (len(starts), len(starts) - rolling, rolling, voids)
+    """한 바퀴 과제의 사건(LAP_START·LAP_VOID, WD-058) — 과제마다 한 줄. 없으면 빈 문자열 (예전 기록 — ARRIVED 만으로는 어느 과제인지 알 수 없다).
+    과제는 START 의 drill= 과 그 뒤의 DRILL 사건으로 안다 (WD-059). 모르면 이름 없이 적는다."""
+    drill, laps = "", {}   # 과제 → [시작, 그중 연습 바퀴, 무효] (처음 나온 순서)
+    for e in events:
+        if e["event"] == "START":
+            named = [w[len("drill="):] for w in e["text"].split() if w.startswith("drill=")]
+            drill = named[0] if named and named[0] != "none" else ""
+        elif e["event"] == "DRILL":
+            drill = e["text"].strip()
+        elif e["event"] == "LAP_START":
+            count = laps.setdefault(drill, [0, 0, 0])
+            count[0] += 1
+            count[1] += 1 if "rolling=1" in e["text"].split() else 0
+        elif e["event"] == "LAP_VOID":
+            laps.setdefault(drill, [0, 0, 0])[2] += 1
+    return "\n".join("  한 바퀴%s: 시작 %d회 (정지 출발 %d, 달리며 시작한 연습 바퀴 %d — 기록 안 함), 무효 %d회"
+                     % (" " + name if name else "", starts, starts - rolling, rolling, voids) for name, (starts, rolling, voids) in laps.items())
 
 
 def summarize(samples, events, bad, window):
@@ -274,6 +284,13 @@ def self_test():
         (9, "LAP_START", "rolling=1 clock_start_m=0.40"), (10, "SOMETHING_NEW", "a=1"))]
     lap_out = summarize(samples, lap, 0, 5.0)
     check("한 바퀴 사건 한 줄", lap_out.count("한 바퀴: 시작 2회 (정지 출발 1, 달리며 시작한 연습 바퀴 1 — 기록 안 함), 무효 1회") == 1)
+    def ev(t, name, x):
+        return {"kind": "E", "world_s": float(t), "real_s": float(t), "event": name, "text": x}
+    two = lap_text([ev(0, "START", "map=T source=real_map build=x drill=downtown.loop.a"), ev(1, "LAP_START", "rolling=0"), ev(2, "LAP_VOID", "passed=1/8"), ev(3, "LAP_START", "rolling=1"),
+                    ev(4, "DRILL", "downtown.loop.b"), ev(5, "LAP_START", "rolling=0"), ev(6, "DRILL", "network.free"), ev(7, "DRILL", "downtown.loop.a"), ev(8, "LAP_START", "rolling=0")])
+    check("과제마다 한 줄 (A 로 돌아오면 이어서 센다)", two.split("\n") == [
+        "  한 바퀴 downtown.loop.a: 시작 3회 (정지 출발 2, 달리며 시작한 연습 바퀴 1 — 기록 안 함), 무효 1회",
+        "  한 바퀴 downtown.loop.b: 시작 1회 (정지 출발 1, 달리며 시작한 연습 바퀴 0 — 기록 안 함), 무효 0회"])
     check("모르는 사건도 그대로 싣는다", "SOMETHING_NEW a=1" in lap_out.split("사건 순서")[1] and "LAP_VOID passed=1/8" in lap_out)
     check("한 바퀴 사건이 없으면 줄도 없다", "한 바퀴:" not in text)
     check("빈 기록", "프레임 줄이 없습니다" in summarize([], [], 0, 5.0))

@@ -188,6 +188,8 @@ namespace WorldDriveHUDLayoutTest
 		Test.TestEqual(*FString::Printf(TEXT("%s: 시스템 안내"), *Where), Find(TEXT("시스템 안내")) != nullptr, !Data.SystemNotice.IsEmpty());
 		Test.TestEqual(*FString::Printf(TEXT("%s: 차량 없음 경고"), *Where), Find(TEXT("경고")) != nullptr, !Data.bVehicleReady);
 		// 줄바꿈이 열 폭을 쓰는가 (수렴한 배치에서): 긴 루트 줄은 열 폭의 절반(그보다 짧은 줄이면 한 줄로 폈을 때의 어림 폭 — 글자당 15 단위)보다 넓게 그려져야 한다 (한 단어씩 접히는 회귀를 잡는다).
+		// 15 의 근거: 이 글꼴 크기에서 한 줄로 펴진 실측이 글자당 약 16.8 단위(43자 "연습 바퀴 · …" 줄의 판 722 단위, 3440x1440, WD-059)라 그보다 조금 작게 잡았다.
+		// 열 폭의 절반이 글자 수 × 15 보다 넓은 화면에서만 느슨해지고, 40자 넘는 줄에만 적용되므로 하한은 늘 600 단위를 넘는다 — 단어마다 접히면 걸린다.
 		// 화면이 넓어진 첫 프레임에는 지난 크기의 줄바꿈이 한 프레임 남을 수 있다 — 좁게 보일 뿐 겹치지 않는다.
 		if (const FNamedRect* Route = Find(TEXT("루트 판")))
 		{
