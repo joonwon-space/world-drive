@@ -9,6 +9,7 @@
 #include "RoadGuide.h"
 #include "RoadSurfaceData.h"
 #include "RoadSurfaceIndex.h"
+#include "StuckWatch.h"
 #include "WorldSourceSelection.h"
 #include "WorldDriveMapStatus.h"
 #include "WorldDriveMapLook.h"
@@ -208,6 +209,28 @@ public:
 	int32 GetVehicleRecoveryCount() const { return VehicleRecoveryCount; }
 
 	/**
+	 * 막힘 안내 (WD-065): 페달을 밟는데 몇 초 동안 움직이지 않으면 무엇을 누르면 되는지 한 줄로 알린다. **차를 스스로 되돌리지 않는다.**
+	 * 연습 코스·v1·도로망 모두 같은 규칙(FStuckWatch)이고, 문구만 그곳에서 실제로 듣는 키에 맞춘다. 떠 있지 않으면 빈 문자열.
+	 * 화면에서는 루트 줄 아래의 안내 한 줄(DescribeDrill 의 Notice)을 쓴다 — 우선순위는 DescribeDrill 의 주석.
+	 */
+	FString GetStuckNotice() const;
+	const FStuckWatch& GetStuckWatch() const { return StuckWatch; }
+	/** 시험용: 정상 출발이 문턱에서 얼마나 떨어져 있는지 잴 때 값을 비운다. */
+	FStuckWatch& GetStuckWatchForTest() { return StuckWatch; }
+	/** 마지막 막힘이 시작될 때의 사실들 (주행 기록 STUCK 사건의 글자. 항목은 DriveLogRecorder.h). */
+	const FString& GetStuckDetail() const { return StuckDetail; }
+	/** R 을 눌렀다: 안내를 바로 지우고 처음부터 센다 (컨트롤러가 부른다. 복귀·다시 시작은 게임 모드가 스스로 지운다). */
+	void ClearStuckNotice() { StuckWatch.Reset(); }
+	/** R 이 놓을 자리를 찾지 못했다 (컨트롤러가 부른다): 여기서 막히면 R 대신 Backspace 를 말한다. */
+	void NotifyRoadResetFailed(const AWorldDriveVehiclePawn* Vehicle);
+	/** STUCK 의 touch= 에 적을 이름: 클래스.부품. 글자를 거르고 길이를 자르며, Cesium 의 것은 클래스 이름만 (부품 이름에 주소가 들어갈 수 있다 — 기록은 share 폴더로 나간다). 순수 함수. */
+	static FString StuckTouchName(const FString& ActorClass, const FString& ComponentClass, const FString& ComponentName);
+	/** 문턱을 Config/DefaultGame.ini [WorldDrive.StuckNotice] 에서 읽는다 (없는 항목·말이 안 되는 값은 기본값). */
+	static FStuckWatchConfig LoadStuckWatchConfig();
+	/** 주행 기록 START 의 surface= 값: network(도로망) / v1(예전 한 길) / none(연습 코스 등 주행면 없음). */
+	const TCHAR* GetSurfaceTag() const;
+
+	/**
 	 * 리셋(R) 위치: 실제 지도 모드면 가장 가까운 도로의 오른쪽 차로 (양방향은 PreferredForward 에 가까운 방향).
 	 * 도로가 없으면 false (차량 기본 리셋 사용).
 	 */
@@ -357,6 +380,10 @@ private:
 	/** 이미 만든 옵션으로 다시 연다 (FallBackToOffline 과 Cesium 실패 처리의 공통 끝). */
 	void ReopenOffline(const FString& Reason, const FString& Options);
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
+	/** 막힘 감시 한 틱 (자동 복귀 뒤에 부른다. 차를 옮기지 않는다). */
+	void UpdateStuckWatch(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds);
+	/** 막힌 순간의 사실: 접지 바퀴 수, 기어, 높이, 자세, 차체에 닿아 있는 것의 이름. */
+	FString DescribeStuck(const AWorldDriveVehiclePawn* Vehicle) const;
 	/** OnSurface: 차가 선 새 주행면의 자리 (모르거나 새 주행면이 없으면 nullptr — 무효 상태의 안내가 기하만으로 찾는다). */
 	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface = nullptr);
 	/** 정지선 과제: 판정선 위치에 정지선 표식을 세운다 (이미 서 있으면 그대로). WD-041. */
@@ -401,6 +428,16 @@ private:
 	double ScreenNoticeStartWorldTime = 0.0;
 	double ScreenNoticeDuration = ScreenNoticeSeconds;
 	FOffRoadRecovery OffRoadRecovery;
+	FStuckWatch StuckWatch;
+	FString StuckDetail;
+	/** 막힌 차를 휠로 몰고 있었는가 (문구가 키보드의 키임을 말한다). */
+	bool bStuckWithWheel = false;
+	/** 되돌려진 뒤 같은 자리(15 m 안)에서 또 막혔는가 — 문구가 R 대신 Backspace 를 말한다. */
+	bool bStuckAgain = false;
+	FVector LastStuckAt = FVector::ZeroVector;
+	bool bHasLastStuck = false;
+	/** LastStuckAt 에서 막힌 뒤 되돌려졌다 (또는 R 이 놓을 자리를 찾지 못했다). */
+	bool bReturnTriedSinceStuck = false;
 	TWeakObjectPtr<AWorldDriveVehiclePawn> TrackedVehicle;
 	uint64 LastRecoveryFrame = 0;
 	double LastAutoRecoveryTime = -1.0e9;

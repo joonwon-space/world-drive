@@ -328,6 +328,7 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	AddCleanup(C);
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
@@ -525,6 +526,7 @@ bool FWorldDriveRouteRealRoadTest::RunTest(const FString& Parameters)
 	if (TestTrue(*FString::Printf(TEXT("지오레퍼런스·주행면 생성 %s"), *Error), bBuilt))
 	{
 		Gm->SetRoadSurface(Road);
+		TestEqual(TEXT("주행 기록 START 의 surface= (WD-065)"), FString(Gm->GetSurfaceTag()), FString(TEXT("v1")));
 		TestFalse(TEXT("주행면이 바뀌면 예전(테스트 트랙) 루트는 지워짐"), Gm->GetDriveRoute().IsValid());
 		// 게임 시작과 같은 방법으로 시작 자세를 구한다: 원점에서 가장 가까운 도로, 시작 방위.
 		const FVector Origin = Road->GetActorLocation();
@@ -601,6 +603,7 @@ bool FWorldDriveRouteRealRoadTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("되돌아온 과제는 기본 과제(직선 달리기)"), Gm->GetCurrentDrill().Id, FString(TEXT("track.sprint")));
 	if (Road) { Road->Destroy(); }
 	if (Geo) { Geo->Destroy(); }
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 

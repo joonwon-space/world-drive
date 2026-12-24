@@ -404,6 +404,7 @@ bool FWorldDriveDrillLapTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	AddCleanup(C);
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
@@ -652,6 +653,7 @@ bool FWorldDriveDrillStopLineTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	AddCleanup(C);
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 

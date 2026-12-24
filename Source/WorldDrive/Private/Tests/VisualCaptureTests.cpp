@@ -20,7 +20,9 @@
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Engine/CollisionProfile.h"
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
 #include "StopLineMarkerActor.h"
@@ -1969,6 +1971,7 @@ bool FWorldDriveDrillCaptureTest::RunTest(const FString& Parameters)
  * - 33_network_open_arrived (WD-062): 열린 과제에 도착한 직후 계속 달리는 중 — 도착 패널과 "멈추세요 · 길 끝까지 N m". **실제 완주가 아니다**: 32 에 이어 시험이 차를 경로를 따라 옮겨 도착시킨 뒤 40 km/h 로 굴러가게 둔 것이다.
  * - 28_network_loop_arrived: 도착 패널. **실제 완주가 아니다** — 시험이 차를 경로의 가운데 선을 따라 프레임마다 4 m 씩 옮겨(40 km/h 의 속도 값을 주어)
  *   판정기·기록·도착 패널을 지나게 한 것이다. 패널의 시간·평균 속도는 뜻이 없다. 실제 차량의 완주는 WD-047 의 운전자가 병합된 뒤의 주행 시험이 본다.
+ * - 34_network_stuck_notice (WD-065): 한 바퀴 A 의 출발선에서 가다가 시험이 놓은 보이지 않는 상자에 막혀 4초 — 막힘 안내 한 줄.
  * - 27_network_end_warning: 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 놓아 끝을 향해 천천히 갈 때 — 주행면 끝 경고.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkGuideCaptureTest, "WorldDrive.Capture.NetworkGuide",
@@ -1996,7 +1999,8 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 	}
 	const FString Dir = ResolveCaptureDir();
 	const TArray<FString> Files = { Dir / TEXT("26_network_hud.png"), Dir / TEXT("27_network_end_warning.png"), Dir / TEXT("28_network_loop_arrived.png"),
-		Dir / TEXT("30_network_lap_voided.png"), Dir / TEXT("31_network_left_turn.png") };
+		Dir / TEXT("30_network_lap_voided.png"), Dir / TEXT("31_network_left_turn.png"),
+		Dir / TEXT("34_network_stuck_notice.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -2005,8 +2009,10 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 	TSharedRef<FCapDrillRecords> Records = MakeShared<FCapDrillRecords>();
 	CapIsolateRecords(Gm.Get(), *Records);
 	// 끝낼 때 (성공·실패 모두): 키를 떼고, 덮어쓰기를 끄고, 주행면을 내리고, 기록 저장소·연습 코스 장면을 되돌린다.
-	auto Cleanup = [C, Gm, Records]()
+	TSharedRef<TWeakObjectPtr<AActor>> StuckBlock = MakeShared<TWeakObjectPtr<AActor>>(); // 34 의 보이지 않는 상자
+	auto Cleanup = [C, Gm, Records, StuckBlock]()
 	{
+		if (StuckBlock->IsValid()) { (*StuckBlock)->Destroy(); }
 		C->Keys.ReleaseAll();
 		if (UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr)
 		{
@@ -2433,6 +2439,46 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { CapHoldStopped(*C); return true; }));
+	}
+	// ── 34: 한 바퀴 A 로 바꿔 출발선에서 가다가 보이지 않는 상자(시험이 놓은 것)에 막힌다 — 막힘 안내 (WD-065) ──
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, Deadline, bFailed, Alive, Fail, StuckBlock]()
+		{
+			if (*bFailed) { return true; }
+			C->Keys.ReleaseAll();
+			if (!Alive() || !Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Id != TEXT("downtown.loop.a")) { return Fail(TEXT("34: 한 바퀴 A 로 바꾸지 못했습니다.")); }
+			Gm->ShowScreenNotice(FString());
+			const FTransform At = C->Vehicle->GetActorTransform();
+			AActor* Block = C->Vehicle->GetWorld()->SpawnActor<AActor>();
+			UBoxComponent* Box = NewObject<UBoxComponent>(Block, TEXT("StuckBlock"));
+			Box->SetBoxExtent(FVector(50.0, 200.0, 150.0));
+			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Block->SetRootComponent(Box);
+			Box->RegisterComponent();
+			Block->SetActorLocationAndRotation(At.TransformPosition(FVector(1500.0, 0.0, 0.0)), At.GetRotation());
+			*StuckBlock = Block;
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 34_network_stuck_notice: 시험이 차 앞 15 m 에 보이지 않는 상자를 놓았다 (게임에는 없다)."));
+			*Deadline = FDeadline();
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot]()
+		{
+			if (*bFailed) { return true; }
+			if (!Alive()) { return Fail(TEXT("34: 차량·게임모드가 사라졌습니다.")); }
+			C->Keys.Set(C->Keys.Actions()->Throttle, true);
+			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
+			if (!Gm->GetStuckWatch().IsActive() || Hud->GetRouteNoticeText() != Gm->GetStuckNotice())
+			{
+				return Deadline->Expired(30.0) ? Fail(FString::Printf(TEXT("34: 30초 안에 막힘 안내가 화면에 뜨지 않았습니다 (안내 \"%s\")."), *Hud->GetRouteNoticeText())) : false;
+			}
+			if (!CapCheckViewTarget(*this, C->Vehicle.Get(), C->Vehicle.Get(), TEXT("34_network_stuck_notice"), true)) { return Fail(TEXT("34: 시점이 추적 카메라가 아닙니다.")); }
+			Shoot(TEXT("34_network_stuck_notice"));
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));

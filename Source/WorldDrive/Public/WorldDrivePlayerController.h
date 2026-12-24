@@ -142,6 +142,8 @@ private:
 	int32 DriveLogRecoveryCount = 0;
 	/** 기록을 시작할 때의 누적 복귀 횟수 (RECOVERY 의 count 는 이 기록 안에서 센 값). */
 	int32 DriveLogRecoveryBase = 0;
+	/** 지난 프레임까지의 막힘 횟수 (STUCK 사건, WD-065). */
+	int32 DriveLogStuckCount = 0;
 	int32 DriveLogVoidCount = 0;
 	int32 DriveLogLapStartCount = 0;
 	bool bDriveLogArrived = false;

@@ -100,6 +100,7 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 		DriveLogPassedCount = Gm->GetDriveRoute().GetCrossedCount();
 		DriveLogMissedCount = Gm->GetDriveRoute().GetMissedCount();
 		DriveLogRecoveryCount = DriveLogRecoveryBase = Gm->GetVehicleRecoveryCount();
+		DriveLogStuckCount = Gm->GetStuckWatch().GetCount();
 		DriveLogVoidCount = Gm->GetDriveRoute().GetAttemptResetCount();
 		DriveLogLapStartCount = Gm->GetDriveRoute().GetLapStartCount();
 		bDriveLogArrived = Gm->GetDriveRoute().GetState() == EDriveRouteState::Arrived;
@@ -112,8 +113,9 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 	const TCHAR* Source = !GmForSource ? TEXT("unknown")
 		: GmForSource->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack ? TEXT("offline_test_track") : TEXT("real_map");
 	// 처음 과제 ID 도 적는다 (WD-035, 이후 바뀌면 DRILL 사건). 과제가 없으면 none.
-	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s drill=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel(),
-		DriveLogDrillId.IsEmpty() ? TEXT("none") : *DriveLogDrillId)))
+	// 주행면 이름 (WD-065): 도로망과 v1 은 둘 다 source=real_map 이다.
+	if (!LogDriveEvent(TEXT("START"), FString::Printf(TEXT("map=%s source=%s build=%s drill=%s surface=%s"), *GetWorld()->GetMapName(), Source, *WorldDriveBuildInfo::GetLabel(),
+		DriveLogDrillId.IsEmpty() ? TEXT("none") : *DriveLogDrillId, GmForSource ? GmForSource->GetSurfaceTag() : TEXT("none"))))
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("주행 기록을 시작하지 못했습니다: 파일에 쓸 수 없습니다"));
 		return false;
@@ -223,6 +225,13 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 			DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
 			bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
 		}
+		// 막힘 (WD-065): 게임 모드가 물리 뒤에 알아챈 것을 다음 프레임에 남긴다. 안내만 하고 차는 옮기지 않는다.
+		const int32 Stucks = Gm->GetStuckWatch().GetCount();
+		if (Stucks > DriveLogStuckCount)
+		{
+			LogDriveEvent(TEXT("STUCK"), Gm->GetStuckDetail());
+		}
+		DriveLogStuckCount = Stucks;
 		// 차를 옮긴 것이 먼저고 그 때문에 바퀴가 무효가 된다 — 사건도 그 순서로. 횟수는 게임 모드의 누적 값에서 본다: 루트의 복귀 횟수는
 		// 닫힌 과제에서 바퀴가 무효가 되는 같은 틱에 0 으로 돌아가 여기서 볼 수 없었다 (WD-058).
 		const int32 Recoveries = Gm->GetVehicleRecoveryCount();
@@ -738,6 +747,10 @@ void AWorldDrivePlayerController::OnResetVehicle()
 		// 실제 지도 모드: 도로의 오른쪽 차로로 (도로 위면 지금 위치·방향 기준, 떨어졌으면 마지막으로 도로 위에 있던 자세 기준). 그 외: 제자리에서 바로 세우기.
 		LogDriveEvent(TEXT("RESET"));
 		AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+		if (Gm)
+		{
+			Gm->ClearStuckNotice(); // 연습 코스의 제자리 세우기와 복귀 실패에서도 막힘 안내는 바로 지운다 (WD-065)
+		}
 		if (Gm && Gm->RecoverVehicleToRoad(Vehicle))
 		{
 		}
@@ -745,6 +758,7 @@ void AWorldDrivePlayerController::OnResetVehicle()
 		{
 			// 새 주행면(WD-046): 도로가 있는데 복귀할 자리를 찾지 못했다. 면 밖·추락 중인 차를 제자리에 세우지 않는다 (CONSULT-041 CR-046-04).
 			Gm->ShowScreenNotice(TEXT("도로로 되돌릴 자리를 찾지 못했습니다"), 6.0);
+			Gm->NotifyRoadResetFailed(Vehicle);
 		}
 		else
 		{

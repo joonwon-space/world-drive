@@ -498,6 +498,7 @@ bool FWorldDriveOceanAveRoadTest::RunTest(const FString& Parameters)
 		}
 		return true;
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 

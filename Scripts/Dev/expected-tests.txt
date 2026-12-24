@@ -57,6 +57,12 @@ WorldDrive.Functional.Route.LateralAndRecovery
 WorldDrive.Functional.Route.RealRoadRoute
 WorldDrive.Functional.Route.RecordSaving
 WorldDrive.Functional.ScreenNotice
+WorldDrive.Functional.Stuck.BlockedOnNetwork
+WorldDrive.Functional.Stuck.NormalStartNetwork
+WorldDrive.Functional.Stuck.NormalStartTrack
+WorldDrive.Functional.Stuck.RockingAndTapping
+WorldDrive.Functional.Stuck.RoofPlate
+WorldDrive.Functional.Stuck.WallOnTrack
 WorldDrive.Functional.Surface.Collision
 WorldDrive.Functional.Surface.DriveCross
 WorldDrive.Functional.Surface.DriveOceanAveNetwork
@@ -119,6 +125,7 @@ WorldDrive.Road.OffRoadRecoveryLogic
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
 WorldDrive.Road.Route.ExplicitCheckpoints
+WorldDrive.Road.StuckWatch
 WorldDrive.Road.Surface.FullNetwork
 WorldDrive.Road.Surface.IndexAndRecovery
 WorldDrive.Road.Surface.IndexBoundaries

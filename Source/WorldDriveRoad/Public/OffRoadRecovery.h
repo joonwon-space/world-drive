@@ -93,6 +93,8 @@ public:
 	bool WasLastOnRoadReversing() const { return bLastOnRoadReversing; }
 	int32 GetRecoveryCount() const { return RecoveryCount; }
 	double GetLastRecoveryTime() const { return LastRecoveryTime; }
+	/** 가장자리 걸림을 세기 시작한 월드 시각. 세고 있지 않으면 음수 (막힘 안내가 자동 복귀보다 먼저 뜨지 않게 하는 데 쓴다, WD-065). */
+	double GetStuckSince() const { return StuckSince; }
 
 private:
 	bool bHasLastOnRoad = false;

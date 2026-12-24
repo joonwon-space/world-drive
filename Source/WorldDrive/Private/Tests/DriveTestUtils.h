@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "InputAction.h"
 #include "WorldDriveCore.h"
+#include "WorldDriveGameMode.h"
 #include "WorldDriveInputActions.h"
 #include "WorldDrivePlayerController.h"
 #include "WorldDriveVehiclePawn.h"
@@ -242,6 +243,44 @@ namespace WorldDriveTest
 		Ctx.Keys.Set(A->Throttle, Speed < TargetKmh - 3.0f);
 		Ctx.Keys.Set(A->Brake, Speed > TargetKmh + 12.0f);
 	}
+
+	/**
+	 * 정상 주행 동안 막힘 안내(WD-065)가 한 번도 뜨지 않았는지. 만들 때부터 Check 까지를 본다.
+	 * 페달을 밟은 채 서 있던 가장 긴 시간도 로그에 남긴다 (문턱과의 거리).
+	 */
+	struct FNoStuckGuard
+	{
+		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		int32 Before = 0;
+		FNoStuckGuard()
+		{
+			const UWorld* World = FindGameWorld();
+			Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+			if (Gm.IsValid())
+			{
+				Before = Gm->GetStuckWatch().GetCount();
+				Gm->GetStuckWatchForTest().ClearLongestHeld();
+			}
+		}
+		void Check(FAutomationTestBase& Test) const
+		{
+			if (!Test.TestTrue(TEXT("막힘 안내 확인: 게임 모드가 그대로다"), Gm.IsValid())) { return; }
+			Log(Test, FString::Printf(TEXT("막힘 안내: %d회, 페달을 밟은 채 서 있던 가장 긴 시간 %.2f초 (문턱 %.1f초)"), Gm->GetStuckWatch().GetCount() - Before, Gm->GetStuckWatch().GetLongestHeldSeconds(),
+				Gm->GetStuckWatch().Config.HoldSeconds));
+			Test.TestEqual(TEXT("정상 주행 동안 막힘 안내가 뜨지 않았다"), Gm->GetStuckWatch().GetCount(), Before);
+		}
+	};
+
+	/** RunTest 의 끝에 붙인다: 앞의 모든 단계가 끝난 뒤 FNoStuckGuard 를 확인한다. */
+	class FCheckNoStuck : public IAutomationLatentCommand
+	{
+	public:
+		explicit FCheckNoStuck(FAutomationTestBase& InTest) : Test(InTest) {}
+		virtual bool Update() override { Guard.Check(Test); return true; }
+	private:
+		FAutomationTestBase& Test;
+		FNoStuckGuard Guard;
+	};
 
 	inline void PlaceVehicle(AWorldDriveVehiclePawn* Vehicle, const FVector& Location, float YawDeg)
 	{

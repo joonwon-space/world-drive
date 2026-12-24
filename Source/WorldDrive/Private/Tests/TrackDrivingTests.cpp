@@ -110,6 +110,7 @@ bool FWorldDriveCurveTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("실제로 조향 입력이 쓰임 (|조향| > 0.3)"), *MaxAbsSteer > 0.3f);
 		return true;
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
@@ -166,6 +167,7 @@ bool FWorldDriveRampTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("전복 없음"), !*bEverFlipped);
 		return true;
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
@@ -356,6 +358,7 @@ bool FWorldDriveBarrierScrapeTest::RunTest(const FString& Parameters)
 			*Speeds[1] >= *Speeds[0] * 0.8f);
 		return true;
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FCheckNoStuck(*this));
 	return true;
 }
 
