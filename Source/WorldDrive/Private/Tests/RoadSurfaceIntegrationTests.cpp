@@ -1768,13 +1768,37 @@ namespace WorldDriveSurfaceIT
 		TArray<FString> TurnToName;
 		int32 HeldTicks = 0, AheadTicks = 0, StaleTicks = 0;
 		FString FirstAhead;
+		/** "다음: …" 안내가 진행거리로 정해지는 다음 안내 지점(또는 결승선)의 것이 아니거나 거리가 다른 틱 (없어야 한다, WD-059) */
+		int32 WrongTargetTicks = 0;
+		FString FirstWrongTarget;
 		/** 체크포인트를 지날 때 루트 선에서 옆으로 벗어난 거리의 최대와 그때 허용 폭 (cm) */
 		double MaxLateralCm = 0.0, MinLateralSlackCm = 1.0e9;
+	};
+
+	/** 완주 시험의 기대값 (과제마다). */
+	struct FGuideLoopExpectation
+	{
+		const TCHAR* DrillId;
+		const TCHAR* Roads;
+		/** 회전 안내의 머리말들과 결승선 */
+		const TCHAR* Heads;
+		/** 기록 키 (판정 조건이 모르고 바뀌지 않게 글자로 고정한다) */
+		const TCHAR* RecordKey;
+	};
+
+	/** 한 바퀴 과제 하나를 실제 차량으로 완주하는 시험의 몸통 (과제 A·B 가 같이 쓴다). */
+	class FGuideLoopFullDriveTestBase : public FAutomationTestBase
+	{
+	public:
+		using FAutomationTestBase::FAutomationTestBase;
+
+	protected:
+		bool RunLoop(const FGuideLoopExpectation& Want);
 	};
 }
 
 /**
- * 새 주행면의 한 바퀴 과제(다운타운 한 바퀴 A)를 **실제 차량으로 완주**한다 (WD-048 이 "WD-047 의 운전자가 병합되면 연결" 로 남긴 시험).
+ * 새 주행면의 한 바퀴 과제(다운타운 한 바퀴 A = 우회전 넷, B = 좌회전 넷 — WD-059)를 **실제 차량으로 완주**한다 (WD-048 이 "WD-047 의 운전자가 병합되면 연결" 로 남긴 시험).
  * 게임 모드가 건 과제의 엣지 열(GetNetworkLoopPlan — 정의 파일에서 온 것)을 운전자의 다리 목록으로 옮겨 차로 중심을 따라 달린다.
  * 차는 출발선 0.5 m 앞에 놓고(시험 준비), 달리는 동안에는 입력만 준다. 결승선을 지나 26 m 더 가서 선다.
  * 단언: 도착 판정, 체크포인트 전부 통과, 무효·복귀 0회, 기록 한 줄(배치 표시가 붙은 키), 회전 안내 넷 + 결승선이 차례로 나오고 지나면 바뀜,
@@ -1783,12 +1807,29 @@ namespace WorldDriveSurfaceIT
  * 관찰만 하는 것(로그): 주행면 끝 경고가 켜진 틱과 그것이 회전 안내를 가린 틱 (재심 P2-c), 주행 계측.
  * 노면 법선 속도 같은 승차감 한계는 여기서 판정하지 않는다 — 같은 길을 Integration.Loops 가 기준선과 견줘 본다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideLoopFullDriveTest, "WorldDrive.Functional.Guide.LoopFullDrive",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideLoopFullDriveTest, WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase, "WorldDrive.Functional.Guide.LoopFullDrive",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 {
-	using namespace WorldDriveSurfaceIT;
+	return RunLoop({ TEXT("downtown.loop.a"), TEXT("Ocean Ave → Wilshire Blvd → 2nd St → Broadway → Ocean Ave"),
+		TEXT("다음: Wilshire Blvd 에서 우회전 / 다음: 2nd St 에서 우회전 / 다음: Broadway 에서 우회전 / 다음: Ocean Ave 에서 우회전 / 다음: 결승선"),
+		TEXT("downtown.loop.a#c8-f7c2028e|1480m|f6c7cf03|r2") });
+}
+
+/** 다운타운 한 바퀴 B (WD-059): 좌회전 안내가 실제 주행면의 형상에서 처음으로 시험되는 자리. */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideLoopBFullDriveTest, WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase, "WorldDrive.Functional.Guide.LoopBFullDrive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveGuideLoopBFullDriveTest::RunTest(const FString& Parameters)
+{
+	return RunLoop({ TEXT("downtown.loop.b"), TEXT("Ocean Ave → Broadway → 4th St → Wilshire Blvd → Ocean Ave"),
+		TEXT("다음: Broadway 에서 좌회전 / 다음: 4th St 에서 좌회전 / 다음: Wilshire Blvd 에서 좌회전 / 다음: Ocean Ave 에서 좌회전 / 다음: 결승선"),
+		TEXT("downtown.loop.b#c11-2a7ebe0f|1970m|f6c7cf03|r2") });
+}
+
+bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopExpectation& Want)
+{
 	TSharedPtr<FDriveSession> S = MakeSession(*this);
 	if (!S || !LoadRoutesChecked(*this, S->Routes))
 	{
@@ -1798,11 +1839,11 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 	TSharedRef<FGuideLoopWatch> W = MakeShared<FGuideLoopWatch>();
 	const double RealStart = FPlatformTime::Seconds();
 	S->SurfacePath = RoadSurfaceSelection::NetworkSurfacePath();
-	S->BuildJobs = [this, W](FDriveSession& In)
+	S->BuildJobs = [this, W, Want](FDriveSession& In)
 	{
 		AWorldDriveGameMode* Gm = In.Gm.Get();
 		const ARoadNetworkSurfaceActor* Net = Gm->GetNetworkRoadSurface();
-		W->bDrillStarted = Gm->StartNetworkDrill(W->DrillError);
+		W->bDrillStarted = Gm->StartNetworkDrill(W->DrillError, FString(), Want.DrillId);
 		const FRoadLoopPlan* Plan = Gm->GetNetworkLoopPlan();
 		if (!TestTrue(FString::Printf(TEXT("한 바퀴 과제를 건다 (%s)"), *W->DrillError), W->bDrillStarted && Plan != nullptr))
 		{
@@ -1847,7 +1888,7 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		W->RecoveriesBefore = Gm->GetOffRoadRecovery().GetRecoveryCount();
 		In.Jobs.Add(MoveTemp(Job));
 	};
-	S->Judge = [this, W, RealStart](FDriveSession& In)
+	S->Judge = [this, W, Want, RealStart](FDriveSession& In)
 	{
 		FDriveJob* Job = In.Jobs.FindByPredicate([](const FDriveJob& Each) { return Each.Kind == TEXT("guideloop"); });
 		if (!TestNotNull(TEXT("완주 과제가 만들어졌다"), Job))
@@ -1888,6 +1929,7 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("기록 한 줄: \"%s\""), *W->RecordLine), W->RecordLine.StartsWith(TEXT("첫 기록")));
 		TestEqual(TEXT("기록 한 개"), W->RecordCount, 1);
 		TestTrue(TEXT("기록이 배치 표시가 붙은 키에 있다"), W->bRecordFound && W->RecordKey.StartsWith(W->DrillId + FString::Printf(TEXT("#c%d-"), W->Checkpoints)));
+		TestEqual(TEXT("기록 키"), W->RecordKey, FString(Want.RecordKey));
 		TestTrue(FString::Printf(TEXT("기록 값 %.3f = 걸린 시간 %.3f (0.001초 정밀도)"), W->RecordValue, W->Elapsed), FMath::Abs(W->RecordValue - W->Elapsed) <= 0.00051);
 		// 안내: 회전 넷 + 결승선이 차례로. 다음 것으로 바뀌는 자리는 그 안내 지점을 지난 뒤다.
 		TArray<FString> Heads;
@@ -1903,7 +1945,9 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		TArray<FString> Expected = W->TurnText;
 		Expected.Add(TEXT("다음: 결승선"));
 		TestEqual(TEXT("회전 안내의 순서"), FString::Join(Heads, TEXT(" / ")), FString::Join(Expected, TEXT(" / ")));
+		TestEqual(TEXT("회전 안내의 문구 (좌·우와 길 이름)"), FString::Join(Heads, TEXT(" / ")), FString(Want.Heads));
 		TestEqual(TEXT("회전 안내 넷"), W->TurnText.Num(), 4);
+		TestTrue(FString::Printf(TEXT("틱마다: \"다음\" 안내의 지점과 거리가 진행거리와 맞는다 (어긋난 틱 %d) %s"), W->WrongTargetTicks, *W->FirstWrongTarget), W->WrongTargetTicks == 0);
 		// 회전 중의 안내 (WD-057): 안내 지점을 지나면 "하고 있는 회전" 으로 바뀌어 새 길에 올라설 때까지 남는다.
 		// HoldAt[t] = 그 문구가 나온 진행거리, ReleaseAt[t] = 그 문구가 다른 것으로 바뀐 진행거리 (= 길 이름이 새 길로 바뀐 틱).
 		TArray<double> HoldAt, ReleaseAt;
@@ -1929,34 +1973,46 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 				// 안내 지점(교차로의 가운데)을 지나는 틱에 "하고 있는 회전" 으로 바뀌고, 새 길의 띠에 올라서면 풀린다 (교차로의 나머지 절반. 실측 5 ~ 7 m → 15 m 안, CONSULT-052).
 				TestTrue(FString::Printf(TEXT("회전 %d \"%s\": 안내 지점 %.1f m 을 지난 틱에 나옴 (%.1f m), 새 길에 올라서 풀림 (%.1f m)"), t + 1, *W->TurnNowText[t], W->TurnS[t] / 100.0, HoldAt[t] / 100.0, ReleaseAt[t] / 100.0),
 					HoldAt[t] > W->TurnS[t] && HoldAt[t] < W->TurnS[t] + 150.0 && ReleaseAt[t] > HoldAt[t] && ReleaseAt[t] < W->TurnS[t] + 1500.0);
-				// t 번째 "다음" 안내는 그 지점 300 m 앞에서, 또는 (앞 회전이 300 m 안이면) 앞 회전을 마쳐 새 길에 올라선 자리에서 나온다.
-				const bool bAfterPrevTurn = t > 0 && W->TurnS[t - 1] > W->TurnS[t] - 30000.0;
-				const double From = bAfterPrevTurn ? ReleaseAt[t - 1] : W->TurnS[t] - 30000.0;
-				TestTrue(FString::Printf(TEXT("안내 %d \"%s\": %.0f m 에서 나옴 (기대 %.0f m 부근 — %s)"), t + 1, *Heads[t], HeadAt[t] / 100.0, From / 100.0, bAfterPrevTurn ? TEXT("앞 회전을 마친 자리") : TEXT("300 m 앞")),
-					FMath::Abs(HeadAt[t] - From) < (bAfterPrevTurn ? 1.0 : 1500.0));
 				TestTrue(FString::Printf(TEXT("안내 %d 는 그 지점(%.0f m)을 지난 뒤 사라진다 (다음 안내 %.0f m)"), t + 1, W->TurnS[t] / 100.0, HeadAt[t + 1] / 100.0), HeadAt[t + 1] >= W->TurnS[t] - 1.0);
 			}
-			// 둘째 회전(2nd St)과 셋째 회전(Broadway) 사이는 300 m 보다 길다 — 새 길에 올라선 뒤 회전 안내가 없는 구간이 있다 (원래 없는 구간).
-			bool bGap = false;
-			for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
+			// t 번째 "다음" 안내(마지막은 결승선)는 그 지점 300 m 앞에서, 또는 (앞 회전이나 출발선이 300 m 안이면) 앞 회전을 마쳐 새 길에 올라선 자리·출발선에서 나온다.
+			// 앞 회전을 마친 자리와 300 m 앞 사이가 벌어진 구간에는 회전 안내가 없다 — 빈 구간은 거기뿐이다.
+			TArray<FVector2D> Gaps;
+			for (int32 t = 0; t <= 4; ++t)
 			{
-				bGap |= W->NoticeHeads[i] == TEXT("—") && W->NoticeAt[i] >= ReleaseAt[1] && W->NoticeAt[i] < W->TurnS[2] - 30000.0 + 1500.0;
-			}
-			TestTrue(TEXT("둘째·셋째 회전 사이에 회전 안내가 없는 구간이 있다 (지난 안내가 남지 않는다)"), bGap);
-			// 그 밖에는 빈 구간이 없다: 안내가 없는 것은 첫 회전 300 m 앞까지와 위의 구간뿐이다.
-			for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
-			{
-				const bool bBeforeFirst = W->NoticeAt[i] < W->TurnS[0] - 30000.0 + 1500.0;
-				const bool bLongLeg = W->NoticeAt[i] >= ReleaseAt[1] && W->NoticeAt[i] < W->TurnS[2] - 30000.0 + 1500.0;
-				// 마지막 "—" 는 도착한 틱이다 (결과 패널이 뜨고 안내 줄은 내려간다 — 진행거리 = 경로 길이).
-				const bool bArrivalTick = i == W->NoticeHeads.Num() - 1 && W->bArrived && W->NoticeAt[i] >= W->LengthCm - 1.0;
-				if (W->NoticeHeads[i] == TEXT("—") && !bBeforeFirst && !bLongLeg && !bArrivalTick)
+				const double Target = t < 4 ? W->TurnS[t] : W->LengthCm;
+				const double Free = t > 0 ? ReleaseAt[t - 1] : 0.0;
+				const bool bFar = Target - 30000.0 > Free;
+				const double From = bFar ? Target - 30000.0 : Free;
+				TestTrue(FString::Printf(TEXT("안내 %d \"%s\": %.0f m 에서 나옴 (기대 %.0f m 부근 — %s)"), t + 1, *Heads[t], HeadAt[t] / 100.0, From / 100.0, bFar ? TEXT("300 m 앞") : t > 0 ? TEXT("앞 회전을 마친 자리") : TEXT("출발선")),
+					FMath::Abs(HeadAt[t] - From) < (bFar || t == 0 ? 1500.0 : 1.0));
+				if (bFar)
 				{
-					AddError(FString::Printf(TEXT("안내가 없어야 할 곳이 아닌데 비었다: 진행거리 %.1f m"), W->NoticeAt[i] / 100.0));
+					Gaps.Add(FVector2D(Free, From + 1500.0));
+				}
+			}
+			for (const FVector2D& Gap : Gaps)
+			{
+				bool bGap = false;
+				for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
+				{
+					bGap |= W->NoticeHeads[i] == TEXT("—") && W->NoticeAt[i] >= Gap.X && W->NoticeAt[i] < Gap.Y;
+				}
+				TestTrue(FString::Printf(TEXT("다음 지점이 300 m 보다 먼 구간(%.0f ~ %.0f m)에는 회전 안내가 없다 (지난 안내가 남지 않는다)"), Gap.X / 100.0, Gap.Y / 100.0), bGap);
+			}
+			TestTrue(TEXT("안내가 없는 구간이 하나는 있다"), Gaps.Num() > 0);
+			for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
+			{
+				const double At = W->NoticeAt[i];
+				// 마지막 "—" 는 도착한 틱이다 (결과 패널이 뜨고 안내 줄은 내려간다 — 진행거리 = 경로 길이).
+				const bool bArrivalTick = i == W->NoticeHeads.Num() - 1 && W->bArrived && At >= W->LengthCm - 1.0;
+				if (W->NoticeHeads[i] == TEXT("—") && !bArrivalTick && !Gaps.ContainsByPredicate([At](const FVector2D& Gap) { return At >= Gap.X && At < Gap.Y; }))
+				{
+					AddError(FString::Printf(TEXT("안내가 없어야 할 곳이 아닌데 비었다: 진행거리 %.1f m"), At / 100.0));
 				}
 			}
 		}
-		TestEqual(TEXT("길 이름 순서"), FString::Join(W->Roads, TEXT(" → ")), FString(TEXT("Ocean Ave → Wilshire Blvd → 2nd St → Broadway → Ocean Ave")));
+		TestEqual(TEXT("길 이름 순서"), FString::Join(W->Roads, TEXT(" → ")), FString(Want.Roads));
 		TestEqual(TEXT("경로 이탈 안내 없음"), W->OffRouteTicks, 0);
 		TestEqual(TEXT("반대 방향 안내 없음"), W->WrongWayTicks, 0);
 	};
@@ -2020,6 +2076,18 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 				{
 					W->FirstAhead = FString::Printf(TEXT("진행거리 %.1f m, 길 \"%s\", 안내 \"%s\""), Progress / 100.0, *RoadNow, *View.Notice);
 				}
+			}
+		}
+		// "다음" 안내는 진행거리로 정해지는 다음 지점의 것이고 거리가 맞다 (틱마다, 시험이 따로 센다 — WD-059).
+		if (View.Notice.StartsWith(TEXT("다음: ")))
+		{
+			const int32 NextTurn = W->TurnS.IndexOfByPredicate([Progress](double S) { return S >= Progress; });
+			const FString WantNotice = FString::Printf(TEXT("%s · %s"), NextTurn != INDEX_NONE ? *W->TurnText[NextTurn] : TEXT("다음: 결승선"),
+				*RoadGuideText::FormatGuideDistance((NextTurn != INDEX_NONE ? W->TurnS[NextTurn] : W->LengthCm) - Progress));
+			if (View.Notice != WantNotice)
+			{
+				++W->WrongTargetTicks;
+				W->FirstWrongTarget = W->FirstWrongTarget.IsEmpty() ? FString::Printf(TEXT("%.1f m 에서 \"%s\" (기대 \"%s\")"), Progress / 100.0, *View.Notice, *WantNotice) : W->FirstWrongTarget;
 			}
 		}
 		if (W->NoticeHeads.IsEmpty() || W->NoticeHeads.Last() != Head)

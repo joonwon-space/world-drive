@@ -47,11 +47,16 @@ def result_line(completed=1, arrived=1, incomplete_frames=0):
 
 class DriveCaptureTest(unittest.TestCase):
     def make(self, turns=4, end=(1, 1), saved=True, skip_file=None, extra_lines=(), encoding="utf-8", stats=None, result=result_line(), meaning=True,
-             csv_rows=(40, 4), csv=True, scene_tile="타일 100%", lanes=LANES):
+             csv_rows=(40, 4), csv=True, scene_tile="타일 100%", lanes=LANES, drill="downtown.loop.a", kind_word="우회전", plan=None):
         """csv_rows = (제외하지 않은 줄, 제외한 줄). stats = {구간: 표본} — None 이면 전체가 csv 와 맞는 기본값."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         lines = [P + "[캡처] 월드 소스 CesiumIonGoogleTiles"]
+        if drill:   # 계획 줄 (WD-059). plan = (장면 수, 복귀 자리 수) — None 이면 실제로 남기는 것과 같게
+            planned = plan or (turns * 3, len(lanes))
+            lines.append(P + "[캡처] 주행 계획: 과제 %s (다운타운 한 바퀴) 1484 m, 운전자의 기준 경로 1499 m (기본, 목표 40 km/h, 회전 4번, 가장자리 여유 최소 127 cm), 예상 155초 · 상한 248초(월드), 주행 장면 %d장 + 복귀 자리 %d곳 × 2장" % ((drill,) + planned))
+            for turn in range(1, turns + 1):
+                lines.append(P + "[캡처] 주행 계획 회전 %d: 노드 6338433233 에서 Wilshire Blvd 으로 %s — 과제 진행거리 558 ~ 633 m (교차로 면 588 ~ 603 m), 운전자 경로 558 ~ 633 m" % (turn, kind_word))
         number = 0
         for turn in range(1, turns + 1):
             for tag, label in KINDS:
@@ -110,6 +115,26 @@ class DriveCaptureTest(unittest.TestCase):
         self.assertTrue(info["result"]["completed"])
         self.assertEqual(info["csv_rows"], 44)
         self.assertEqual(cdc.main([run]), 0)
+
+    def test_drill_b(self):
+        lanes = ("broadway_1", "4th_st_1", "4th_st_2", "wilshire_blvd_1", "wilshire_blvd_2")
+        run, log = self.make(drill="downtown.loop.b", kind_word="좌회전", lanes=lanes)
+        problems, _, info = cdc.check(run, log, drill="downtown.loop.b")
+        self.assertEqual(problems, [])
+        self.assertEqual(info["plan"], {"drill": "downtown.loop.b", "scenes": 12, "spots": 5, "turns": ["좌회전"] * 4})
+        self.assertEqual(cdc.main([run, "--drill", "downtown.loop.b"]), 0)
+        # 다른 과제를 달렸다
+        self.assertEqual(cdc.main([run, "--drill", "downtown.loop.a"]), 1)
+        self.assertTrue(any("not downtown.loop.a" in p for p in cdc.check(run, log, drill="downtown.loop.a")[0]))
+        # 계획보다 복귀 자리·장면이 적다 (최솟값은 넘어도)
+        run, log = self.make(drill="downtown.loop.b", lanes=lanes[:4], plan=(12, 5))
+        self.assertEqual(cdc.check(run, log)[0], ["the plan says 5 lane spots, but the log has 4"])
+        run, log = self.make(plan=(15, 3))
+        self.assertTrue(any("the plan says 15 scenes" in p for p in cdc.check(run, log)[0]))
+        # 계획 줄이 없는 로그: 과제를 묻지 않으면 예전처럼, 물으면 확인할 수 없다고 한다
+        run, log = self.make(drill=None)
+        self.assertEqual(cdc.check(run, log)[0], [])
+        self.assertTrue(any("cannot be confirmed" in p for p in cdc.check(run, log, drill="downtown.loop.a")[0]))
 
     def test_windows_log_encodings(self):
         for encoding in ("utf-8-sig", "utf-16"):

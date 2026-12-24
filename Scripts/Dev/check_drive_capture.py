@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """실제 지도 주행 캡처(WD-055, WorldDrive.Capture.MapDrive)의 결과 폴더를 판정한다. 표준 라이브러리만.
 
-    python3 -I Scripts/Dev/check_drive_capture.py <결과 폴더> [--log <로그 파일>] [--min-scenes 12] [--turns 4] [--min-lane-spots 3]
+    python3 -I Scripts/Dev/check_drive_capture.py <결과 폴더> [--log <로그 파일>] [--drill downtown.loop.a] [--min-scenes 12] [--turns 4] [--min-lane-spots 3]
 
 결과 폴더 = PNG 와 drive-frames.csv 가 있는 곳 (-WDCaptureDir). 로그는 기본으로 그 폴더의 capture.log (Windows 는 --log 로 -abslog 의 파일).
 보는 것 (Mac·Windows 공통):
@@ -14,6 +14,8 @@
   - 주행 결과: "[캡처] 주행 결과: 완주 1" 이다. "주행 캡처를 멈춥니다" · "운전자가 완주하지 못했습니다" · "자리 캡처를 멈춥니다" 줄이 없다.
   - "주행 캡처 파일 N개 저장 확인" 줄이 있다.
   - "주행 캡처 끝: 타일셋 로드 시작 A회 (시작 때 B회)" 에서 A = B 다 (차가 달리는 것만으로 타일셋을 다시 만들지 않았다).
+  - 과제 (WD-059): 로그의 "[캡처] 주행 계획: 과제 <id> … 주행 장면 N장 + 복귀 자리 M곳" 과 "주행 계획 회전 K: …" 줄이 말하는 만큼 장면 · 복귀 자리 · 회전 통계가
+    있다 (과제마다 복귀 자리 수가 다르다 — A 는 3곳, B 는 5곳). --drill 을 주면 달린 과제가 그것이어야 한다. 계획 줄이 없는 로그는 위의 최솟값으로만 본다.
 첫 줄이 판정(OK: … / FAILED: …), 종료 코드 0 / 1. 그 아래에 구간별 프레임 통계, 주행 결과, 장면마다 한 줄을 적는다.
 프레임 시간이 좋은지 나쁜지, 그림의 내용(차가 차로 안인가, 타일이 따라 들어오는가)은 판정하지 않는다 — 수치는 사람이 읽고, 그림은 다른 눈이 본다
 (docs/management/SCREEN_REVIEW.md 8절). 게임의 도착 판정이 없었던 것(완주는 했는데 체크포인트를 놓침)은 실패로 보지 않고 알림으로 적는다.
@@ -32,6 +34,8 @@ SCENE_RE = re.compile(r"\[캡처\] 주행 장면 (\d+) (\S+) \| (.*?) \| 파일 
 STAT_RE = re.compile(r"\[캡처\] 주행 프레임 \| ([^|]+?) \| 표본 (\d+) \| 중앙값 ([\d.]+) ms · 95% ([\d.]+) ms · 최대 ([\d.]+) ms · 평균 ([\d.]+) ms(.*)")
 RESULT_RE = re.compile(r"\[캡처\] 주행 결과: 완주 (\d) \| (.*)")
 END_RE = re.compile(r"\[캡처\] 주행 캡처 끝: 타일셋 로드 시작 (\d+)회 \(시작 때 (\d+)회\)")
+PLAN_RE = re.compile(r"\[캡처\] 주행 계획: 과제 (\S+) .*주행 장면 (\d+)장 \+ 복귀 자리 (\d+)곳")
+PLAN_TURN_RE = re.compile(r"\[캡처\] 주행 계획 회전 (\d+): .* 으로 (좌회전|우회전) ")
 CSV_NAME = "drive-frames.csv"
 CSV_HEADER = "frame,real_s,frame_ms,world_dt_ms,segment,excluded,ref_progress_m,route_progress_m,speed_kmh,cross_track_cm,tile_progress,shot"
 
@@ -55,10 +59,10 @@ def read_csv(path):
     return None, len(lines) - 1, kept
 
 
-def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3):
-    """(문제 목록, 알림 목록, 정보). 정보 = dict(scenes, spots, stats, result)."""
+def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3, drill=None):
+    """(문제 목록, 알림 목록, 정보). 정보 = dict(scenes, spots, stats, result, plan)."""
     problems, notes = [], []
-    info = {"scenes": [], "spots": [], "stats": {}, "result": None}
+    info = {"scenes": [], "spots": [], "stats": {}, "result": None, "plan": None}
     if not os.path.isdir(run_dir):
         return ["result folder not found: %s" % run_dir], notes, info
     if not os.path.isfile(log_path):
@@ -70,6 +74,7 @@ def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3):
     stopped = []
     ends = []
     result = None
+    plan, plan_turns = None, {}
     for line in text.splitlines():
         # 시험의 오류 줄 — 자동화 제어기(LogAutomationController)가 적는다
         for mark in ("주행 캡처를 멈춥니다", "운전자가 완주하지 못했습니다", "자리 캡처를 멈춥니다"):
@@ -81,6 +86,12 @@ def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3):
             saved = True
         if "[캡처] 주행 프레임 시간의 뜻" in line:
             meaning = True
+        m = PLAN_RE.search(line)
+        if m:
+            plan = {"drill": m.group(1), "scenes": int(m.group(2)), "spots": int(m.group(3))}
+        m = PLAN_TURN_RE.search(line)
+        if m:
+            plan_turns[int(m.group(1))] = m.group(2)
         m = END_RE.search(line)
         if m:
             ends.append((int(m.group(1)), int(m.group(2))))
@@ -101,7 +112,21 @@ def check(run_dir, log_path, min_scenes=12, turns=4, min_lane_spots=3):
             spots.append({"number": int(m.group(1)), "name": m.group(2), "detail": m.group(3), "chase": m.group(4), "top": m.group(5)})
     scenes.sort(key=lambda s: s["number"])
     spots.sort(key=lambda s: s["number"])
-    info.update(scenes=scenes, spots=spots, stats=stats, result=result)
+    if plan:
+        plan["turns"] = [plan_turns[k] for k in sorted(plan_turns)]
+        turns = max(turns, len(plan_turns))
+    info.update(scenes=scenes, spots=spots, stats=stats, result=result, plan=plan)
+
+    # 과제와 계획
+    if drill and not plan:
+        problems.append("no '주행 계획: 과제 …' line, so the drill (%s) cannot be confirmed" % drill)
+    elif drill and plan["drill"] != drill:
+        problems.append("the drill driven was %s, not %s" % (plan["drill"], drill))
+    if plan and not stopped:
+        if len(scenes) != plan["scenes"] or len(scenes) != 3 * len(plan_turns):
+            problems.append("the plan says %d scenes and %d turns, but the log has %d scenes" % (plan["scenes"], len(plan_turns), len(scenes)))
+        if len(spots) != plan["spots"]:
+            problems.append("the plan says %d lane spots, but the log has %d" % (plan["spots"], len(spots)))
 
     if "주행 캡처를 멈춥니다" in stopped:
         problems.append("the capture stopped early (log has '주행 캡처를 멈춥니다' — tileset reload, request-storm breaker, the map went away, or the path could not be prepared)")
@@ -185,12 +210,13 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="Judge a map-drive capture folder (WD-055).")
     ap.add_argument("run_dir")
     ap.add_argument("--log", default=None, help="engine log (default: <run_dir>/capture.log)")
+    ap.add_argument("--drill", default=None, help="drill id that must have been driven (e.g. downtown.loop.b)")
     ap.add_argument("--min-scenes", type=int, default=12)
     ap.add_argument("--turns", type=int, default=4, help="number of turns that must each have a frame-time line")
     ap.add_argument("--min-lane-spots", type=int, default=3)
     args = ap.parse_args(argv)
     log_path = args.log or os.path.join(args.run_dir, "capture.log")
-    problems, notes, info = check(args.run_dir, log_path, args.min_scenes, args.turns, args.min_lane_spots)
+    problems, notes, info = check(args.run_dir, log_path, args.min_scenes, args.turns, args.min_lane_spots, args.drill)
     out = sys.stdout
     try:
         out.reconfigure(encoding="utf-8", errors="replace")   # Windows 콘솔 코드 페이지에서도 한글 줄이 죽지 않게
@@ -202,6 +228,8 @@ def main(argv=None):
     else:
         out.write("OK: %d drive scenes + %d lane spots (%d PNG files), %d frame-time lines, %s with %d rows, tileset load starts unchanged\n"
                   % (len(scenes), len(spots), len(scenes) + len(spots) * 2, len(stats), CSV_NAME, info.get("csv_rows", 0)))
+    if info["plan"]:
+        out.write("drill: %s (%s)\n" % (info["plan"]["drill"], " · ".join(info["plan"]["turns"])))
     for note in notes:
         out.write("NOTE: %s\n" % note)
     if stats:

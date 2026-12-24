@@ -41,8 +41,10 @@ namespace WorldDriveHUDLayoutTest
 	const TCHAR* const NetworkRouteLine = TEXT("목적지 다운타운 한 바퀴 A · 남은 거리 1.5 km · 체크포인트 10/12 · 12:34");
 	/** 무효가 된 한 바퀴의 줄 (WD-058, DriveRouteText::Describe 의 Voided 와 같은 문구 — UI 모듈은 도로 모듈을 모르므로 그대로 적는다). */
 	const TCHAR* const NetworkVoidedLine = TEXT("이번 바퀴 무효 · 출발선까지 12.4 km · 지나면 연습 바퀴 시작");
+	/** 연습 바퀴(달리며 시작해 기록하지 않는 바퀴)를 달리는 동안의 줄 (WD-059, DriveRouteText::Describe). */
+	const TCHAR* const NetworkRollingLine = TEXT("연습 바퀴 · 남은 거리 12.4 km · 체크포인트 10/12 · 12:34");
 	/** 무효 뒤 출발선을 지나 연습 바퀴가 시작될 때의 알림 (게임 모드의 문구). */
-	const TCHAR* const NetworkRollingNotice = TEXT("출발선 통과 — 연습 바퀴 시작 (기록은 Backspace 로 출발)");
+	const TCHAR* const NetworkRollingNotice = TEXT("출발선 통과 — 연습 바퀴 시작 (기록하려면 Backspace)");
 	const TCHAR* const NetworkTurnLine = TEXT("다음: Santa Monica Blvd 에서 우회전 · 240 m");
 	const TCHAR* const NetworkEndWarning = TEXT("이 길은 여기까지입니다 (지도 범위 끝) · 100 m");
 	const TCHAR* const NetworkRecoveryNotice = TEXT("Santa Monica Blvd 로 복귀했습니다 · 이번 바퀴는 무효입니다 (출발선에서 다시: Backspace)");
@@ -185,7 +187,7 @@ namespace WorldDriveHUDLayoutTest
 		Test.TestEqual(*FString::Printf(TEXT("%s: 출처 표시는 실제 지도에서만"), *Where), Find(TEXT("출처")) != nullptr, bRealMap && !Data.DataAttribution.IsEmpty());
 		Test.TestEqual(*FString::Printf(TEXT("%s: 시스템 안내"), *Where), Find(TEXT("시스템 안내")) != nullptr, !Data.SystemNotice.IsEmpty());
 		Test.TestEqual(*FString::Printf(TEXT("%s: 차량 없음 경고"), *Where), Find(TEXT("경고")) != nullptr, !Data.bVehicleReady);
-		// 줄바꿈이 열 폭을 쓰는가 (수렴한 배치에서): 긴 루트 줄은 열 폭의 절반보다 넓게 그려져야 한다 (한 단어씩 접히는 회귀를 잡는다).
+		// 줄바꿈이 열 폭을 쓰는가 (수렴한 배치에서): 긴 루트 줄은 열 폭의 절반(그보다 짧은 줄이면 한 줄로 폈을 때의 어림 폭 — 글자당 15 단위)보다 넓게 그려져야 한다 (한 단어씩 접히는 회귀를 잡는다).
 		// 화면이 넓어진 첫 프레임에는 지난 크기의 줄바꿈이 한 프레임 남을 수 있다 — 좁게 보일 뿐 겹치지 않는다.
 		if (const FNamedRect* Route = Find(TEXT("루트 판")))
 		{
@@ -193,7 +195,7 @@ namespace WorldDriveHUDLayoutTest
 			if (bConverged && Data.RouteLine.Len() > 40 && Hud->GetAppliedLayout().TopColumnWidth > 0.0f)
 			{
 				Test.TestTrue(*FString::Printf(TEXT("%s: 루트 판이 열 폭을 쓴다 (판 %.0f, 열 %.0f)"), *Where, Route->Rect.GetSize().X, ColumnWidth),
-					Route->Rect.GetSize().X >= 0.5f * ColumnWidth);
+					Route->Rect.GetSize().X >= FMath::Min(0.5f * ColumnWidth, 15.0f * Data.RouteLine.Len()));
 			}
 			Test.TestTrue(*FString::Printf(TEXT("%s: 루트 판이 열 폭 안 (판 %.0f, 열 %.0f)"), *Where, Route->Rect.GetSize().X, ColumnWidth),
 				Route->Rect.GetSize().X <= ColumnWidth + 0.5f);
@@ -403,6 +405,7 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	NetworkVoided.RouteLine = NetworkVoidedLine;
 	NetworkVoided.SystemNotice = NetworkRecoveryNotice;
 	FWorldDriveHUDData NetworkRolling = NetworkLoop;
+	NetworkRolling.RouteLine = NetworkRollingLine;
 	NetworkRolling.SystemNotice = NetworkRollingNotice;
 	FWorldDriveHUDData NetworkFree = MakeData(EWorldDriveMapFallback::None, Attribution, TEXT(""), NetworkEndWarning, TEXT(""));
 	NetworkFree.MapPlaceName = NetworkPlace;
@@ -419,7 +422,7 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·끝 경고+복귀 안내"), NetworkRecovered },
 		{ TEXT("새 주행면·자유 주행(끝 경고만)"), NetworkFree },
 		{ TEXT("새 주행면·무효 줄+회전 안내+복귀 안내"), NetworkVoided },
-		{ TEXT("새 주행면·한 바퀴 줄+연습 바퀴 알림"), NetworkRolling },
+		{ TEXT("새 주행면·연습 바퀴 줄+연습 바퀴 알림"), NetworkRolling },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 

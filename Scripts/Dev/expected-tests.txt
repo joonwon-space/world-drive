@@ -28,6 +28,7 @@ WorldDrive.Functional.Drill.RecordMigration
 WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.Drill.StopLineMarkers
 WorldDrive.Functional.DriveLog
+WorldDrive.Functional.Guide.LoopBFullDrive
 WorldDrive.Functional.Guide.LoopFirstLeg
 WorldDrive.Functional.Guide.LoopFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
@@ -36,6 +37,7 @@ WorldDrive.Functional.Guide.RollingLapNotRecorded
 WorldDrive.Functional.Guide.VoidedLapContinues
 WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan
+WorldDrive.Functional.MapDrive.PlanB
 WorldDrive.Functional.MapSpots.DryRun
 WorldDrive.Functional.MapSpots.List
 WorldDrive.Functional.Pause.FreezeAndResume
@@ -85,6 +87,7 @@ WorldDrive.Road.Drill.Catalog
 WorldDrive.Road.Drill.Definition
 WorldDrive.Road.Drill.Integrity
 WorldDrive.Road.Drill.LapLoop
+WorldDrive.Road.Drill.LoopB
 WorldDrive.Road.Drill.LoopJudge
 WorldDrive.Road.Drill.Records
 WorldDrive.Road.Drill.StopLine

@@ -31,14 +31,16 @@
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 운전자가 완주하지 못해도 실패다 (어디서 멈췄는지 capture.log 에 남는다).
 #     프레임 시간은 이 창(1280x720)에서 잰 값이다 — 무엇을 잰 것인지는 capture.log 의 "주행 프레임 시간의 뜻" 줄. 판정: Scripts/Dev/check_drive_capture.py (Windows 도 같은 것).
 #     화면 위에 도로 데이터를 그리지 않는다. (이 모드는 Mac 에서도 Windows 에서도 실제 지도로 돌려 보지 않았다 — 화면 없는 연습 실행 WorldDrive.Functional.MapDrive.DryRun 으로만 확인.)
-#   ./Scripts/mac-capture.sh drive-rehearsal   # 주행 캡처의 화면 켠 연습 (WD-055): 같은 진행기를 연습 코스에서 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
+#     과제 고르기 (WD-059): 두 번째 인자로 과제 id — 예: … mac-capture.sh cesium-drive downtown.loop.b (다운타운 한 바퀴 B, 약 2 km, 좌회전 넷. 복귀 자리는 다섯 곳이라
+#     장면 12 + 10장). 없으면 A 그대로. 게임에는 -WDCaptureDriveDrill=<id> 로 넘어간다. drive-rehearsal 도 같다.
+#   ./Scripts/mac-capture.sh drive-rehearsal [과제 id]   # 주행 캡처의 화면 켠 연습 (WD-055): 같은 진행기를 연습 코스에서 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
 #     전체 주행면을 연습 코스 위 500 m 에 띄우고 운전자가 한 바퀴를 달린다: 고정 스텝이 아닌 프레임에서 완주하는지, 달리는 중의 스크린샷이 써지는지,
 #     판정 도구가 진짜 결과 폴더를 읽는지 본다. 약 5분. 화면에는 볼 것이 없고(차가 허공을 달린다) 프레임 시간은 실제 지도의 성능과 무관하다.
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-FILTER="WorldDrive.Capture"; SPOTS_ARG=""
+FILTER="WorldDrive.Capture"; SPOTS_ARG=""; DRILL="${2:-}"; DRILL_ARG=""
 case "${1:-offline}" in
   offline) MODE=offline; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation" ;;
   drive-rehearsal) MODE=drive-rehearsal; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
@@ -51,8 +53,13 @@ case "${1:-offline}" in
            # 주행 캡처도 그 시험 하나만, 켜는 인자와 함께 (WD-055)
            [ "$MODE" != "cesium-drive" ] || { FILTER="WorldDrive.Capture.MapDrive"; SPOTS_ARG="-WDCaptureDrive"; }
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
-  *) echo "사용법: $0 [drive-rehearsal|cesium|cesium-v1|cesium-spots|cesium-drive]"; exit 2 ;;
+  *) echo "사용법: $0 [drive-rehearsal [과제 id]|cesium|cesium-v1|cesium-spots|cesium-drive [과제 id]]"; exit 2 ;;
 esac
+if [ -n "$DRILL" ]; then
+  case "$MODE" in cesium-drive|drive-rehearsal) ;; *) echo "거부: 과제 id 는 cesium-drive · drive-rehearsal 에서만 고릅니다."; exit 2 ;; esac
+  case "$DRILL" in *[!a-z0-9._-]*) echo "거부: 과제 id 의 글자가 다릅니다: $DRILL"; exit 2 ;; esac
+  DRILL_ARG="-WDCaptureDriveDrill=$DRILL"
+fi
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 [ -x "$EDITOR" ] || { echo "실패: 엔진 실행 파일이 없습니다: $EDITOR"; exit 1; }
 mkdir -p "$ROOT/Saved/Screenshots/WorldDrive" || exit 1
@@ -63,7 +70,7 @@ LOG="$RUN/capture.log"
 fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
 "$EDITOR" "$ROOT/WorldDrive.uproject" "$MAP_URL" \
   -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
-  "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG > "$LOG" 2>&1
+  "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG $DRILL_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
 grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
@@ -99,12 +106,12 @@ fi
 if [ "$MODE" = "cesium-drive" ] || [ "$MODE" = "drive-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" --drill "${DRILL:-downtown.loop.a}" || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "주행 캡처: $RUN"
   exit 0
 fi
 # 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
-if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
+if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
 # cesium_03~05 (WD-051): 같은 자리에서 실제 지도 화면 프리셋 off·v1·v2 를 차례로 찍은 것 (capture.log 의 "[캡처] 프리셋 판" 줄)
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
 [ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset"

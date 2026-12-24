@@ -12,6 +12,7 @@
  * 실제 지도 전용 주행 캡처 (WD-055). 도구와 규칙은 MapDriveCapture.h.
  *  - WorldDrive.MapDrive.FrameStats            : 프레임 시간 통계·구간 나누기·파일 이름·CSV 줄 (순수 계산)
  *  - WorldDrive.Functional.MapDrive.Plan       : 찍을 지점 12곳과 회전 구간, 복귀 자리 3곳이 과제·주행면·차로 모델에서 뽑히는지 (오프라인)
+ *  - WorldDrive.Functional.MapDrive.PlanB      : 같은 것을 다운타운 한 바퀴 B(좌회전 넷, WD-059)로 — 과제를 골랐을 때의 지점·구간·복귀 자리
  *  - WorldDrive.Functional.MapDrive.DryRun     : 진행기 전체를 화면·타일 없이 돌린다 — 조향 보정, 한 바퀴 완주, 달리는 중의 지점 통과, 통계·CSV, 복귀 자리, 되돌리기 (오프라인)
  *  - WorldDrive.Capture.MapDrive               : 실제 지도 + 새 주행면에서, `-WDCaptureDrive` 를 줬을 때만 달린다
  *  - WorldDrive.Capture.MapDriveRehearsal      : 같은 진행기를 **연습 코스에서 화면을 켜고** 돌린다 (`-WDCaptureDriveRehearsal` 을 줬을 때만) — 달리는 중의 스크린샷이
@@ -52,6 +53,28 @@ namespace WorldDriveMapDrive
 		}
 		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 출력 폴더 %s"), *Dir);
 		return Dir;
+	}
+
+	/**
+	 * 달릴 과제를 고른다 (WD-059): 실행 인자 `-WDCaptureDriveDrill=<과제 id>` (예: downtown.loop.b). 없으면 아무것도 바꾸지 않는다 — 게임이 건 기본 과제(A) 그대로.
+	 * 지도 요청과 무관하다 (과제 정의 파일을 다시 읽고 차를 그 출발선에 세울 뿐이다). 없는 과제면 오류로 끝낸다 — 다른 과제를 대신 달리지 않는다.
+	 */
+	static bool DriveSelectDrill(FAutomationTestBase& Test, AWorldDriveGameMode* Gm, AWorldDriveVehiclePawn* Vehicle)
+	{
+		FString Id;
+		if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDriveDrill="), Id))
+		{
+			return true;
+		}
+		FString Error;
+		if (Id.IsEmpty() || !Gm->StartNetworkDrill(Error, FString(), Id) || !Gm->RestartDriveRoute(Vehicle))
+		{
+			Test.AddError(FString::Printf(TEXT("-WDCaptureDriveDrill=%s: 그 과제를 걸지 못했습니다 (%s)."), *Id, *Error));
+			return false;
+		}
+		Gm->ShowScreenNotice(FString());
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처의 과제: %s (-WDCaptureDriveDrill)"), *Id);
+		return true;
 	}
 
 	static const TCHAR* const StatLinePattern = TEXT("^주행 프레임 \\| (전체|직선|회전 [0-9]+) \\| 표본 [0-9]+ \\| 중앙값 [0-9]+\\.[0-9]{2} ms · 95% [0-9]+\\.[0-9]{2} ms · 최대 [0-9]+\\.[0-9]{2} ms · 평균 [0-9]+\\.[0-9]{2} ms$");
@@ -401,6 +424,76 @@ bool FWorldDriveMapDrivePlanTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** 다운타운 한 바퀴 B 의 찍을 지점·회전 구간·복귀 자리 (WD-059). 규칙은 위의 Plan 과 같고, 자리는 과제와 그래프에서 나온다. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDrivePlanBTest, "WorldDrive.Functional.MapDrive.PlanB",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveMapDrivePlanBTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveMapDrive;
+	TSharedPtr<WorldDriveTest::FContext> Ctx = WorldDriveTest::Setup(*this);
+	AWorldDriveGameMode* Gm = Ctx ? Ctx->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임 모드"), Gm))
+	{
+		return false;
+	}
+	AWorldDriveVehiclePawn* Vehicle = Ctx->Vehicle.Get();
+	FDriveSession S;
+	S.Dims = FVehicleDims::Read(Vehicle);
+	FString Error;
+	FRefPath Path;
+	if (!DriveLoadRoutes(*this, S.Routes) || !SpotStartSurface(*this, Gm) || !TestTrue(FString::Printf(TEXT("한 바퀴 B 를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error, FString(), TEXT("downtown.loop.b")))
+		|| !DriveBuildPath(*this, S, Gm->GetNetworkRoadSurface(), *Gm->GetNetworkLoopPlan(), Path))
+	{
+		SpotBackToTrack(Gm, Vehicle);
+		return false;
+	}
+	const ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
+	const FRoadLoopPlan* Plan = Gm->GetNetworkLoopPlan();
+	const FVector Origin = Surface->GetActorLocation();
+	const FDriveRules Rules = FDriveRules();
+	TArray<FDrivePoint> Points;
+	TArray<FTurnSpan> Spans;
+	TArray<FString> Notes, Problems;
+	BuildDrivePlan(*Plan, Origin, Path, Rules, Points, Spans, Notes, Problems);
+	for (const FString& Problem : Problems) { AddError(FString::Printf(TEXT("주행 계획의 문제: %s"), *Problem)); }
+	WorldDriveTest::Log(*this, FString::Printf(TEXT("주행 계획: 과제 %s %.0f m, 운전자의 기준 경로 %.0f m, 예상 %.0f초, 지점 %d곳, 회전 %d곳, 메모 %d개"), *Plan->Def.Id, Plan->LengthCm / 100.0, Path.Length() / 100.0,
+		ExpectedDriveSeconds(Path), Points.Num(), Spans.Num(), Notes.Num()));
+	TestEqual(TEXT("앞당긴 지점이 없다 (마지막 회전 뒤가 길다)"), Notes.Num(), 0);
+	if (TestEqual(TEXT("주행 장면 12곳"), Points.Num(), 12) && TestEqual(TEXT("회전 구간 넷"), Spans.Num(), 4))
+	{
+		for (const FDrivePoint& P : Points)
+		{
+			FRoadSurfaceLocation OnRef;
+			const bool bRef = Surface->Locate(FVector(P.RefAt.X, P.RefAt.Y, 0.0) + Origin, OnRef) && OnRef.bOnSurface;
+			TestTrue(FString::Printf(TEXT("%s (%s): 차가 지날 자리가 면 위, %s"), *P.Name, *P.Where(), P.Kind == EDrivePointKind::Inside ? TEXT("교차로 안") : TEXT("과제의 엣지 위")),
+				bRef && (P.Kind == EDrivePointKind::Inside ? OnRef.Kind == ERoadSurfaceRegionKind::Junction : Plan->EdgeSet.Contains(OnRef.EdgeIndex)));
+		}
+		for (int32 t = 0; t < 4; ++t)
+		{
+			TestTrue(FString::Printf(TEXT("%s: 좌회전, 앞 구간과 겹치지 않는다 (%.0f ~ %.0f m)"), *Spans[t].Label(), Spans[t].RefFrom / 100.0, Spans[t].RefTo / 100.0),
+				Spans[t].Kind == ERoadTurnKind::Left && Spans[t].RefFrom < Spans[t].RefTo && (t == 0 || Spans[t].RefFrom > Spans[t - 1].RefTo));
+		}
+	}
+	FSpotRules SpotRules;
+	SpotRules.LaneWidthCm = Gm->NetworkRecoveryOptions.LaneWidthCm;
+	TArray<FMapSpot> LaneSpots;
+	TArray<FString> LaneNotes;
+	BuildLaneSpots(Surface, S.Routes, *Plan, SpotRules, LaneSpots, LaneNotes);
+	for (const FString& Note : LaneNotes) { AddError(FString::Printf(TEXT("복귀 자리의 문제: %s"), *Note)); }
+	TArray<FString> LaneNames;
+	for (const FMapSpot& Spot : LaneSpots)
+	{
+		WorldDriveTest::Log(*this, DescribeSpot(Spot));
+		LaneNames.Add(Spot.ShortName);
+		TestTrue(FString::Printf(TEXT("%s: 그 엣지의 띠 위, 네 바퀴가 면 위"), *Spot.ShortName), Spot.AtEdge == Spot.LaneEdge && Spot.bCenterOn && AreWheelsOnSurface(Surface->GetIndex(), S.Dims, Spot.At, Spot.Dir));
+	}
+	// 달리는 방향이 1차로이고 반대 방향이 더 많은 조각 (그래프 파일의 lanes_forward · lanes_backward 로 손으로 센 것)
+	TestEqual(TEXT("복귀 자리 5곳"), FString::Join(LaneNames, TEXT(" ")), FString(TEXT("broadway_1 4th_st_1 4th_st_2 wilshire_blvd_1 wilshire_blvd_2")));
+	SpotBackToTrack(Gm, Vehicle);
+	return true;
+}
+
 /**
  * 진행기의 연습 실행: 실제 지도 캡처와 같은 진행기를, 타일 진행률 100% · 스크린샷 없음 · 타일 대기 0 초로 돌린다.
  * 조향 보정(출발 자리 위 100 m 의 평지 패드) → 한 바퀴 완주(운전자는 입력만 준다) → 달리는 중에 지점 12곳을 순서대로 지나며 찍는 이름을 모으는지 →
@@ -680,7 +773,7 @@ bool FWorldDriveMapDriveDryRunTest::RunTest(const FString& Parameters)
 /**
  * 실제 지도 전용 주행 캡처 (WD-055). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureDrive` 를 줬을 때만** 달린다
  * (Scripts/mac-capture.sh cesium-drive). 인자가 없으면 아무것도 하지 않는다 — 평소의 캡처(오프라인·cesium)가 길어지지 않고 지도 요청이 늘지 않는다.
- * 시험 전용 운전자가 한 바퀴 과제(다운타운 한 바퀴 A)를 달리며: 프레임 시간(구간별 통계는 capture.log 의 "[캡처] 주행 프레임 | …" 줄, 프레임마다의 값은 drive-frames.csv),
+ * 시험 전용 운전자가 한 바퀴 과제(기본은 다운타운 한 바퀴 A, `-WDCaptureDriveDrill=downtown.loop.b` 면 B — WD-059)를 달리며: 프레임 시간(구간별 통계는 capture.log 의 "[캡처] 주행 프레임 | …" 줄, 프레임마다의 값은 drive-frames.csv),
  * 회전 넷 × (진입 30 m 앞 · 교차로 안 · 나온 뒤 30 m) 의 추적 카메라 스크린샷 (cesium_drive_<번호>_turn<N>_<before|inside|after>.png — 멈추지 않고 찍는다.
  * 넷째 회전의 "나온 뒤" 는 결승선 4 m 앞이다 — 결승선을 넘으면 도착 패널이 화면을 가린다),
  * 달린 뒤 복귀 자리 확인 장면 (cesium_drive_lane_<번호>_<길>_<N>_chase|top.png — 차를 차로 모델의 기본 차로에 놓는다. KI-51 의 화면 미검증분).
@@ -738,6 +831,12 @@ bool FWorldDriveMapDriveCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	S->Routes = MoveTemp(Routes);
+	if (!DriveSelectDrill(*this, Gm, S->Drive->Vehicle.Get()))
+	{
+		S->Driver.Release();
+		S->Driver.Detach();
+		return false;
+	}
 	const int32 LoadStartsAtBegin = Cesium->GetRequestStormBreaker().GetTotalLoadStarts();
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 시작: 조향 보정 → 한 바퀴 주행(프레임 시간 기록, 회전마다 세 장) → 복귀 자리 장면. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차가 달려도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
 		LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow, Cesium->GetRequestStormBreaker().GetSettings().MaxTotalLoadStarts);
@@ -821,7 +920,7 @@ bool FWorldDriveMapDriveRehearsalTest::RunTest(const FString& Parameters)
 	}
 	TWeakObjectPtr<AWorldDriveVehiclePawn> Vehicle = S->Drive->Vehicle;
 	const AWorldDriveGameMode::FRouteRecordsState Records = Gm->CaptureRouteRecordsStateForTest();
-	if (!DriveLoadRoutes(*this, S->Routes) || !SpotStartSurface(*this, Gm.Get()))
+	if (!DriveLoadRoutes(*this, S->Routes) || !SpotStartSurface(*this, Gm.Get()) || !DriveSelectDrill(*this, Gm.Get(), Vehicle.Get()))
 	{
 		S->Driver.Release();
 		S->Driver.Detach();
