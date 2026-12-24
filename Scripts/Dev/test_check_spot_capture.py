@@ -192,6 +192,85 @@ class SpotCaptureTest(unittest.TestCase):
         expect("missing case: spot 01 a", change=lambda ls: [l.split(" | 카메라")[0] + " | 파일" + l.split(" | 파일")[1] if "기준 판 01" in l else l for l in ls])   # 카메라 없는 예전 줄
         expect("no case lines", change=lambda ls: [])
 
+    def test_spot_chase_settled(self):
+        def with_left(degrees):
+            return spot_line(1, "fork1_p05", "놓기 물리 안정 (닿은 바퀴 4) | 타일 대기 2.1초 (100%%), 위 시점 1.5초 (100%%) | 추적 카메라 남은 각 %s°" % degrees)
+        for degrees, good in (("0.031", True), ("8.200", False)):
+            run, log = self.make()
+            with open(log, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            lines = [with_left(degrees) if "자리 01 " in l and "LogWorldDrive" in l else l for l in lines]
+            with open(log, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+            problems, spots = csc.check(run, log)
+            self.assertEqual(len(spots), 22)
+            self.assertEqual(problems == [], good, problems)
+
+    def make_contact(self, change=lambda lines: lines, skip_file=None, end=(1, 1), saved=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines = []
+        cameras = {"chase": "chase (-650.00, 0.00, 50240.00 / 0.000, 0.000, 0.000) 남은 각 0.002°", "left": "left (0.00, -400.00, 50040.00 / 0.000, 90.000, 0.000)", "right": "right (0.00, 400.00, 50040.00 / 0.000, -90.000, 0.000)"}
+        for number in range(1, 26):
+            lines.append("LogWorldDrive: Display: [캡처] 접지 자리 %02d fork1_p05 | 갈림 | 노드 1 뒤 5.0 m | 놓기 물리 안정 (닿은 바퀴 4)" % number)
+            for view in csc.CONTACT_VIEWS:
+                name = "cesium_contact_%02d_%s.png" % (number, view)
+                line = "[캡처] 접지 %02d fork1_p05 %s | %s | 타일 대기 6.1초 (100%%) | 카메라 %s | 차 (0.00, 0.00, 50015.40) | 파일 %s" % (number, view, csc.CONTACT_STATE, cameras[view], name)
+                lines += ["LogWorldDrive: Display: " + line, "LogAutomationController: Display: " + line]
+                if name != skip_file:
+                    with open(os.path.join(tmp.name, name), "wb") as f:
+                        f.write(b"x")
+        if saved:
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 75개 저장 확인 (접지 확인: 자리 25곳 × 3장). 걸린 시간 400초")
+        if end:
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
+        log = os.path.join(tmp.name, "capture.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("\n".join(change(lines)) + "\n")
+        return tmp.name, log
+
+    def test_contact_good_run(self):
+        run, log = self.make_contact()
+        problems, shots = csc.check_contact(run, log)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(shots), 75)
+        self.assertEqual(csc.main([run, "--contact"]), 0)
+        self.assertEqual(csc.main([run]), 1)   # 다른 캡처의 판정으로는 통과하지 않는다
+        self.assertEqual(csc.main([run, "--datum"]), 1)
+        self.assertEqual(csc.check(run, log)[1], [])   # "접지 자리" 줄을 자리 줄로 세지 않는다
+
+    def test_contact_failures(self):
+        def edit(tag, old, new):
+            return lambda ls: [l.replace(old, new) if tag in l else l for l in ls]
+
+        def expect(text, **kwargs):
+            run, log = self.make_contact(**kwargs)
+            problems, _ = csc.check_contact(run, log)
+            self.assertTrue(any(text in p for p in problems), (text, problems))
+            self.assertEqual(csc.main([run, "--contact"]), 1)
+        expect("missing or empty: cesium_contact_20_right.png", skip_file="cesium_contact_20_right.png")
+        expect("missing shot: spot 25 left", change=lambda ls: [l for l in ls if "접지 25 fork1_p05 left" not in l])
+        expect("spot 07 chase was not shot with the game's default settings", change=edit("접지 07 fork1_p05 chase", "데칼 끔", "데칼 세기 0.90 · 깊이 120 cm"))
+        expect("spot 07 left was not shot with the game's default settings", change=edit("접지 07 fork1_p05 left", "보정 0.68 m (Cesium 원점 높이 -17.08 m)", "보정 0.00 m (Cesium 원점 높이 -16.40 m)"))
+        expect("spot 18: the chase camera had not settled", change=edit("접지 18 fork1_p05 chase", "남은 각 0.002°", "남은 각 8.200°"))
+        expect("spot 18: the chase camera had not settled", change=edit("접지 18 fork1_p05 chase", " 남은 각 0.002°", ""))
+        expect("spot 03: the left and right cameras are not mirrored", change=edit("접지 03 fork1_p05 right", "right (0.00, 400.00", "right (0.00, 300.00"))
+        expect("spot 03: the left and right cameras are not mirrored", change=edit("접지 03 fork1_p05 right", "-90.000, 0.000)", "90.000, 0.000)"))
+        expect("tileset load starts changed", end=(2, 1))
+        expect("did not reach the end", saved=False)
+        expect("no '자리 캡처 끝", end=None)
+        expect("no contact lines", change=lambda ls: [])
+
+    def test_contact_stopped_keeps_earlier_shots(self):
+        def stop(ls):   # 13번 자리의 추적까지 찍고 멈춘 실행
+            at = next(i for i, l in enumerate(ls) if "접지 13 fork1_p05 left" in l)
+            return ls[:at] + ["LogAutomationController: Error: 자리 캡처를 멈춥니다: 지도 요청 폭주 차단기가 발동했습니다"]
+        run, log = self.make_contact(change=stop)
+        problems, shots = csc.check_contact(run, log)
+        self.assertIn("stopped early", problems[0])
+        self.assertEqual(len(shots), 12 * 3 + 1)
+        self.assertEqual(csc.main([run, "--contact"]), 1)
+
     def test_camera_difference(self):
         at = (0.0, 0.0, 0.0)
         self.assertAlmostEqual(csc.camera_difference(at + (0.0, 179.98, 0.0), at + (0.0, -179.98, 0.0))[0], 0.04, places=6)   # ±180° 를 넘어도

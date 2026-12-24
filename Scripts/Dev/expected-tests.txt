@@ -1,6 +1,7 @@
 # Mac 과 Windows 가 같은 목록을 쓴다. 개수는 이 파일의 줄 수이고, 문서에는 PROJECT_STATUS.md 에만 적는다.
 # 기본 전체 실행(필터 WorldDrive)에서 완료돼야 하는 자동화 테스트 이름. 한 줄에 하나.
 # 테스트를 추가·삭제·개명하면 이 파일을 함께 고친다 (다시 쓰기: check_automation_log.py <로그> --write-expected).
+WorldDrive.Capture.MapContact
 WorldDrive.Capture.MapDatum
 WorldDrive.Capture.MapDrive
 WorldDrive.Capture.MapDriveRehearsal
@@ -44,6 +45,7 @@ WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan
 WorldDrive.Functional.MapDrive.PlanB
 WorldDrive.Functional.MapDrive.PlanOpen
+WorldDrive.Functional.MapSpots.ContactDryRun
 WorldDrive.Functional.MapSpots.DatumDryRun
 WorldDrive.Functional.MapSpots.DryRun
 WorldDrive.Functional.MapSpots.List

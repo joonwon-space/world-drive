@@ -22,6 +22,7 @@
 #include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
 #include "WorldDriveHUDWidget.h"
+#include "WorldDriveMapLook.h"
 
 using namespace WorldDriveTest;
 
@@ -624,6 +625,23 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 		GConfig->SetString(DatumSection, DatumKey, *Saved, GGameIni);
 		TestTrue(TEXT("VerticalDatumCorrection: False 면 끔, True 면 켬, 줄이 없으면 켬"), !bOff && bOn && bMissing);
 		TestTrue(TEXT("VerticalDatumCorrection: 되돌렸다"), AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled() == Saved.ToBool());
+	}
+	// 실제 지도의 접지 그림자 (WD-066): 파일의 값(끔)이 코드 기본값과 같으므로, 정말 읽는지는 값을 잠깐 바꿔 본다.
+	{
+		const TCHAR* const LookSection = FWorldDriveMapLookSettings::ConfigSection;
+		const TCHAR* const ShadowKey = TEXT("ContactShadowEnabled");
+		const TSet<FString>* Look = Keys.Find(LookSection);
+		TestTrue(TEXT("ContactShadowEnabled 가 [WorldDrive.MapLook] 에만 있다"), Look && Look->Contains(ShadowKey) && !World->Contains(ShadowKey) && !Guidance->Contains(ShadowKey));
+		auto ReadShadow = []() { TArray<FString> Unused; return FWorldDriveMapLookSettings::LoadFromConfig(Unused).bContactShadowEnabled; };
+		FString Saved;
+		GConfig->GetString(LookSection, ShadowKey, Saved, GGameIni);
+		TestTrue(FString::Printf(TEXT("ContactShadowEnabled: 설정 파일의 값(%s)은 끔이고 그대로 읽힌다"), *Saved), !Saved.IsEmpty() && !Saved.ToBool() && !ReadShadow());
+		GConfig->SetString(LookSection, ShadowKey, TEXT("True"), GGameIni);
+		const bool bShown = ReadShadow();
+		GConfig->RemoveKey(LookSection, ShadowKey, GGameIni);
+		const bool bMissing = ReadShadow();
+		GConfig->SetString(LookSection, ShadowKey, *Saved, GGameIni);
+		TestTrue(TEXT("ContactShadowEnabled: True 면 켬, 줄이 없으면 끔, 되돌리면 끔"), bShown && !bMissing && !ReadShadow());
 	}
 	// 막힘 안내 (WD-065): 그 구역에 그 항목만 있고, 게임이 읽는 값이 파일의 값이다 (코드 기본값과 같은 제안값이므로 GConfig 에서 직접 읽어 견준다).
 	TestEqual(TEXT("[WorldDrive.StuckNotice] 의 항목 수 (다른 구역의 항목이 끼어들지 않게)"), Stuck->Num(), static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)));

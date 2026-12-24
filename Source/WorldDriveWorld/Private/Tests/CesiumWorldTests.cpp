@@ -402,13 +402,13 @@ bool FCesiumVerticalDatumKeepsTilesetTest::RunTest(const FString&)
 			for (int32 i = 0; i < Parts.Num(); ++i)
 			{
 				const bool bShown = Parts[i]->IsVisible();
-				const double Error = FMath::Abs(Parts[i]->GetComponentLocation().Z - Before[i] - (bEnable ? 68.0 : -68.0));
+				const double OffCm = FMath::Abs(Parts[i]->GetComponentLocation().Z - Before[i] - (bEnable ? 68.0 : -68.0));
 				Visible += bShown ? 1 : 0;
-				Left += Error > 0.5 ? 1 : 0;
-				if (bShown) { C->VisibleError = FMath::Max(C->VisibleError, Error); }
-				else if (Error > C->HiddenError)
+				Left += OffCm > 0.5 ? 1 : 0;
+				if (bShown) { C->VisibleError = FMath::Max(C->VisibleError, OffCm); }
+				else if (OffCm > C->HiddenError)
 				{
-					C->HiddenError = Error;
+					C->HiddenError = OffCm;
 					C->HiddenFarKm = Parts[i]->GetComponentLocation().Size() / 1.0e5;
 				}
 			}
