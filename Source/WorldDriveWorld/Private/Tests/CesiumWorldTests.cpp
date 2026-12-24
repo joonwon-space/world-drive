@@ -1,6 +1,7 @@
 #include "GeoOrigin.h"
 #include "GameFramework/PlayerController.h"
 #include "WorldDriveCesiumWorld.h"
+#include "WorldDriveTileDetail.h"
 #include "WorldSourceSelection.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
@@ -442,6 +443,156 @@ bool FCesiumVerticalDatumKeepsTilesetTest::RunTest(const FString&)
 		if (Loads <= C->LoadsBeforeRefresh && C->Frames < 120) { return false; }
 		TestTrue(FString::Printf(TEXT("양성 대조: 타일셋을 다시 만들면 로드 시작 수가 는다 (%d → %d회)"), C->LoadsBeforeRefresh, Loads), Loads > C->LoadsBeforeRefresh);
 		return Finish();
+	}));
+	return true;
+}
+#endif
+
+/** 지도 세밀도 설정 (WD-069): 명령줄 → 설정 → 기본값, 틀린 값은 기본값과 경고. 기본값과 설정 파일의 값은 플러그인의 기본값과 같다 (= 지금까지의 동작). */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTileDetailSettingsTest, "WorldDrive.World.TileDetail.Settings",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FTileDetailSettingsTest::RunTest(const FString&)
+{
+	auto Check = [this](const TCHAR* CommandLine, const TCHAR* ConfigError, const TCHAR* ConfigCache, double WantError, double WantCache, int32 WantProblems)
+	{
+		TArray<FString> Problems;
+		const FTileDetailSettings Got = FTileDetailSettings::Resolve(CommandLine, ConfigError, ConfigCache, Problems);
+		TestTrue(FString::Printf(TEXT("[%s] 설정 %s / %s → %.1f / %.0f, 문제 %d (기대 %.1f / %.0f, %d)"), CommandLine, ConfigError, ConfigCache, Got.ScreenSpaceError, Got.CacheMB, Problems.Num(), WantError, WantCache, WantProblems),
+			Got.ScreenSpaceError == WantError && Got.CacheMB == WantCache && Problems.Num() == WantProblems);
+	};
+	Check(TEXT(""), TEXT(""), TEXT(""), 16.0, 256.0, 0);
+	Check(TEXT("-game"), TEXT("12"), TEXT("512"), 12.0, 512.0, 0);
+	Check(TEXT("-WDTileScreenSpaceError=8 -WDTileCacheMB=1024"), TEXT("12"), TEXT("512"), 8.0, 1024.0, 0);
+	Check(TEXT("-WDTileScreenSpaceError=2"), TEXT(""), TEXT("64"), 2.0, 64.0, 0);
+	Check(TEXT(""), TEXT("64"), TEXT("4096"), 64.0, 4096.0, 0);
+	Check(TEXT(""), TEXT("1.9"), TEXT("63"), 16.0, 256.0, 2);
+	Check(TEXT(""), TEXT("65"), TEXT("4097"), 16.0, 256.0, 2);
+	Check(TEXT(""), TEXT("0"), TEXT("-1"), 16.0, 256.0, 2);
+	Check(TEXT(""), TEXT("eight"), TEXT("256MB"), 16.0, 256.0, 2);
+	Check(TEXT(""), TEXT("nan"), TEXT("inf"), 16.0, 256.0, 2);
+	// 틀린 명령줄은 설정 값이 아니라 기본값으로 간다
+	Check(TEXT("-WDTileScreenSpaceError=999"), TEXT("12"), TEXT("512"), 16.0, 512.0, 1);
+	Check(TEXT("-WDTileScreenSpaceError= -game"), TEXT("12"), TEXT(""), 16.0, 256.0, 1);
+
+	FString ConfigError, ConfigCache;
+	TArray<FString> Problems;
+	if (GConfig)
+	{
+		GConfig->GetString(TEXT("WorldDrive.World"), TEXT("TileScreenSpaceError"), ConfigError, GGameIni);
+		GConfig->GetString(TEXT("WorldDrive.World"), TEXT("TileCacheMB"), ConfigCache, GGameIni);
+	}
+	TestTrue(TEXT("설정 파일에 두 항목이 있다"), !ConfigError.IsEmpty() && !ConfigCache.IsEmpty());
+	FTileDetailSettings::Resolve(TEXT(""), ConfigError, ConfigCache, Problems);
+	TestEqual(TEXT("설정 파일의 값은 받아들여진다"), Problems.Num(), 0);
+#if WITH_CESIUM
+	ACesium3DTileset* Plugin = GetMutableDefault<ACesium3DTileset>(); // 읽기만 한다 (읽는 함수가 const 가 아니다)
+	TestEqual(TEXT("우리 기본값 = 플러그인의 기본 화면 오차"), FTileDetailSettings::DefaultScreenSpaceError, static_cast<double>(Plugin->GetMaximumScreenSpaceError()));
+	TestEqual(TEXT("우리 기본값 = 플러그인의 기본 캐시"), static_cast<int64>(FTileDetailSettings::DefaultCacheMB) * 1024 * 1024, static_cast<int64>(Plugin->MaximumCachedBytes));
+#endif
+	TestTrue(TEXT("타일셋이 아니면 걸지도 읽지도 않는다"), !WorldDriveTileDetail::Apply(nullptr, FTileDetailSettings()) && !WorldDriveTileDetail::SetScreenSpaceError(nullptr, 8.0) && !WorldDriveTileDetail::ReadStats(nullptr).bValid
+		&& WorldDriveTileDetail::LoadProgress(nullptr) < 0.0f && WorldDriveTileDetail::NativeTileset(nullptr) == nullptr);
+	return true;
+}
+
+#if WITH_CESIUM
+/**
+ * 화면 오차와 캐시 크기를 실행 중에 바꿔도 타일셋을 다시 만들지 않는다 (WD-069 비교 캡처의 전제 — 다시 만들면 Google 루트 요청이 는다), 그리고 값이 네이티브 타일셋에 실제로 닿는다.
+ * 네트워크를 쓰지 않는 타원체 타일셋으로 본다. 양성 대조: 플러그인의 SetUseLodTransitions 는 다시 만든다 — 그때는 로드 시작 수가 는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumTileDetailKeepsTilesetTest, "WorldDrive.World.Cesium.TileDetailKeepsTileset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
+{
+	struct FState
+	{
+		TWeakObjectPtr<AWorldDriveCesiumWorld> Cw;
+		TWeakObjectPtr<ACesium3DTileset> Tiles;
+		const void* Native = nullptr;
+		int32 Loads = 0, Step = -1, Frames = 0;
+		/** 거친 값(32) · 세밀한 값(8) 에서 다 들어온 뒤 그린 타일 수 */
+		int32 Drawn[2] = { 0, 0 };
+		double Started = 0.0;
+	};
+	const TSharedRef<FState> C = MakeShared<FState>();
+	UWorld* World = FindGameWorldForCesiumTest();
+	C->Cw = World ? World->SpawnActor<AWorldDriveCesiumWorld>() : nullptr;
+	FString Error;
+	const bool bGeo = C->Cw.IsValid() && C->Cw->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error);
+	AddExpectedMessage(TEXT("Enable World Bounds Checks"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	if (bGeo)
+	{
+		C->Cw->ArmRequestStormBreaker(FMapRequestStormSettings::Sanitize(500, 60.0, 1000));
+		C->Tiles = Cast<ACesium3DTileset>(WorldDriveTileDetail::SpawnEllipsoidTilesetForTest(C->Cw.Get()));
+	}
+	if (!TestTrue(FString::Printf(TEXT("타원체 타일셋 %s"), *Error), C->Tiles.IsValid()))
+	{
+		if (C->Cw.IsValid()) { C->Cw->Destroy(); }
+		return false;
+	}
+	C->Started = FPlatformTime::Seconds();
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		auto Finish = [C]()
+		{
+			WorldDriveTileDetail::DestroyEllipsoidTilesetForTest(C->Tiles.Get());
+			if (C->Cw.IsValid()) { C->Cw->Destroy(); }
+			return true;
+		};
+		if (!C->Cw.IsValid() || !C->Tiles.IsValid())
+		{
+			AddError(TEXT("시험 중에 액터가 사라졌습니다"));
+			return Finish();
+		}
+		ACesium3DTileset* T = C->Tiles.Get();
+		const int32 Loads = C->Cw->GetRequestStormBreaker().GetTotalLoadStarts();
+		const FTileDetailStats Stats = WorldDriveTileDetail::ReadStats(T);
+		++C->Frames;
+		const bool bLate = FPlatformTime::Seconds() - C->Started > 20.0;
+		if (C->Step < 0)
+		{
+			if ((Stats.Drawn == 0 || C->Frames < 60) && !bLate) { return false; }
+			if (!TestTrue(FString::Printf(TEXT("로컬 타일셋이 타일을 그린다 (%d, 로드 시작 %d회)"), Stats.Drawn, Loads), Stats.Drawn > 0 && Loads > 0)) { return Finish(); }
+			C->Native = T->GetTileset();
+			C->Loads = Loads;
+		}
+		else if (C->Step < 6)
+		{
+			// 바꾼 뒤 10 프레임은 옛 진행률일 수 있다. 다 들어올 때까지 기다린다
+			if ((C->Frames < 10 || T->GetLoadProgress() < 100.0f) && !bLate) { return false; }
+			const int32 Which = C->Step % 2;
+			const Cesium3DTilesSelection::TilesetOptions& Native = T->GetTileset()->getOptions();
+			TestTrue(FString::Printf(TEXT("%d 번째: 네이티브의 화면 오차 %.1f · 캐시 %lld 바이트"), C->Step, Native.maximumScreenSpaceError, static_cast<long long>(Native.maximumCachedBytes)),
+				Native.maximumScreenSpaceError == (Which == 0 ? 32.0 : 8.0) && Native.maximumCachedBytes == (Which == 0 ? 64 : 512) * 1024 * 1024);
+			TestTrue(FString::Printf(TEXT("%d 번째: 다 들어온 뒤 그린 타일 %d 가운데 걸린 값보다 거친 것 %d"), C->Step, Stats.Drawn, Stats.Coarse), !bLate && Stats.Drawn > 0 && Stats.Coarse == 0);
+			C->Drawn[Which] = Stats.Drawn;
+		}
+		else
+		{
+			if (Loads <= C->Loads && !bLate) { return false; }
+			TestTrue(FString::Printf(TEXT("양성 대조: 다시 만드는 설정을 바꾸면 로드 시작 수가 는다 (%d → %d회)"), C->Loads, Loads), Loads > C->Loads);
+			return Finish();
+		}
+		++C->Step;
+		C->Frames = 0;
+		C->Started = FPlatformTime::Seconds();
+		if (C->Step < 6)
+		{
+			FTileDetailSettings Settings;
+			Settings.ScreenSpaceError = C->Step % 2 == 0 ? 32.0 : 8.0;
+			Settings.CacheMB = C->Step % 2 == 0 ? 64.0 : 512.0;
+			TestTrue(TEXT("값을 건다"), WorldDriveTileDetail::Apply(T, Settings));
+			return false;
+		}
+		const FString Summary = FString::Printf(TEXT("화면 오차 32 · 8 을 세 번씩: 그린 타일 %d · %d, 타일셋 로드 시작 %d → %d회"), C->Drawn[0], C->Drawn[1], C->Loads, Loads);
+		UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
+		AddInfo(Summary);
+		TestTrue(TEXT("세밀한 값이 타일을 더 그린다"), C->Drawn[1] > C->Drawn[0]);
+		TestEqual(TEXT("값을 바꿔도 타일셋 로드 시작 수가 늘지 않는다 (= 루트 요청이 늘지 않는다)"), Loads, C->Loads);
+		TestTrue(TEXT("값을 바꿔도 네이티브 타일셋이 그대로다"), T->GetTileset() == C->Native);
+		TestFalse(TEXT("범위 밖의 화면 오차는 걸지 않는다"), WorldDriveTileDetail::SetScreenSpaceError(T, 1.0) || WorldDriveTileDetail::SetScreenSpaceError(T, 100.0));
+		TestEqual(TEXT("거절한 뒤에도 앞의 값 그대로"), WorldDriveTileDetail::ReadStats(T).ScreenSpaceError, 8.0);
+		T->SetUseLodTransitions(!T->GetUseLodTransitions()); // 양성 대조
+		return false;
 	}));
 	return true;
 }

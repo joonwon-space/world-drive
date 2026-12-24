@@ -7,6 +7,8 @@
 로그 줄의 꼴은 게임의 연습 실행(WorldDrive.Functional.MapSpots.DryRun)이 남긴 것과 같게 적었다.
 """
 import os
+import shutil
+import struct
 import sys
 import tempfile
 import unittest
@@ -302,6 +304,82 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertIn("stopped early", problems[0])
         self.assertEqual(len(shots), 12 * 4 + 1)
         self.assertEqual(csc.main([run, "--contact"]), 1)
+
+    def make_detail(self, change=lambda lines: lines, skip_file=None, end=(1, 1), saved=True, size=(2560, 1440), odd=None):
+        run = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, run)
+        head = "[2026.12.25-00.00.00:000][  0]LogWorldDrive: Display: "
+        lines = [head + "[캡처] 세밀도 비교: 값 a=16.0 b=8.0 | 화면 2560x1440 · DPI 배율 1.00 · 화면 비율 66.67% · 수직 동기 0 · 프레임 상한 0"]
+        for i, number in enumerate(csc.DETAIL_SPOTS):
+            lines.append(head + "[캡처] 세밀도 자리 %02d turn1_m20 | 회전 전 | 놓기 물리 안정" % number)
+            for step, (key, view) in enumerate(csc.detail_steps(i)):
+                name = csc.detail_file(number, key, view)
+                camera = "chase (1.00, 2.00, 3.00 / 0.000, 45.000, 0.000) 남은 각 0.002°" if view == "chase" else "driver (5.00, 6.00, 7.00 / -3.000, 45.000, 0.010)"
+                lines.append(head + "[캡처] 세밀도 %02d turn1_m20 %s %s | 화면 오차 %s · 캐시 256 MB | 로드(%s) 3.2초 (100%%), 가장 긴 프레임 40.1 ms | 프레임 표본 120 · 중앙값 16.40 ms · 95%% 18.60 ms · 최대 43.50 ms"
+                             " | 타일 그림 288 · 올라옴 575 · 거침 0 · 끝 12 · 대기 0 · 깊이 18 · 자료 211 MB | 프로세스 3470 MB | 카메라 %s | 파일 %s"
+                             % (number, key, view, "16.0" if key[0] == "a" else "8.0", "자리" if step == 0 else "값" if step in (2, 4) else "시점", camera, name))
+                if name != skip_file:
+                    with open(os.path.join(run, name), "wb") as f:
+                        w, h = (1280, 720) if name == odd else size
+                        f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h))
+        for key in csc.DETAIL_LAPS:
+            lines.append(head + "[캡처] 세밀도 주행 %s 시작: 앞 800 m, 화면 오차 8.0 · 캐시 256 MB" % key)
+            lines.append(head + "[캡처] 세밀도 주행 %s | 화면 오차 %s · 캐시 256 MB | 완주 1 · 800 m · 82.4초 | 프레임 표본 4943 · 중앙값 16.40 ms · 95%% 18.60 ms · 최대 47.59 ms | 타일 100%% 미만인 프레임 61.0%%"
+                         " | 덜 들어온 타일을 그린 프레임 12.5%% (그린 타일의 평균 1.20%%) | 화면 오차 16.0 를 넘는 타일을 그린 프레임 3.0%% (평균 0.10%%) | 타일 그림 최대 876 · 올라옴 최대 1491 · 자료 최대 290 MB | 프로세스 3594 MB | 표 detail-drive-%s.csv"
+                         % (key, "16.0" if key == "a" else "8.0", key))
+            with open(os.path.join(run, "detail-drive-%s.csv" % key), "w") as f:
+                f.write("x\n")
+        if saved:
+            lines.append(head + "[캡처] 자리 캡처 파일 30개 저장 확인")
+        if end:
+            lines.append(head + "[캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
+        log = os.path.join(run, "capture.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("\n".join(change(lines)) + "\n")
+        return run, log
+
+    def test_detail_good_run(self):
+        run, log = self.make_detail()
+        problems, shots, laps, screen = csc.check_detail(run, log, (2560, 1440))
+        self.assertEqual(problems, [])
+        self.assertEqual((len(shots), len(laps)), (30, 3))
+        self.assertIn("2560x1440", screen)
+        self.assertEqual(csc.main([run, "--detail", "--size", "2560x1440"]), 0)
+        self.assertEqual(csc.main([run]), 1)   # 다른 캡처의 판정으로는 통과하지 않는다
+        self.assertEqual(csc.main([run, "--contact"]), 1)
+
+    def test_detail_failures(self):
+        def edit(tag, old, new):
+            return lambda ls: [l.replace(old, new) if tag in l else l for l in ls]
+
+        def expect(text, **kwargs):
+            run, log = self.make_detail(**kwargs)
+            problems = csc.check_detail(run, log, (2560, 1440))[0]
+            self.assertTrue(any(text in p for p in problems), (text, problems))
+            self.assertEqual(csc.main([run, "--detail", "--size", "2560x1440"]), 1)
+        expect("missing or empty: cesium_detail_13_b2_chase.png", skip_file="cesium_detail_13_b2_chase.png")
+        expect("missing: 19 b driver", change=lambda ls: [l for l in ls if "세밀도 19 turn1_m20 b driver" not in l])
+        expect("spot 22 b chase: the tileset had screen-space error 16.0, expected 8.0", change=edit("세밀도 22 turn1_m20 b chase", "화면 오차 8.0", "화면 오차 16.0"))
+        expect("spot 26 a2 chase: the chase camera had not settled", change=edit("세밀도 26 turn1_m20 a2 chase", "남은 각 0.002°", "남은 각 3.000°"))
+        expect("spot 02 a driver: the camera differs from case b", change=edit("세밀도 02 turn1_m20 a driver", "driver (5.00", "driver (95.00"))
+        expect("PNG sizes are 1280x720, expected 2560x1440", size=(1280, 720))   # -ForceRes 를 빠뜨린 실행
+        expect("PNG sizes are 1280x720, 2560x1440", odd="cesium_detail_20_a_chase.png")
+        expect("tileset load starts changed during the capture: 1 -> 2", end=(2, 1))
+        expect("did not reach the end", saved=False)
+        expect("the short drives are not b, a, b2", change=lambda ls: [l for l in ls if "세밀도 주행 a |" not in l])
+        expect("drive b2 was not completed", change=edit("세밀도 주행 b2 |", "완주 1", "완주 0"))
+        expect("drive a: the tileset had screen-space error 8.0", change=edit("세밀도 주행 a |", "화면 오차 16.0 · 캐시", "화면 오차 8.0 · 캐시"))
+        expect("the tile cache size changed", change=edit("세밀도 주행 a |", "캐시 256", "캐시 512"))
+        expect("no detail lines", change=lambda ls: [])
+
+    def test_detail_incomplete_and_no_drive(self):
+        run, log = self.make_detail(change=lambda ls: [l.replace("3.2초 (100%)", "45.0초 (97% — 상한까지 다 들어오지 않음)") if "세밀도 20 turn1_m20 b chase" in l else l for l in ls if "세밀도 주행" not in l])
+        problems, shots, laps, screen = csc.check_detail(run, log, drive=False)
+        self.assertEqual(problems, [])
+        text = "\n".join(csc.detail_report(shots, laps, screen))
+        self.assertEqual(text.count("TILES INCOMPLETE (97%)"), 1)
+        self.assertEqual(csc.main([run, "--detail", "--no-drive"]), 0)
+        self.assertEqual(csc.main([run, "--detail"]), 1)
 
     def test_camera_difference(self):
         at = (0.0, 0.0, 0.0)

@@ -98,6 +98,24 @@ class BlindTest(unittest.TestCase):
         os.remove(os.path.join(self.run_dir, broken))
         refuse("missing: " + broken)
 
+    def test_detail_capture(self):
+        """세밀도 비교 (WD-069): a·b 만 p·q 로, 24장. a2·b2 는 넣지 않는다."""
+        for i, number in enumerate(csc.DETAIL_SPOTS):
+            for key, view in csc.detail_steps(i):
+                name = csc.detail_file(number, key, view)
+                self.write(name, png(name))
+        self.assertEqual(bdc.main([self.run_dir, self.out, "--key", self.key, "--detail"]), 0)
+        copies = self.read(self.out)
+        self.assertEqual(sorted(copies), sorted("blind_%02d_%s_%s.png" % (n, l, v) for n in csc.DETAIL_SPOTS for l in "pq" for v in csc.DETAIL_VIEWS))
+        with open(self.key, encoding="utf-8") as f:
+            key = json.load(f)["cases_by_letter"]
+        for spot, cases in key.items():
+            self.assertEqual(sorted(cases.values()), ["a", "b"])
+            for letter, case in cases.items():
+                for view in csc.DETAIL_VIEWS:
+                    source = csc.detail_file(int(spot), case, view)
+                    self.assertEqual(copies["blind_%s_%s_%s.png" % (spot, letter, view)][0], bdc.strip_png(png(source), source))
+
     def test_key_inside_the_copy_is_refused(self):
         with self.assertRaises(bdc.BlindError):
             bdc.blind(self.run_dir, self.out, os.path.join(self.out, "key.json"))

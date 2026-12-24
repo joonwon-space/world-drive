@@ -23,12 +23,20 @@
     (보정 0.68 m, 데칼 끔)이며, 100장이 모두 있고 비어 있지 않다. 추적 카메라는 정착한 뒤이고, 두 옆 카메라는 차를 사이에 두고 대칭이며, rhigh 는 오른쪽 앞 위에 있다.
   - "[캡처] 접지 자리 NN …" 줄에서 차가 제대로 섰는지 본다: 물리 안정 · 닿은 바퀴 4개 · 원점이 노면 위 12 ~ 20 cm. 24번만 붙들어 둔 자리(주행면의 끝)를 받아 준다.
   - 도중에 멈춘 실행은 실패지만, 그때까지 찍힌 자리는 아래에 그대로 적는다.
+지도 세밀도 비교 캡처 (WD-069, WorldDrive.Capture.MapDetail) 는 --detail 로 본다:
+    python3 -I Scripts/Dev/check_spot_capture.py <결과 폴더> --detail [--log <로그 파일>] [--size 2560x1440] [--no-drive]
+  - "[캡처] 세밀도 NN <이름> <판> <시점> | 화면 오차 … | 로드 … | 프레임 … | 타일 … | 카메라 … | 파일 …" 줄이 여섯 자리 × (a·b × 추적·운전자 + 먼저 찍은 판을 한 번 더) = 30줄이고, 찍는 순간에 읽은
+    화면 오차가 그 판의 것이며, 순서(자리마다 a 와 b 가 번갈아 먼저)와 카메라(판끼리 같음, 추적은 정착한 뒤)가 맞고, 30장이 모두 있다.
+  - PNG 의 크기가 모두 같고, --size 를 주면 그 크기다 (세밀도는 출력 해상도에 달렸다 — -ForceRes 를 빠뜨리면 1280x720 으로 돈다).
+  - 짧은 주행 b · a · b2 의 줄과 표(detail-drive-<b|a|b2>.csv)가 있고 완주했다 (--no-drive 면 보지 않는다). 타일셋 로드 시작 수가 늘지 않았다.
+  - 상한까지 다 들어오지 않은 사진은 실패가 아니라 "TILES INCOMPLETE" 로 표시한다 — 그것도 잰 결과다. 아래에 a 와 b 의 대가를 견준 표를 적는다.
 그림의 내용(차가 차도 위인가 보도·건물 위인가)은 판정하지 않는다 — 사람이나 다른 눈이 본다 (docs/management/SCREEN_REVIEW.md).
 """
 import argparse
 import math
 import os
 import re
+import struct
 import sys
 
 SPOT_RE = re.compile(r"\[캡처\] 자리 (\d+) (\S+) \| (.*?) \| 파일 (\S+\.png), (\S+\.png)")
@@ -39,6 +47,15 @@ CAMERA_RE = re.compile(r"(chase|top|side) \(%s, %s, %s / %s, %s, %s\)(?: 남은 
 CONTACT_RE = re.compile(r"\[캡처\] 접지 (\d+) (\S+) (chase|left|right|rhigh) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 카메라 (chase|left|right|rhigh) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)? \| 차 \(%s, %s, %s\) \| 파일 (\S+\.png)" % ((_N,) * 10))
 CONTACT_SPOT_RE = re.compile(r"\[캡처\] 접지 자리 (\d+) (\S+) \| .*\| 놓기 (\S.*?) \(닿은 바퀴 (\d+), 원점은 노면 위 %s cm\)" % _N)
 CHASE_LEFT_RE = re.compile(r"추적 카메라 남은 각 %s°" % _N)
+DETAIL_RE = re.compile(r"\[캡처\] 세밀도 (\d+) (\S+) (a|b|a2|b2) (chase|driver) \| 화면 오차 %s · 캐시 %s MB \| 로드\((자리|값|시점)\) %s초 \((\d+)%%( — 상한까지 다 들어오지 않음)?\), 가장 긴 프레임 %s ms"
+                       r" \| 프레임 표본 (\d+) · 중앙값 %s ms · 95%% %s ms · 최대 %s ms \| 타일 그림 (\d+) · 올라옴 (\d+) · 거침 (\d+) · 끝 (\d+) · 대기 (\d+) · 깊이 (\d+) · 자료 %s MB \| 프로세스 %s MB"
+                       r" \| 카메라 (?:chase|driver) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)? \| 파일 (\S+\.png)" % ((_N,) * 16))
+DETAIL_VALUES_RE = re.compile(r"\[캡처\] 세밀도 비교: 값 a=%s b=%s \| 화면 (\d+)x(\d+) (.*)" % (_N, _N))
+DETAIL_LAP_RE = re.compile(r"\[캡처\] 세밀도 주행 (a|b|b2) \| 화면 오차 %s · 캐시 %s MB \| 완주 (\d) · %s m · %s초 \| 프레임 표본 (\d+) · 중앙값 %s ms · 95%% %s ms · 최대 %s ms \| 타일 100%% 미만인 프레임 %s%%"
+                           r" \| 덜 들어온 타일을 그린 프레임 %s%% \(그린 타일의 평균 %s%%\) \| 화면 오차 %s 를 넘는 타일을 그린 프레임 %s%% \(평균 %s%%\) \| 타일 그림 최대 (\d+) · 올라옴 최대 (\d+) · 자료 최대 %s MB \| 프로세스 %s MB \| 표 (\S+\.csv)" % ((_N,) * 15))
+DETAIL_SPOTS = (20, 22, 19, 13, 26, 2)   # 찍는 순서 (MapDetailCapture.h 의 DetailSpotNumbers). 첫째 자리는 a 부터, 둘째는 b 부터, …
+DETAIL_VIEWS = ("chase", "driver")
+DETAIL_LAPS = ("b", "a", "b2")
 CONTACT_SPOTS = 25
 CONTACT_VIEWS = ("chase", "left", "right", "rhigh")
 CONTACT_PINNED = (24,)   # 주행면의 끝에 걸쳐 붙들어 둔 자리 (runoff1_p43). 묻힘 판정에서도 뺀다 (D-22 보충)
@@ -64,6 +81,23 @@ def datum_views(key):
 
 def datum_files(number, key):
     return tuple("cesium_datum_%02d_%s_%s.png" % (number, key, view) for view in datum_views(key))
+
+
+def detail_steps(index):
+    """자리 하나의 (판, 시점) 순서 (MapSpotCapture.h 의 DetailSteps 와 같다)."""
+    first, second = ("a", "b") if index % 2 == 0 else ("b", "a")
+    return [(first, "chase"), (first, "driver"), (second, "chase"), (second, "driver"), (first + "2", "chase")]
+
+
+def detail_file(number, key, view):
+    return "cesium_detail_%02d_%s_%s.png" % (number, key, view)
+
+
+def png_size(path):
+    """(가로, 세로). PNG 머리가 아니면 None."""
+    with open(path, "rb") as f:
+        head = f.read(24)
+    return struct.unpack(">II", head[16:24]) if len(head) == 24 and head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR" else None
 
 
 def camera_axes(pitch, yaw, roll):
@@ -336,6 +370,129 @@ def check_contact(run_dir, log_path):
     return problems, shots
 
 
+def check_detail(run_dir, log_path, size=None, drive=True):
+    """세밀도 비교 캡처 (WD-069). (문제 목록, 장 목록, 주행 목록, 화면 조건 줄)."""
+    problems, shots, laps, screen = [], [], [], ""
+    if not os.path.isdir(run_dir):
+        return ["result folder not found: %s" % run_dir], shots, laps, screen
+    if not os.path.isfile(log_path):
+        return ["log not found: %s" % log_path], shots, laps, screen
+    saved = stopped = drive_stopped = False
+    ends, values = [], None
+    for line in read_log(log_path).splitlines():
+        stopped |= "자리 캡처를 멈춥니다" in line
+        drive_stopped |= "주행 캡처를 멈춥니다" in line or "운전자가 완주하지 못했습니다" in line
+        if "LogAutomationController" in line:
+            continue
+        saved |= "[캡처] 자리 캡처 파일" in line and "저장 확인" in line
+        m = END_RE.search(line)
+        if m:
+            ends.append((int(m.group(1)), int(m.group(2))))
+        m = DETAIL_VALUES_RE.search(line)
+        if m:
+            values, screen = {"a": float(m.group(1)), "b": float(m.group(2))}, "%sx%s %s" % (m.group(3), m.group(4), m.group(5))
+        m = DETAIL_RE.search(line)
+        if m:
+            g = m.groups()
+            shots.append({"number": int(g[0]), "name": g[1], "key": g[2], "view": g[3], "error": float(g[4]), "cache": float(g[5]), "cause": g[6], "load": float(g[7]), "progress": int(g[8]), "complete": g[9] is None,
+                          "load_max": float(g[10]), "samples": int(g[11]), "median": float(g[12]), "p95": float(g[13]), "max": float(g[14]), "drawn": int(g[15]), "loaded": int(g[16]), "coarse": int(g[17]), "leaf": int(g[18]),
+                          "queue": int(g[19]), "depth": int(g[20]), "data": float(g[21]), "process": float(g[22]), "camera": tuple(float(v) for v in g[23:29]), "left": float(g[29]) if g[29] else None, "file": g[30]})
+        m = DETAIL_LAP_RE.search(line)
+        if m:
+            g = m.groups()
+            laps.append({"key": g[0], "error": float(g[1]), "cache": float(g[2]), "done": g[3] == "1", "meters": float(g[4]), "seconds": float(g[5]), "samples": int(g[6]), "median": float(g[7]), "p95": float(g[8]), "max": float(g[9]),
+                         "incomplete": float(g[10]), "coarse": float(g[11]), "coarse_share": float(g[12]), "reference": float(g[13]), "over": float(g[14]), "over_share": float(g[15]), "drawn": int(g[16]), "loaded": int(g[17]),
+                         "data": float(g[18]), "process": float(g[19]), "csv": g[20]})
+    if stopped:
+        problems.append("the capture stopped early (log has '자리 캡처를 멈춥니다' — tileset reload, request-storm breaker, or the map went away)")
+    if values is None:
+        problems.append("no '[캡처] 세밀도 비교: 값 a=… b=…' line")
+    if not shots:
+        problems.append("no detail lines in the log ('[캡처] 세밀도 NN …'). Was -WDCaptureDetail given, on the real map with the network surface?")
+        return problems, shots, laps, screen
+    want = [(number, key, view) for i, number in enumerate(DETAIL_SPOTS) for key, view in detail_steps(i)]
+    got = [(s["number"], s["key"], s["view"]) for s in shots]
+    if got != want:
+        missing = [w for w in want if w not in got]
+        problems.append("the shots are not the expected 30 in order (missing: %s)" % (", ".join("%02d %s %s" % w for w in missing) or "none — order or repeats differ"))
+    first, sizes = {}, set()
+    for s in shots:
+        label = "spot %02d %s %s" % (s["number"], s["key"], s["view"])
+        if values and s["error"] != values[s["key"][0]]:
+            problems.append("%s: the tileset had screen-space error %s, expected %s" % (label, s["error"], values[s["key"][0]]))
+        if s["samples"] < 1:
+            problems.append("%s: no frame samples" % label)
+        if s["view"] == "chase" and not (s["left"] is not None and s["left"] <= DATUM_CAMERA_DEG):
+            problems.append("%s: the chase camera had not settled (%s deg left)" % (label, s["left"]))
+        if not any(s["camera"][:3]):
+            problems.append("%s: no camera in the log" % label)
+        other, reference = first.setdefault((s["number"], s["view"]), (s["key"], s["camera"]))
+        degrees, cm = camera_difference(reference, s["camera"])
+        if degrees > DATUM_CAMERA_DEG or cm > DATUM_CAMERA_CM:
+            problems.append("%s: the camera differs from case %s (%.2f deg, %.1f cm)" % (label, other, degrees, cm))
+        wanted = detail_file(s["number"], s["key"], s["view"])
+        if s["file"] != wanted:
+            problems.append("%s: file name does not match: %s" % (label, s["file"]))
+        path = os.path.join(run_dir, wanted)
+        if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+            problems.append("missing or empty: %s" % wanted)
+        else:
+            sizes.add(png_size(path))
+    if None in sizes or len(sizes) > 1 or (size and sizes and sizes != {size}):
+        problems.append("PNG sizes are %s, expected %s" % (", ".join(sorted("%dx%d" % v if v else "not a PNG" for v in sizes)), "%dx%d" % size if size else "one size"))
+    if len({s["cache"] for s in shots + laps}) > 1:
+        problems.append("the tile cache size changed during the capture")
+    if drive:
+        if [lap["key"] for lap in laps] != list(DETAIL_LAPS):
+            problems.append("the short drives are not b, a, b2 (found: %s)" % (", ".join(lap["key"] for lap in laps) or "none"))
+        if drive_stopped:
+            problems.append("a short drive stopped early")
+        for lap in laps:
+            if not lap["done"] or lap["samples"] < 1:
+                problems.append("drive %s was not completed" % lap["key"])
+            if values and lap["error"] != values[lap["key"][0]]:
+                problems.append("drive %s: the tileset had screen-space error %s" % (lap["key"], lap["error"]))
+            if lap["csv"] != "detail-drive-%s.csv" % lap["key"] or not os.path.isfile(os.path.join(run_dir, lap["csv"])):
+                problems.append("missing: detail-drive-%s.csv" % lap["key"])
+    if not saved and not stopped:
+        problems.append("no '자리 캡처 파일 … 저장 확인' line (the run did not reach the end)")
+    if not ends:
+        if not stopped:
+            problems.append("no '자리 캡처 끝: 타일셋 로드 시작' line")
+    elif ends[-1][0] != ends[-1][1]:
+        problems.append("tileset load starts changed during the capture: %d -> %d (changing the screen-space error must not reload the tileset)" % (ends[-1][1], ends[-1][0]))
+    return problems, shots, laps, screen
+
+
+def detail_report(shots, laps, screen):
+    """장마다 한 줄, a 와 b 를 견준 표, 주행 한 줄씩."""
+    out = ["  screen: %s" % screen]
+    for s in shots:
+        out.append("  %02d %-18s %-2s %-6s SSE %4.1f | load after %s %5.1f s%s | frame median %6.2f · p95 %6.2f · max %6.2f ms (while loading max %.1f) | tiles drawn %d (leaf %d, coarse %d) · loaded %d · %.0f MB | process %.0f MB" % (
+            s["number"], s["name"], s["key"], s["view"], s["error"], {"자리": "move ", "값": "value", "시점": "view "}[s["cause"]], s["load"], "" if s["complete"] else " <-- TILES INCOMPLETE (%d%%)" % s["progress"],
+            s["median"], s["p95"], s["max"], s["load_max"], s["drawn"], s["leaf"], s["coarse"], s["loaded"], s["data"], s["process"]))
+    middle = lambda rows, key: sorted(r[key] for r in rows)[(len(rows) - 1) // 2] if rows else float("nan")   # noqa: E731
+    for key in ("a", "b"):
+        rows = [s for s in shots if s["key"] == key]
+        arrived = [s for s in rows if s["cause"] == "자리"]   # 그 값으로 처음 온 자리 (앞 판이 받아 둔 타일이 없다)
+        again = [s for s in shots if s["key"] == key + "2"]
+        out.append("  still %s: frame median %.2f ms, p95 %.2f ms, drawn %d, tile data %.0f MB (medians over %d shots) | first load on arrival %s s | again (%s2) %s s | incomplete %d" % (
+            key, middle(rows, "median"), middle(rows, "p95"), middle(rows, "drawn") if rows else 0, middle(rows, "data"), len(rows), "/".join("%.1f" % s["load"] for s in arrived) or "-", key,
+            "/".join("%.1f" % s["load"] for s in again) or "-", sum(not s["complete"] for s in rows + again)))
+    for lap in laps:
+        out.append("  drive %-2s SSE %4.1f | %.0f m in %.1f s | frame median %.2f · p95 %.2f · max %.2f ms | frames with loading %.1f%% | with unrefined tiles %.1f%% (share %.2f%%) | above SSE %.0f %.1f%% (share %.2f%%) | drawn max %d · %.0f MB | process %.0f MB%s" % (
+            lap["key"], lap["error"], lap["meters"], lap["seconds"], lap["median"], lap["p95"], lap["max"], lap["incomplete"], lap["coarse"], lap["coarse_share"], lap["reference"], lap["over"], lap["over_share"], lap["drawn"], lap["data"],
+            lap["process"], "  (first pass — nothing cached; compare a with b2)" if lap["key"] == "b" else ""))
+    return out
+
+
+def parse_size(text):
+    m = re.fullmatch(r"(\d+)x(\d+)", text)
+    if not m:
+        raise argparse.ArgumentTypeError("expected WIDTHxHEIGHT, e.g. 2560x1440")
+    return int(m.group(1)), int(m.group(2))
+
+
 def summarize(spot):
     """자리 한 줄: 가장자리 거리 · 바깥 바퀴 밖 · 놓기 · 타일 대기."""
     keep = [part.strip() for part in spot["detail"].split("|")]
@@ -359,15 +516,23 @@ def main(argv=None):
     ap.add_argument("--require", nargs="*", default=[], metavar="FILE", help="extra files that must exist in the folder (scenes shot besides the spots)")
     ap.add_argument("--datum", action="store_true", help="judge the vertical datum comparison capture instead (WD-066)")
     ap.add_argument("--contact", action="store_true", help="judge the wheel-contact capture instead: 25 spots, chase + left + right + high right (WD-066)")
+    ap.add_argument("--detail", action="store_true", help="judge the map detail (screen-space error) comparison capture instead (WD-069)")
+    ap.add_argument("--size", type=parse_size, default=None, metavar="WxH", help="with --detail: the PNG size the capture must have")
+    ap.add_argument("--no-drive", action="store_true", help="with --detail: the run had -WDCaptureDetailNoDrive")
     args = ap.parse_args(argv)
-    if args.datum and args.contact:
-        ap.error("--datum and --contact are different captures")
+    if args.datum + args.contact + args.detail > 1:
+        ap.error("--datum, --contact and --detail are different captures")
+    if (args.size or args.no_drive) and not args.detail:
+        ap.error("--size and --no-drive go with --detail")
     log_path = args.log or os.path.join(args.run_dir, "capture.log")
-    lanes, spots, shots, contacts = [], [], [], []
+    lanes, spots, shots, contacts, detail = [], [], [], [], []
     if args.datum:
         problems, shots = check_datum(args.run_dir, log_path)
     elif args.contact:
         problems, contacts = check_contact(args.run_dir, log_path)
+    elif args.detail:
+        problems, details, laps, screen = check_detail(args.run_dir, log_path, args.size, not args.no_drive)
+        detail = detail_report(details, laps, screen) if details else []
     else:
         problems, spots = check(args.run_dir, log_path, args.min_spots, tuple(args.require), args.lane_width_shots, lanes)
     out = sys.stdout
@@ -382,9 +547,13 @@ def main(argv=None):
             len(DATUM_SPOTS), len(DATUM_STATES) - 1, len(DATUM_VIEWS), sum(len(shot["files"]) for shot in shots)))
     elif args.contact:
         out.write("OK: %d spots x %d views (chase, left, right, rhigh), %d PNG files, default settings, car standing on 4 wheels (spot 24 pinned), mirrored side cameras, tileset load starts unchanged\n" % (CONTACT_SPOTS, len(CONTACT_VIEWS), len(contacts)))
+    elif args.detail:
+        out.write("OK: %d spots, %d PNG files, %d short drives, same camera across cases, tileset load starts unchanged (= no extra root request)\n" % (len(DETAIL_SPOTS), len(details), len(laps)))
     else:
         out.write("OK: %d spots, %d PNG files%s%s, tileset load starts unchanged\n" % (len(spots), len(spots) * 2, " + %d lane-width shots" % len(lanes) if lanes else "",
                                                                                      " + %d extra" % len(args.require) if args.require else ""))
+    for line in detail:
+        out.write(line + "\n")
     for spot in spots:
         out.write(summarize(spot) + "\n")
     for shot in shots:

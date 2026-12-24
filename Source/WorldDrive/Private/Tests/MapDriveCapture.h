@@ -34,41 +34,7 @@ namespace WorldDriveMapDrive
 {
 	using namespace WorldDriveMapSpots;
 
-	// ---- 프레임 시간 통계 (순수) ------------------------------------------------------------------------------------------
-
-	struct FFrameStats
-	{
-		int32 Samples = 0;
-		double MedianMs = 0.0, P95Ms = 0.0, MaxMs = 0.0, MeanMs = 0.0;
-	};
-
-	/**
-	 * 가장 가까운 순위 백분위: 오름차순 n 개에서 ceil(P × n) 번째 값 (P 는 0 초과 1 이하). 보간하지 않는다 — 돌려주는 값은 실제로 잰 표본이다.
-	 * 표본이 짝수 개일 때의 중앙값(P = 0.5)은 가운데 둘 중 작은 쪽이다.
-	 */
-	inline double NearestRank(const TArray<double>& SortedAscending, double P)
-	{
-		const int32 Num = SortedAscending.Num();
-		if (Num == 0) { return 0.0; }
-		// 0.95 × 20 같은 곱이 19.000000000000004 로 나와 한 칸 밀리지 않게 아주 조금 뺀다
-		const int32 Rank = FMath::Clamp(FMath::CeilToInt32(P * static_cast<double>(Num) - 1.0e-9), 1, Num);
-		return SortedAscending[Rank - 1];
-	}
-
-	inline FFrameStats ComputeFrameStats(TArray<double> FrameMs)
-	{
-		FFrameStats Out;
-		Out.Samples = FrameMs.Num();
-		if (Out.Samples == 0) { return Out; }
-		FrameMs.Sort();
-		double Sum = 0.0;
-		for (const double Ms : FrameMs) { Sum += Ms; }
-		Out.MedianMs = NearestRank(FrameMs, 0.5);
-		Out.P95Ms = NearestRank(FrameMs, 0.95);
-		Out.MaxMs = FrameMs.Last();
-		Out.MeanMs = Sum / static_cast<double>(Out.Samples);
-		return Out;
-	}
+	// ---- 프레임 시간 통계의 한 줄 (계산은 MapSpotCapture.h) --------------------------------------------------------------
 
 	/** 로그의 통계 한 줄 (판정 도구 check_drive_capture.py 가 이 꼴을 읽는다). */
 	inline FString FrameStatsLine(const FString& Label, const FFrameStats& Stats)
@@ -446,6 +412,12 @@ namespace WorldDriveMapDrive
 		double StopMaxWorldSeconds = 8.0;
 		/** 복귀 자리 확인 장면을 찍는다 */
 		bool bLaneSpots = true;
+		/** 달리는 중의 스크린샷을 찍는다 (false: 프레임만 잰다 — 세밀도 비교 WD-069) */
+		bool bDriveShots = true;
+		/** 0 보다 크면 운전자가 이만큼(cm) 달린 곳에서 멈추고 완주로 본다 (세밀도 비교의 짧은 주행) */
+		double StopAfterCm = 0.0;
+		/** 달리는 동안 프레임마다 (프레임 기록을 더한 뒤) */
+		TFunction<void()> OnRunFrame;
 		/** 복귀 자리 장면의 대기 (자리 캡처의 진행기를 그대로 쓴다 — Dir · Shoot · TileProgress · AbortReason 은 위의 것을 넣는다) */
 		FSpotSessionOptions SpotOptions;
 		/** 파일이 써졌는지 확인한다 (실제 실행) */
@@ -868,7 +840,7 @@ namespace WorldDriveMapDrive
 			Frame.TileProgress = Tile;
 
 			// 지점: 운전자의 진행이 그 자리를 넘은 프레임에 찍는다 (멈추지 않는다). 한 프레임에 한 장
-			if (Points.IsValidIndex(NextPoint) && Driver.Progress >= Points[NextPoint].RefS)
+			if (Options.bDriveShots && Points.IsValidIndex(NextPoint) && Driver.Progress >= Points[NextPoint].RefS)
 			{
 				const FDrivePoint& Point = Points[NextPoint];
 				const bool bChase = Controller->GetViewTarget() == V && V->GetCameraMode() == EWorldDriveCameraMode::Chase;
@@ -890,6 +862,7 @@ namespace WorldDriveMapDrive
 				++NextPoint;
 			}
 			Frames.Add(MoveTemp(Frame));
+			if (Options.OnRunFrame) { Options.OnRunFrame(); }
 
 			// 끝내는 조건. 완주가 아니면 어디서 멈췄는지 적고 실패로 남긴다 (조용히 통과시키지 않는다)
 			auto DescribeStuck = [this, &DescribeWhere, &Driver, &Route, Kmh, Tile]()
@@ -914,7 +887,7 @@ namespace WorldDriveMapDrive
 				LogStall(V, Driver);
 				return FailDrive(Now, FString::Printf(TEXT("길 위에서 멈춰 움직이지 않습니다 — %s"), *DescribeStuck()));
 			}
-			if (Driver.Progress >= Path.Length() - 150.0)
+			if (Driver.Progress >= Path.Length() - 150.0 || (Options.StopAfterCm > 0.0 && Driver.Progress >= Options.StopAfterCm))
 			{
 				bCompleted = true;
 				StopDeadline = WorldDriveTest::FDeadline();
@@ -1111,7 +1084,7 @@ namespace WorldDriveMapDrive
 						LaneShotFiles.Num(), bCsvWritten ? TEXT(" + drive-frames.csv") : TEXT(""), Now - SessionStart);
 				}
 			}
-			if (ShotFiles.Num() != Points.Num() && !bAborted && !bDriveFailed)
+			if (Options.bDriveShots && ShotFiles.Num() != Points.Num() && !bAborted && !bDriveFailed)
 			{
 				bFilesFailed = true;
 				Test.AddError(FString::Printf(TEXT("주행 캡처: 지점 %d곳 가운데 %d곳만 찍었습니다."), Points.Num(), ShotFiles.Num()));
