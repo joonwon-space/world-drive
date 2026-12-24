@@ -880,6 +880,7 @@ FStuckWatchConfig AWorldDriveGameMode::LoadStuckWatchConfig()
 		GConfig->GetDouble(Section, TEXT("HoldSeconds"), Config.HoldSeconds, GGameIni);
 		GConfig->GetDouble(Section, TEXT("SpeedKmh"), Config.SpeedKmh, GGameIni);
 		GConfig->GetDouble(Section, TEXT("MoveM"), Config.MoveM, GGameIni);
+		GConfig->GetDouble(Section, TEXT("GapSeconds"), Config.GapSeconds, GGameIni);
 		GConfig->GetDouble(Section, TEXT("LingerSeconds"), Config.LingerSeconds, GGameIni);
 	}
 	if (Config.Sanitize())
