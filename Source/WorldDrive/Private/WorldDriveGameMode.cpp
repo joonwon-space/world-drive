@@ -1058,9 +1058,11 @@ FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 	// 열린 과제에서 도착 지점이 주행면의 끝보다 앞에 있는 동안에는 도착 안내가 끝 경고보다 먼저다 — 끝 경고의 거리만 보면 도착 전에 서게 된다.
 	// 경로 밖이거나 도착 지점을 지나면(도착 화면 포함) 끝 경고가 다시 가장 먼저다 (WD-062).
 	// 도착 안내가 아직 뜨지 않을 만큼 멀면(TurnAnnounceCm 밖) 끝 경고를 가리지 않는다 — 아무 말도 없는 것보다 경고가 낫다.
-	const FString GuideLine = bLoop ? NetworkLoop.GuideLine(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm, FinishName) : FString();
+	// 한 바퀴에서 체크포인트를 놓쳤으면 회전·결승·이탈·반대 방향을 말하지 않는다: 할 일은 돌아가 지나는 것 하나고, 그 줄은 View.Notice 에 있다 (WD-067). 끝 경고만 그보다 먼저다.
+	const bool bMissed = bLoop && DriveRoute.IsNextCheckpointMissed();
+	const FString GuideLine = bLoop && !bMissed ? NetworkLoop.GuideLine(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm, FinishName) : FString();
 	const bool bFinishFirst = bLoop && !bOffRoute && !DriveRoute.IsWrongWay() && !GuideLine.IsEmpty() && NetworkLoop.FinishBeforeEnd(GuideS, RoadGuide.GetEdgeIndex(), RoadGuide.GetEndDistanceCm());
-	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), bFinishFirst ? FString() : RoadGuide.GetEndWarningLine(),
+	View.Notice = RoadGuideText::ComposeNotice(bLoop && !bMissed && DriveRoute.IsWrongWay(), bLoop && !bMissed && bOffRoute, Leg ? Leg->Name : FString(), bFinishFirst ? FString() : RoadGuide.GetEndWarningLine(),
 		GuideLine, View.Notice);
 	// 열린 과제에 도착한 뒤 그대로 달리는 동안: 곧장 갔을 때 길 끝까지의 거리로 멈추라고 말한다 (CONSULT-056 4-1). 위의 끝 경고는 옆길까지 세어 끝 바로 앞에서야 켜진다.
 	if (View.bResult && !RunOutLine.IsEmpty())
@@ -1116,6 +1118,11 @@ void AWorldDriveGameMode::NotifyVehicleReset(AWorldDriveVehiclePawn* Vehicle)
 	{
 		// 한 바퀴 도중의 리셋: 그 바퀴는 무효. 리셋한 자리에서 이어 가지 않고 출발선에서 다시 시작한다.
 		UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 도중 R 리셋 — 출발선에서 다시 시작"));
+		// 무효로 센다 (주행 기록의 LAP_VOID, WD-067). 화면에는 아래 안내가 있으므로 "차가 옮겨져 무효" 알림은 띄우지 않는다. 이미 무효인 바퀴는 다시 세지 않는다.
+		if (DriveRoute.CountLapVoided())
+		{
+			SeenAttemptResets = DriveRoute.GetAttemptResetCount();
+		}
 		RestartDriveRoute(Vehicle);
 		ShowScreenNotice(TEXT("한 바퀴 도중 리셋 — 출발선에서 처음부터 다시 셉니다"), 6.0);
 	}
@@ -1374,6 +1381,7 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 		FreeStart.AddToTranslation(FVector(0.0, 0.0, ResetHeightCm));
 		Vehicle->ResetVehicleTo(FreeStart);
 		OffRoadRecovery.Reset();
+		RefreshRoadGuide(Vehicle);
 		ShowScreenNotice(FString::Printf(TEXT("\"%s\" 출발선으로 돌아왔습니다 (자유 주행)"), *NetworkLoop.Def.Name), RecoveryNoticeSeconds);
 		return true;
 	}
@@ -1389,7 +1397,16 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 	RouteRecordLine.Reset();
 	OffRoadRecovery.Reset(); // 예전 위치의 "마지막 도로 위 자세" 로 복귀하지 않게 (복귀 횟수는 유지된다)
 	UpdateDriveRoute(Vehicle);
+	RefreshRoadGuide(Vehicle);
 	return true;
+}
+
+void AWorldDriveGameMode::RefreshRoadGuide(const AWorldDriveVehiclePawn* Vehicle)
+{
+	RoadGuide.Reset();
+	FRoadSurfaceLocation Where;
+	const bool bOnSurface = LocateOnNetwork(Vehicle, Where);
+	UpdateRoadGuide(Vehicle, bOnSurface ? &Where : nullptr);
 }
 
 void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface)
@@ -1407,6 +1424,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		// 속도는 차체의 실제 속도에서 구한다. 차량 컴포넌트의 속도 값은 물리 결과를 한두 프레임 늦게 받아,
 		// 달리던 차를 시작 자세로 세운 직후(다시 시작)에도 예전 속도가 남아 시계가 바로 시작돼 버린다.
 		Sample.ForwardSpeedKmh = static_cast<float>(FVector::DotProduct(Vehicle->GetVelocity(), Sample.Forward) * 0.036);
+		Sample.bOnRoadNetwork = IsNetworkLoopActive();
 		if (OnSurface && IsNetworkLoopActive())
 		{
 			// 지금 선 길이 경로의 어디인지 (무효 상태의 안내 자리를 찾는 근거, WD-058). 길 안내(RoadGuide)의 엣지는 이 뒤에 갱신되어 한 틱 낡았다.
@@ -1415,6 +1433,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		const double Now = GetWorld()->GetTimeSeconds();
 		const EDriveRouteState Before = DriveRoute.GetState();
 		const bool bSkippedBefore = DriveRoute.HasSkippedAhead();
+		const int32 MissedFinishBefore = DriveRoute.GetMissedFinishCount();
 		DriveRoute.Update(Sample, Now);
 		if (!bStopLine && Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
 		{
@@ -1442,6 +1461,12 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			ShowScreenNotice(DriveRoute.GetMissedCount() > 0 ? TEXT("체크포인트를 건너뛰었습니다 — 이번 주행은 기록하지 않습니다 (처음부터: Backspace)")
 				: TEXT("차가 앞쪽으로 옮겨져 이번 주행은 기록하지 않습니다 (처음부터: Backspace)"), 6.0);
 		}
+		// 한 바퀴: 체크포인트를 놓친 채 결승선을 지났다 — 왜 도착이 아닌지 한 번 알린다 (WD-067, 문구는 제안값). 규칙과 주행은 그대로다.
+		if (DriveRoute.GetMissedFinishCount() != MissedFinishBefore)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 체크포인트 %d 을(를) 지나지 않은 채 결승선 통과 — 완주 아님"), DriveRoute.GetPassedCount() + 1);
+			ShowScreenNotice(DriveRouteText::MissedAtFinish(DriveRoute.GetPassedCount() + 1), 6.0);
+		}
 		// 한 바퀴: 무효였던 차가 출발선을 정방향으로 지나 새 바퀴가 시작됐다 (WD-058, 문구는 제안값).
 		if (Before == EDriveRouteState::Voided && DriveRoute.GetState() == EDriveRouteState::Driving)
 		{
@@ -1453,7 +1478,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		{
 			SeenAttemptResets = DriveRoute.GetAttemptResetCount();
 			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 무효 (복귀·순간이동) — %s, 출발선까지 %.0f m"),
-				DriveRoute.GetState() == EDriveRouteState::Voided ? TEXT("무효 상태로 안내만 이어 감") : TEXT("출발 구역에 놓여 대기로"), DriveRoute.GetRemainingCm() / 100.0);
+				DriveRoute.GetState() == EDriveRouteState::Voided ? TEXT("무효 상태로 안내만 이어 감") : TEXT("출발 구역에 놓여 대기로"), DriveRoute.GetDistanceToStartCm() / 100.0);
 			// 새 주행면에서 방금 복귀 안내("○○ 로 복귀했습니다")를 띄웠으면 한 줄로 합친다 (WD-048) — 무효 안내가 그것을 덮지 않게.
 			const bool bJustRecovered = IsValid(NetworkSurface) && !LastRecoveryNotice.IsEmpty() && Now - LastRecoveryNoticeTime < 1.0;
 			ShowScreenNotice(bJustRecovered
@@ -1957,12 +1982,7 @@ bool AWorldDriveGameMode::SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn
 			ShowScreenNotice(TEXT("다음 과제로 바꾸지 못했습니다 — 지금 과제를 이어 갑니다"), RecoveryNoticeSeconds);
 			return false;
 		}
-		RestartDriveRoute(Vehicle);
-		// 길 이름·끝 경고는 게임 모드의 틱에서만 갱신된다: 옮기기 전 자리의 것(막다른 길의 끝 경고 등)이 한 틱 남지 않게 새 자리에서 바로 다시 본다.
-		RoadGuide.Reset();
-		FRoadSurfaceLocation Where;
-		const bool bOnSurface = LocateOnNetwork(Vehicle, Where);
-		UpdateRoadGuide(Vehicle, bOnSurface ? &Where : nullptr);
+		RestartDriveRoute(Vehicle); // 길 이름·끝 경고도 새 자리에서 다시 본다
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("다음 과제: %s (%d/%d)"), *Drill.Id, Index + 1, NetworkDrills.Num());
 	ShowScreenNotice(DriveDrillText::SwitchNotice(Drill, Index, NetworkDrills.Num()));
@@ -1984,6 +2004,7 @@ bool AWorldDriveGameMode::LocateOnNetwork(const AWorldDriveVehiclePawn* Vehicle,
 		return false;
 	}
 	Out.bOnSurface = true;
+	Out.SurfacePoint = FVector(Local.X, Local.Y, SurfaceZ);
 	Index.DescribeTriangle(Triangle, FVector2D(Local.X, Local.Y), Out);
 	return true;
 }
@@ -1998,7 +2019,7 @@ void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle,
 	// 진행 방향: 차 앞쪽. 뒤로 움직이는 중이면(2 km/h 넘게) 차 뒤쪽.
 	const FVector Forward = Vehicle->GetActorForwardVector();
 	const double ForwardKmh = FVector::DotProduct(Vehicle->GetVelocity(), Forward) * 0.036;
-	RoadGuide.Update(NetworkSurface->GetBundle(), Index, OnSurface, ForwardKmh < -2.0 ? -Forward : Forward);
+	RoadGuide.Update(NetworkSurface->GetBundle(), Index, OnSurface, ForwardKmh < -2.0 ? -Forward : Forward, GetWorld()->GetDeltaSeconds());
 
 	// 경로 이탈 (안내만): 도로망의 과제를 달리는 중에(무효가 된 바퀴도, WD-058) 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
 	if (!IsNetworkLoopActive() || (DriveRoute.GetState() != EDriveRouteState::Driving && DriveRoute.GetState() != EDriveRouteState::Voided))

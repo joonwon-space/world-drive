@@ -217,6 +217,10 @@ bool FWorldDriveDrillLapTest::RunTest(const FString& Parameters)
 	}
 	TestEqual(TEXT("시작 과제는 직선 달리기"), C->Gm->GetCurrentDrill().Id, FString(TEXT("track.sprint")));
 	TestEqual(TEXT("연습 코스 과제 3개"), C->Gm->GetDrillCount(), 3);
+	// 주행 기록 (WD-067): 바퀴 도중의 R 이 LAP_VOID 로 남는지 본다. SetupDrill 이 켜진 기록기가 없음을 확인했다.
+	C->LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillLapLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
+	C->bOwnsDriveLog = C->Drive->Controller.IsValid() && C->Drive->Controller->StartDriveLog(C->LogDir);
+	TestTrue(TEXT("주행 기록 시작"), C->bOwnsDriveLog);
 	// 차를 출발점에서 30 m 옮겨 두고 Enter: 다음 과제의 출발 자세로 돌아와야 한다.
 	PlaceVehicle(C->Drive->Vehicle.Get(), C->Start + C->Dir * 3000.0, C->StartTransform.Rotator());
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
@@ -380,6 +384,26 @@ bool FWorldDriveDrillLapTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("화면: 도착 화면"), Hud->IsArrivalPanelVisible() && Hud->GetArrivalText().StartsWith(TEXT("도착\n연습 코스 한 바퀴\n걸린 시간 ")));
 			TestTrue(TEXT("화면: 다시 달리기·다음 과제 안내"), Hud->GetArrivalText().EndsWith(TEXT("Backspace 다시 달리기\nEnter 다음 과제")));
 		}
+		return true;
+	}));
+	// 주행 기록: 바퀴 도중의 R 은 RESET 다음 LAP_VOID(통과 1, 출발선에 놓였으므로 0 m) 하나, 그다음 새 바퀴와 도착.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		if (!C->bOwnsDriveLog || !C->Alive()) { return true; }
+		C->Drive->Controller->StopDriveLog();
+		C->bOwnsDriveLog = false;
+		TArray<FString> Rows, Laps;
+		FFileHelper::LoadFileToStringArray(Rows, *(C->LogDir / TEXT("drive.csv")));
+		for (const FString& Row : Rows)
+		{
+			TArray<FString> Cols;
+			Row.ParseIntoArray(Cols, TEXT(","), false);
+			if (Cols.Num() == 20 && Cols[0] == TEXT("E") && (Cols[18] == TEXT("RESET") || Cols[18].StartsWith(TEXT("LAP_")) || Cols[18] == TEXT("ARRIVED")))
+			{
+				Laps.Add(Cols[18] == TEXT("LAP_VOID") ? Cols[18] + TEXT(" ") + Cols[19] : Cols[18]);
+			}
+		}
+		TestEqual(TEXT("기록기: 바퀴 도중의 R"), FString::Join(Laps, TEXT(" / ")), FString(TEXT("LAP_START / RESET / LAP_VOID passed=1/8 to_start_m=0 / LAP_START / ARRIVED")));
 		return true;
 	}));
 	// Enter 두 번: 정지선 → 직선 달리기 (처음으로)

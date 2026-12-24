@@ -1748,7 +1748,7 @@ namespace WorldDriveSurfaceIT
 		bool bWaitingAtStart = false;
 		/** 열린 과제: 출발 직전에 과제를 다시 시작했다 (시험 준비) */
 		bool bPrepared = false;
-		int32 Ticks = 0, OffRouteTicks = 0, WrongWayTicks = 0;
+		int32 Ticks = 0, OffRouteTicks = 0, WrongWayTicks = 0, MissedTicks = 0;
 		/** 주행면 끝 경고 (CONSULT-044 재심 P2-c): 켜진 틱, 그 가운데 교차로 안·면 밖이었던 틱, 회전 안내가 있어야 할 때 가린 틱, 처음 켜진 자리 */
 		int32 EndWarningTicks = 0, EndWarningHeldTicks = 0, EndWarningHidTurnTicks = 0;
 		FString EndWarningWhere;
@@ -2040,6 +2040,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		TestEqual(TEXT("길 이름 순서"), FString::Join(W->Roads, TEXT(" → ")), FString(Want.Roads));
 		TestEqual(TEXT("경로 이탈 안내 없음"), W->OffRouteTicks, 0);
 		TestEqual(TEXT("반대 방향 안내 없음"), W->WrongWayTicks, 0);
+		TestEqual(TEXT("놓침 안내 없음 (WD-067)"), W->MissedTicks, 0);
 	};
 	// 진행기의 한 틱 뒤에, 완주 과제를 달리는 동안의 게임 쪽 상태를 본다 (관측만).
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, S, W, Want]()
@@ -2139,6 +2140,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		}
 		W->OffRouteTicks += Gm->IsOffNetworkRoute() ? 1 : 0;
 		W->WrongWayTicks += Route.IsWrongWay() ? 1 : 0;
+		W->MissedTicks += Route.IsNextCheckpointMissed() ? 1 : 0; // 정상 완주에서 놓침 안내가 뜨지 않는다 (WD-067)
 		if (Gm->GetRoadGuide().IsEndWarningActive())
 		{
 			++W->EndWarningTicks;

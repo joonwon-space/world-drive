@@ -82,6 +82,8 @@ namespace RoadGuideText
  *
  * 길 이름 규칙: 띠·전이 위에서는 그 엣지의 이름. **교차로 안(엣지가 없는 삼각형)과 면 밖에서는 직전 길 이름을 그대로 둔다** —
  * 교차로를 지나는 동안 이름이 깜박이지 않고, 다른 길의 띠에 올라선 순간 바뀐다. 이름 없는 엣지는 "이름 없는 길".
+ * 면 밖에 OffSurfaceHoldSeconds 넘게 있으면 길 이름도 끝 경고도 보이지 않는다 — 길 위가 아니다 (WD-067). 그 안에서 유지하는 까닭: 면의 틈을 스치는 한두 틱과
+ * 길에서 떨어져 자동 복귀하기까지의 순간에 글자가 깜박이지 않게. 근거 엣지(GetEdgeIndex)는 지우지 않는다 (회전 안내의 근거).
  * 방위: 진행 방향(호출자가 준다 — 후진 중이면 차 뒤쪽)의 8방위, 경계에서 CompassHysteresisDeg 만큼 버틴다.
  *
  * 끝 경고 규칙: 지금 엣지 몸통에서 진행 방향으로 **갈 수 있는 가장 먼 길**이 EndWarningCm 보다 짧을 때만 켠다.
@@ -89,16 +91,24 @@ namespace RoadGuideText
  *  - 이어진 끝이면 그 노드에서 합법적으로(일방통행·군집 안 흡수 엣지를 지켜) 들어설 수 있는 다른 몸통들로 이어서 센다.
  *    어느 한 갈래라도 EndWarningCm 넘게 이어지면 경고하지 않는다 (교차로를 지나 이어지는 길이 있다).
  *    들어설 몸통이 하나도 없으면(만들지 않은 엣지·범위 끝) 그 노드가 끝이다.
- *  - 교차로 안·면 밖에서는 직전 판단을 그대로 둔다. 표시 거리는 갈 수 있는 가장 먼 길의 길이다.
+ *  - 교차로 안에서는 들어서기 전에 잰 값에서 매 틱 다시 판단한다: 들어간 만큼 거리를 줄이고, 들어온 방향에서 TurnedBackDeg(135°) 이상 돌아서
+ *    온 길로 되돌아가는 동안에만 끈다 (WD-067). 90° 를 넘는 정상 회전(105°·125°)에서는 켜져 있고, 후진했다가 다시 나아가거나 면 밖에서 돌아오면 되살아난다.
+ *  - 면 밖에서는 위의 시간 동안 직전 판단 그대로다. 표시 거리는 갈 수 있는 가장 먼 길의 길이다.
  */
 class WORLDDRIVEROAD_API FRoadGuide
 {
 public:
 	FRoadGuideConfig Config;
 
+	/** 면 밖에서 길 이름과 끝 경고를 유지하는 시간 (초). */
+	static constexpr double OffSurfaceHoldSeconds = 1.0;
+
+	/** 교차로 안에서 들어온 방향과 이 각도 이상 벌어지면 온 길로 되돌아가는 것으로 본다 (도). */
+	static constexpr double TurnedBackDeg = 135.0;
+
 	void Reset();
-	/** Where: 위치 검색 결과 (못 찾았으면 nullptr). TravelDirection: 진행 방향 (수평 성분만 쓴다). */
-	void Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadSurfaceLocation* Where, const FVector& TravelDirection);
+	/** Where: 위치 검색 결과 (못 찾았으면 nullptr). TravelDirection: 진행 방향 (수평 성분만 쓴다). DeltaSeconds: 지난 갱신부터의 월드 시간 (면 밖에 있은 시간을 센다). */
+	void Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadSurfaceLocation* Where, const FVector& TravelDirection, double DeltaSeconds = 0.0);
 
 	/** 길 위에 한 번이라도 섰는가 (그 전에는 길 이름 줄이 비어 있다). */
 	bool HasRoad() const { return EdgeIndex != INDEX_NONE; }
@@ -106,7 +116,7 @@ public:
 	int32 GetEdgeIndex() const { return EdgeIndex; }
 	const FString& GetRoadName() const { return RoadName; }
 	int32 GetCompassOctant() const { return Octant; }
-	/** "Wilshire Blvd · 동". 길 위에 선 적이 없으면 빈 문자열. */
+	/** "Wilshire Blvd · 동". 길 위에 선 적이 없거나 면 밖에 오래 있으면 빈 문자열. */
 	FString GetRoadLine() const;
 	bool IsEndWarningActive() const { return bEndWarning; }
 	double GetEndDistanceCm() const { return EndDistanceCm; }
@@ -127,6 +137,12 @@ private:
 	int32 Octant = INDEX_NONE;
 	bool bEndWarning = false;
 	double EndDistanceCm = 0.0;
+	double OffSurfaceSeconds = 0.0;
+	/** 끝 경고를 마지막으로 잰 자리·진행 방향·그때의 거리 (교차로 안에서 이어 가는 근거). */
+	FVector MeasuredAt = FVector::ZeroVector;
+	FVector MeasuredDirection = FVector::ZeroVector;
+	double MeasuredEndCm = 0.0;
+	bool bMeasuredWarning = false;
 };
 
 /**
@@ -262,7 +278,7 @@ struct WORLDDRIVEROAD_API FRoadLoopPlan
 	/**
 	 * 회전 안내 한 줄: "다음: Wilshire Blvd 에서 우회전 · 240 m". 다음 안내 지점이 AnnounceCm 보다 멀면 빈 문자열.
 	 * 마지막 회전을 지났으면 "다음: 결승선 · 30 m" (가장 작은 값 10 m — 정상 완주에서는 윗줄의 "남은 거리" 도 같은 값을 쓴다: DriveRouteText::FormatRemaining.
-	 * 체크포인트를 놓친 채 결승 자리에 닿으면 윗줄은 "0 m" 라 둘이 어긋날 수 있다 — TD-41).
+	 * 체크포인트를 놓친 동안에는 게임이 이 줄을 쓰지 않는다 — FDriveRoute::IsNextCheckpointMissed, WD-067).
 	 * 진행거리만 본다 — 안내 지점(교차로의 가운데)을 지나는 순간 다음 것으로 넘어간다. 화면에는 GuideLine 을 쓴다.
 	 * FinishName: 마지막 안내의 이름. 무효 상태에서는 "출발선" 을 준다 (WD-058 — 윗줄의 "출발선까지 N m" 와 같은 말).
 	 */

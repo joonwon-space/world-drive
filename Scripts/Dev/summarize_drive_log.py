@@ -907,6 +907,17 @@ def self_test():
     check("과제마다 한 줄 (A 로 돌아오면 이어서 센다)", two.split("\n") == [
         "  한 바퀴 downtown.loop.a: 시작 3회 (정지 출발 2, 달리며 시작한 연습 바퀴 1 — 기록 안 함), 무효 1회",
         "  한 바퀴 downtown.loop.b: 시작 1회 (정지 출발 1, 달리며 시작한 연습 바퀴 0 — 기록 안 함), 무효 0회"])
+    # 연습 코스의 바퀴 도중 R (WD-067): 지금은 RESET 다음에 LAP_VOID 가 남는다. 그 전의 기록에는 RESET 만 있고, 출발 구역에 놓인 무효의 to_start_m 이 한 바퀴 길이다 — 둘 다 그대로 읽힌다
+    # (없던 무효를 짐작해 세지 않는다).
+    def track(void_events):
+        return summarize(samples, [ev(0, "START", "map=TestTrack source=offline_test_track build=x drill=track.sprint surface=none"), ev(1, "DRILL", "track.lap"),
+                                   ev(2, "LAP_START", "rolling=0 clock_start_m=0.01"), ev(5, "CHECKPOINT", "1/8"), ev(6, "RESET", "")] + void_events
+                         + [ev(8, "LAP_START", "rolling=0 clock_start_m=0.02"), ev(18, "ARRIVED", "seconds=60.0 avg_kmh=40"), ev(19, "END", "")], 0, 5.0)
+    new_r, old_r, old_void = track([ev(6, "LAP_VOID", "passed=1/8 to_start_m=0")]), track([]), track([ev(6, "LAP_VOID", "passed=1/8 to_start_m=877")])
+    lap_line = "  한 바퀴 track.lap: 시작 2회 (정지 출발 2, 달리며 시작한 연습 바퀴 0 — 기록 안 함), 무효 %d회"
+    check("연습 코스의 R: 무효 1회, 사건에 출발선까지의 거리", lap_line % 1 in new_r.split("\n") and "LAP_VOID passed=1/8 to_start_m=0" in new_r.split("사건 순서")[1])
+    check("예전 기록의 R(LAP_VOID 없음): 읽히고 무효 0회", lap_line % 0 in old_r.split("\n") and "RESET" in old_r.split("사건 순서")[1] and "LAP_VOID" not in old_r)
+    check("예전 기록의 to_start_m(한 바퀴 길이)도 읽힌다", lap_line % 1 in old_void.split("\n") and "to_start_m=877" in old_void)
     check("모르는 사건도 그대로 싣는다", "SOMETHING_NEW a=1" in lap_out.split("사건 순서")[1] and "LAP_VOID passed=1/8" in lap_out)
     check("한 바퀴 사건이 없으면 줄도 없다", "한 바퀴:" not in text)
     check("예전 형식(표시 없음)은 길별 절 대신 까닭", "예전 형식의 기록" in ended_paused and "달린 길" not in ended_paused)

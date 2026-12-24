@@ -468,6 +468,159 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 		Drive(L, L.GetCheckpointS(0) + 500.0, L.GetCheckpointS(0) + 500.0 - LapCm - 2000.0, Clock);
 		TestTrue(TEXT("(8) 거꾸로 돌면 통과 1 그대로, 완주 아님"), L.GetPassedCount() == 1 && L.GetState() != EDriveRouteState::Arrived);
 	}
+
+	// (9) 놓친 뒤의 안내 (WD-067): 둘째 체크포인트를 20 m 바깥으로 비켜 지나 결승 자리를 지나 계속 간다. 지날 때까지 "놓침", 새로 돌기 시작하면 보통의 안내로,
+	//     놓친 것을 지나면 이어져 완주한다 (판정 규칙은 그대로다 — 통과는 선을 가로지를 때만).
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		const double SkipS = L.GetCheckpointS(1);
+		auto Line = [&]() { return DriveRouteText::Describe(L, Clock).Line; };
+		for (double Dist = -40.0; Dist <= SkipS + 4000.0; Dist += 100.0)
+		{
+			const FVector Pos = LapPos(Dist), Fwd = (LapPos(Dist + 50.0) - Pos).GetSafeNormal2D();
+			const double Side = 2000.0 * FMath::Clamp(FMath::Min(Dist - (SkipS - 3000.0), SkipS + 3000.0 - Dist) / 1000.0, 0.0, 1.0);
+			L.Update(Sample(Pos + FVector(Fwd.Y, -Fwd.X, 0.0) * Side, 72.0f, Fwd), Clock += 0.05);
+			if (Dist < SkipS - 100.0 && L.IsNextCheckpointMissed())
+			{
+				AddError(FString::Printf(TEXT("(9) 지나치기 전에 놓침이라 한다 (%.1f m)"), Dist / 100.0));
+				break;
+			}
+		}
+		TestTrue(TEXT("(9) 비켜 지난 뒤 놓침, 통과 1, 무효 아님"), L.IsNextCheckpointMissed() && L.GetPassedCount() == 1 && L.GetAttemptResetCount() == 0);
+		TestTrue(*FString::Printf(TEXT("(9) 윗줄 \"%s\""), *Line()), Line().StartsWith(TEXT("체크포인트 2 놓침 (통과 1/8) · ")));
+		TestEqual(TEXT("(9) 안내 줄"), DriveRouteText::Describe(L, Clock).Notice, FString(TEXT("체크포인트 2로 돌아가세요 (처음부터: Backspace)")));
+		Drive(L, SkipS + 4000.0, LapCm - 100.0, Clock);
+		TestTrue(*FString::Printf(TEXT("(9) 결승 1 m 앞에서도 놓침 (\"%s\")"), *Line()), L.IsNextCheckpointMissed() && !Line().Contains(TEXT("남은 거리")));
+		Drive(L, LapCm - 100.0, LapCm + 5000.0, Clock);
+		TestTrue(*FString::Printf(TEXT("(9) 결승 자리를 지나 50 m: 완주 아님, 남은 거리는 지금 자리에서 (%.1f m)"), L.GetRemainingCm() / 100.0),
+			L.GetState() == EDriveRouteState::Driving && !L.IsNextCheckpointMissed() && FMath::Abs(L.GetRemainingCm() - (LapCm - 5000.0)) < 200.0);
+		Drive(L, LapCm + 5000.0, LapCm + SkipS + 500.0, Clock);
+		TestEqual(TEXT("(9) 다시 와서 지나면 통과 2"), L.GetPassedCount(), 2);
+		Drive(L, LapCm + SkipS + 500.0, LapCm * 2.0 + 500.0, Clock);
+		TestTrue(TEXT("(9) 나머지를 지나 완주 (규칙 그대로)"), L.GetState() == EDriveRouteState::Arrived && L.GetPassedCount() == 8);
+	}
+	// (10) 지름길 ((7) 과 같은 길)로 위쪽 직선에 올라서면 놓침이고, 남은 거리의 근거(진행거리)는 지금 자리다. 앞의 안내가 옛 자리에 머물지 않는다.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, TrackL - TrackStartX, Clock);
+		for (double Y = -TrackR; Y <= TrackR; Y += 100.0)
+		{
+			L.Update(Sample(FVector(TrackL, Y, 0), 72.0f, FVector(0, 1, 0)), Clock += 0.05);
+		}
+		const double TopS = TrackL - TrackStartX + UE_DOUBLE_PI * TrackR + 3000.0;
+		Drive(L, TopS - 3000.0, TopS, Clock);
+		TestTrue(*FString::Printf(TEXT("(10) 지름길 뒤 놓침, 진행거리 %.1f m ≈ %.1f m"), L.GetProgressS() / 100.0, TopS / 100.0), L.IsNextCheckpointMissed() && FMath::Abs(L.GetProgressS() - TopS) < 200.0);
+	}
+	// (11) 출발선을 넘었다가 뒤로 60 m 물러난 차: 바퀴의 끝 쪽 길 위에 있지만 앞질러 간 것이 아니다 — 놓침이 아니고 진행 0.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, 1000.0, Clock);
+		Drive(L, 1000.0, -6000.0, Clock);
+		TestTrue(TEXT("(11) 출발선 뒤로 물러나도 놓침 아님"), !L.IsNextCheckpointMissed() && L.GetProgressS() < 100.0 && L.GetState() == EDriveRouteState::Driving);
+	}
+	// (13) 놓침 안내대로 하는 전 과정을 틱마다 (WD-067 재작업, CONSULT-062 P2-1): 비켜 감 → 돌아서 되돌아감 → 선 12 m 앞에서 돌아섬 → 정방향 통과.
+	//      되돌아가는 동안 선을 지나 5 m 앞까지는 내내 "돌아가세요", 그 뒤 다시 지날 때까지 "반대 방향" 이라고 하지 않는다. 보통 간격과 첫 체크포인트, 그리고 앞뒤가 6 m 인 좁은 간격.
+	auto LineOnlyMissed = [](const FDriveRouteHudText& Hud) { return Hud.Line.Contains(TEXT("놓침")) && Hud.Notice.Contains(TEXT("돌아가")); };
+	for (const int32 Case : { 0, 1, 2, 3 })
+	{
+		const bool bTight = Case >= 2;
+		FDriveRoute Judged;
+		if (bTight)
+		{
+			FDriveRoutePath Path = DriveDrillPath::OvalLap(TrackL, TrackR, TrackHalfWidth, TrackStartX);
+			double Length = 0.0;
+			for (int32 i = 0; i + 1 < Path.Points.Num(); ++i) { Length += FVector::Dist(Path.Points[i], Path.Points[i + 1]); }
+			// 첫 체크포인트를 출발선 6 m 뒤에 둔 것(2)과, 앞뒤 6 m 에 다른 체크포인트가 있는 것(3).
+			Path.CheckpointSCm = Case == 2 ? TArray<double>({ 600.0, 20000.0, Length }) : TArray<double>({ 9400.0, 10000.0, 10600.0, Length });
+			if (!TestTrue(TEXT("(13) 좁은 배치의 루트"), Judged.Build(Path, TEXT("좁은 배치")))) { continue; }
+		}
+		else
+		{
+			Judged = MakeLapRoute();
+		}
+		const int32 Skip = Case == 0 || Case == 2 ? 0 : 1;
+		const double LineS = Judged.GetCheckpointS(Skip);
+		const FString Tag = FString::Printf(TEXT("(13) 경우 %d (체크포인트 %d, %.0f m): "), Case, Skip + 1, LineS / 100.0);
+		double Ticking = 0.0;
+		// 비켜 간다: 진행 방향의 옆으로 20 m (선의 폭 10 m 밖). 좁은 간격에서는 앞 체크포인트를 지난 뒤 2 m 만에 벗어난다.
+		const double From = bTight ? (Case == 2 ? 100.0 : 9450.0) : LineS - 3000.0, To = LineS + 3000.0, Ramp = bTight ? 150.0 : 1000.0;
+		auto Put = [&](double At, double Direction, float Kmh)
+		{
+			const FVector Pos = LapPos(At), Along = (LapPos(At + 50.0) - Pos).GetSafeNormal2D();
+			const double Side = Direction > 0.0 && Judged.GetPassedCount() == Skip && At < To && At > From && Ticking < 1000.0 ? 2000.0 * FMath::Clamp(FMath::Min(At - From, To - At) / Ramp, 0.0, 1.0) : 0.0;
+			Judged.Update(Sample(Pos + FVector(Along.Y, -Along.X, 0.0) * Side, Kmh, Along * Direction), Ticking += 0.1);
+			return DriveRouteText::Describe(Judged, Ticking);
+		};
+		for (double Dist = -40.0; Dist <= LineS + 4000.0; Dist += bTight ? 10.0 : 100.0) { Put(Dist, 1.0, 36.0f); }
+		if (!TestTrue(Tag + TEXT("비켜 지난 뒤 놓침"), Judged.IsNextCheckpointMissed() && Judged.GetPassedCount() == Skip)) { continue; }
+		Ticking += 1000.0; // 여기서부터는 옆으로 비키지 않는다
+		const double Released = bTight ? 300.0 : 500.0;
+		int32 LostEarly = 0, Contrary = 0;
+		FString FirstBad;
+		const double TurnAt = bTight ? LineS - 400.0 : LineS - 1200.0;
+		for (double Dist = LineS + 4000.0; Dist >= TurnAt; Dist -= 100.0)
+		{
+			const FDriveRouteHudText Hud = Put(Dist, -1.0, 36.0f);
+			const bool bEarly = Dist > LineS - Released + 1.0 && !LineOnlyMissed(Hud);
+			const bool bContrary = Hud.Notice.Contains(TEXT("반대"));
+			LostEarly += bEarly ? 1 : 0;
+			Contrary += bContrary ? 1 : 0;
+			if ((bEarly || bContrary) && FirstBad.IsEmpty()) { FirstBad = FString::Printf(TEXT("선에서 %.0f m, \"%s\" / \"%s\""), (Dist - LineS) / 100.0, *Hud.Line, *Hud.Notice); }
+		}
+		// 2초 동안 돌아선다 (서 있다시피), 그다음 정방향으로 지난다.
+		for (int32 k = 0; k < 20; ++k) { Contrary += Put(TurnAt, -1.0, -1.0f).Notice.Contains(TEXT("반대")) ? 1 : 0; }
+		for (double Dist = TurnAt; Dist <= LineS + 200.0; Dist += 50.0) { Contrary += Put(Dist, 1.0, 18.0f).Notice.Contains(TEXT("반대")) ? 1 : 0; }
+		TestEqual(Tag + TEXT("선을 지나 되돌아가기 전에 놓침이 풀린 틱 — ") + FirstBad, LostEarly, 0);
+		TestEqual(Tag + TEXT("반대되는 말이 나온 틱 — ") + FirstBad, Contrary, 0);
+		TestTrue(Tag + TEXT("돌아서 정방향으로 지나면 통과 하나"), Judged.GetPassedCount() == Skip + 1 && !Judged.IsNextCheckpointMissed());
+	}
+	// 조사: 숫자의 소리에 맞춘다.
+	for (const TPair<int32, const TCHAR*>& Pair : TArray<TPair<int32, const TCHAR*>>({ { 1, TEXT("로") }, { 2, TEXT("로") }, { 3, TEXT("으로") }, { 4, TEXT("로") }, { 5, TEXT("로") }, { 6, TEXT("으로") },
+		{ 7, TEXT("로") }, { 8, TEXT("로") }, { 9, TEXT("로") }, { 10, TEXT("으로") }, { 11, TEXT("로") }, { 13, TEXT("으로") }, { 20, TEXT("으로") } }))
+	{
+		TestEqual(*FString::Printf(TEXT("%d 뒤의 조사"), Pair.Key), FString(DriveRouteText::ToParticle(Pair.Key)), FString(Pair.Value));
+	}
+	TestEqual(TEXT("을"), DriveRouteText::MissedAtFinish(3), FString(TEXT("체크포인트 3을 지나지 않아 완주가 아닙니다")));
+	TestEqual(TEXT("를"), DriveRouteText::MissedAtFinish(4), FString(TEXT("체크포인트 4를 지나지 않아 완주가 아닙니다")));
+	// (14) 놓침이 풀린 뒤에도 계속 거꾸로 가면 그때는 반대 방향이라고 한다. 정상 주행의 반대 방향 안내도 그대로다.
+	for (const bool bMissFirst : { true, false })
+	{
+		FDriveRoute Judged = MakeLapRoute();
+		double Ticking = 0.0;
+		const double LineS = Judged.GetCheckpointS(1);
+		double Dist = -40.0;
+		for (; Dist <= LineS + 4000.0; Dist += 100.0)
+		{
+			const FVector Pos = LapPos(Dist), Along = (LapPos(Dist + 50.0) - Pos).GetSafeNormal2D();
+			const double Side = bMissFirst ? 2000.0 * FMath::Clamp(FMath::Min(Dist - (LineS - 3000.0), LineS + 3000.0 - Dist) / 1000.0, 0.0, 1.0) : 0.0;
+			Judged.Update(Sample(Pos + FVector(Along.Y, -Along.X, 0.0) * Side, 36.0f, Along), Ticking += 0.1);
+		}
+		double FirstAt = -1.0e9;
+		for (; Dist >= LineS - 9000.0; Dist -= 100.0)
+		{
+			const FVector Pos = LapPos(Dist), Along = (LapPos(Dist + 50.0) - Pos).GetSafeNormal2D();
+			Judged.Update(Sample(Pos, 36.0f, -Along), Ticking += 0.1);
+			if (FirstAt < -1.0e8 && DriveRouteText::Describe(Judged, Ticking).Notice.Contains(TEXT("반대"))) { FirstAt = Dist; }
+		}
+		TestTrue(*FString::Printf(TEXT("(14) %s 계속 거꾸로: 반대 방향 안내가 선에서 %.0f m 에 처음"), bMissFirst ? TEXT("놓친 뒤") : TEXT("정상 주행 뒤"), (FirstAt - LineS) / 100.0),
+			bMissFirst ? FirstAt < LineS - 2000.0 && FirstAt > LineS - 7000.0 : FirstAt > LineS);
+	}
+	// (12) 게임이 그만두게 한 바퀴의 무효 횟수와 출발선까지의 거리.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		TestFalse(TEXT("(12) 대기 중에는 세지 않는다"), L.CountLapVoided());
+		Drive(L, -40.0, L.GetCheckpointS(0) + 500.0, Clock);
+		TestTrue(TEXT("(12) 달리는 중이면 하나 센다"), L.CountLapVoided() && L.GetAttemptResetCount() == 1);
+		L.Restart();
+		L.Update(Sample(FVector(TrackStartX - 150.0, -TrackR, 0), 0.0f), Clock += 0.05);
+		TestEqual(TEXT("(12) 출발선 1.5 m 뒤: 출발선까지 1.5 m (한 바퀴가 아니다)"), L.GetDistanceToStartCm(), 150.0, 1.0);
+		L.Update(Sample(FVector(TrackStartX + 150.0, -TrackR, 0), 0.0f), Clock += 0.05);
+		TestEqual(TEXT("(12) 출발선을 넘어 놓였으면 0"), L.GetDistanceToStartCm(), 0.0, 1.0);
+	}
 	return true;
 }
 

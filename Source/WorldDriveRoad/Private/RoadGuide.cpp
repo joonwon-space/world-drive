@@ -298,12 +298,29 @@ double FRoadGuide::DistanceToEndCm(const FRoadSurfaceBundle& Bundle, const FRoad
 	return RoadGuideDetail::AheadCm(Bundle, Index, Chain, bAlongEdge, AlongCm, LimitCm, 0);
 }
 
-void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadSurfaceLocation* Where, const FVector& TravelDirection)
+void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadSurfaceLocation* Where, const FVector& TravelDirection, double DeltaSeconds)
 {
 	Octant = RoadGuideText::CompassOctant(TravelDirection, Octant, Config.CompassHysteresisDeg);
-	// 교차로 안·면 밖: 길 이름과 끝 경고를 그대로 둔다 (클래스 설명).
-	if (!Where || !Where->bOnSurface || Where->EdgeIndex == INDEX_NONE || !Bundle.Graph.Edges.IsValidIndex(Where->EdgeIndex))
+	if (!Where || !Where->bOnSurface)
 	{
+		// 면 밖: 잠깐은 그대로 두고, 그 뒤에는 길 이름도 끝 경고도 말하지 않는다 (클래스 설명).
+		OffSurfaceSeconds += FMath::Max(0.0, DeltaSeconds);
+		if (OffSurfaceSeconds > OffSurfaceHoldSeconds)
+		{
+			bEndWarning = false;
+			EndDistanceCm = 0.0;
+		}
+		return;
+	}
+	OffSurfaceSeconds = 0.0;
+	if (!Bundle.Graph.Edges.IsValidIndex(Where->EdgeIndex))
+	{
+		// 교차로 안: 길 이름은 그대로. 끝 경고는 들어서기 전에 잰 값에서 매 틱 다시 판단한다 (지금 켜져 있는지는 보지 않는다 — 후진·면 밖 뒤에도 되살아난다).
+		const double MovedCm = (Where->SurfacePoint - MeasuredAt).Size2D();
+		const double Cos = FVector::DotProduct(TravelDirection.GetSafeNormal2D(), MeasuredDirection.GetSafeNormal2D());
+		// 잰 자리에서 경고 거리보다 멀리 왔으면 그 교차로가 아니다 (면 밖을 돌아 다른 교차로로 들어왔다).
+		bEndWarning = bMeasuredWarning && MovedCm <= Config.EndWarningCm && Cos > FMath::Cos(FMath::DegreesToRadians(TurnedBackDeg));
+		EndDistanceCm = bEndWarning ? FMath::Max(0.0, MeasuredEndCm - MovedCm) : 0.0;
 		return;
 	}
 	if (Where->EdgeIndex != EdgeIndex)
@@ -324,11 +341,15 @@ void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceInde
 	const double Distance = RoadGuideDetail::AheadCm(Bundle, Index, ChainIndex, bAlongEdge, AlongCm, Release, 0);
 	bEndWarning = Config.EndWarningCm > 0.0 && (bEndWarning ? Distance < Release : Distance < Config.EndWarningCm);
 	EndDistanceCm = bEndWarning ? Distance : 0.0;
+	MeasuredAt = Where->SurfacePoint;
+	MeasuredDirection = TravelDirection;
+	MeasuredEndCm = EndDistanceCm;
+	bMeasuredWarning = bEndWarning;
 }
 
 FString FRoadGuide::GetRoadLine() const
 {
-	return HasRoad() ? RoadGuideText::RoadLine(RoadName, Octant) : FString();
+	return HasRoad() && OffSurfaceSeconds <= OffSurfaceHoldSeconds ? RoadGuideText::RoadLine(RoadName, Octant) : FString();
 }
 
 FString FRoadGuide::GetEndWarningLine() const

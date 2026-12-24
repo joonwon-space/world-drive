@@ -399,6 +399,8 @@ private:
 	int32 VehicleRecoveryCount = 0;
 	/** 새 주행면: 길 이름·방위·끝 경고와 경로 이탈 여부를 갱신한다 (관측만). */
 	void UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface);
+	/** 게임이 차를 옮긴 직후: 앞 자리의 길 이름·끝 경고가 다음 틱까지 남지 않게 새 자리에서 처음부터 다시 본다 (WD-067). 새 주행면이 없으면 아무것도 하지 않는 것과 같다. */
+	void RefreshRoadGuide(const AWorldDriveVehiclePawn* Vehicle);
 	/** 차가 선 새 주행면의 자리 (삼각형 검색만 — 면 밖을 훑지 않는다). 면 밖이거나 새 주행면이 없으면 false. */
 	bool LocateOnNetwork(const AWorldDriveVehiclePawn* Vehicle, FRoadSurfaceLocation& Out) const;
 	/** 새 주행면의 과제 목록에서 Index 번째로 바꾼다 (과제들 → 자유 주행). */
