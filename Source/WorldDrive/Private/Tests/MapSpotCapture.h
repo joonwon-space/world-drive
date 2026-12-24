@@ -982,6 +982,12 @@ namespace WorldDriveMapSpots
 		// ---- 세밀도 비교 (WD-069) ----
 		/** 바꾼 때부터 마지막으로 100% 미만이던 때까지 (실제 초. 한 번도 100% 아래로 가지 않았으면 0) */
 		double LoadSeconds = 0.0;
+		/**
+		 * 바꾼 때부터 문턱 24 · 32 를 넘는 타일을 마지막으로 그리던 때까지 (실제 초, WD-071) — 걸린 값과 무관한 자다. 로드를 기다리는 동안에만 프레임마다 세고, 프레임 시간을 재는 동안에는 세지 않는다.
+		 * 찍는 순간에 한 번 더 본다: 넘는 타일이 남았거나 잴 수 없으면 bFilled* 가 false 이고 그 시간은 하한이다.
+		 */
+		double FillLowSeconds = 0.0, FillHighSeconds = 0.0;
+		bool bFilledLow = true, bFilledHigh = true;
 		/** 무엇을 바꾼 뒤인가: 자리 · 값 · 시점 */
 		FString Cause;
 		bool bComplete = true;
@@ -1115,6 +1121,12 @@ namespace WorldDriveMapSpots
 			{
 				LoadMaxFrameMs = FMath::Max(LoadMaxFrameMs, FrameMs);
 				if (Progress() < 100.0f) { LastIncomplete = Now; }
+				if (Options.TileStats)
+				{
+					const FTileDetailStats Stats = Options.TileStats();
+					if (!IsFilled(Stats, Stats.OverLow)) { LastOverLow = Now; }
+					if (!IsFilled(Stats, Stats.OverHigh)) { LastOverHigh = Now; }
+				}
 			}
 			switch (Phase)
 			{
@@ -1451,7 +1463,7 @@ namespace WorldDriveMapSpots
 			DetailClock = Now;
 			DetailClockFrame = GFrameCounter;
 			DetailCause = Cause;
-			LastIncomplete = -1.0;
+			LastIncomplete = LastOverLow = LastOverHigh = -1.0;
 			LoadMaxFrameMs = 0.0;
 			bSampling = false;
 		}
@@ -1482,6 +1494,10 @@ namespace WorldDriveMapSpots
 			return Now - SampleStart >= Options.DetailSampleSeconds;
 		}
 
+		/** 화면이 그 문턱까지 채워졌는가: 그릴 내용이 있고, 화면 오차를 잴 수 있고, 문턱을 넘는 타일이 없다. */
+		static bool IsFilled(const FTileDetailStats& Stats, int32 Over) { return Stats.bMeasured && Stats.Shown > 0 && Over == 0; }
+		double FillSeconds(bool bFilled, double LastOver, double Now) const { return !bFilled ? Now - DetailClock : LastOver < 0.0 ? 0.0 : LastOver - DetailClock; }
+
 		void FillDetail(FVariantShot& S, double Now)
 		{
 			S.Cause = DetailCause;
@@ -1490,6 +1506,10 @@ namespace WorldDriveMapSpots
 			S.Frames = ComputeFrameStats(SampleMs);
 			S.LoadMaxFrameMs = LoadMaxFrameMs;
 			S.Tiles = Options.TileStats ? Options.TileStats() : FTileDetailStats();
+			S.bFilledLow = IsFilled(S.Tiles, S.Tiles.OverLow);
+			S.bFilledHigh = IsFilled(S.Tiles, S.Tiles.OverHigh);
+			S.FillLowSeconds = FillSeconds(S.bFilledLow, LastOverLow, Now);
+			S.FillHighSeconds = FillSeconds(S.bFilledHigh, LastOverHigh, Now);
 			S.ProcessMB = static_cast<double>(FPlatformMemory::GetStats().UsedPhysical) / (1024.0 * 1024.0);
 			S.VideoMemory = Options.VideoMemory ? Options.VideoMemory() : FString(TEXT("VRAM 미확인"));
 			bSampling = false;
@@ -1498,9 +1518,10 @@ namespace WorldDriveMapSpots
 		/** 세밀도 비교의 한 장: 찍는 즉시 한 줄 (판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다). */
 		void LogDetailShot(const FVariantShot& S) const
 		{
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 %02d %s %s %s | %s | 로드(%s) %.1f초 (%.0f%%%s), 가장 긴 프레임 %.1f ms | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 그림 %d · 올라옴 %d · 거침 %s · 끝 %d · 안 펼침 %d · 대기 %d · 깊이 %d · 자료 %.0f MB | 프로세스 %.0f MB · %s | 카메라 %s | 파일 %s"),
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 %02d %s %s %s | %s | 로드(%s) %.1f초 (%.0f%%%s), 가장 긴 프레임 %.1f ms | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 그림 %d · 올라옴 %d · 거침 %s · 끝 %d · 안 펼침 %d · 대기 %d · 깊이 %d · 자료 %.0f MB | 채워짐 %.0f 까지 %.2f초%s · %.0f 까지 %.2f초%s | 프로세스 %.0f MB · %s | 카메라 %s | 파일 %s"),
 				S.SpotNumber, *Spots[SpotIndex].ShortName, *S.Key, SpotViewName(S.View), *S.State, *S.Cause, S.LoadSeconds, S.TileProgress, S.bComplete ? TEXT("") : TEXT(" — 상한까지 다 들어오지 않음"), S.LoadMaxFrameMs,
-				S.Frames.Samples, S.Frames.MedianMs, S.Frames.P95Ms, S.Frames.MaxMs, S.Tiles.Drawn, S.Tiles.Loaded, S.Tiles.bMeasured ? *FString::FromInt(S.Tiles.Coarse) : TEXT("잴 수 없음"), S.Tiles.Leaf, S.Tiles.Unopened, S.Tiles.Queue, S.Tiles.MaxDepth, S.Tiles.DataMB, S.ProcessMB, *S.VideoMemory,
+				S.Frames.Samples, S.Frames.MedianMs, S.Frames.P95Ms, S.Frames.MaxMs, S.Tiles.Drawn, S.Tiles.Loaded, S.Tiles.bMeasured ? *FString::FromInt(S.Tiles.Coarse) : TEXT("잴 수 없음"), S.Tiles.Leaf, S.Tiles.Unopened, S.Tiles.Queue, S.Tiles.MaxDepth, S.Tiles.DataMB,
+				FTileDetailStats::PairErrorLow, S.FillLowSeconds, S.bFilledLow ? TEXT("") : TEXT("(남음)"), FTileDetailStats::PairErrorHigh, S.FillHighSeconds, S.bFilledHigh ? TEXT("") : TEXT("(남음)"), S.ProcessMB, *S.VideoMemory,
 				*DescribeCamera(S, SpotViewName(S.View)), *S.File);
 		}
 
@@ -1874,7 +1895,7 @@ namespace WorldDriveMapSpots
 		bool bRestMeasured = false;
 		int64 LastTotalBytes = -1;
 		/** 세밀도 비교: 바꾼 때, 마지막으로 100% 미만이던 때, 프레임 표본 */
-		double LastTickReal = 0.0, FrameMs = 0.0, DetailClock = -1.0, LastIncomplete = -1.0, LoadMaxFrameMs = 0.0, SampleStart = 0.0;
+		double LastTickReal = 0.0, FrameMs = 0.0, DetailClock = -1.0, LastIncomplete = -1.0, LastOverLow = -1.0, LastOverHigh = -1.0, LoadMaxFrameMs = 0.0, SampleStart = 0.0;
 		uint64 DetailClockFrame = 0;
 		FString DetailCause;
 		bool bSampling = false, bSampleComplete = false, bInitialIncomplete = false;

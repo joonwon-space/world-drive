@@ -10,9 +10,9 @@
 #include "RHIStats.h"
 
 /**
- * 지도 세밀도 비교(WD-069)의 시험 전용 도구: 화면 오차(타일이 얼마나 거칠어도 되는가)의 값 셋 — a(지금) · b · c(후보 둘) — 을 한 세션에서 견준다.
+ * 지도 세밀도 비교(WD-069 · WD-071)의 시험 전용 도구: 화면 오차(타일이 얼마나 거칠어도 되는가)의 값 셋 — a(지금) · b · c(후보 둘) — 을 한 세션에서 견준다.
  *  ① 정지: 여섯 자리에서 세 값을 같은 카메라로 찍고, 로드 시간 · 프레임 시간 · 타일 수 · 메모리를 읽는다 (진행기는 자리 캡처의 FSpotSession, bDetail).
- *  ② 주행: 구간 1 을 b(준비) → a → b → c 로, 이어서 안 간 길을 b(첫 통과, 구간 2) → a(첫 통과, 구간 3)로 달리며 프레임 시간과 덜 들어온 타일을 그린 프레임의 비율을 잰다 (진행기는 주행 캡처의 FDriveCaptureSession).
+ *  ② 주행: 구간 1 을 네 번(첫 번째는 준비, 차례는 묶음마다 다르다 — DetailLapPlans), 이어서 안 간 길을 b(첫 통과, 구간 2) → a(첫 통과, 구간 3)로 달리며 프레임 시간과 덜 들어온 타일을 그린 프레임의 비율을 잰다 (진행기는 주행 캡처의 FDriveCaptureSession).
  * 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 세션 전체에서 1회다. 늘면 그 자리에서 멈춘다 (AbortReason). 자리 하나 · 주행 하나의 실패로는 멈추지 않는다.
  * 채택 기준의 판정은 Scripts/Dev/check_spot_capture.py --detail 이 한다. 타일의 기하·텍스처를 읽지 않는다 — 플러그인이 내주는 수만 읽는다.
  */
@@ -20,33 +20,56 @@ namespace WorldDriveMapDetail
 {
 	using namespace WorldDriveMapDrive;
 
+	/** 견주는 값 묶음 하나. 이름은 win-capture-detail.bat · mac-capture.sh · check_spot_capture.py · blind_datum_capture.py 와 같다. */
 	struct FDetailValues
 	{
-		/** A = 지금의 값(플러그인 기본값), B · C = 견줄 값. -WDCaptureDetailValues=16,8,11 */
+		const TCHAR* Set = TEXT("fine");
+		/** A = 지금의 값(플러그인 기본값), B · C = 견줄 값 */
 		double A = FTileDetailSettings::DefaultScreenSpaceError;
 		double B = 8.0;
 		double C = 11.0;
-		/** 값이 다른 판을 같은 자로 견줄 때의 화면 오차: 지금의 값 */
+		/** 구간 1 의 준비 주행을 a 로 하는가 (DetailLapPlans) */
+		bool bPrepareWithA = false;
+		/** 값이 다른 판을 같은 자로 견줄 때의 화면 오차: 지금의 값. 문턱 24 · 32(FTileDetailStats::PairError*)로도 늘 함께 잰다 */
 		double Reference() const { return A; }
 	};
 
-	/** 실행 인자에서 세 값을 읽는다. 인자가 없으면 16, 8, 11. 꼴이 다르거나 범위 밖이거나 같은 값이 있으면 false. */
+	/** 고를 수 있는 묶음 전부: fine = 더 세밀한 후보 (WD-069), coarse = 더 거친 후보 (WD-071). 채택 기준이 정해진 값만 있다 — 임의의 값은 받지 않는다. */
+	inline TArray<FDetailValues> DetailSets()
+	{
+		return { FDetailValues(), { TEXT("coarse"), FTileDetailSettings::DefaultScreenSpaceError, 24.0, 32.0, true } };
+	}
+
+	/** 실행 인자 -WDCaptureDetailSet=<이름> 에서 묶음을 읽는다. 인자가 없으면 fine. 모르는 이름이거나 값을 직접 주면(예전 인자 -WDCaptureDetailValues) false. */
 	inline bool ParseDetailValues(const TCHAR* CommandLine, FDetailValues& Out, FString& OutError)
 	{
 		Out = FDetailValues();
-		if (!FCString::Stristr(CommandLine, TEXT("-WDCaptureDetailValues"))) { return true; }
-		FString Text;
-		TArray<FString> Parts;
-		FDetailValues Read;
-		if (FParse::Value(CommandLine, TEXT("-WDCaptureDetailValues="), Text, /*bShouldStopOnSeparator*/ false)) { Text.ParseIntoArray(Parts, TEXT(","), /*InCullEmpty*/ false); }
-		if (Parts.Num() != 3 || !FTileDetailSettings::ParseScreenSpaceError(Parts[0], Read.A) || !FTileDetailSettings::ParseScreenSpaceError(Parts[1], Read.B) || !FTileDetailSettings::ParseScreenSpaceError(Parts[2], Read.C)
-			|| FMath::IsNearlyEqual(Read.A, Read.B, 0.01) || FMath::IsNearlyEqual(Read.A, Read.C, 0.01) || FMath::IsNearlyEqual(Read.B, Read.C, 0.01))
+		if (FCString::Stristr(CommandLine, TEXT("-WDCaptureDetailValues")))
 		{
-			OutError = FString::Printf(TEXT("-WDCaptureDetailValues=\"%s\" 는 쓸 수 없습니다: 서로 다른 화면 오차 셋을 a,b,c 로 줍니다 (%.0f ~ %.0f, 예: 16,8,11)."), *Text.Left(40), FTileDetailSettings::MinScreenSpaceError, FTileDetailSettings::MaxScreenSpaceError);
+			OutError = TEXT("-WDCaptureDetailValues 는 쓰지 않습니다: 값은 묶음으로만 고릅니다 (-WDCaptureDetailSet=fine 은 16,8,11, coarse 는 16,24,32).");
 			return false;
 		}
-		Out = Read;
-		return true;
+		if (!FCString::Stristr(CommandLine, TEXT("-WDCaptureDetailSet"))) { return true; }
+		FString Name;
+		if (FParse::Value(CommandLine, TEXT("-WDCaptureDetailSet="), Name, /*bShouldStopOnSeparator*/ false))
+		{
+			for (const FDetailValues& Known : DetailSets())
+			{
+				if (Name.Equals(Known.Set, ESearchCase::CaseSensitive))
+				{
+					Out = Known;
+					return true;
+				}
+			}
+		}
+		OutError = FString::Printf(TEXT("-WDCaptureDetailSet=\"%s\" 는 없는 묶음입니다 (fine 또는 coarse)."), *Name.Left(40));
+		return false;
+	}
+
+	/** 시작 줄: 판정 도구가 묶음의 이름과 값을 여기서 읽는다. */
+	inline FString DescribeDetailValues(const FDetailValues& Values)
+	{
+		return FString::Printf(TEXT("묶음 %s · 값 a=%.1f b=%.1f c=%.1f"), Values.Set, Values.A, Values.B, Values.C);
 	}
 
 	/** 실제 지도의 비교는 사람이 보는 크기로만 한다 (criteria.md: 2560x1440). 연습은 준 크기 그대로. */
@@ -63,7 +86,7 @@ namespace WorldDriveMapDetail
 
 	/**
 	 * **맵을 열기 전의 관문** (CONSULT-065 P1-1): 실행 인자가 하나라도 틀리면 여기서 끝낸다 — 시험의 본문은 지도 요청이 나간 뒤에야 돌기 때문이다.
-	 * 값 셋, 화면 크기와 -ForceRes, 새 빈 출력 폴더(로그 파일은 있어도 된다 — 엔진이 먼저 만든다), 기대하는 월드 소스, 돌릴 시험의 이름을 본다.
+	 * 값 묶음, 화면 크기와 -ForceRes, 새 빈 출력 폴더(로그 파일은 있어도 된다 — 엔진이 먼저 만든다), 기대하는 월드 소스, 돌릴 시험의 이름을 본다.
 	 */
 	inline bool CheckDetailArgs(const TCHAR* CommandLine, FString& OutError)
 	{
@@ -217,15 +240,25 @@ namespace WorldDriveMapDetail
 		bool bFirstPass = false;
 		/** 1초 넘는 프레임으로 폐기한 주행을 한 번 더 */
 		bool bRetry = false;
+		/** 판정에 쓰지 않는 준비 주행 */
+		bool bPreparation = false;
 	};
 
 	/**
-	 * 주행의 차례 (criteria.md 3판). 구간 1: b(준비 — 뒤의 셋을 "지나간 길" 로 만들 뿐 판정에 쓰지 않는다. 정지 장면과 조향 보정이 이미 지난 길이라 첫 통과가 아니다) → a → b2 → c.
-	 * 이어서 안 간 길을 b_new(구간 2) → a_new(구간 3). 첫 통과의 판정은 이 둘로 한다.
+	 * 주행의 차례. 구간 1 의 첫 주행은 준비다: 뒤의 셋을 "지나간 길" 로 만들 뿐 판정에 쓰지 않는다 (정지 장면과 조향 보정이 이미 지난 길이라 첫 통과가 아니다).
+	 *  fine (WD-069 criteria.md 3판): b(준비) → a → b2 → c — 앞서 받은 이득을 a 가 본다 (더 무거운 후보에 엄격하다).
+	 *  coarse (WD-071 criteria.md 2판): a(준비) → b → a2 → c — 후보만 a 의 뒤에 달려 유리해지지 않게, 셋 다 a 가 받아 둔 타일 위를 지난다.
+	 * 이어서 두 묶음 모두 안 간 길을 b_new(구간 2) → a_new(구간 3). 첫 통과의 판정은 이 둘로 한다. c 의 첫 통과는 재지 않는다.
 	 */
 	inline TArray<FDetailLapPlan> DetailLapPlans(const FDetailValues& Values)
 	{
-		return { { TEXT("b"), Values.B, 1 }, { TEXT("a"), Values.A, 1 }, { TEXT("b2"), Values.B, 1 }, { TEXT("c"), Values.C, 1 }, { TEXT("b_new"), Values.B, 2, true }, { TEXT("a_new"), Values.A, 3, true } };
+		TArray<FDetailLapPlan> Plans;
+		if (Values.bPrepareWithA) { Plans = { { TEXT("a"), Values.A, 1 }, { TEXT("b"), Values.B, 1 }, { TEXT("a2"), Values.A, 1 }, { TEXT("c"), Values.C, 1 } }; }
+		else { Plans = { { TEXT("b"), Values.B, 1 }, { TEXT("a"), Values.A, 1 }, { TEXT("b2"), Values.B, 1 }, { TEXT("c"), Values.C, 1 } }; }
+		Plans[0].bPreparation = true;
+		Plans.Add({ TEXT("b_new"), Values.B, 2, true });
+		Plans.Add({ TEXT("a_new"), Values.A, 3, true });
+		return Plans;
 	}
 
 	/** 주행 한 번의 결과. */
@@ -239,6 +272,8 @@ namespace WorldDriveMapDetail
 		double Meters = 0.0, Seconds = 0.0;
 		/** 프레임의 비율 (%): 진행률 100% 미만 · 덜 들어온(걸린 값보다 거친) 타일을 그림 · 기준 화면 오차를 넘는 타일을 그림. 뒤의 둘은 그린 타일 가운데의 평균 비율도 */
 		double IncompletePct = 0.0, CoarsePct = 0.0, CoarseShare = 0.0, ReferencePct = 0.0, ReferenceShare = 0.0;
+		/** 모든 값에 같은 문턱 24 · 32 를 넘는 타일을 그린 프레임의 비율과, 그린 타일 가운데의 평균 비율 (%) */
+		double LowPct = 0.0, LowShare = 0.0, HighPct = 0.0, HighShare = 0.0;
 		/** 화면 오차를 잴 수 없던 프레임. 위의 거친 비율은 잰 프레임만의 것이고, 하나라도 있으면 판정 도구가 기준 3 · 4 를 보류한다 */
 		int32 Unmeasured = 0;
 		int32 MaxDrawn = 0, MaxLoaded = 0, MaxLeaf = 0, MaxUnopened = 0;
@@ -248,7 +283,7 @@ namespace WorldDriveMapDetail
 	};
 
 	/**
-	 * 짧은 주행 여섯 번 (DetailLapPlans). 첫 통과(b_new, a_new)는 이 세션에서 안 간 길이고, 구간 1 의 뒤 셋(a · b2 · c)은 모두 지나간 길이라 서로 견줄 수 있다.
+	 * 짧은 주행 여섯 번 (DetailLapPlans). 첫 통과(b_new, a_new)는 이 세션에서 안 간 길이고, 구간 1 의 뒤 셋은 모두 지나간 길이라 서로 견줄 수 있다.
 	 * 1초 넘는 프레임이 있는 주행은 폐기로 적고 같은 값으로 바로 한 번만 더 달린다 (열쇠 뒤에 _r. 첫 통과의 재주행은 더는 첫 통과가 아니다).
 	 * 주행 하나가 실패해도 그 주행만 실패로 적고 다음으로 간다. 멈추는 것은 AbortReason 이 있거나 차·주행면이 사라졌을 때뿐이다 (HasFailed).
 	 * 조향 보정은 처음 한 번만 하고 표를 넘긴다. 프레임마다 Tick() 을 부른다 (끝나면 true).
@@ -263,7 +298,7 @@ namespace WorldDriveMapDetail
 		 * 0 ~ 800 m 는 20 ~ 30%, 여기는 68 ~ 73% 였고 두 반쪽이 비슷했다. 그래서 첫 통과의 두 값을 이 두 반쪽으로 견준다.
 		 * 구간 3 의 길을 미리 받지 않게: 조향 보정이 없으면 달리지 않고(보정은 출발 자리 위에서 80초를 머문다), 다 달리면 멈출 때까지 구르지 않고 바로 과제의 출발선으로 되돌린다.
 		 * **막을 수 없는 몫**: 구간 2 에서 앞(북쪽)을 보므로 구간 3 이 멀리서 보이는 만큼의 거친 타일과, 끝(2,250 m)에서 본 구간 3 첫머리의 타일은 b 의 값으로 이미 받아 둔다.
-		 * 이 이득은 a_new 가 본다 — b 에 엄격한 쪽이다. b_new 가 폐기돼 다시 달리면 그 이득이 커지지만, 그때는 기준 4 가 보류다.
+		 * 이 이득은 a_new 가 본다 — 두 묶음 모두 b 에 엄격한 쪽이다. b_new 가 폐기돼 다시 달리면 그 이득이 커지지만, 그때는 기준 4 가 보류다.
 		 */
 		static constexpr double DriveCm = 80000.0;
 		static constexpr double NewDriveCm = 40000.0;
@@ -357,7 +392,7 @@ namespace WorldDriveMapDetail
 				if (Gpu.BudgetLocal > 0 && Gpu.UsedLocal > 0) { MaxVideoMB = FMath::Max(MaxVideoMB, static_cast<double>(Gpu.UsedLocal) / (1024.0 * 1024.0)); }
 				if (OnFrameForTest) { OnFrameForTest(Laps.Last().Plan.Key, Samples.Num(), Sample); }
 			};
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s 시작: 구간 %d%s%s, %s %.0f m 부터 %.0f m, %s"), *Plan.Key, Plan.Segment, Plan.bFirstPass ? TEXT(" 첫 통과") : Plan.Key == TEXT("b") ? TEXT(" 준비") : TEXT(""), Plan.bRetry ? TEXT(" 재주행") : TEXT(""),
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s 시작: 구간 %d%s%s, %s %.0f m 부터 %.0f m, %s"), *Plan.Key, Plan.Segment, Plan.bFirstPass ? TEXT(" 첫 통과") : Plan.bPreparation ? TEXT(" 준비") : TEXT(""), Plan.bRetry ? TEXT(" 재주행") : TEXT(""),
 				bNewRoad ? SecondDrillId() : TEXT("기본 과제"), LapOptions.StartAtCm / 100.0, LapOptions.StopAfterCm / 100.0, *WorldDriveTileDetail::Describe(Tiles.Get()));
 			Session = MakeShared<FDriveCaptureSession>(Test, Drive, LapOptions);
 			return true;
@@ -393,6 +428,10 @@ namespace WorldDriveMapDetail
 					Lap.CoarseShare += S.Coarse / Drawn;
 					Lap.ReferencePct += S.CoarseByReference > 0 ? 1.0 : 0.0;
 					Lap.ReferenceShare += S.CoarseByReference / Drawn;
+					Lap.LowPct += S.OverLow > 0 ? 1.0 : 0.0;
+					Lap.LowShare += S.OverLow / Drawn;
+					Lap.HighPct += S.OverHigh > 0 ? 1.0 : 0.0;
+					Lap.HighShare += S.OverHigh / Drawn;
 				}
 				Lap.MaxDrawn = FMath::Max(Lap.MaxDrawn, S.Drawn);
 				Lap.MaxLoaded = FMath::Max(Lap.MaxLoaded, S.Loaded);
@@ -401,12 +440,13 @@ namespace WorldDriveMapDetail
 				Lap.MaxDataMB = FMath::Max(Lap.MaxDataMB, S.DataMB);
 			}
 			Lap.IncompletePct *= 100.0 / FMath::Max(Frames.Num(), 1);
-			for (double* Value : { &Lap.CoarsePct, &Lap.CoarseShare, &Lap.ReferencePct, &Lap.ReferenceShare }) { *Value *= 100.0 / FMath::Max(Samples.Num() - Lap.Unmeasured, 1); }
+			for (double* Value : { &Lap.CoarsePct, &Lap.CoarseShare, &Lap.ReferencePct, &Lap.ReferenceShare, &Lap.LowPct, &Lap.LowShare, &Lap.HighPct, &Lap.HighShare }) { *Value *= 100.0 / FMath::Max(Samples.Num() - Lap.Unmeasured, 1); }
 			const FString Video = Lap.MaxVideoMB < 0.0 ? FString(TEXT("VRAM 미확인")) : FString::Printf(TEXT("VRAM 최대 %.0f MB"), Lap.MaxVideoMB);
 			// 판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | %s | 완주 %d · %.0f m · %.1f초 | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 %.2f%% | 덜 들어온 타일을 그린 프레임 %.2f%% (그린 타일의 평균 %.2f%%) | 화면 오차 %.1f 를 넘는 타일을 그린 프레임 %.2f%% (평균 %.2f%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 %d · 끝 최대 %d · 안 펼침 최대 %d · 올라옴 최대 %d · 자료 최대 %.0f MB | 프로세스 %.0f MB · %s | 표 %s"),
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | %s | 완주 %d · %.0f m · %.1f초 | 프레임 표본 %d · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 %.2f%% | 덜 들어온 타일을 그린 프레임 %.2f%% (그린 타일의 평균 %.2f%%) | 화면 오차 %.1f 를 넘는 타일을 그린 프레임 %.2f%% (평균 %.2f%%) | 문턱 %.0f 를 넘는 프레임 %.2f%% (평균 %.2f%%) | 문턱 %.0f 를 넘는 프레임 %.2f%% (평균 %.2f%%) | 화면 오차를 잴 수 없는 프레임 %d | 타일 그림 최대 %d · 끝 최대 %d · 안 펼침 최대 %d · 올라옴 최대 %d · 자료 최대 %.0f MB | 프로세스 %.0f MB · %s | 표 %s"),
 				*Lap.Plan.Key, Lap.Plan.Segment, Lap.Plan.bFirstPass ? 1 : 0, Lap.Plan.bRetry ? 1 : 0, Lap.bDiscarded ? 1 : 0, *WorldDriveTileDetail::Describe(Tiles.Get()), Lap.bOk ? 1 : 0, Lap.Meters, Lap.Seconds,
-				Lap.Frames.Samples, Lap.Frames.MedianMs, Lap.Frames.P95Ms, Lap.Frames.MaxMs, Lap.IncompletePct, Lap.CoarsePct, Lap.CoarseShare, Values.Reference(), Lap.ReferencePct, Lap.ReferenceShare, Lap.Unmeasured,
+				Lap.Frames.Samples, Lap.Frames.MedianMs, Lap.Frames.P95Ms, Lap.Frames.MaxMs, Lap.IncompletePct, Lap.CoarsePct, Lap.CoarseShare, Values.Reference(), Lap.ReferencePct, Lap.ReferenceShare,
+				FTileDetailStats::PairErrorLow, Lap.LowPct, Lap.LowShare, FTileDetailStats::PairErrorHigh, Lap.HighPct, Lap.HighShare, Lap.Unmeasured,
 				Lap.MaxDrawn, Lap.MaxLeaf, Lap.MaxUnopened, Lap.MaxLoaded, Lap.MaxDataMB, Lap.ProcessMB, *Video, *CsvFile(Lap.Plan.Key));
 			if (Lap.bDiscarded && !Lap.Plan.bRetry)
 			{

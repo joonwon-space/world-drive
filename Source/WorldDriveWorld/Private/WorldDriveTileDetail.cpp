@@ -166,8 +166,11 @@ namespace WorldDriveTileDetail
 			Out.Unopened += bNoChildren ? 1 : 0;
 			if (Out.bMeasured)
 			{
-				Out.Coarse += View.tileScreenSpaceErrorThisFrame[i] > Out.ScreenSpaceError ? 1 : 0;
-				Out.CoarseByReference += View.tileScreenSpaceErrorThisFrame[i] > ReferenceError ? 1 : 0;
+				const double Error = View.tileScreenSpaceErrorThisFrame[i];
+				Out.Coarse += Error > Out.ScreenSpaceError ? 1 : 0;
+				Out.CoarseByReference += Error > ReferenceError ? 1 : 0;
+				Out.OverLow += Error > FTileDetailStats::PairErrorLow ? 1 : 0;
+				Out.OverHigh += Error > FTileDetailStats::PairErrorHigh ? 1 : 0;
 			}
 		}
 #endif
