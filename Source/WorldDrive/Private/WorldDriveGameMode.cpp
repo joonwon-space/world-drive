@@ -583,7 +583,7 @@ bool AWorldDriveGameMode::RecoverVehicleToRoad(AWorldDriveVehiclePawn* Vehicle, 
 		bRedirected ? TEXT(", 막다른 끝을 피해 방향·도로를 바꿈") : TEXT(""), bEscalated ? TEXT(", 같은 자리 반복이라 양방향 도로로 바꿈") : TEXT(""), bSupported ? TEXT("") : TEXT(", 바퀴 지지 미확인"));
 	Vehicle->ResetVehicleTo(Target);
 	OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
-	HandleVehicleMovedByGame(TEXT("도로 복귀")); // 시계·통과 기록은 그대로, 복귀 횟수만 (한 바퀴·정지선 과제는 그 시도가 무효)
+	HandleVehicleMovedByGame(TEXT("도로 복귀"), true); // 시계·통과 기록은 그대로, 복귀 횟수만 (한 바퀴·정지선 과제는 그 시도가 무효)
 	LastRecoveryFrame = GFrameCounter;
 	return true;
 }
@@ -674,7 +674,7 @@ bool AWorldDriveGameMode::RecoverVehicleOnNetworkSurface(AWorldDriveVehiclePawn*
 	LastRecoveryNotice = RoadGuideText::RecoveryNotice(Graph.Edges.IsValidIndex(Result.EdgeIndex) ? Graph.Edges[Result.EdgeIndex].Name : FString());
 	LastRecoveryNoticeTime = Now;
 	ShowScreenNotice(LastRecoveryNotice, RecoveryNoticeSeconds);
-	HandleVehicleMovedByGame(TEXT("도로 복귀"));
+	HandleVehicleMovedByGame(TEXT("도로 복귀"), true);
 	LastRecoveryFrame = GFrameCounter;
 	return true;
 }
@@ -688,9 +688,11 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 	{
 		UpdateAutoRecovery(Vehicle);
 	}
-	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다.
-	UpdateDriveRoute(Vehicle);
-	UpdateRoadGuide(Vehicle);
+	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다. 주행면 위의 자리는 한 번만 찾아 둘이 나눠 쓴다 (둘 다 차를 옮기지 않는다).
+	FRoadSurfaceLocation Where;
+	const FRoadSurfaceLocation* const OnSurface = LocateOnNetwork(Vehicle, Where) ? &Where : nullptr;
+	UpdateDriveRoute(Vehicle, OnSurface);
+	UpdateRoadGuide(Vehicle, OnSurface);
 	// 실제 지도 화면 프리셋이 타일 그림자를 끄는 동안: 스트리밍으로 새로 생긴 타일 부품도 끈다 (WD-051). 아니면 아무것도 안 한다.
 	WorldDriveMapLook::SweepTileShadows(MapLookSnapshot);
 }
@@ -733,7 +735,7 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("테스트 트랙 아래로 낙하 — 시작 지점으로 복귀"));
 			Vehicle->ResetVehicleTo(It->GetStartTransform());
-			HandleVehicleMovedByGame(TEXT("낙하 복귀"));
+			HandleVehicleMovedByGame(TEXT("낙하 복귀"), true);
 		}
 	}
 }
@@ -920,8 +922,9 @@ bool AWorldDriveGameMode::MeasureVehicleFront(const AWorldDriveVehiclePawn* Vehi
 	return true;
 }
 
-void AWorldDriveGameMode::HandleVehicleMovedByGame(const TCHAR* Why)
+void AWorldDriveGameMode::HandleVehicleMovedByGame(const TCHAR* Why, bool bRecovery)
 {
+	VehicleRecoveryCount += bRecovery ? 1 : 0;
 	DriveRoute.NotifyRecovered(); // 한 바퀴(닫힌 순환 루트)는 루트가 스스로 그 바퀴를 무효로 한다 (출발선을 지나면 새 바퀴)
 	if (StopLineJudge.Void())
 	{
@@ -1091,7 +1094,13 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, d
 	// 같은 과제·같은 차량 설정끼리만 비교한다. 출발 지점에서 시계가 시작된 주행만 넣는다 —
 	// 천천히 굴러가 거리를 벌어 둔 뒤 가속하면 뒷부분만 잰 시간이 전체 루트 기록이 되기 때문이다.
 	const FString Key = FDriveRouteRecordBook::MakeKey(KeyId, FinishDistanceCm, MakeVehicleRecordId());
-	if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
+	if (DriveRoute.IsRollingStart())
+	{
+		// 무효 뒤 출발선을 달리며 지나 시작한 바퀴 (WD-058): 정지 출발의 기록과 섞지 않는다. 시간은 도착 화면에 보인다.
+		RouteRecordLine = FDriveRouteRecordBook::FormatRollingStartLine();
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 달리며 시작한 바퀴 (%.3f초) [%s]"), ElapsedSeconds, *Key);
+	}
+	else if (!FDriveRouteRecordBook::IsEligible(ClockStartS))
 	{
 		RouteRecordLine = FDriveRouteRecordBook::FormatExcludedLine();
 		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 시계가 %.1f m 지점에서 시작됨 [%s]"), ClockStartS / 100.0, *Key);
@@ -1201,7 +1210,7 @@ bool AWorldDriveGameMode::RestartDriveRoute(AWorldDriveVehiclePawn* Vehicle)
 	return true;
 }
 
-void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle)
+void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface)
 {
 	if (!DriveRoute.IsValid())
 	{
@@ -1216,14 +1225,10 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		// 속도는 차체의 실제 속도에서 구한다. 차량 컴포넌트의 속도 값은 물리 결과를 한두 프레임 늦게 받아,
 		// 달리던 차를 시작 자세로 세운 직후(다시 시작)에도 예전 속도가 남아 시계가 바로 시작돼 버린다.
 		Sample.ForwardSpeedKmh = static_cast<float>(FVector::DotProduct(Vehicle->GetVelocity(), Sample.Forward) * 0.036);
-		if (IsNetworkLoopActive())
+		if (OnSurface && IsNetworkLoopActive())
 		{
-			// 지금 선 길이 경로의 어디인지 (무효 상태의 안내 자리를 찾는 근거, WD-058). 길 안내(RoadGuide)는 이 뒤에 갱신되므로 여기서 직접 본다.
-			FRoadSurfaceLocation Where;
-			if (LocateOnNetwork(Vehicle, Where))
-			{
-				Sample.RoadRangesS = NetworkLoop.RangesOfEdge(Where.EdgeIndex);
-			}
+			// 지금 선 길이 경로의 어디인지 (무효 상태의 안내 자리를 찾는 근거, WD-058). 길 안내(RoadGuide)의 엣지는 이 뒤에 갱신되어 한 틱 낡았다.
+			Sample.RoadRangesS = NetworkLoop.RangesOfEdge(OnSurface->EdgeIndex);
 		}
 		const double Now = GetWorld()->GetTimeSeconds();
 		const EDriveRouteState Before = DriveRoute.GetState();
@@ -1238,14 +1243,15 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		// 한 바퀴: 무효였던 차가 출발선을 정방향으로 지나 새 바퀴가 시작됐다 (WD-058, 문구는 제안값).
 		if (Before == EDriveRouteState::Voided && DriveRoute.GetState() == EDriveRouteState::Driving)
 		{
-			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 출발선을 지나 새 바퀴 시작 (시계 시작 %.2f m, %.0f km/h)"), DriveRoute.GetClockStartS() / 100.0, Sample.ForwardSpeedKmh);
-			ShowScreenNotice(TEXT("출발선 통과 — 새 바퀴를 시작합니다"), RecoveryNoticeSeconds);
+			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 출발선을 지나 연습 바퀴 시작 — 기록하지 않음 (시계 시작 %.2f m, %.0f km/h)"), DriveRoute.GetClockStartS() / 100.0, Sample.ForwardSpeedKmh);
+			ShowScreenNotice(TEXT("출발선 통과 — 연습 바퀴 시작 (기록은 Backspace 로 출발)"), 6.0);
 		}
 		// 한 바퀴: 달리던 바퀴가 복귀·순간이동으로 무효가 됐으면 알린다 (잠깐). 무효인 동안은 윗줄이 계속 말한다 (DriveRouteText::Describe).
 		if (DriveRoute.GetAttemptResetCount() != SeenAttemptResets)
 		{
 			SeenAttemptResets = DriveRoute.GetAttemptResetCount();
-			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 무효 (복귀·순간이동) — 출발선까지 %.0f m"), DriveRoute.GetRemainingCm() / 100.0);
+			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴 무효 (복귀·순간이동) — %s, 출발선까지 %.0f m"),
+				DriveRoute.GetState() == EDriveRouteState::Voided ? TEXT("무효 상태로 안내만 이어 감") : TEXT("출발 구역에 놓여 대기로"), DriveRoute.GetRemainingCm() / 100.0);
 			// 새 주행면에서 방금 복귀 안내("○○ 로 복귀했습니다")를 띄웠으면 한 줄로 합친다 (WD-048) — 무효 안내가 그것을 덮지 않게.
 			const bool bJustRecovered = IsValid(NetworkSurface) && !LastRecoveryNotice.IsEmpty() && Now - LastRecoveryNoticeTime < 1.0;
 			ShowScreenNotice(bJustRecovered
@@ -1722,19 +1728,17 @@ bool AWorldDriveGameMode::LocateOnNetwork(const AWorldDriveVehiclePawn* Vehicle,
 	return true;
 }
 
-void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle)
+void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface)
 {
 	if (!Vehicle || !IsValid(NetworkSurface) || !NetworkSurface->IsReady())
 	{
 		return; // v1·연습 코스: 아무것도 하지 않는다 (SetNetworkRoadSurface 가 상태를 지웠다)
 	}
 	const FRoadSurfaceIndex& Index = NetworkSurface->GetIndex();
-	FRoadSurfaceLocation Where;
-	const bool bOn = LocateOnNetwork(Vehicle, Where);
 	// 진행 방향: 차 앞쪽. 뒤로 움직이는 중이면(2 km/h 넘게) 차 뒤쪽.
 	const FVector Forward = Vehicle->GetActorForwardVector();
 	const double ForwardKmh = FVector::DotProduct(Vehicle->GetVelocity(), Forward) * 0.036;
-	RoadGuide.Update(NetworkSurface->GetBundle(), Index, bOn ? &Where : nullptr, ForwardKmh < -2.0 ? -Forward : Forward);
+	RoadGuide.Update(NetworkSurface->GetBundle(), Index, OnSurface, ForwardKmh < -2.0 ? -Forward : Forward);
 
 	// 경로 이탈 (안내만): 한 바퀴를 달리는 중에(무효가 된 바퀴도, WD-058) 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
 	if (!IsNetworkLoopActive() || (DriveRoute.GetState() != EDriveRouteState::Driving && DriveRoute.GetState() != EDriveRouteState::Voided))
@@ -1742,10 +1746,10 @@ void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle)
 		bOffRoute = false;
 		OffRouteSince = -1.0;
 	}
-	else if (bOn && Where.EdgeIndex != INDEX_NONE)
+	else if (OnSurface && OnSurface->EdgeIndex != INDEX_NONE)
 	{
 		const double Now = GetWorld()->GetTimeSeconds();
-		if (NetworkLoop.EdgeSet.Contains(Where.EdgeIndex))
+		if (NetworkLoop.EdgeSet.Contains(OnSurface->EdgeIndex))
 		{
 			bOffRoute = false;
 			OffRouteSince = -1.0;

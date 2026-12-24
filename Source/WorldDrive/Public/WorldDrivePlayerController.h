@@ -138,6 +138,10 @@ private:
 	// 사건을 찾기 위해 지난 프레임의 상태를 기억한다
 	int32 DriveLogPassedCount = 0;
 	int32 DriveLogRecoveryCount = 0;
+	/** 기록을 시작할 때의 누적 복귀 횟수 (RECOVERY 의 count 는 이 기록 안에서 센 값). */
+	int32 DriveLogRecoveryBase = 0;
+	int32 DriveLogVoidCount = 0;
+	int32 DriveLogLapStartCount = 0;
 	bool bDriveLogArrived = false;
 	/** 정지선 판정 상태(EStopLineState)와 결과 확정 여부, 그때의 과제 ID (WD-035). */
 	uint8 DriveLogStopState = 0;

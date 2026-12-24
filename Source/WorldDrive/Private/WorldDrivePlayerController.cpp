@@ -98,7 +98,9 @@ bool AWorldDrivePlayerController::StartDriveLog(const FString& Directory)
 	if (const AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
 	{
 		DriveLogPassedCount = Gm->GetDriveRoute().GetPassedCount();
-		DriveLogRecoveryCount = Gm->GetDriveRoute().GetRecoveryCount();
+		DriveLogRecoveryCount = DriveLogRecoveryBase = Gm->GetVehicleRecoveryCount();
+		DriveLogVoidCount = Gm->GetDriveRoute().GetAttemptResetCount();
+		DriveLogLapStartCount = Gm->GetDriveRoute().GetLapStartCount();
 		bDriveLogArrived = Gm->GetDriveRoute().GetState() == EDriveRouteState::Arrived;
 		DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
 		bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
@@ -213,22 +215,37 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 			// 과제가 바뀌면(Enter, 주행면 교체) 지난 과제의 상태와 비교하지 않는다.
 			DriveLogDrillId = Gm->GetCurrentDrill().Id;
 			DriveLogPassedCount = Route.GetPassedCount();
+			DriveLogVoidCount = Route.GetAttemptResetCount();
+			DriveLogLapStartCount = Route.GetLapStartCount();
 			bDriveLogArrived = Route.GetState() == EDriveRouteState::Arrived;
 			DriveLogStopState = static_cast<uint8>(Gm->GetStopLineJudge().GetState());
 			bDriveLogStopSettled = Gm->GetStopLineJudge().IsSettled();
 		}
+		// 차를 옮긴 것이 먼저고 그 때문에 바퀴가 무효가 된다 — 사건도 그 순서로. 횟수는 게임 모드의 누적 값에서 본다: 루트의 복귀 횟수는
+		// 닫힌 과제에서 바퀴가 무효가 되는 같은 틱에 0 으로 돌아가 여기서 볼 수 없었다 (WD-058).
+		const int32 Recoveries = Gm->GetVehicleRecoveryCount();
+		if (Recoveries > DriveLogRecoveryCount)
+		{
+			LogDriveEvent(TEXT("RECOVERY"), FString::Printf(TEXT("count=%d"), Recoveries - DriveLogRecoveryBase));
+		}
+		DriveLogRecoveryCount = Recoveries;
 		const int32 Passed = Route.GetPassedCount();
+		// 한 바퀴 과제: 무효와 시작 (WD-058). 과제를 다시 걸면 횟수가 0 부터라 줄어들 수 있다 — 늘었을 때만 적는다.
+		if (Route.GetAttemptResetCount() > DriveLogVoidCount && !bStopDrill)
+		{
+			LogDriveEvent(TEXT("LAP_VOID"), FString::Printf(TEXT("passed=%d/%d to_start_m=%.0f"), DriveLogPassedCount, Route.GetCheckpointCount(), Route.GetRemainingCm() / 100.0));
+		}
+		DriveLogVoidCount = Route.GetAttemptResetCount();
+		if (Route.GetLapStartCount() > DriveLogLapStartCount && !bStopDrill)
+		{
+			LogDriveEvent(TEXT("LAP_START"), FString::Printf(TEXT("rolling=%d clock_start_m=%.2f"), Route.IsRollingStart() ? 1 : 0, Route.GetClockStartS() / 100.0));
+		}
+		DriveLogLapStartCount = Route.GetLapStartCount();
 		if (Passed > DriveLogPassedCount && !bStopDrill)
 		{
 			LogDriveEvent(TEXT("CHECKPOINT"), FString::Printf(TEXT("%d/%d"), Passed, Route.GetCheckpointCount()));
 		}
 		DriveLogPassedCount = Passed;
-		const int32 Recoveries = Route.GetRecoveryCount();
-		if (Recoveries > DriveLogRecoveryCount)
-		{
-			LogDriveEvent(TEXT("RECOVERY"), FString::Printf(TEXT("count=%d"), Recoveries));
-		}
-		DriveLogRecoveryCount = Recoveries;
 		const bool bArrived = Route.GetState() == EDriveRouteState::Arrived;
 		if (bArrived && !bDriveLogArrived && !bStopDrill)
 		{

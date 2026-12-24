@@ -143,7 +143,7 @@ bool FDriveDrillVoidedLapTest::RunTest(const FString&)
 		TestEqual(Tag + TEXT("남은 거리 = 출발선까지"), L.GetRemainingCm(), LapCm - AtS, 100.0);
 		TestTrue(Tag + TEXT("시계 0, 평균 0, 판정용 진행거리 0"), L.GetElapsedSeconds(Clock + 100.0) == 0.0 && L.GetAverageSpeedKmh() == 0.0f && L.GetProgressS() == 0.0);
 		const FDriveRouteHudText Text = DriveRouteText::Describe(L, Clock);
-		TestEqual(Tag + TEXT("윗줄"), Text.Line, FString::Printf(TEXT("이번 바퀴 무효 · 출발선까지 %s · 지나면 새 바퀴 시작"), *DriveRouteText::FormatRemaining(L.GetRemainingCm() / 100.0, true)));
+		TestEqual(Tag + TEXT("윗줄"), Text.Line, FString::Printf(TEXT("이번 바퀴 무효 · 출발선까지 %s · 지나면 연습 바퀴 시작"), *DriveRouteText::FormatRemaining(L.GetRemainingCm() / 100.0, true)));
 		TestTrue(Tag + TEXT("도착 줄 없음"), Text.ArrivalLines.IsEmpty());
 		double WorstError = 0.0;
 		int32 NotVoided = 0;
@@ -164,7 +164,7 @@ bool FDriveDrillVoidedLapTest::RunTest(const FString&)
 				bStarted = true;
 				StartClock = Clock;
 				TestTrue(Tag + TEXT("출발선을 지난 틱: 새 바퀴의 주행, 통과 0, 복귀 0회"), L.GetState() == EDriveRouteState::Driving && L.GetPassedCount() == 0 && L.GetRecoveryCount() == 0);
-				TestTrue(Tag + TEXT("시계가 출발 구역 안에서 시작 (기록 자격)"), FDriveRouteRecordBook::IsEligible(L.GetClockStartS()) && L.GetClockStartS() >= 0.0);
+				TestTrue(Tag + TEXT("시계가 출발 구역 안에서 시작, 달리며 시작한 바퀴로 표시"), FDriveRouteRecordBook::IsEligible(L.GetClockStartS()) && L.GetClockStartS() >= 0.0 && L.IsRollingStart() && L.GetLapStartCount() == 2);
 			}
 			if (ArrivedAt < 0.0 && L.GetState() == EDriveRouteState::Arrived)
 			{
@@ -174,6 +174,12 @@ bool FDriveDrillVoidedLapTest::RunTest(const FString&)
 		TestTrue(FString::Printf(TEXT("%s새 바퀴는 한 바퀴를 다 돌아야 도착 (%.1f m)"), *Tag, ArrivedAt / 100.0), FMath::Abs(ArrivedAt - 2.0 * LapCm) <= 200.0 && L.GetPassedCount() == 8);
 		TestEqual(Tag + TEXT("걸린 시간 = 한 바퀴 / 속도"), L.GetElapsedSeconds(Clock), LapCm / 2000.0, 0.2);
 		TestTrue(Tag + TEXT("무효 횟수는 그대로 1"), L.GetAttemptResetCount() == 1 && StartClock > 0.0);
+		// 표시는 도착 뒤에도 남고(기록 제외의 근거), 다시 시작한 정지 출발에서는 꺼진다.
+		TestTrue(Tag + TEXT("도착 뒤에도 달리며 시작한 바퀴"), L.IsRollingStart());
+		L.Restart();
+		L.Update(Sample(LapPos(0.0), 0.0f), Clock += 0.05);
+		L.Update(Sample(LapPos(20.0), 10.0f), Clock += 0.05);
+		TestTrue(Tag + TEXT("다시 시작한 뒤의 정지 출발은 보통 바퀴"), L.GetState() == EDriveRouteState::Driving && !L.IsRollingStart() && L.GetLapStartCount() == 3);
 	}
 
 	// (2) 무효를 두 번 연속: 둘째 복귀도 무효 상태 그대로, 안내는 새 자리에서. 센 바퀴가 없었으므로 횟수는 늘지 않는다.
@@ -188,7 +194,7 @@ bool FDriveDrillVoidedLapTest::RunTest(const FString&)
 		TestEqual(TEXT("(2) 두 번째 복귀 뒤의 남은 거리"), L.GetRemainingCm(), LapCm - 44000.0, 100.0);
 		// 복귀 알림 없는 순간이동도 같다 (다른 직선으로).
 		L.Update(Sample(LapPos(80000.0), 0.0f, Heading(80000.0)), Clock += 0.05);
-		TestTrue(TEXT("(2) 무효 중의 순간이동"), L.GetState() == EDriveRouteState::Voided && L.WasLastUpdateJump() && L.GetAttemptResetCount() == 1);
+		TestTrue(TEXT("(2) 무효 중의 순간이동 (무효가 된 바퀴가 있었다는 것도 그대로)"), L.GetState() == EDriveRouteState::Voided && L.WasLapVoided() && L.WasLastUpdateJump() && L.GetAttemptResetCount() == 1);
 		TestEqual(TEXT("(2) 순간이동 뒤의 남은 거리"), L.GetRemainingCm(), LapCm - 80000.0, 100.0);
 		// 새 바퀴를 시작한 뒤 다시 무효: 이번에는 바퀴가 있었으므로 횟수가 늘고 다시 무효 상태다.
 		Drive(L, 80000.0, LapCm + 20000.0, Clock, Nothing);
@@ -270,6 +276,8 @@ bool FDriveDrillVoidedLapTest::RunTest(const FString&)
 		L.Update(Sample(LapPos(70000.0), 0.0f, Heading(70000.0)), Clock += 0.05);
 		TestTrue(TEXT("(7) 대기 중 옮겨짐: 무효 상태, 횟수 0"), L.GetState() == EDriveRouteState::Voided && L.GetAttemptResetCount() == 0);
 		TestEqual(TEXT("(7) 남은 거리는 그 자리에서"), L.GetRemainingCm(), LapCm - 70000.0, 100.0);
+		TestTrue(TEXT("(7) 무효가 된 바퀴는 없다"), !L.WasLapVoided());
+		TestEqual(TEXT("(7) 윗줄은 무효라고 하지 않는다"), DriveRouteText::Describe(L, Clock).Line, FString::Printf(TEXT("출발선까지 %s · 지나면 연습 바퀴 시작"), *DriveRouteText::FormatRemaining((LapCm - 70000.0) / 100.0)));
 		L.Restart();
 		L.Update(Sample(LapPos(0.0), 0.0f), Clock += 0.05);
 		TestTrue(TEXT("(7) 다시 시작: 대기, 남은 거리 = 한 바퀴"), L.GetState() == EDriveRouteState::Waiting && L.GetRemainingCm() > LapCm - 10.0);

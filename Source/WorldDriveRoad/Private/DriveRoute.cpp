@@ -216,6 +216,8 @@ void FDriveRoute::Restart()
 	WrongWaySince = -1.0;
 	bWrongWay = false;
 	RecoveryCount = 0;
+	bRollingStart = false;
+	bHadLapBeforeVoid = false;
 }
 
 void FDriveRoute::NotifyRecovered()
@@ -295,8 +297,10 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		const bool bLapVoided = State == EDriveRouteState::Driving;
 		if (!IsInStartArea(Sample))
 		{
+			const bool bHadLap = bLapVoided || bHadLapBeforeVoid; // 무효 중에 또 옮겨져도 처음의 까닭을 잊지 않는다
 			Restart();
 			State = EDriveRouteState::Voided;
+			bHadLapBeforeVoid = bHadLap;
 		}
 		else if (State != EDriveRouteState::Waiting)
 		{
@@ -322,9 +326,12 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 			UpdateWrongWay(Sample, GuideDirection, WorldSeconds);
 			return;
 		}
-		// 출발선(= 결승선)을 정방향으로 가로질렀다: 무효가 끝나고 새 바퀴. 통과 0 에서 시작하고 시계는 지금 켠다 (진행거리 0 부근 — 출발 구역 안).
+		// 출발선(= 결승선)을 정방향으로 가로질렀다: 무효가 끝나고 새 바퀴. 통과 0 에서 시작하고 시계는 지금 켠다 (진행거리 0 부근).
+		// 정지 출발이 아니므로 기록에는 넣지 않는 바퀴로 표시한다.
 		Restart();
 		State = EDriveRouteState::Driving;
+		bRollingStart = true;
+		++LapStartCount;
 		ClockStart = WorldSeconds;
 		Project(Sample.Location, 0.0, CheckpointS[0], ProgressS, LateralCm);
 		ClockStartS = ProgressS;
@@ -353,6 +360,7 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		State = EDriveRouteState::Driving;
 		ClockStart = WorldSeconds;
 		ClockStartS = ProgressS;
+		LapStartCount += bClosedLoop ? 1 : 0;
 	}
 	if (State != EDriveRouteState::Driving)
 	{
@@ -629,7 +637,8 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		break;
 	case EDriveRouteState::Voided:
 		// WD-058: 시계 대신, 이 바퀴가 무효라는 것과 어떻게 끝나는지를 계속 말한다. 문구는 제안값이다 (사람이 읽어 보기 전).
-		Out.Line = FString::Printf(TEXT("이번 바퀴 무효 · 출발선까지 %s · 지나면 새 바퀴 시작"), *FormatRemaining(Route.GetRemainingCm() / 100.0, true));
+		// 지나면 시작되는 것은 기록하지 않는 "연습 바퀴" 다. 대기 중에 옮겨졌으면 무효가 된 바퀴가 없으므로 "무효" 라고 하지 않는다 (CONSULT-053).
+		Out.Line = FString::Printf(TEXT("%s출발선까지 %s · 지나면 연습 바퀴 시작"), Route.WasLapVoided() ? TEXT("이번 바퀴 무효 · ") : TEXT(""), *FormatRemaining(Route.GetRemainingCm() / 100.0, true));
 		if (Route.IsWrongWay())
 		{
 			Out.Notice = TEXT("출발선은 반대 방향입니다");

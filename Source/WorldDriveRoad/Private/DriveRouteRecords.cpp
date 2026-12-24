@@ -113,6 +113,11 @@ FString FDriveRouteRecordBook::FormatExcludedLine()
 	return TEXT("기록 제외 — 출발 지점에서 시작한 주행만 기록합니다");
 }
 
+FString FDriveRouteRecordBook::FormatRollingStartLine()
+{
+	return TEXT("기록 제외 — 달리며 시작한 연습 바퀴입니다");
+}
+
 int32 FDriveRouteRecordBook::MigrateLegacyKeys(const TMap<FString, FString>& LegacyNameToId)
 {
 	TArray<FString> Keys;

@@ -112,7 +112,7 @@ struct WORLDDRIVEROAD_API FDriveRouteSample
  *   (그 자리에서 시계를 켜면 완주할 수 없는 바퀴가 된다 — 센 바퀴가 없었으므로 횟수는 올리지 않는다).
  * - 무효 상태: 판정용 진행거리(GetProgressS)는 0 에 두고 쓰지 않는다. 안내용 진행거리(GetGuideS)를 따로 구한다 — 루트 전체를 고리로 보고
  *   지금 선 길(표본의 RoadRangesS) → 직전 자리 둘레의 창(이음매를 넘는다) → 루트 전체(차의 방향을 본다) 순서로 찾는다.
- *   끝나는 길은 셋뿐이다: 출발선(= 결승선)을 정방향으로 가로지름 → 새 바퀴의 주행(시계는 그 자리에서), 출발 구역에 다시 놓임 → 대기, Restart.
+ *   끝나는 길은 셋뿐이다: 출발선(= 결승선)을 정방향으로 가로지름 → 새 바퀴의 주행(시계는 그 자리에서. 달리며 시작한 바퀴라 기록에는 넣지 않는다 — IsRollingStart), 출발 구역에 다시 놓임 → 대기, Restart.
  * 출발선 근처는 진행거리 0 과 한 바퀴 끝(결승) 두 곳에 똑같이 가깝다.
  * 그래서 판정용 진행거리의 전체 재투영(처음, 다시 시작, 복귀, 순간이동)을 루트 전체가 아니라 "직전에 통과한 체크포인트 ~ 다음 체크포인트"
  * 구간(앞뒤로 투영 창만큼 여유)에서만 한다. 출발 직후 결승으로 붙거나, 복귀·순간이동으로 바퀴를 건너뛰지 않는다.
@@ -131,6 +131,15 @@ public:
 	bool IsClosedLoop() const { return bClosedLoop; }
 	/** 닫힌 순환 루트에서 달리던 바퀴가 복귀·순간이동 때문에 무효가 된 횟수 (누적, Restart 로 지워지지 않는다). */
 	int32 GetAttemptResetCount() const { return AttemptResetCount; }
+	/** 닫힌 순환 루트에서 바퀴의 시계가 켜진 횟수 (누적, 정지 출발과 달리며 시작을 모두 센다. Restart 로 지워지지 않는다). */
+	int32 GetLapStartCount() const { return LapStartCount; }
+	/**
+	 * 지금(또는 방금 도착한) 바퀴가 무효 뒤에 출발선을 달리며 지나 시작한 것인가 (WD-058, CONSULT-053). 시간은 재지만 최고 기록에는 넣지 않는다 —
+	 * 지금까지의 기록은 모두 정지 출발이라 섞이면 견줄 수 없다 (FDriveRouteRecordBook::RulesVersion 의 "시계가 시작하는 조건").
+	 */
+	bool IsRollingStart() const { return bRollingStart; }
+	/** 무효 상태가 달리던 바퀴에서 왔는가. 대기 중에 옮겨졌으면 false — 무효로 할 바퀴가 없었다. */
+	bool WasLapVoided() const { return bHadLapBeforeVoid; }
 	/** 마지막 Update 가 순간이동(한 틱에 TeleportJumpCm 넘게)을 보았는가. */
 	bool WasLastUpdateJump() const { return bLastUpdateJumped; }
 
@@ -181,6 +190,9 @@ private:
 	bool bRecoveredPending = false;
 	bool bLastUpdateJumped = false;
 	int32 AttemptResetCount = 0;
+	int32 LapStartCount = 0;
+	bool bRollingStart = false;
+	bool bHadLapBeforeVoid = false;
 	/** 체크포인트 Index 의 선을 From → To 가 정방향으로, 도로 폭 안에서 가로질렀는가. */
 	bool CrossesCheckpoint(int32 Index, const FVector& From, const FVector& To) const;
 	/** 닫힌 순환 루트의 출발 구역에 정방향으로 서 있는가 (FDriveRouteConfig::StartAreaBehindCm). */
