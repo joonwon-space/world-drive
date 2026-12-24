@@ -19,8 +19,11 @@ struct WORLDDRIVEWORLD_API FTileDetailSettings
 	static constexpr double DefaultScreenSpaceError = 16.0;
 	static constexpr double DefaultCacheMB = 256.0;
 	/** 받아들이는 범위. 밖이면 거부하고 기본값으로 돌아간다 (가까운 값으로 자르지 않는다) */
-	static constexpr double MinScreenSpaceError = 2.0, MaxScreenSpaceError = 64.0;
-	static constexpr double MinCacheMB = 64.0, MaxCacheMB = 4096.0;
+	// 한 줄에 하나씩: MSVC 는 dllexport 클래스에서 쉼표로 이은 정적 상수를 거부한다(C2487).
+	static constexpr double MinScreenSpaceError = 2.0;
+	static constexpr double MaxScreenSpaceError = 64.0;
+	static constexpr double MinCacheMB = 64.0;
+	static constexpr double MaxCacheMB = 4096.0;
 
 	double ScreenSpaceError = DefaultScreenSpaceError;
 	double CacheMB = DefaultCacheMB;

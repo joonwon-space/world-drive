@@ -120,7 +120,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - 차량 물리·변속 값은 `Config/DefaultGame.ini [/Script/WorldDriveVehicle.WorldDriveVehicleTuning]` 로 바꾼다(재컴파일 불필요, 항목은 `WorldDriveVehicleTuning.h`). 코드 기본값을 바꾸면 `WorldDrive.Vehicle.Tuning.Defaults` 의 숫자도 함께 고친다. 값이 틀리면 전체가 기본값으로 돌아가므로 시작 로그의 "차량 설정:" 줄을 확인한다.
 - 차량 설정 항목이나 기본값을 바꾸면 `python3 Scripts/Dev/check_first_drive_doc.py` 로 안내서(`docs/FIRST_DRIVE.md`)의 대응표를 대조한다.
 - **패키지된 게임은 에디터 실행과 다르게 동작할 수 있다** (WD-023: 선택적 플러그인이 패키지에서만 꺼졌고, 오프라인을 강제하는 자동화가 이를 못 봤다). 플러그인·모듈·스테이징·시작 흐름을 바꾸면 `mac-package-check.sh` 와 Windows `win-package.bat` → `win-package-test.bat` 까지 돌리고, 패키지를 **월드 소스 지정 없이** 한 번 띄워 시작 로그의 "월드 소스=" 줄을 본다.
-- MSVC 는 clang 이 통과시키는 것을 오류로 막는다(상수 넘침 C4056, 부모 멤버와 같은 이름의 람다 인자 C4458). 게임 코드를 바꾼 지시서는 병합 전에 Windows PC 에서 `Scripts\win-first-run.bat` 을 돌린다(방법: `CTO_HANDOFF.md` 5절).
+- MSVC 는 clang 이 통과시키는 것을 오류로 막는다(상수 넘침 C4056, 부모 멤버와 같은 이름의 람다 인자 C4458, `_API` 클래스에서 쉼표로 이은 `static constexpr` 두 개 C2487). 게임 코드를 바꾼 지시서는 병합 전에 Windows PC 에서 `Scripts\win-first-run.bat` 을 돌린다(방법: `CTO_HANDOFF.md` 5절).
 - 테스트 실행에 `t.MaxFPS` 를 넣지 않는다 (-nullrhi 에서 멈춤, KNOWN_ISSUES.md).
 - 주행 테스트의 대기는 월드 시간(`FWaitWorldSeconds`, `FDeadline`)으로 한다. 실제 시간 대기(`FEngineWaitLatentCommand`)는 쓰지 않는다 — 헤드리스에서 월드 시간이 다르게 흘러 측정이 틀린다.
 - `mac-capture.sh` 는 실행마다 새 폴더에 PNG 와 `capture.log` 를 남긴다. 이 체크아웃의 실행 파일을 쓰므로 코드를 바꿨으면 `mac-build.sh` 를 먼저 돌린다. 기존 결과는 지우지 않는다. 실패하면 0 이 아닌 코드로 끝난다.
