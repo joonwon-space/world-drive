@@ -443,6 +443,8 @@ void AWorldDrivePlayerController::UpdateHUD()
 		const FDrillHudView View = Gm->DescribeDrill(GetWorld()->GetTimeSeconds());
 		Data.RouteLine = View.Line;
 		Data.RouteNotice = View.Notice;
+		// 지도가 들어오는 동안의 줄 (WD-070): 시스템 안내 판의 윗줄. 루트 줄·막힘 안내는 다른 판이다.
+		Data.SystemNotice = FMapLoadNotice::ComposeSystemNotice(Gm->GetMapLoadNotice(), Data.SystemNotice, View.bResult);
 		Data.bRouteArrived = View.bResult;
 		if (View.bResult)
 		{

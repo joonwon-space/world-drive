@@ -166,6 +166,7 @@ void AWorldDriveGameMode::BeginPlay()
 		}
 		else
 		{
+			MapLoadNotice.Start(FMapLoadNotice::ReadNoResponseSeconds());
 			// 실제 지도 화면 프리셋 (WD-049): 시작이 성공했을 때만. 실패해 연습 코스로 가는 길에서는 켜지 않는다.
 			TArray<FString> Warnings;
 			const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
@@ -705,6 +706,7 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 		UpdateAutoRecovery(Vehicle);
 	}
 	UpdateStuckWatch(Vehicle, DeltaSeconds);
+	UpdateMapLoadNotice(Vehicle, DeltaSeconds);
 	// 복귀로 차를 옮겼다면 옮긴 뒤의 위치로 본다. 주행면 위의 자리는 한 번만 찾아 둘이 나눠 쓴다 (둘 다 차를 옮기지 않는다).
 	FRoadSurfaceLocation Where;
 	const FRoadSurfaceLocation* const OnSurface = LocateOnNetwork(Vehicle, Where) ? &Where : nullptr;
@@ -713,6 +715,58 @@ void AWorldDriveGameMode::Tick(float DeltaSeconds)
 	// 실제 지도 화면 프리셋이 타일 그림자를 끄는 동안: 스트리밍으로 새로 생긴 타일 부품도 끈다 (WD-051). 아니면 아무것도 안 한다.
 	WorldDriveMapLook::SweepTileShadows(MapLookSnapshot);
 }
+
+void AWorldDriveGameMode::UpdateMapLoadNotice(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds)
+{
+	if (!MapLoadNotice.IsActive())
+	{
+		return;
+	}
+	FMapTileSignal Signal;
+#if WITH_DEV_AUTOMATION_TESTS
+	if (MapTileProbeForTest)
+	{
+		Signal = MapTileProbeForTest();
+	}
+	else
+#endif
+	{
+		const bool bHasMap = IsValid(CesiumWorld);
+		Signal.bFailed = bFallingBack || !bHasMap || CesiumWorld->HasLoadFailed();
+		if (bHasMap)
+		{
+			Signal.bRootAvailable = CesiumWorld->IsRootTilesetAvailable();
+			Signal.LoadProgress = CesiumWorld->GetTilesetLoadProgress();
+			FMapLoadNotice::ReadTileParts(CesiumWorld->GetTilesetActor(), Vehicle ? Vehicle->GetActorLocation() : FVector::ZeroVector, Signal);
+		}
+	}
+	if (!MapLoadNotice.Update(DeltaSeconds, Signal))
+	{
+		return;
+	}
+	const TCHAR* What = TEXT("새 타일을 받음");
+	switch (MapLoadNotice.GetState())
+	{
+	case EMapLoadNoticeState::Arrived: What = Signal.bTileShownAtCar ? TEXT("들어옴 — 차 주변의 타일이 보임") : TEXT("들어옴 — 지금 시점의 타일을 다 받음"); break;
+	case EMapLoadNoticeState::NoResponse: What = TEXT("응답 없음 — 안내만 바꾸고 계속 기다림"); break;
+	case EMapLoadNoticeState::Stopped: What = TEXT("실패가 확정되어 끝냄"); break;
+	default: break;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("지도 불러오기 안내: %s (%.1f초, 루트 %d, 타일 부품 %d개, 로드율 %.0f)"), What, MapLoadNotice.GetElapsedSeconds(),
+		Signal.bRootAvailable ? 1 : 0, Signal.TileParts, Signal.LoadProgress);
+}
+
+#if WITH_DEV_AUTOMATION_TESTS
+void AWorldDriveGameMode::SetMapLoadNoticeForTest(double NoResponseSeconds, TFunction<FMapTileSignal()> Probe)
+{
+	MapTileProbeForTest = MoveTemp(Probe);
+	MapLoadNotice = FMapLoadNotice();
+	if (MapTileProbeForTest)
+	{
+		MapLoadNotice.Start(NoResponseSeconds);
+	}
+}
+#endif
 
 void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 {
