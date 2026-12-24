@@ -26,6 +26,7 @@ REM through :finish. Without the switches this file decides by itself:
 REM  - Explorer starts a double-clicked file as  cmd.exe /c ""<path>\win-play-map.bat" ", so CMDCMDLINE of that window holds
 REM    "/c" and this file's name -> wait. A typed command, or a call from another batch file, does not -> do not wait.
 REM  - SSH also uses "cmd /c <this file>", but sets SSH_CONNECTION -> do not wait.
+REM  - PowerShell starts a typed .bat file with "cmd.exe /c" as well, so a call typed in PowerShell WAITS for a key too.
 REM  - Left over: a scheduled task or a program that runs "cmd /c win-play-map.bat" looks like a double-click. It waits for a
 REM    key if it has a console (with input from NUL, pause returns at once). Such callers must pass --no-pause. We chose this
 REM    side on purpose: a needless wait costs one key, a closed window loses the only message a person gets.

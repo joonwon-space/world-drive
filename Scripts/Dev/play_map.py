@@ -31,13 +31,14 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
 
 종료 코드 (run):
   0  요청한 월드·주행면으로 시작했고 대체되지 않았다 (도로망 / 예전 한 길 / 연습 코스). 타일이 실제로 보였는지는 확인하지 않는다
-  1  시작 전에 멈춤 (패키지 없음·거부, 취소, 폴더를 만들지 못함) 또는 게임 로그 없음
+  1  시작 전에 멈춤 (모르는 인자, 패키지 없음·거부, 취소, 폴더를 만들지 못함) 또는 게임 로그 없음
   2  토큰 파일이 없거나 토큰 줄이 비었다 (연습 코스로 대신 띄우지 않는다)
   3  실제 지도를 열었지만 연습 코스로 대체됐다
   4  실제 지도로 시작하지 않았다 / 어느 월드로 시작했는지 로그로 알 수 없다
   5  실제 지도는 열렸지만 요청한 주행면이 아니다 (map 인데 도로망이 깔리지 않음 / v1 인데 도로망이 깔림)
   그 밖   게임이 비정상 종료했다 — 게임의 종료 코드를 그대로 돌려준다
-메시지는 ASCII 로만 쓴다 (Windows 콘솔 코드 페이지, win-test.bat 과 같은 이유).
+메시지는 ASCII 로만 쓴다 (Windows 콘솔 코드 페이지, win-test.bat 과 같은 이유). 예외 하나: 사람이 보는 콘솔(stdout 이 tty)이면
+마지막 영어 줄 바로 아래에 같은 뜻의 한국어 한 줄을 더한다 (Windows 의 파이썬은 콘솔에 유니코드로 쓴다). 파이프·파일이면 영어 줄까지만.
 어떻게 끝나든 **마지막 줄**은 "==> <무슨 일>. NEXT: <다음에 할 일>" 이다 (WD-070). 정상으로 달린 뒤에는 보낼 share 폴더의 경로가 여기 있다.
 창을 붙들어 두는 일(--pause / --no-pause)은 배치 파일이 한다 — 여기서는 그 말을 받아 넘기기만 한다. 종료 코드는 바뀌지 않는다.
 """
@@ -329,6 +330,26 @@ STORM = ("지도 요청 폭주 차단:", "요청이 짧은 시간에 되풀이�
 PREPARE_FAILED = ("지도 표시 준비 실패", "표시 준비에 실패해")
 SURFACE_FAILED = ("주행면 데이터를 준비하지 못해",)
 TIMEOUT = ("제한 시간 안에 실제 지도를",)
+# 지도 타일이 들어왔는지 (WD-070, WorldDriveGameMode.cpp 의 로그 줄). 이 줄이 하나도 없으면 WD-070 이전의 패키지다.
+TILES_NOTICE = "지도 불러오기 안내:"
+TILES_ARRIVED = "지도 불러오기 안내: 들어옴"
+
+# 연습 코스로 대체된 까닭 (화면·summary.txt 에 나가는 고정 문구). 한국어는 WHY_KO — 새 까닭을 더하면 함께 고친다 (시험이 본다).
+WHY_SURFACE = "the driving surface data could not be prepared"
+WHY_STORM = "the request storm breaker stopped the map"
+WHY_PREPARE = "map preparation failed"
+WHY_NO_ANSWER = "the map service did not answer"
+WHY_TIMEOUT = "the map did not answer in time"
+WHY_OTHER = "see play.log (do not share it)"
+WHY_HTTP = "the map service answered HTTP "
+WHY_KO = {
+    WHY_SURFACE: "길 데이터를 준비하지 못함",
+    WHY_STORM: "지도 요청이 짧은 시간에 되풀이되어 멈춤",
+    WHY_PREPARE: "지도 표시 준비 실패",
+    WHY_NO_ANSWER: "지도 서버의 답이 없음",
+    WHY_TIMEOUT: "지도가 제때 응답하지 않음",
+    WHY_OTHER: "까닭은 play.log 에 있음 — 그 파일은 보내지 마세요",
+}
 
 
 KNOWN_SOURCES = ("OfflineTestTrack", "CesiumIonGoogleTiles", "GoogleTilesDirect")
@@ -382,23 +403,33 @@ def classify_log(text, mode):
         return "not_map", 4, "started as %s (token or plugin not usable)" % _known_source(first)
     if fallback or "OfflineTestTrack" in sources[1:]:
         if surface:
-            why = "the driving surface data could not be prepared"
+            why = WHY_SURFACE
         elif storm:
-            why = "the request storm breaker stopped the map"
+            why = WHY_STORM
         elif prepare:
-            why = "map preparation failed"
+            why = WHY_PREPARE
+        elif http is not None and int(http) == 0:
+            why = WHY_NO_ANSWER   # HTTP 0 = 서버의 답이 없었다 ("HTTP 0 이라고 답했다" 가 아니다)
         elif http:
-            why = "the map service answered HTTP %s" % http
+            why = WHY_HTTP + http
         elif timeout:
-            why = "the map did not answer in time"
+            why = WHY_TIMEOUT
         else:
-            why = "see play.log (do not share it)"
+            why = WHY_OTHER
         return "fell_back", 3, why
     if mode == "map" and not (net_selected and net_built):
         return "map_without_network", 5, "the downtown block network surface was not built"
     if mode == "v1" and (net_selected or net_built or not v1_selected):
         return "v1_not_selected", 5, "the old single road (v1) was not the driving surface"
     return mode, 0, ""
+
+
+def tiles_state(text):
+    """실제 지도의 타일이 화면에 들어왔는가: "arrived" / "never" / "" (알리는 줄이 없는 옛 패키지). 로그 줄은 돌려주지 않는다."""
+    lines = [ln for ln in text.splitlines() if TILES_NOTICE in ln and "LogAutomationController:" not in ln]
+    if not lines:
+        return ""
+    return "arrived" if any(TILES_ARRIVED in ln for ln in lines) else "never"
 
 
 # ── 실행 ────────────────────────────────────────────────────────────────────────────
@@ -460,74 +491,117 @@ def write_drive_summary(share):
         return False
 
 
-PACKAGE_AGAIN = "run Scripts\\win-package.bat, then start again"
+PACKAGE_AGAIN = ("run Scripts\\win-package.bat, then start again", "Scripts\\win-package.bat 을 실행해 게임을 다시 만든 뒤 켜세요")
 
 
-def closing_line(what, todo):
-    """어떻게 끝나든 화면에 남는 마지막 한 줄: 무슨 일인지와 다음에 할 일 (WD-070)."""
-    return "==> %s. NEXT: %s." % (what, todo)
+def closing(what, todo, what_ko, todo_ko):
+    """어떻게 끝나든 화면에 남는 마지막 말: 무슨 일인지와 다음에 할 일 (WD-070). (ASCII 영어 줄, 같은 뜻의 한국어 줄)"""
+    return "==> %s. NEXT: %s." % (what, todo), "==> %s. 다음: %s." % (what_ko, todo_ko)
 
 
-def closing_for_result(outcome, why, game_exit, share, drives):
-    """게임이 끝난 뒤의 마지막 한 줄. 결과 분류와 share 폴더의 경로만 쓴다 (로그의 글은 옮기지 않는다)."""
-    send = "send the files in \"%s\" with your notes" % share if share else "tell the developer that the share folder could not be made"
-    if share and not drives:
-        send = "tell the developer that no drive log was recorded and send \"%s\"" % share
-    if game_exit != 0:
-        return closing_line("The game ended abnormally (exit code %d)" % game_exit, send + " and say what was on the screen last")
-    if outcome in MODES:
-        return closing_line("Finished - you were on the %s" % ("test track" if outcome == "offline" else "real map"), send)
-    if outcome == "fell_back":
-        if "HTTP 401" in why or "HTTP 403" in why:
-            todo = "check the line CesiumIonToken= in Config\\Secrets.ini, then start again"
-        elif "HTTP" in why or "in time" in why:
-            todo = "check the internet connection, then start again"
-        else:
-            todo = "do not start again yet - " + send
-        return closing_line("The real map did not open, so you were on the TEST TRACK (%s)" % why, todo)
-    if outcome == "not_map":
-        return closing_line("The real map was NOT opened", "check the line CesiumIonToken= in Config\\Secrets.ini, or " + send)
-    if outcome in ("map_without_network", "v1_not_selected"):
-        return closing_line("The real map opened on the WRONG driving surface", send)
-    return closing_line("It is not known which world the game opened", send)
-
-
-def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=None):
-    """실행하고 종료 코드를 돌려준다. 예상하지 못한 오류도 마지막 한 줄로 끝낸다 (이유는 종류 이름만 — 토큰·경로가 섞이지 않게)."""
+def print_korean(line):
+    """사람이 보는 콘솔일 때만 한국어 한 줄을 쓴다. 어떤 까닭으로든 못 쓰면 조용히 그만둔다 — 영어 줄은 이미 나갔고 종료 코드는 그대로여야 한다."""
     try:
-        return _run(root, mode, package_arg, environ, ask, out, launcher)
+        if not sys.stdout.isatty():
+            return
+        sys.stdout.flush()
+        line.encode(sys.stdout.encoding or "ascii")   # 이 콘솔의 인코딩에 한글이 없으면 쓰기 전에 그만둔다
+    except Exception:   # noqa: BLE001
+        return
+    try:
+        print(line, flush=True)
+    except Exception:   # noqa: BLE001 — 버퍼에 남은 글자를 끝날 때 다시 쓰다 실패하면 파이썬이 종료 코드를 120 으로 바꾼다. 그래서 놓는다
+        sys.stdout = None
+
+
+def finish(out, korean, lines):
+    """마지막 말을 내보낸다: 영어, 바로 아래 한국어."""
+    out(lines[0])
+    (korean or print_korean)(lines[1])
+
+
+def closing_for_result(outcome, why, game_exit, share, drives, tiles=""):
+    """게임이 끝난 뒤의 마지막 말. 결과 분류와 share 폴더의 경로만 쓴다 (로그의 글은 옮기지 않는다). tiles = tiles_state 의 결과."""
+    if not share:
+        send, send_ko = "tell the developer that the share folder could not be made", "보낼 폴더(share)를 만들지 못했다고 개발자에게 알려 주세요"
+    elif not drives:
+        send = "tell the developer that no drive log was recorded and send \"%s\"" % share
+        send_ko = "주행 기록이 남지 않았다고 알리고 \"%s\" 폴더를 보내 주세요" % share
+    else:
+        send, send_ko = "send the files in \"%s\" with your notes" % share, "\"%s\" 폴더의 파일을 느낀 점과 함께 보내 주세요" % share
+    if game_exit != 0:
+        return closing("The game ended abnormally (exit code %d)" % game_exit, send + " and say what was on the screen last",
+                       "게임이 비정상으로 끝났습니다 (종료 코드 %d)" % game_exit, "마지막에 본 화면을 알려 주시고, " + send_ko)
+    if outcome in MODES:
+        if outcome != "offline" and tiles == "never":
+            return closing("The real map was opened, but the map NEVER SHOWED on the screen", "check the internet connection before you start again, and " + send,
+                           "실제 지도를 열었지만 지도가 화면에 들어오지 않았습니다", "다시 켜기 전에 인터넷 연결을 확인하세요. 그리고 " + send_ko)
+        test_track = outcome == "offline"
+        return closing("Finished - you were on the %s" % ("test track" if test_track else "real map"), send,
+                       "끝났습니다 — %s를 달렸습니다" % ("연습 코스" if test_track else "실제 지도"), send_ko)
+    if outcome == "fell_back":
+        if why in (WHY_HTTP + "401", WHY_HTTP + "403"):
+            todo, todo_ko = "check the line CesiumIonToken= in Config\\Secrets.ini, then start again", "Config\\Secrets.ini 의 CesiumIonToken= 줄을 확인하고 다시 켜세요"
+        elif why in (WHY_NO_ANSWER, WHY_TIMEOUT):
+            todo, todo_ko = "check the internet connection, then start again", "인터넷 연결을 확인하고 다시 켜세요"
+        elif why == WHY_HTTP + "429":
+            todo = "do not start again now - the request limit was reached, and each start uses more of it; " + send
+            todo_ko = "지금 다시 켜지 마세요. 지도 요청 한도에 닿았고, 켤 때마다 한도를 더 씁니다. 그리고 " + send_ko
+        else:   # 서버가 답한 다른 오류(404·5xx), 요청 폭주 차단, 준비 실패: 다시 켜도 나아진다는 근거가 없다
+            todo, todo_ko = "do not start again yet - " + send, "아직 다시 켜지 마세요. " + send_ko
+        why_ko = "지도 서버가 HTTP %s 로 답함" % why[len(WHY_HTTP):] if why.startswith(WHY_HTTP) else WHY_KO.get(why, WHY_KO[WHY_OTHER])
+        return closing("The real map did not open, so you were on the TEST TRACK (%s)" % why, todo,
+                       "실제 지도가 열리지 않아 연습 코스로 바뀌었습니다 (%s)" % why_ko, todo_ko)
+    if outcome == "not_map":
+        return closing("The real map was NOT opened", "check the line CesiumIonToken= in Config\\Secrets.ini, or " + send,
+                       "실제 지도가 열리지 않았습니다", "Config\\Secrets.ini 의 CesiumIonToken= 줄을 확인하세요. 맞게 되어 있으면 " + send_ko)
+    if outcome in ("map_without_network", "v1_not_selected"):
+        return closing("The real map opened on the WRONG driving surface", send, "실제 지도가 요청한 것과 다른 길로 열렸습니다", send_ko)
+    return closing("It is not known which world the game opened", send, "게임이 어느 맵을 열었는지 알 수 없습니다", send_ko)
+
+
+def run(root, mode, package_arg, environ=None, ask=input, out=print, launcher=None, korean=None):
+    """실행하고 종료 코드를 돌려준다. 예상하지 못한 오류도 마지막 한 줄로 끝낸다 (이유는 종류 이름만 — 토큰·경로가 섞이지 않게).
+    korean 은 한국어 줄을 받는 함수 (시험용). 없으면 콘솔일 때만 화면에 쓴다."""
+    try:
+        return _run(root, mode, package_arg, environ, ask, out, launcher, korean)
     except KeyboardInterrupt:
-        out(closing_line("Stopped with Ctrl+C", "close the game window if it is still open, then start again if you want"))
+        finish(out, korean, closing("Stopped with Ctrl+C", "close the game window if it is still open, then start again if you want",
+                                    "Ctrl+C 로 멈췄습니다", "게임 창이 남아 있으면 닫고, 원하면 다시 켜세요"))
         return 1
     except Exception as e:   # noqa: BLE001 — 창에 까닭 없는 traceback 만 남지 않게
         out("FAILED: unexpected error in play_map.py (%s)." % e.__class__.__name__)
-        out(closing_line("The start script failed", "tell the developer the line above"))
+        finish(out, korean, closing("The start script failed", "tell the developer the line above",
+                                    "시작 스크립트가 실패했습니다", "위의 FAILED 줄을 개발자에게 알려 주세요"))
         return 1
 
 
-def _run(root, mode, package_arg, environ, ask, out, launcher):
+def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
     environ = dict(os.environ if environ is None else environ)
     mode = normalize_mode(mode)
     if not mode:
         out("FAILED: unknown mode. Use map (downtown block network), v1 (old single road) or offline (test track).")
-        out(closing_line("Nothing was started", "use one of the words above, or no word at all for the real map"))
+        finish(out, korean, closing("Nothing was started", "use one of the words above, or no word at all for the real map",
+                                    "모르는 말이라 아무것도 켜지 않았습니다", "map, v1, offline 중 하나를 쓰거나, 실제 지도면 아무 말도 붙이지 마세요"))
         return 1
     package = os.path.abspath(package_arg) if package_arg else newest_package(root)
     if not package:
         out("FAILED: no finished package folder Build\\Win64-* (with %s) found. Run Scripts\\win-package.bat first." % PACKAGE_OK_NAME)
-        out(closing_line("Nothing was started - there is no packaged game yet", PACKAGE_AGAIN))
+        finish(out, korean, closing("Nothing was started - there is no packaged game yet", PACKAGE_AGAIN[0],
+                                    "만들어 둔 게임(패키지)이 없어 아무것도 켜지 않았습니다", PACKAGE_AGAIN[1]))
         return 1
     ok, why = check_package(package, mode)
     if not ok:
         out("REFUSED (%s): %s" % (mode, why))
         out("Package: \"%s\"" % package)
         if not os.path.isdir(package):
-            todo = "check the folder name you gave (or give none to use the newest package)"
+            todo = ("check the folder name you gave (or give none to use the newest package)", "적은 폴더 이름을 확인하세요 (적지 않으면 가장 새 패키지를 씁니다)")
         elif os.path.exists(os.path.join(package, PACKAGED_SECRETS_REL)):
-            todo = "delete %s inside that package, then start again" % PACKAGED_SECRETS_REL
+            todo = ("delete %s inside that package, then start again" % PACKAGED_SECRETS_REL, "그 패키지 안의 %s 를 지우고 다시 켜세요" % PACKAGED_SECRETS_REL)
         else:
             todo = PACKAGE_AGAIN
-        out(closing_line("Nothing was started - this package cannot be used", todo))
+        finish(out, korean, closing("Nothing was started - this package cannot be used", todo[0],
+                                    "이 패키지로는 켤 수 없어 아무것도 켜지 않았습니다", todo[1]))
         return 1
     env = environ
     env.pop("WORLDDRIVE_GOOGLE_MAPS_KEY", None)   # 직접 키 경로는 구현되지 않았다 — 넘기지 않는다
@@ -537,13 +611,15 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
         if not os.path.isfile(secrets):
             out("FAILED: \"%s\" not found. Copy Config\\Secrets.ini.example to Config\\Secrets.ini and put the Cesium ion token" % secrets)
             out("on the line CesiumIonToken= - or use \"offline\" for the test track. Not starting the test track instead.")
-            out(closing_line("Nothing was started - there is no map token file", "make Config\\Secrets.ini as described above, then start again"))
+            finish(out, korean, closing("Nothing was started - there is no map token file", "make Config\\Secrets.ini as described above, then start again",
+                                    "지도 열쇠 파일이 없어 아무것도 켜지 않았습니다", "Config\\Secrets.ini.example 을 복사해 Config\\Secrets.ini 를 만들고 열쇠를 넣은 뒤 다시 켜세요"))
             return 2
         token = read_ion_token(secrets)
         if not token:
             out("FAILED: the line CesiumIonToken= in \"%s\" is missing or empty (section [WorldDrive.Secrets])." % secrets)
             out("The real map needs a Cesium ion token. Not starting the test track instead - use \"offline\" for that.")
-            out(closing_line("Nothing was started - the map token is empty", "put the token on that line, save the file, then start again"))
+            finish(out, korean, closing("Nothing was started - the map token is empty", "put the token on that line, save the file, then start again",
+                                    "지도 열쇠가 비어 있어 아무것도 켜지 않았습니다", "Config\\Secrets.ini 의 CesiumIonToken= 뒤에 열쇠를 넣고 저장한 뒤 다시 켜세요"))
             return 2
         if environ.get("WD_PLAY_MAP_YES", "") != "1":
             try:
@@ -552,7 +628,8 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
                 answer = ""
             if answer.strip().lower() not in ("y", "yes"):
                 out("Cancelled - nothing was started.")
-                out(closing_line("Cancelled, no map quota was used", "start again and answer Y when you want to drive"))
+                finish(out, korean, closing("Cancelled, no map quota was used", "start again and answer Y when you want to drive",
+                                    "취소했습니다 — 지도 한도를 쓰지 않았습니다", "달리고 싶을 때 다시 켜고 Y 를 치세요"))
                 return 1
         env["WORLDDRIVE_CESIUM_ION_TOKEN"] = token   # 게임 프로세스의 환경에만 (os.environ 은 그대로)
         token = None
@@ -571,7 +648,8 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
             break
     if not run_dir:
         out("FAILED: could not create a new log folder under \"%s\"" % os.path.join(root, "Saved", "PlayLogs"))
-        out(closing_line("Nothing was started - the log folder could not be made", "check the free space and that you can write to that folder"))
+        finish(out, korean, closing("Nothing was started - the log folder could not be made", "check the free space and that you can write to that folder",
+                                    "기록 폴더를 만들지 못해 아무것도 켜지 않았습니다", "디스크의 남은 공간과 그 폴더에 쓸 수 있는지 확인하세요"))
         return 1
     out("Package: \"%s\"" % package)
     out("Mode: %s" % {"map": "map - real map, downtown block network (the default driving surface)",
@@ -582,7 +660,8 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
         game_exit = (launcher or launch)(game_command(os.path.join(package, GAME_REL), mode, run_dir), env)
     except OSError as e:
         out("FAILED: could not start the game (%s)" % e.__class__.__name__)
-        out(closing_line("The game did not start", "check that Windows or the virus scanner did not block WorldDrive.exe, then start again"))
+        finish(out, korean, closing("The game did not start", "check that Windows or the virus scanner did not block WorldDrive.exe, then start again",
+                                    "게임이 켜지지 않았습니다", "Windows 나 백신이 WorldDrive.exe 를 막지 않았는지 확인하고 다시 켜세요"))
         return 1
     finally:
         env.pop("WORLDDRIVE_CESIUM_ION_TOKEN", None)
@@ -590,13 +669,19 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
     summary = ["mode: %s" % mode, "game exit code: %d" % game_exit]
     if not os.path.isfile(log):
         out("FAILED: the game wrote no log (it did not start). Exit code %d." % game_exit)
-        out(closing_line("The game did not start (exit code %d)" % game_exit, "tell the developer this line and what was on the screen"))
+        finish(out, korean, closing("The game did not start (exit code %d)" % game_exit, "tell the developer this line and what was on the screen",
+                                    "게임이 시작되지 않았습니다 (종료 코드 %d)" % game_exit, "이 줄과 그때 화면에 보인 것을 개발자에게 알려 주세요"))
         return game_exit if game_exit != 0 else 1
+    tiles = ""
     try:
-        outcome, code, why = classify_log(_read_text(log), mode)
+        text = _read_text(log)
+        outcome, code, why = classify_log(text, mode)
+        tiles = tiles_state(text) if mode != "offline" else ""
     except (OSError, ValueError):
         outcome, code, why = "unknown", 4, "the log could not be read"
     summary += ["result: %s" % outcome] + (["reason: %s" % why] if why else [])
+    if tiles:
+        summary.append("map tiles: %s" % {"arrived": "arrived", "never": "never arrived"}[tiles])
     # 공유 폴더를 만들지 못해도 게임의 결과(종료 코드)는 가리지 않는다.
     try:
         share, drives = collect_share(run_dir, summary)
@@ -611,7 +696,10 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
         out("RESULT: started on %s and did not fall back%s." % (
             {"map": "the real map with the downtown block network", "v1": "the real map with the old single road (Ocean Ave)",
              "offline": "the test track"}[outcome],
-            "" if outcome == "offline" else " (whether the map tiles really showed is not checked here)"))
+            "" if outcome == "offline" else {
+                "arrived": " (the game reported that the map tiles arrived)",
+                "never": ", but the game never reported that the map tiles arrived",
+            }.get(tiles, " (whether the map tiles really showed is not checked here)")))
     elif outcome == "fell_back":
         out("RESULT: the real map was opened but the game fell back to the test track: %s." % why)
     elif outcome in ("map_without_network", "v1_not_selected"):
@@ -624,8 +712,11 @@ def _run(root, mode, package_arg, environ, ask, out, launcher):
         if drives and not summarized:
             out("NOTE: the readable drive summary (drive-summary.txt) could not be made. The drive logs are enough - send them.")
     out("Do NOT send play.log or anything else from the log folder - it can contain the map token (KI-40).")
-    out(closing_for_result(outcome, why, game_exit, share, drives))
+    finish(out, korean, closing_for_result(outcome, why, game_exit, share, drives, tiles))
     return code
+
+
+RUN_USAGE = "Usage: win-play-map.bat [map, v1 or offline] [<package folder>] [--pause or --no-pause]"
 
 
 def main(argv=None):
@@ -649,7 +740,17 @@ def main(argv=None):
     k = sub.add_parser("classify-log")
     k.add_argument("log")
     k.add_argument("--mode", choices=MODE_ARGS, required=True)
-    a = ap.parse_args(argv)
+    try:
+        a = ap.parse_args(argv)
+    except SystemExit as e:
+        # 모르는 옵션: argparse 의 종료 코드 2 는 run 에서 "토큰 없음" 이라 쓰지 않는다 (-h 의 0 은 그대로)
+        if argv[:1] != ["run"] or not e.code:
+            raise
+        sys.stderr.flush()
+        print("FAILED: unknown option. " + RUN_USAGE)
+        finish(print, None, closing("Nothing was started", "use only the words shown above",
+                                    "모르는 옵션이라 아무것도 켜지 않았습니다", "위의 Usage 줄에 있는 말만 쓰세요"))
+        return 1
     if a.cmd == "mark-package":
         ok, msg = mark_package(a.package)
         print(("Package features: " if ok else "FAILED: ") + msg)
@@ -676,8 +777,9 @@ def main(argv=None):
     if rest and normalize_mode(rest[0]):
         mode = normalize_mode(rest.pop(0))
     if len(rest) > 1:
-        print("FAILED: too many arguments. Usage: win-play-map.bat [map, v1 or offline] [<package folder>] [--pause or --no-pause]")
-        print(closing_line("Nothing was started", "put a folder name with spaces between double quotes"))
+        print("FAILED: too many arguments. " + RUN_USAGE)
+        finish(print, None, closing("Nothing was started", "put a folder name with spaces between double quotes",
+                                    "붙인 말이 너무 많아 아무것도 켜지 않았습니다", "빈칸이 있는 폴더 이름은 큰따옴표로 묶으세요"))
         return 1
     return run(os.path.abspath(a.root), mode, rest[0] if rest else "")
 
