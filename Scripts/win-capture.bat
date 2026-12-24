@@ -21,7 +21,7 @@ if not exist "%EDITOR%" goto :no_engine
 if exist "%RUN%" goto :run_exists
 mkdir "%RUN%"
 if not exist "%RUN%\" goto :no_folder
-"%EDITOR%" "%ROOT%\WorldDrive.uproject" "/Game/Maps/TestTrack?WorldSource=Offline" -game -RenderOffscreen -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture; Quit" -unattended -nosplash -nosound -NoP4 -WDIsolatedAutomation "-WDCaptureDir=%RUN%" "-WDCaptureExpect=Offline" "-abslog=%RUN%\capture.log" >nul 2>&1
+"%EDITOR%" "%ROOT%\WorldDrive.uproject" "/Game/Maps/TestTrack?WorldSource=Offline" -game -RenderOffscreen -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture; Quit" -unattended -nosplash -nosound -NoP4 -WDIsolatedAutomation "-WDCaptureDir=%RUN%" "-WDCaptureExpect=Offline" -FORCELOGFLUSH "-abslog=%RUN%\capture.log" >nul 2>&1
 set "RC=%ERRORLEVEL%"
 if not exist "%RUN%\capture.log" goto :no_log
 if not "%RC%"=="0" goto :engine_failed

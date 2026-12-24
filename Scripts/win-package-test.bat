@@ -36,7 +36,7 @@ if exist "%LOG%" goto :log_exists
 set "WORLDDRIVE_CESIUM_ION_TOKEN="
 set "WORLDDRIVE_GOOGLE_MAPS_KEY="
 echo Package: "%PKG%"
-start "" /wait "%GAME%" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive; Quit" -unattended -nullrhi -nosplash -nosound -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation -abslog="%LOG%"
+start "" /wait "%GAME%" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive; Quit" -unattended -nullrhi -nosplash -nosound -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation -FORCELOGFLUSH -abslog="%LOG%"
 set "GAME_EXIT=%ERRORLEVEL%"
 echo Log: "%LOG%"
 if not exist "%LOG%" goto :no_log
