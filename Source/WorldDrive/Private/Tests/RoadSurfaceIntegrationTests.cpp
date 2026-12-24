@@ -1758,6 +1758,16 @@ namespace WorldDriveSurfaceIT
 		/** 과제의 안내 지점 (진행거리, 문구) — 달린 뒤 대조한다 */
 		TArray<double> TurnS;
 		TArray<FString> TurnText;
+		/**
+		 * 회전 중의 안내 (WD-057): 안내 지점마다 "하고 있는 회전" 의 문구와 그 회전 앞 길의 이름.
+		 * HeldTicks: 그 문구가 화면 안내였던 틱. AheadTicks: 안내 지점을 지났고 길 이름이 아직 앞 길인데 안내가 그 문구가 아닌 틱(비었거나 다음 회전을
+		 * 앞질러 말함 — 없어야 한다. 끝 경고가 켜진 틱은 세지 않는다). StaleTicks: 길 이름이 이미 새 길인데 그 문구가 남은 틱(없어야 한다).
+		 */
+		TArray<FString> TurnNowText;
+		TArray<FString> TurnFromName;
+		TArray<FString> TurnToName;
+		int32 HeldTicks = 0, AheadTicks = 0, StaleTicks = 0;
+		FString FirstAhead;
 		/** 체크포인트를 지날 때 루트 선에서 옆으로 벗어난 거리의 최대와 그때 허용 폭 (cm) */
 		double MaxLateralCm = 0.0, MinLateralSlackCm = 1.0e9;
 	};
@@ -1768,6 +1778,7 @@ namespace WorldDriveSurfaceIT
  * 게임 모드가 건 과제의 엣지 열(GetNetworkLoopPlan — 정의 파일에서 온 것)을 운전자의 다리 목록으로 옮겨 차로 중심을 따라 달린다.
  * 차는 출발선 0.5 m 앞에 놓고(시험 준비), 달리는 동안에는 입력만 준다. 결승선을 지나 26 m 더 가서 선다.
  * 단언: 도착 판정, 체크포인트 전부 통과, 무효·복귀 0회, 기록 한 줄(배치 표시가 붙은 키), 회전 안내 넷 + 결승선이 차례로 나오고 지나면 바뀜,
+ *       회전 네 번마다 교차로 안에서는 "하고 있는 회전" 을 말하고 새 길에 올라선 뒤 다음 안내로 넘어감 (WD-057 — 비거나 앞질러 가는 틱 0),
  *       길 이름 순서, 경로 이탈·반대 방향 안내 없음, 운전자가 기준 경로에서 1 m 안, 전복 없음.
  * 관찰만 하는 것(로그): 주행면 끝 경고가 켜진 틱과 그것이 회전 안내를 가린 틱 (재심 P2-c), 주행 계측.
  * 노면 법선 속도 같은 승차감 한계는 여기서 판정하지 않는다 — 같은 길을 Integration.Loops 가 기준선과 견줘 본다.
@@ -1806,6 +1817,10 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		{
 			W->TurnS.Add(Turn.S);
 			W->TurnText.Add(TEXT("다음: ") + RoadLoopDrill::DescribeTurn(Turn));
+			W->TurnNowText.Add(RoadLoopDrill::DescribeTurnNow(Turn));
+			const FRoadLoopLeg* FromLeg = Plan->LegAt(Turn.S - 1.0);
+			W->TurnFromName.Add(FromLeg ? FromLeg->Name : FString());
+			W->TurnToName.Add(Turn.ToName);
 		}
 		// 과제의 구간(엣지·방향) → 운전자의 다리. 첫 다리는 출발선 4 m 앞에서 시작하고(기준 경로는 3.5 m 안쪽에서 시작 → 차는 출발선 0.5 m 앞),
 		// 마지막 다리는 결승선(= 출발선)을 지나 30 m 더 간다.
@@ -1889,22 +1904,57 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		Expected.Add(TEXT("다음: 결승선"));
 		TestEqual(TEXT("회전 안내의 순서"), FString::Join(Heads, TEXT(" / ")), FString::Join(Expected, TEXT(" / ")));
 		TestEqual(TEXT("회전 안내 넷"), W->TurnText.Num(), 4);
-		if (Heads.Num() == Expected.Num() && W->TurnS.Num() == 4)
+		// 회전 중의 안내 (WD-057): 안내 지점을 지나면 "하고 있는 회전" 으로 바뀌어 새 길에 올라설 때까지 남는다.
+		// HoldAt[t] = 그 문구가 나온 진행거리, ReleaseAt[t] = 그 문구가 다른 것으로 바뀐 진행거리 (= 길 이름이 새 길로 바뀐 틱).
+		TArray<double> HoldAt, ReleaseAt;
+		HoldAt.Init(-1.0, W->TurnNowText.Num());
+		ReleaseAt.Init(-1.0, W->TurnNowText.Num());
+		for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
+		{
+			const int32 t = W->TurnNowText.IndexOfByKey(W->NoticeHeads[i]);
+			if (t != INDEX_NONE && HoldAt[t] < 0.0)
+			{
+				HoldAt[t] = W->NoticeAt[i];
+				ReleaseAt[t] = W->NoticeAt.IsValidIndex(i + 1) ? W->NoticeAt[i + 1] : -1.0;
+			}
+		}
+		Log(*this, FString::Printf(TEXT("[한 바퀴 완주] 회전 중의 안내: 붙든 틱 %d, 앞 길 이름인데 다른 안내였던 틱 %d%s, 새 길 이름인데 남은 틱 %d"), W->HeldTicks, W->AheadTicks,
+			W->FirstAhead.IsEmpty() ? TEXT("") : *(TEXT(" (처음: ") + W->FirstAhead + TEXT(")")), W->StaleTicks));
+		TestTrue(TEXT("안내 지점을 지났고 길 이름이 아직 앞 길인 동안에는 하고 있는 회전을 말한다 (비거나 앞질러 간 틱 0) — ") + W->FirstAhead, W->AheadTicks == 0);
+		TestEqual(TEXT("새 길에 올라선 뒤에는 지난 회전의 문구가 남지 않는다"), W->StaleTicks, 0);
+		if (Heads.Num() == Expected.Num() && W->TurnS.Num() == 4 && HoldAt.Num() == 4)
 		{
 			for (int32 t = 0; t < 4; ++t)
 			{
-				// t 번째 안내는 그 지점 300 m 앞(또는 앞 지점을 지난 자리)에서 나오고, 그 지점을 지나면 다음 것으로 바뀐다.
-				const double From = FMath::Max(W->TurnS[t] - 30000.0, t > 0 ? W->TurnS[t - 1] : 0.0);
-				TestTrue(FString::Printf(TEXT("안내 %d \"%s\": %.0f m 에서 나옴 (기대 %.0f m 부근)"), t + 1, *Heads[t], HeadAt[t] / 100.0, From / 100.0), FMath::Abs(HeadAt[t] - From) < 1500.0);
+				// 안내 지점(교차로의 가운데)을 지나는 틱에 "하고 있는 회전" 으로 바뀌고, 새 길의 띠에 올라서면 풀린다 (교차로의 나머지 절반 — 40 m 안).
+				TestTrue(FString::Printf(TEXT("회전 %d \"%s\": 안내 지점 %.1f m 을 지난 틱에 나옴 (%.1f m), 새 길에 올라서 풀림 (%.1f m)"), t + 1, *W->TurnNowText[t], W->TurnS[t] / 100.0, HoldAt[t] / 100.0, ReleaseAt[t] / 100.0),
+					HoldAt[t] > W->TurnS[t] && HoldAt[t] < W->TurnS[t] + 150.0 && ReleaseAt[t] > HoldAt[t] && ReleaseAt[t] < W->TurnS[t] + 4000.0);
+				// t 번째 "다음" 안내는 그 지점 300 m 앞에서, 또는 (앞 회전이 300 m 안이면) 앞 회전을 마쳐 새 길에 올라선 자리에서 나온다.
+				const bool bAfterPrevTurn = t > 0 && W->TurnS[t - 1] > W->TurnS[t] - 30000.0;
+				const double From = bAfterPrevTurn ? ReleaseAt[t - 1] : W->TurnS[t] - 30000.0;
+				TestTrue(FString::Printf(TEXT("안내 %d \"%s\": %.0f m 에서 나옴 (기대 %.0f m 부근 — %s)"), t + 1, *Heads[t], HeadAt[t] / 100.0, From / 100.0, bAfterPrevTurn ? TEXT("앞 회전을 마친 자리") : TEXT("300 m 앞")),
+					FMath::Abs(HeadAt[t] - From) < (bAfterPrevTurn ? 1.0 : 1500.0));
 				TestTrue(FString::Printf(TEXT("안내 %d 는 그 지점(%.0f m)을 지난 뒤 사라진다 (다음 안내 %.0f m)"), t + 1, W->TurnS[t] / 100.0, HeadAt[t + 1] / 100.0), HeadAt[t + 1] >= W->TurnS[t] - 1.0);
 			}
-			// 둘째 회전(2nd St)과 셋째 회전(Broadway) 사이는 300 m 보다 길다 — 그 사이에 회전 안내가 없는 구간이 있다.
+			// 둘째 회전(2nd St)과 셋째 회전(Broadway) 사이는 300 m 보다 길다 — 새 길에 올라선 뒤 회전 안내가 없는 구간이 있다 (원래 없는 구간).
 			bool bGap = false;
 			for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
 			{
-				bGap |= !W->NoticeHeads[i].StartsWith(TEXT("다음: ")) && W->NoticeAt[i] > W->TurnS[1] && W->NoticeAt[i] < W->TurnS[2] - 30000.0 + 1500.0;
+				bGap |= W->NoticeHeads[i] == TEXT("—") && W->NoticeAt[i] >= ReleaseAt[1] && W->NoticeAt[i] < W->TurnS[2] - 30000.0 + 1500.0;
 			}
 			TestTrue(TEXT("둘째·셋째 회전 사이에 회전 안내가 없는 구간이 있다 (지난 안내가 남지 않는다)"), bGap);
+			// 그 밖에는 빈 구간이 없다: 안내가 없는 것은 첫 회전 300 m 앞까지와 위의 구간뿐이다.
+			for (int32 i = 0; i < W->NoticeHeads.Num(); ++i)
+			{
+				const bool bBeforeFirst = W->NoticeAt[i] < W->TurnS[0] - 30000.0 + 1500.0;
+				const bool bLongLeg = W->NoticeAt[i] >= ReleaseAt[1] && W->NoticeAt[i] < W->TurnS[2] - 30000.0 + 1500.0;
+				// 마지막 "—" 는 도착한 틱이다 (결과 패널이 뜨고 안내 줄은 내려간다 — 진행거리 = 경로 길이).
+				const bool bArrivalTick = i == W->NoticeHeads.Num() - 1 && W->bArrived && W->NoticeAt[i] >= W->LengthCm - 1.0;
+				if (W->NoticeHeads[i] == TEXT("—") && !bBeforeFirst && !bLongLeg && !bArrivalTick)
+				{
+					AddError(FString::Printf(TEXT("안내가 없어야 할 곳이 아닌데 비었다: 진행거리 %.1f m"), W->NoticeAt[i] / 100.0));
+				}
+			}
 		}
 		TestEqual(TEXT("길 이름 순서"), FString::Join(W->Roads, TEXT(" → ")), FString(TEXT("Ocean Ave → Wilshire Blvd → 2nd St → Broadway → Ocean Ave")));
 		TestEqual(TEXT("경로 이탈 안내 없음"), W->OffRouteTicks, 0);
@@ -1938,12 +1988,39 @@ bool FWorldDriveGuideLoopFullDriveTest::RunTest(const FString& Parameters)
 		++W->Ticks;
 		const FDrillHudView View = Gm->DescribeDrill(Now);
 		const double Progress = Route.GetProgressS();
-		// 안내의 머리말 (거리 앞까지). 회전 안내·끝 경고가 아니면 "—".
+		// 안내의 머리말 (거리 앞까지). 회전 안내·하고 있는 회전·끝 경고가 아니면 "—".
 		FString Head = TEXT("—");
 		if (View.Notice.StartsWith(TEXT("다음: ")) || View.Notice.StartsWith(TEXT("이 길은")) || View.Notice.StartsWith(TEXT("경로")))
 		{
 			const int32 Dot = View.Notice.Find(TEXT(" · "));
 			Head = Dot != INDEX_NONE ? View.Notice.Left(Dot) : View.Notice;
+		}
+		else if (W->TurnNowText.Contains(View.Notice))
+		{
+			Head = View.Notice;
+		}
+		// 회전 중의 안내 (WD-057): 진행거리로 지난 마지막 안내 지점 k 에 대해, 길 이름이 아직 그 회전 앞 길이면 안내는 "하고 있는 회전 k" 여야 한다.
+		{
+			int32 LastPassed = INDEX_NONE;
+			for (int32 k = 0; k < W->TurnS.Num(); ++k)
+			{
+				LastPassed = W->TurnS[k] < Progress ? k : LastPassed;
+			}
+			const FString& RoadNow = Gm->GetRoadGuide().GetRoadName();
+			const int32 NowIndex = W->TurnNowText.IndexOfByKey(View.Notice);
+			W->HeldTicks += NowIndex != INDEX_NONE ? 1 : 0;
+			if (NowIndex != INDEX_NONE && (NowIndex != LastPassed || RoadNow == W->TurnToName[NowIndex]))
+			{
+				++W->StaleTicks;
+			}
+			if (LastPassed != INDEX_NONE && RoadNow == W->TurnFromName[LastPassed] && NowIndex != LastPassed && !Gm->GetRoadGuide().IsEndWarningActive())
+			{
+				++W->AheadTicks;
+				if (W->FirstAhead.IsEmpty())
+				{
+					W->FirstAhead = FString::Printf(TEXT("진행거리 %.1f m, 길 \"%s\", 안내 \"%s\""), Progress / 100.0, *RoadNow, *View.Notice);
+				}
+			}
 		}
 		if (W->NoticeHeads.IsEmpty() || W->NoticeHeads.Last() != Head)
 		{

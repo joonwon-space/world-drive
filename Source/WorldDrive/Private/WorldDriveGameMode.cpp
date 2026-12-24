@@ -885,12 +885,13 @@ FDrillHudView AWorldDriveGameMode::DescribeDrill(double WorldSeconds) const
 		return View;
 	}
 	// 새 주행면의 안내 한 줄 (WD-048). 루트 줄 아래 한 줄만 쓴다 — 급한 것부터 (RoadGuideText::ComposeNotice):
-	// 주행면 끝 경고(경로 밖이면 같은 줄에 표시) → 반대 방향 → 경로 이탈 → 다음 회전 → (그 밖에는 체크포인트 통과 알림 그대로).
+	// 주행면 끝 경고(경로 밖이면 같은 줄에 표시) → 반대 방향 → 경로 이탈 → 하고 있는 회전·다음 회전 → (그 밖에는 체크포인트 통과 알림 그대로).
+	// 회전 안내는 길 이름과 같은 근거(마지막으로 선 길)로 넘어간다: 교차로 안에서는 하고 있는 회전을 말하고, 새 길에 올라선 뒤 다음 안내로 (WD-057).
 	// 끝 경고는 결과 화면이 떠 있는 동안에도 보인다 — 도착한 뒤에도 차는 계속 달릴 수 있다 (CONSULT-044 P1-04).
 	const bool bLoop = IsNetworkLoopActive() && !View.bResult;
 	const FRoadLoopLeg* Leg = bLoop ? NetworkLoop.LegAt(DriveRoute.GetProgressS()) : nullptr;
 	View.Notice = RoadGuideText::ComposeNotice(bLoop && DriveRoute.IsWrongWay(), bLoop && bOffRoute, Leg ? Leg->Name : FString(), RoadGuide.GetEndWarningLine(),
-		bLoop ? NetworkLoop.TurnLine(DriveRoute.GetProgressS(), RoadGuide.Config.TurnAnnounceCm) : FString(), View.Notice);
+		bLoop ? NetworkLoop.GuideLine(DriveRoute.GetProgressS(), RoadGuide.GetEdgeIndex(), RoadGuide.Config.TurnAnnounceCm) : FString(), View.Notice);
 	return View;
 }
 

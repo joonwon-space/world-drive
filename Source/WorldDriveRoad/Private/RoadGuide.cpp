@@ -528,6 +528,62 @@ FString RoadLoopDrill::DescribeTurn(const FRoadLoopTurn& Turn)
 	}
 }
 
+FString RoadLoopDrill::DescribeTurnNow(const FRoadLoopTurn& Turn)
+{
+	switch (Turn.Kind)
+	{
+	case ERoadTurnKind::Left: return FString::Printf(TEXT("%s 로 좌회전"), *Turn.ToName);
+	case ERoadTurnKind::Right: return FString::Printf(TEXT("%s 로 우회전"), *Turn.ToName);
+	case ERoadTurnKind::Straight:
+	default: return FString::Printf(TEXT("%s 방향으로 직진"), *Turn.ToName);
+	}
+}
+
+const FRoadLoopTurn* FRoadLoopPlan::TurnInProgress(double S, int32 CurrentEdgeIndex) const
+{
+	// 진행거리로 지난 마지막 안내 지점.
+	const FRoadLoopTurn* Passed = nullptr;
+	for (const FRoadLoopTurn& Turn : Turns)
+	{
+		if (Turn.S < S)
+		{
+			Passed = &Turn;
+		}
+	}
+	if (!Passed || CurrentEdgeIndex == INDEX_NONE)
+	{
+		return nullptr;
+	}
+	// 그 안내 지점의 앞 구간(끝이 지점 앞)과 뒤 구간(시작이 지점 뒤). 안내 지점은 두 구간 사이 이음 자리의 가운데다.
+	const FRoadLoopLeg* Before = nullptr;
+	const FRoadLoopLeg* After = nullptr;
+	for (const FRoadLoopLeg& Leg : Legs)
+	{
+		if (Leg.EndS <= Passed->S)
+		{
+			Before = &Leg;
+		}
+		else if (!After && Leg.StartS >= Passed->S)
+		{
+			After = &Leg;
+		}
+	}
+	if (!Before || !After || S > After->EndS)
+	{
+		return nullptr;
+	}
+	return CurrentEdgeIndex == Before->EdgeIndex && CurrentEdgeIndex != After->EdgeIndex ? Passed : nullptr;
+}
+
+FString FRoadLoopPlan::GuideLine(double S, int32 CurrentEdgeIndex, double AnnounceCm) const
+{
+	if (const FRoadLoopTurn* Turn = TurnInProgress(S, CurrentEdgeIndex))
+	{
+		return RoadLoopDrill::DescribeTurnNow(*Turn);
+	}
+	return TurnLine(S, AnnounceCm);
+}
+
 FString FRoadLoopPlan::TurnLine(double S, double AnnounceCm) const
 {
 	if (const FRoadLoopTurn* Turn = NextTurn(S))
