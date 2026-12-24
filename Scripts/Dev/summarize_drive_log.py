@@ -71,7 +71,7 @@ def clock(seconds):
 
 
 # 차를 옮기거나 세우는 사건: 그 뒤의 단 변화(대개 1단으로 강제 복귀)는 주행 중의 변속이 아니다.
-BREAK_EVENTS = ("RESET", "RECOVERY", "ROUTE_RESTART", "DRILL", "PAUSE", "START")
+BREAK_EVENTS = ("RESET", "RECOVERY", "LAP_VOID", "ROUTE_RESTART", "DRILL", "PAUSE", "START")
 # 사건 뒤 이 시간 동안의 단 변화는 세지 않는다: 강제로 넣은 1단이 기록의 기어 값에 나타나기까지 몇 프레임 걸린다
 # (목표 단을 바꾸는 것과 현재 단 출력이 갱신되는 것이 따로다).
 BREAK_GRACE_SECONDS = 1.0
@@ -147,6 +147,16 @@ def window_text(samples, t, before, after):
     return "\n".join(lines)
 
 
+def lap_text(events):
+    """한 바퀴 과제의 사건(LAP_START·LAP_VOID, WD-058) 한 줄. 없으면 빈 문자열 (예전 기록 — ARRIVED 만으로는 어느 과제인지 알 수 없다)."""
+    starts = [e for e in events if e["event"] == "LAP_START"]
+    voids = sum(1 for e in events if e["event"] == "LAP_VOID")
+    if not starts and not voids:
+        return ""
+    rolling = sum(1 for e in starts if "rolling=1" in e["text"].split())
+    return "  한 바퀴: 시작 %d회 (정지 출발 %d, 달리며 시작한 연습 바퀴 %d — 기록 안 함), 무효 %d회" % (len(starts), len(starts) - rolling, rolling, voids)
+
+
 def summarize(samples, events, bad, window):
     out = []
     if not samples:
@@ -187,6 +197,8 @@ def summarize(samples, events, bad, window):
     for e in events:
         counts[e["event"]] = counts.get(e["event"], 0) + 1
     out.append("  사건: " + (", ".join("%s %d" % (k, counts[k]) for k in sorted(counts)) or "없음"))
+    if lap_text(events):
+        out.append(lap_text(events))
     if "END" not in counts:
         out.append("  ※ END 사건이 없습니다 — 게임이 정상 종료되지 않았을 수 있습니다(강제 종료·충돌).")
     notable = [e for e in events if e["event"] not in ("START", "END", "MARK")]
@@ -257,6 +269,13 @@ def self_test():
     check("END 없음 경고", "END 사건이 없습니다" in text)
     check("표시 구간의 실제 앞뒤 시간", "5.0초 전" in text and "5.0초 뒤" in text)
     check("사건 순서에 PAUSE", "PAUSE" in text.split("사건 순서")[1])
+    lap = [{"kind": "E", "world_s": float(t), "real_s": float(t), "event": n, "text": x} for t, n, x in (
+        (1, "LAP_START", "rolling=0 clock_start_m=0.01"), (5, "RECOVERY", "count=1"), (5, "LAP_VOID", "passed=1/8 to_start_m=1124"),
+        (9, "LAP_START", "rolling=1 clock_start_m=0.40"), (10, "SOMETHING_NEW", "a=1"))]
+    lap_out = summarize(samples, lap, 0, 5.0)
+    check("한 바퀴 사건 한 줄", lap_out.count("한 바퀴: 시작 2회 (정지 출발 1, 달리며 시작한 연습 바퀴 1 — 기록 안 함), 무효 1회") == 1)
+    check("모르는 사건도 그대로 싣는다", "SOMETHING_NEW a=1" in lap_out.split("사건 순서")[1] and "LAP_VOID passed=1/8" in lap_out)
+    check("한 바퀴 사건이 없으면 줄도 없다", "한 바퀴:" not in text)
     check("빈 기록", "프레임 줄이 없습니다" in summarize([], [], 0, 5.0))
     # 파일로 한 바퀴: 쓰고 읽어 같은 요약이 나오는지
     import tempfile
