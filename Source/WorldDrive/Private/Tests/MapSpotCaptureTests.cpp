@@ -1170,6 +1170,11 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	TestEqual(TEXT("도착 자리 수"), Arrivals.Num(), 1 + ArrivalGroups * ArrivalsPerGroup);
+	// 만들어진 자리에서 센다: 버리는 자리는 a, 어느 판이든 첫째 · 둘째 · 셋째로 두 번씩
+	int32 Placed[3][3] = {};
+	for (int32 i = 1; i < Arrivals.Num(); ++i) { ++Placed[Arrivals[i].ArrivalVariant][Arrivals[i].ArrivalPlace - 1]; }
+	TestTrue(TEXT("버리는 자리는 a"), Arrivals[0].ArrivalGroup == 0 && Arrivals[0].ArrivalVariant == DetailA);
+	for (int32 i = 0; i < 9; ++i) { TestEqual(FString::Printf(TEXT("판 %d 가 조의 %d 번째인 횟수"), i / 3, i % 3 + 1), Placed[i / 3][i % 3], 2); }
 	for (const FMapSpot& Spot : Arrivals)
 	{
 		double Next = 1.0e9, GroupMax = 0.0, Other = 1.0e9, Photo = 1.0e9, NewRoad = 1.0e9;
