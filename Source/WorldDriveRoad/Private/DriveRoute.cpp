@@ -860,7 +860,7 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 	switch (Route.GetState())
 	{
 	case EDriveRouteState::Waiting:
-		Out.Line = FString::Printf(TEXT("목적지: %s · %s — 출발하면 시간이 시작됩니다"), *Route.GetDestinationName(), *Remaining);
+		Out.Line = FString::Printf(TEXT("목적지: %s · %s%s"), *Route.GetDestinationName(), *Remaining, StartInvitation);
 		break;
 	case EDriveRouteState::Driving:
 		if (Route.IsNextCheckpointMissed())

@@ -79,7 +79,7 @@ bool FWorldDriveMapLoadSignalTest::RunTest(const FString&)
 }
 
 /**
- * 게임 안의 연결 (WD-070): 연습 코스에서는 뜨지 않고, 켜면 시스템 안내 판에 뜨고, 뜬 동안에도 차는 W 로 달린다.
+ * 게임 안의 연결 (WD-070): 연습 코스에서는 뜨지 않고, 켜면 루트 줄 아래의 주황 안내 줄에 뜨고, 뜬 동안에도 차는 W 로 달린다.
  * 타일 상태는 시험이 넣는다 (지도 서비스 없음).
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapLoadNoticeInGameTest, "WorldDrive.Functional.MapLoadNotice",
@@ -107,7 +107,12 @@ bool FWorldDriveMapLoadNoticeInGameTest::RunTest(const FString&)
 	R->Fallback = Gm->GetMapFallback();
 	PlaceVehicle(C->Vehicle.Get(), Start.GetLocation(), Start.Rotator());
 	Gm->ShowScreenNotice(FString());
+	// 출발을 권하는 말은 지도 안내가 떠 있는 동안에만 빠진다 (루트 줄의 나머지는 그대로)
+	const FString Invited = Gm->DescribeDrill(WorldNow()).Line;
 	Gm->SetMapLoadNoticeForTest(5.0, [R]() { return R->Signal; });
+	const FString Uninvited = Gm->DescribeDrill(WorldNow()).Line;
+	TestTrue(FString::Printf(TEXT("평소의 대기 줄 (\"%s\")"), *Invited), Invited.EndsWith(TEXT(" — 출발하면 시간이 시작됩니다")));
+	TestEqual(TEXT("지도를 기다리는 동안의 대기 줄"), Uninvited + TEXT(" — 출발하면 시간이 시작됩니다"), Invited);
 
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, R, Start]()
 	{
@@ -136,8 +141,9 @@ bool FWorldDriveMapLoadNoticeInGameTest::RunTest(const FString&)
 		case 0: // 불러오는 중에도 달린다
 			C->Keys.Set(C->Keys.Actions()->Throttle, true);
 			if (C->Vehicle->GetForwardSpeedKmh() < 15.0f) { return false; }
-			TestEqual(TEXT("달리는 동안 불러오는 중"), Line, FString(TEXT("지도를 불러오는 중…")));
-			if (TestTrue(TEXT("HUD"), bHud)) { TestEqual(TEXT("시스템 안내 판"), Hud->GetSystemNoticeText(), Line); }
+			TestEqual(TEXT("달리는 동안 불러오는 중"), Line, FString(TEXT("지도를 불러오는 중입니다 · 잠시 기다려 주세요")));
+			if (TestTrue(TEXT("HUD"), bHud)) { TestEqual(TEXT("주황 안내 줄"), Hud->GetRouteNoticeText(), Line); }
+			TestTrue(TEXT("그때 출발해도 시계는 평소처럼 간다"), Gm->GetDriveRoute().GetState() == EDriveRouteState::Driving);
 			C->Keys.ReleaseAll();
 			C->Keys.Set(C->Keys.Actions()->Handbrake, true);
 			R->Phase = 1;
@@ -151,8 +157,8 @@ bool FWorldDriveMapLoadNoticeInGameTest::RunTest(const FString&)
 			return false;
 		case 2:
 			if (Now - R->Since < 0.2) { return false; }
-			TestEqual(TEXT("응답 없음"), Line, FString(TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하세요")));
-			if (bHud) { TestEqual(TEXT("다른 안내와 두 줄"), Hud->GetSystemNoticeText(), Line + TEXT("\n시험 안내")); }
+			TestEqual(TEXT("응답 없음"), Line, FString(TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요")));
+			if (bHud) { TestTrue(TEXT("다른 안내와 자리가 다르다"), Hud->GetRouteNoticeText() == Line && Hud->GetSystemNoticeText() == TEXT("시험 안내")); }
 			TestTrue(TEXT("연습 코스로 바꾸지 않음 (맵 표시·과제 그대로)"), Gm->GetMapFallback() == R->Fallback && Gm->GetDriveRoute().IsValid());
 			R->Signal.bRootAvailable = R->Signal.bAnyTileShown = R->Signal.bTileShownAtCar = true;
 			R->Signal.TileParts = 12;
@@ -163,7 +169,7 @@ bool FWorldDriveMapLoadNoticeInGameTest::RunTest(const FString&)
 		case 3:
 			if (Now - R->Since < 0.2) { return false; }
 			TestTrue(TEXT("들어오면 사라짐"), Line.IsEmpty() && Gm->GetMapLoadNoticeState().GetState() == EMapLoadNoticeState::Arrived);
-			if (bHud) { TestEqual(TEXT("다른 안내는 남음"), Hud->GetSystemNoticeText(), FString(TEXT("시험 안내"))); }
+			if (bHud) { TestTrue(TEXT("다른 안내는 남음"), Hud->GetRouteNoticeText().IsEmpty() && Hud->GetSystemNoticeText() == TEXT("시험 안내")); }
 			R->Signal = FMapTileSignal();
 			R->Signal.LoadProgress = 98.0f;
 			R->Since = Now;

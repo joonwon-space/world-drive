@@ -11,8 +11,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FMapLoadNoticeTest, "WorldDrive.World.MapLoadNo
 bool FMapLoadNoticeTest::RunTest(const FString&)
 {
 	using EState = EMapLoadNoticeState;
-	const FString LoadingText = TEXT("지도를 불러오는 중…");
-	const FString SilentText = TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하세요");
+	const FString LoadingText = TEXT("지도를 불러오는 중입니다 · 잠시 기다려 주세요");
+	const FString SilentText = TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요");
 	const FMapTileSignal Nothing;
 	auto Make = [](bool bRoot, float Progress, int32 Parts, bool bAny, bool bAtCar)
 	{
@@ -77,6 +77,20 @@ bool FMapLoadNoticeTest::RunTest(const FString&)
 		TestTrue(TEXT("늦게라도 들어오면 사라짐"), N.Update(1.0, Make(true, 100.0f, 9, true, false)));
 		TestTrue(TEXT("들어옴"), N.GetState() == EState::Arrived);
 	}
+	// 타일셋이 다시 만들어져 부품이 줄었다가 다시 온다: 예전보다 적어도 오고 있으면 응답이 있는 것이다. 줄어든 것 자체는 응답이 아니다
+	{
+		FMapLoadNotice N;
+		N.Start(20.0);
+		N.Update(1.0, Make(true, 40.0f, 50, true, false));
+		TestFalse(TEXT("모두 사라지고 10초"), N.Update(10.0, Make(false, 0.0f, 0, false, false)));
+		TestFalse(TEXT("다시 온 루트"), N.Update(9.0, Make(true, 0.0f, 0, false, false)));
+		TestFalse(TEXT("다시 온 첫 타일 (예전의 50개보다 적다)"), N.Update(19.0, Make(true, 5.0f, 1, true, false)));
+		TestFalse(TEXT("둘째 타일"), N.Update(19.0, Make(true, 9.0f, 2, true, false)));
+		TestEqual(TEXT("거짓 무응답이 아님"), N.GetText(), LoadingText);
+		TestFalse(TEXT("줄어드는 중 10초"), N.Update(10.0, Make(true, 9.0f, 1, true, false)));
+		TestTrue(TEXT("줄어들기만 하면 응답 없음"), N.Update(10.0, Make(true, 9.0f, 0, false, false)));
+		TestEqual(TEXT("응답 없음"), N.GetText(), SilentText);
+	}
 	// 실패가 확정되면 바로 물러난다 (이유는 다시 연 맵의 기존 안내가 말한다)
 	{
 		FMapLoadNotice N;
@@ -107,11 +121,11 @@ bool FMapLoadNoticeTest::RunTest(const FString&)
 		N.Update(-100.0, Nothing);
 		TestEqual(TEXT("음수·NaN 시간은 세지 않음"), N.GetElapsedSeconds(), 0.0);
 	}
-	// 시스템 안내와의 합침
-	TestEqual(TEXT("지도 줄이 윗줄"), FMapLoadNotice::ComposeSystemNotice(LoadingText, TEXT("복귀"), false), LoadingText + TEXT("\n복귀"));
-	TestEqual(TEXT("지도 줄만"), FMapLoadNotice::ComposeSystemNotice(LoadingText, FString(), false), LoadingText);
-	TestEqual(TEXT("다른 안내만"), FMapLoadNotice::ComposeSystemNotice(FString(), TEXT("복귀"), false), FString(TEXT("복귀")));
-	TestEqual(TEXT("결과 화면에서는 지도 줄을 뺀다"), FMapLoadNotice::ComposeSystemNotice(SilentText, TEXT("복귀"), true), FString(TEXT("복귀")));
+	// 주황 안내 줄의 우선순위: 길 끝 경고 → 지도 → 그 밖
+	const FString Turn = TEXT("다음: Wilshire Blvd 에서 우회전 · 240 m"), End = TEXT("돌아가세요 · 60 m 앞에서 길이 끝납니다 (지도 범위 끝)");
+	TestEqual(TEXT("회전 안내가 지도 안내를 가리지 않는다"), FMapLoadNotice::PickRouteNotice(LoadingText, FString(), Turn), LoadingText);
+	TestEqual(TEXT("길 끝 경고가 먼저"), FMapLoadNotice::PickRouteNotice(SilentText, End, Turn), End);
+	TestEqual(TEXT("지도가 들어온 뒤에는 그대로"), FMapLoadNotice::PickRouteNotice(FString(), End, Turn), Turn);
 	// 숫자(진행률)를 말하지 않는다
 	for (const FString& Text : { LoadingText, SilentText })
 	{

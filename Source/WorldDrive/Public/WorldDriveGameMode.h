@@ -390,6 +390,8 @@ private:
 	void UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle);
 	/** 막힘 감시 한 틱 (자동 복귀 뒤에 부른다. 차를 옮기지 않는다). */
 	void UpdateStuckWatch(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds);
+	/** 지도 안내를 뺀 과제 줄과 안내 줄. DescribeDrill 이 그 위에 지도 안내를 얹는다 (WD-070). */
+	FDrillHudView DescribeDrillGuidance(double WorldSeconds) const;
 	/** 실제 지도가 들어오는 동안의 안내 한 틱 (WD-070). 관측만 한다 — 차를 묶거나 맵을 바꾸지 않는다. */
 	void UpdateMapLoadNotice(const AWorldDriveVehiclePawn* Vehicle, float DeltaSeconds);
 	/** 막힌 순간의 사실: 접지 바퀴 수, 기어, 높이, 자세, 차체에 닿아 있는 것의 이름. */

@@ -41,7 +41,11 @@ enum class EMapLoadNoticeState : uint8
  *  - 보이는 타일이 하나 있다는 것만으로도 끝내지 않는다: 처음 오는 것은 나라·도시만 한 거친 덩어리다.
  *  - 100% (플러그인의 OnTilesetLoaded)만 기다리지 않는다: 바로 출발하면 계속 새 타일을 부르느라 닿지 않을 수 있다
  *    (2026-12-24 Windows 1440p 주행 캡처: 출발선에서 20초 뒤에도 85%).
- *  - 99 인 까닭: 플러그인은 다 받고 가림 판정만 기다릴 때 99 를 준다 (Cesium3DTileset.cpp UpdateLoadStatus).
+ *  - 99 는 "다 받았다" 가 아니라 "거의" 다. 플러그인(Cesium3DTileset.cpp UpdateLoadStatus)은 받을 것이 잠깐 없어도 가림 판정의 결과를 기다리는 중이면
+ *    **아직 다 받은 것이 아니라고** 보고 99 를 준다 — 결과가 오면 타일을 더 부를 수 있다. 그 밖에 타일이 많아 99.x 인 때와, 다 받고 다음 틱에
+ *    숨길 타일만 남은 때(99.9999)도 여기 든다. 안내를 거두기에는 충분하다고 보고 99 로 둔다 (보이는 타일이 있어야 한다는 조건이 함께 있다).
+ *    가림 판정은 플러그인의 EnableExperimentalOcclusionCullingFeature 를 켤 때만 돈다 — 지금은 꺼져 있다(플러그인 기본값).
+ *    **켜면 이 기준을 다시 봐야 한다**: 거친 타일만 보이는 채로 판정을 기다리다 99 가 되어 너무 일찍 끝날 수 있다.
  * 로드율은 화면에 숫자로 보이지 않는다: 지금 시점이 방문한 타일 가운데 받은 비율이라 타일을 부를수록 분모가 커져 진행률이 아니다.
  *
  * "응답이 없다" 의 기준: 루트 타일셋도 새 타일 부품도 오지 않은 채 제한 시간이 지남. 하나라도 오면 처음부터 다시 세고 "불러오는 중" 으로 돌아온다.
@@ -72,10 +76,10 @@ struct WORLDDRIVEWORLD_API FMapLoadNotice
 	/** 타일셋 액터의 부품을 훑어 신호를 채운다 (루트·로드율·실패는 부르는 쪽이 넣는다). 읽기만 한다. */
 	static void ReadTileParts(const AActor* Tileset, const FVector& CarLocation, FMapTileSignal& InOut);
 	/**
-	 * 시스템 안내 판의 글자: 지도 줄이 윗줄, 그 밖의 안내(복귀·과제 바꿈 등)가 아랫줄. 루트 줄·회전·막힘 안내는 다른 판이라 서로 가리지 않는다.
-	 * 결과 화면이 떠 있는 동안에는 지도 줄을 빼 결과를 방해하지 않는다.
+	 * 루트 줄 아래의 주황 안내 한 줄에 무엇을 보일지: 길 끝 경고(움직이는 차에 하는 안전 경고) → 지도 안내 → 그 밖의 안내(막힘·놓침·회전 등).
+	 * 지도가 보이지 않는 동안에는 지도 안내가 지금 할 일이다. EndWarningLine 은 차가 막혀 서 있으면 부르는 쪽이 비워 넘긴다.
 	 */
-	static FString ComposeSystemNotice(const FString& MapLine, const FString& ScreenNotice, bool bResultShown);
+	static FString PickRouteNotice(const FString& MapLine, const FString& EndWarningLine, const FString& Other);
 
 private:
 	EMapLoadNoticeState State = EMapLoadNoticeState::Off;
@@ -83,6 +87,7 @@ private:
 	double ElapsedSeconds = 0.0;
 	/** 마지막으로 무엇이든 받은 뒤 흐른 시간 */
 	double SilentSeconds = 0.0;
-	bool bSeenRoot = false;
-	int32 MostTileParts = 0;
+	/** 바로 앞 틱의 값 (늘었는지 보려고) */
+	bool bHadRoot = false;
+	int32 LastTileParts = 0;
 };

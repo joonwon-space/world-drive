@@ -2107,10 +2107,14 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		{
 			if (*bFailed) { return true; }
 			if (!Alive()) { return Fail(TEXT("37·38: 차량·게임모드가 사라졌습니다.")); }
-			const FString Shown = C->Controller->GetHUDWidget()->GetSystemNoticeText();
-			if (Shown != (bSilent ? TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하세요") : TEXT("지도를 불러오는 중…")))
+			const FString Shown = C->Controller->GetHUDWidget()->GetRouteNoticeText();
+			if (Shown != (bSilent ? TEXT("지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요") : TEXT("지도를 불러오는 중입니다 · 잠시 기다려 주세요")))
 			{
 				return Fail(FString::Printf(TEXT("%d: 지도 안내가 기대와 다릅니다 (\"%s\")."), bSilent ? 38 : 37, *Shown));
+			}
+			if (C->Controller->GetHUDWidget()->GetRouteText().Contains(TEXT("출발하면")))
+			{
+				return Fail(TEXT("37·38: 지도가 보이지 않는데 루트 줄이 출발을 권합니다."));
 			}
 			Shoot(bSilent ? TEXT("38_map_no_response") : TEXT("37_map_loading"));
 			return true;
