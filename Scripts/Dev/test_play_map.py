@@ -657,6 +657,7 @@ class RunTest(unittest.TestCase):
         # 한국어 줄을 쓰다 어떤 오류가 나도(인코딩·콘솔 쓰기 실패) 영어 줄과 종료 코드는 그대로다. 쓰기 실패는 버퍼에 글자를 남기므로 진짜 파이썬의 끝까지 본다.
         for kind in ("UnicodeEncodeError('x', 'x', 0, 1, 'x')", "OSError(22, 'x')", "ValueError('x')"):
             code = ("import importlib.util, io, sys\n"
+                    "sys.dont_write_bytecode = True\n"
                     "spec = importlib.util.spec_from_file_location('play_map', %r); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)\n"
                     "class Raw(io.RawIOBase):\n"
                     "    def writable(self): return True\n"
