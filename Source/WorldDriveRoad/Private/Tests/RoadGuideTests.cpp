@@ -356,6 +356,78 @@ bool FWorldDriveRoadGuideEndWarningTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/**
+ * 교차로 안에서의 끝 경고 (WD-067, TD-41). 이어진 끝인데도 그 너머가 모두 100 m 안에 끝나 경고가 켜지는 자리마다, 끝을 향해 교차로에 들어가
+ * ① 들어간 만큼 표시 거리가 줄고 ② 그 안에서 돌아서면 (온 길로 되돌아가는 방향) 경고가 꺼지며 ③ 길 이름은 그대로인지 본다.
+ * 고치기 전에는 교차로를 벗어날 때까지 들어서기 전의 거리와 경고가 그대로 남았다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadGuideJunctionWarningTest, "WorldDrive.Road.Guide.JunctionWarning", RoadGuideTest::Flags)
+
+bool FWorldDriveRoadGuideJunctionWarningTest::RunTest(const FString& Parameters)
+{
+	using namespace RoadGuideTest;
+	const TSharedPtr<FWorld> W = Load(*this);
+	if (!W)
+	{
+		return false;
+	}
+	const TArray<FRoadSurfaceChain>& Chains = W->Index.GetChains();
+	int32 Cases = 0;
+	for (int32 c = 0; c < Chains.Num(); ++c)
+	{
+		const FRoadSurfaceChain& Chain = Chains[c];
+		for (const bool bForward : { true, false })
+		{
+			if (Chain.LengthCm() < 2500.0 || (bForward ? Chain.EndKind : Chain.StartKind) != ERoadSurfaceChainEnd::Connected)
+			{
+				continue;
+			}
+			FVector Tip, Along;
+			Chain.PointAlong(bForward ? Chain.LengthCm() : 0.0, Tip, Along);
+			const FVector Dir = bForward ? Along : -Along;
+			FRoadGuide Guide;
+			double Entry = -1.0;
+			FString Name;
+			FRoadSurfaceLocation Where;
+			// 끝 10 m 앞에서 교차로 안으로 1 m 씩.
+			double Inside = 0.0;
+			for (double D = -1000.0; D <= 3000.0 && Inside < 600.0; D += 100.0)
+			{
+				if (!W->Index.Locate(Tip + Dir * D, Where) || !Where.bOnSurface)
+				{
+					break;
+				}
+				if (Where.EdgeIndex != INDEX_NONE)
+				{
+					if (Inside > 0.0) { break; } // 다른 길에 올라섰다
+					Guide.Update(W->Bundle, W->Index, &Where, Dir);
+					Entry = Guide.IsEndWarningActive() ? Guide.GetEndDistanceCm() : -1.0;
+					Name = Guide.GetRoadName();
+					continue;
+				}
+				if (Entry < 0.0) { break; }
+				Guide.Update(W->Bundle, W->Index, &Where, Dir);
+				Inside += 100.0;
+			}
+			if (Inside < 500.0)
+			{
+				continue;
+			}
+			++Cases;
+			const FString Tag = FString::Printf(TEXT("%s (엣지 %s): "), *Name, *W->Bundle.Graph.Edges[Chain.EdgeIndex].Id);
+			Note(*this, FString::Printf(TEXT("%s교차로에 들기 전 %.1f m, %.0f m 들어간 뒤 %.1f m"), *Tag, Entry / 100.0, Inside / 100.0, Guide.GetEndDistanceCm() / 100.0));
+			TestTrue(Tag + TEXT("교차로 안에서도 그쪽으로 가는 동안에는 켜져 있다"), Guide.IsEndWarningActive());
+			TestEqual(Tag + TEXT("들어간 만큼 거리가 준다"), Guide.GetEndDistanceCm(), FMath::Max(0.0, Entry - Inside), 1.0);
+			Guide.Update(W->Bundle, W->Index, &Where, -Dir);
+			TestFalse(Tag + TEXT("교차로 안에서 돌아서면 꺼진다"), Guide.IsEndWarningActive() || !Guide.GetEndWarningLine().IsEmpty());
+			TestEqual(Tag + TEXT("길 이름은 그대로 (깜박이지 않는다)"), Guide.GetRoadName(), Name);
+			TestTrue(Tag + TEXT("길 이름 줄도 그대로 보인다"), Guide.GetRoadLine().StartsWith(Name));
+		}
+	}
+	TestTrue(FString::Printf(TEXT("경고가 켜진 채 교차로에 드는 자리가 있다 (%d곳)"), Cases), Cases > 0);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRoadDrillDefinitionTest, "WorldDrive.Road.Drill.Definition", RoadGuideTest::Flags)
 
 bool FWorldDriveRoadDrillDefinitionTest::RunTest(const FString& Parameters)
@@ -1156,6 +1228,7 @@ bool FWorldDriveRoadDrillLoopJudgeTest::RunTest(const FString& Parameters)
 		double ClockStartS = -1.0;
 		TArray<FString> TurnLines;
 		bool bWrongWay = false;
+		int32 MissedTicks = 0;
 	};
 	auto Run = [&](double DetourFromS, double DetourToS, bool bRecoverHalfway) -> FRun
 	{
@@ -1193,6 +1266,7 @@ bool FWorldDriveRoadDrillLoopJudgeTest::RunTest(const FString& Parameters)
 			}
 			Route.Update(Sample, Time);
 			Out.bWrongWay |= Route.IsWrongWay();
+			Out.MissedTicks += Route.IsNextCheckpointMissed() ? 1 : 0;
 			const FString Line = Plan.TurnLine(Route.GetProgressS(), Config.TurnAnnounceCm);
 			const int32 Dot = Line.Find(TEXT(" · "));
 			const FString Head = Dot != INDEX_NONE ? Line.Left(Dot) : Line;
@@ -1222,6 +1296,7 @@ bool FWorldDriveRoadDrillLoopJudgeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("한 바퀴: 시계가 출발 구역(3 m) 안에서 시작"), Clean.ClockStartS >= 0.0 && Clean.ClockStartS <= 300.0);
 	TestEqual(TEXT("한 바퀴: 무효 없음"), Clean.Resets, 0);
 	TestFalse(TEXT("한 바퀴: 반대 방향 안내 없음"), Clean.bWrongWay);
+	TestEqual(TEXT("한 바퀴: 놓침 안내 없음"), Clean.MissedTicks, 0);
 	TestEqual(TEXT("한 바퀴: 회전 안내의 순서"), FString::Join(Clean.TurnLines, TEXT(" / ")),
 		FString(TEXT("다음: Wilshire Blvd 에서 우회전 / 다음: 2nd St 에서 우회전 / 다음: Broadway 에서 우회전 / 다음: Ocean Ave 에서 우회전 / 다음: 결승선")));
 
@@ -1233,7 +1308,7 @@ bool FWorldDriveRoadDrillLoopJudgeTest::RunTest(const FString& Parameters)
 		const double A = Cps[0] + (Cps[1] - Cps[0]) / 3.0, B = Cps[0] + (Cps[1] - Cps[0]) * 2.0 / 3.0;
 		const FRun Detour = Run(A, B, false);
 		TestTrue(FString::Printf(TEXT("벗어났다 돌아옴(%.0f ~ %.0f m): 무효가 아니고 도착 (통과 %d/%d)"), A / 100.0, B / 100.0, Detour.Passed, Detour.Checkpoints),
-			Detour.bArrived && Detour.Resets == 0);
+			Detour.bArrived && Detour.Resets == 0 && Detour.MissedTicks == 0);
 		// 3) 체크포인트를 비켜 지나감: 그 체크포인트가 소급되지 않아 한 바퀴를 돌아도 도착이 아니다.
 		const FRun Skipped = Run(Cps[1] - 3000.0, Cps[1] + 3000.0, false);
 		TestTrue(FString::Printf(TEXT("체크포인트 2 를 비켜 감: 도착 아님 (통과 %d/%d)"), Skipped.Passed, Skipped.Checkpoints), !Skipped.bArrived && Skipped.Passed == 1);

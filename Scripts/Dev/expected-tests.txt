@@ -34,11 +34,13 @@ WorldDrive.Functional.Guide.LoopBFullDrive
 WorldDrive.Functional.Guide.LoopFirstLeg
 WorldDrive.Functional.Guide.LoopFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
+WorldDrive.Functional.Guide.MissedCheckpoint
 WorldDrive.Functional.Guide.NetworkDrill
 WorldDrive.Functional.Guide.OceanNorthFullDrive
 WorldDrive.Functional.Guide.OpenDrill
 WorldDrive.Functional.Guide.OpenDrillRecovery
 WorldDrive.Functional.Guide.RollingLapNotRecorded
+WorldDrive.Functional.Guide.StaleAfterMove
 WorldDrive.Functional.Guide.SwitchDuringLap
 WorldDrive.Functional.Guide.VoidedLapContinues
 WorldDrive.Functional.MapDrive.DryRun
@@ -115,6 +117,7 @@ WorldDrive.Road.Drill.VoidedLap
 WorldDrive.Road.DriveRouteRecords
 WorldDrive.Road.Guide.EndWarning
 WorldDrive.Road.Guide.FinishDistance
+WorldDrive.Road.Guide.JunctionWarning
 WorldDrive.Road.Guide.NameAndHeading
 WorldDrive.Road.Guide.Text
 WorldDrive.Road.Guide.TurnInProgress

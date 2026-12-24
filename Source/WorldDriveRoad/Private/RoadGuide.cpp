@@ -298,12 +298,30 @@ double FRoadGuide::DistanceToEndCm(const FRoadSurfaceBundle& Bundle, const FRoad
 	return RoadGuideDetail::AheadCm(Bundle, Index, Chain, bAlongEdge, AlongCm, LimitCm, 0);
 }
 
-void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadSurfaceLocation* Where, const FVector& TravelDirection)
+void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceIndex& Index, const FRoadSurfaceLocation* Where, const FVector& TravelDirection, double DeltaSeconds)
 {
 	Octant = RoadGuideText::CompassOctant(TravelDirection, Octant, Config.CompassHysteresisDeg);
-	// 교차로 안·면 밖: 길 이름과 끝 경고를 그대로 둔다 (클래스 설명).
-	if (!Where || !Where->bOnSurface || Where->EdgeIndex == INDEX_NONE || !Bundle.Graph.Edges.IsValidIndex(Where->EdgeIndex))
+	if (!Where || !Where->bOnSurface)
 	{
+		// 면 밖: 잠깐은 그대로 두고, 그 뒤에는 길 이름도 끝 경고도 말하지 않는다 (클래스 설명).
+		OffSurfaceSeconds += FMath::Max(0.0, DeltaSeconds);
+		if (OffSurfaceSeconds > OffSurfaceHoldSeconds)
+		{
+			bEndWarning = false;
+			EndDistanceCm = 0.0;
+		}
+		return;
+	}
+	OffSurfaceSeconds = 0.0;
+	if (!Bundle.Graph.Edges.IsValidIndex(Where->EdgeIndex))
+	{
+		// 교차로 안: 길 이름은 그대로. 끝 경고는 들어간 만큼 줄이고, 돌아섰으면 끈다.
+		if (bEndWarning)
+		{
+			const FVector Moved = Where->SurfacePoint - MeasuredAt;
+			bEndWarning = TravelDirection.X * MeasuredDirection.X + TravelDirection.Y * MeasuredDirection.Y >= 0.0;
+			EndDistanceCm = bEndWarning ? FMath::Max(0.0, MeasuredEndCm - Moved.Size2D()) : 0.0;
+		}
 		return;
 	}
 	if (Where->EdgeIndex != EdgeIndex)
@@ -324,11 +342,14 @@ void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceInde
 	const double Distance = RoadGuideDetail::AheadCm(Bundle, Index, ChainIndex, bAlongEdge, AlongCm, Release, 0);
 	bEndWarning = Config.EndWarningCm > 0.0 && (bEndWarning ? Distance < Release : Distance < Config.EndWarningCm);
 	EndDistanceCm = bEndWarning ? Distance : 0.0;
+	MeasuredAt = Where->SurfacePoint;
+	MeasuredDirection = TravelDirection;
+	MeasuredEndCm = EndDistanceCm;
 }
 
 FString FRoadGuide::GetRoadLine() const
 {
-	return HasRoad() ? RoadGuideText::RoadLine(RoadName, Octant) : FString();
+	return HasRoad() && OffSurfaceSeconds <= OffSurfaceHoldSeconds ? RoadGuideText::RoadLine(RoadName, Octant) : FString();
 }
 
 FString FRoadGuide::GetEndWarningLine() const

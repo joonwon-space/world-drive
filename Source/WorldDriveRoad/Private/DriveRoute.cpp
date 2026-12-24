@@ -212,6 +212,7 @@ void FDriveRoute::Restart()
 	ProgressS = 0.0;
 	LateralCm = 0.0;
 	GuideS = 0.0;
+	bNextMissed = false;
 	bHasProgress = false;
 	bReprojectAll = true;
 	bRecoveredPending = false;
@@ -222,6 +223,16 @@ void FDriveRoute::Restart()
 	RecoveryCount = 0;
 	bRollingStart = false;
 	bHadLapBeforeVoid = false;
+}
+
+bool FDriveRoute::CountLapVoided()
+{
+	if (!bClosedLoop || State != EDriveRouteState::Driving)
+	{
+		return false;
+	}
+	++AttemptResetCount;
+	return true;
 }
 
 void FDriveRoute::NotifyRecovered()
@@ -357,6 +368,10 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 	const double BeforeS = ProgressS;
 	const bool bMoved = bHasProgress && (bJumped || bRecovered);
 	Project(Sample.Location, MinS, MaxS, ProgressS, LateralCm);
+	if (bClosedLoop && State == EDriveRouteState::Driving && !IsOnRouteAt(ProgressS, LateralCm))
+	{
+		RejoinClosedRoute(Sample);
+	}
 	if (bTrackCrossings && bMoved && State == EDriveRouteState::Driving)
 	{
 		// 차가 실제로 옮겨진 거리를 넘지 않는다: 경로 밖에서 복귀하면 투영 자리만 멀리 바뀔 수 있다 (옮긴 것이 아니다).
@@ -390,8 +405,19 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		// 정방향으로 가로지를 때만 통과다. 진행거리 투영은 안내에만 쓴다 — 지름길·역주행·코스 밖 재진입으로 건너뛴 체크포인트를 소급하지 않는다.
 		if (bHasPrevSample && PassedCount < CheckpointS.Num() && CrossesCheckpoint(PassedCount, PrevLocation, Sample.Location))
 		{
+			// 안내용 진행거리가 다른 자리에 머물러 있었으면(놓친 채 결승 자리를 지나 다시 온 때) 지난 체크포인트로 맞춘다.
+			const double S = CheckpointS[PassedCount];
+			if (FMath::Abs(ProgressS - S) > Config.ProjectionWindowCm)
+			{
+				Project(Sample.Location, S - Config.ProjectionWindowCm, S + Config.ProjectionWindowCm, ProgressS, LateralCm);
+			}
 			++PassedCount;
 			LastPassTime = WorldSeconds;
+			bNextMissed = false;
+		}
+		else if (PassedCount < CheckpointS.Num() - 1 && IsOnRouteAt(ProgressS, LateralCm))
+		{
+			bNextMissed = ProgressS >= CheckpointS[PassedCount] + MissedMarginCm(PassedCount);
 		}
 	}
 	else if (bTrackCrossings)
@@ -570,6 +596,39 @@ void FDriveRoute::UpdateGuide(const FDriveRouteSample& Sample, bool bAnywhere)
 	LateralCm = Best;
 }
 
+void FDriveRoute::RejoinClosedRoute(const FDriveRouteSample& Sample)
+{
+	double BestS = 0.0, Best = TNumericLimits<double>::Max();
+	if (Sample.bOnRoadNetwork)
+	{
+		// 지금 선 길의 구간에서만 (경로 밖의 길·교차로 안·면 밖에서는 옮기지 않는다).
+		for (const FVector2D& Range : Sample.RoadRangesS)
+		{
+			double S = 0.0, Distance = 0.0;
+			if (Project(Sample.Location, Range.X, Range.Y, S, Distance) && Distance < Best)
+			{
+				Best = Distance;
+				BestS = S;
+			}
+		}
+	}
+	else
+	{
+		ProjectAnywhere(Sample, BestS, Best);
+	}
+	if (Best >= TNumericLimits<double>::Max() || !IsOnRouteAt(BestS, Best))
+	{
+		return;
+	}
+	// 출발선 뒤로 물러난 차: 기하로는 바퀴의 끝이지만 앞질러 간 것이 아니다. 출발 자리(0)에 그대로 둔다.
+	if (!bNextMissed && ProgressS < Config.ProjectionWindowCm && CheckpointS.Num() > 1 && BestS > CheckpointS[CheckpointS.Num() - 2])
+	{
+		return;
+	}
+	ProgressS = BestS;
+	LateralCm = Best;
+}
+
 bool FDriveRoute::CrossesCheckpoint(int32 Index, const FVector& From, const FVector& To) const
 {
 	FVector C, T;
@@ -597,6 +656,22 @@ double FDriveRoute::GetRemainingCm() const
 		return 0.0;
 	}
 	return FMath::Max(0.0, GetFinishS() - GetGuideS());
+}
+
+double FDriveRoute::GetDistanceToStartCm() const
+{
+	if (!IsValid())
+	{
+		return 0.0;
+	}
+	if (State == EDriveRouteState::Voided)
+	{
+		return GetRemainingCm();
+	}
+	FVector At, Direction;
+	float HalfWidth = 0.0f;
+	PointAtS(0.0, At, Direction, HalfWidth);
+	return FMath::Max(0.0, FVector::DotProduct(At - LastLocation, Direction));
 }
 
 double FDriveRoute::GetElapsedSeconds(double WorldSeconds) const
@@ -674,9 +749,16 @@ FDriveRouteHudText DriveRouteText::Describe(const FDriveRoute& Route, double Wor
 		Out.Line = FString::Printf(TEXT("목적지: %s · %s — 출발하면 시간이 시작됩니다"), *Route.GetDestinationName(), *Remaining);
 		break;
 	case EDriveRouteState::Driving:
+		if (Route.IsNextCheckpointMissed())
+		{
+			// 한 바퀴에서 체크포인트를 놓쳤다 (WD-067, 문구는 제안값): 이대로 가면 결승선을 지나도 도착이 아니므로 남은 거리를 말하지 않는다. 할 일은 안내 줄 하나.
+			Out.Line = FString::Printf(TEXT("체크포인트 %d 놓침 (통과 %d/%d) · %s"), Route.GetPassedCount() + 1, Route.GetCrossedCount(), Route.GetCheckpointCount(), *FormatClock(Route.GetElapsedSeconds(WorldSeconds)));
+			Out.Notice = TEXT("돌아가서 지나세요 (처음부터: Backspace)");
+			break;
+		}
 		// 달리는 중: 결승이 다음 차례인 동안에는 "0 m" 로 쓰지 않는다 (WD-057 — 결승 5 m 앞에서 윗줄은 "남은 거리 0 m", 안내 줄은
 		// "결승선 · 10 m" 였다. 둘은 같은 거리이고 반올림만 달랐다). 안내 줄(RoadGuideText::FormatGuideDistance)과 같이 가장 작은 값을 10 m 로 한다.
-		// 결승만 남았으면 진행거리가 결승 자리에 닿은 틱(도착 판정 직전)에도 10 m 다. 체크포인트를 놓친 채 결승 자리를 지났으면 "0 m" 그대로다.
+		// 결승만 남았으면 진행거리가 결승 자리에 닿은 틱(도착 판정 직전)에도 10 m 다. 체크포인트를 놓쳤으면 위의 갈래다.
 		// 달리며 시작한 바퀴(기록하지 않는다)는 줄의 앞을 "연습 바퀴" 로 바꿔 기록 바퀴와 구별한다 (WD-059, 제안값).
 		Out.Line = FString::Printf(TEXT("%s · 남은 거리 %s · 체크포인트 %d/%d · %s"), Route.IsRollingStart() ? TEXT("연습 바퀴") : *(TEXT("목적지 ") + Route.GetDestinationName()),
 			*FormatRemaining(Route.GetRemainingCm() / 100.0, Route.GetPassedCount() + 1 >= Route.GetCheckpointCount()),

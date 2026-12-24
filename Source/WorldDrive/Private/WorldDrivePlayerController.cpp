@@ -244,7 +244,7 @@ void AWorldDrivePlayerController::RecordDriveLog(float DeltaTime)
 		// 한 바퀴 과제: 무효와 시작 (WD-058). 과제를 다시 걸면 횟수가 0 부터라 줄어들 수 있다 — 늘었을 때만 적는다.
 		if (Route.GetAttemptResetCount() > DriveLogVoidCount && !bStopDrill)
 		{
-			LogDriveEvent(TEXT("LAP_VOID"), FString::Printf(TEXT("passed=%d/%d to_start_m=%.0f"), DriveLogPassedCount, Route.GetCheckpointCount(), Route.GetRemainingCm() / 100.0));
+			LogDriveEvent(TEXT("LAP_VOID"), FString::Printf(TEXT("passed=%d/%d to_start_m=%.0f"), DriveLogPassedCount, Route.GetCheckpointCount(), Route.GetDistanceToStartCm() / 100.0));
 		}
 		DriveLogVoidCount = Route.GetAttemptResetCount();
 		if (Route.GetLapStartCount() > DriveLogLapStartCount && !bStopDrill)

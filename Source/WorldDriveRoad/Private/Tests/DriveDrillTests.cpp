@@ -468,6 +468,72 @@ bool FDriveDrillLapLoopTest::RunTest(const FString&)
 		Drive(L, L.GetCheckpointS(0) + 500.0, L.GetCheckpointS(0) + 500.0 - LapCm - 2000.0, Clock);
 		TestTrue(TEXT("(8) 거꾸로 돌면 통과 1 그대로, 완주 아님"), L.GetPassedCount() == 1 && L.GetState() != EDriveRouteState::Arrived);
 	}
+
+	// (9) 놓친 뒤의 안내 (WD-067): 둘째 체크포인트를 20 m 바깥으로 비켜 지나 결승 자리를 지나 계속 간다. 지날 때까지 "놓침", 새로 돌기 시작하면 보통의 안내로,
+	//     놓친 것을 지나면 이어져 완주한다 (판정 규칙은 그대로다 — 통과는 선을 가로지를 때만).
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		const double SkipS = L.GetCheckpointS(1);
+		auto Line = [&]() { return DriveRouteText::Describe(L, Clock).Line; };
+		for (double Dist = -40.0; Dist <= SkipS + 4000.0; Dist += 100.0)
+		{
+			const FVector Pos = LapPos(Dist), Fwd = (LapPos(Dist + 50.0) - Pos).GetSafeNormal2D();
+			const double Side = 2000.0 * FMath::Clamp(FMath::Min(Dist - (SkipS - 3000.0), SkipS + 3000.0 - Dist) / 1000.0, 0.0, 1.0);
+			L.Update(Sample(Pos + FVector(Fwd.Y, -Fwd.X, 0.0) * Side, 72.0f, Fwd), Clock += 0.05);
+			if (Dist < SkipS - 100.0 && L.IsNextCheckpointMissed())
+			{
+				AddError(FString::Printf(TEXT("(9) 지나치기 전에 놓침이라 한다 (%.1f m)"), Dist / 100.0));
+				break;
+			}
+		}
+		TestTrue(TEXT("(9) 비켜 지난 뒤 놓침, 통과 1, 무효 아님"), L.IsNextCheckpointMissed() && L.GetPassedCount() == 1 && L.GetAttemptResetCount() == 0);
+		TestTrue(*FString::Printf(TEXT("(9) 윗줄 \"%s\""), *Line()), Line().StartsWith(TEXT("체크포인트 2 놓침 (통과 1/8) · ")));
+		TestEqual(TEXT("(9) 안내 줄"), DriveRouteText::Describe(L, Clock).Notice, FString(TEXT("돌아가서 지나세요 (처음부터: Backspace)")));
+		Drive(L, SkipS + 4000.0, LapCm - 100.0, Clock);
+		TestTrue(*FString::Printf(TEXT("(9) 결승 1 m 앞에서도 놓침 (\"%s\")"), *Line()), L.IsNextCheckpointMissed() && !Line().Contains(TEXT("남은 거리")));
+		Drive(L, LapCm - 100.0, LapCm + 5000.0, Clock);
+		TestTrue(*FString::Printf(TEXT("(9) 결승 자리를 지나 50 m: 완주 아님, 남은 거리는 지금 자리에서 (%.1f m)"), L.GetRemainingCm() / 100.0),
+			L.GetState() == EDriveRouteState::Driving && !L.IsNextCheckpointMissed() && FMath::Abs(L.GetRemainingCm() - (LapCm - 5000.0)) < 200.0);
+		Drive(L, LapCm + 5000.0, LapCm + SkipS + 500.0, Clock);
+		TestEqual(TEXT("(9) 다시 와서 지나면 통과 2"), L.GetPassedCount(), 2);
+		Drive(L, LapCm + SkipS + 500.0, LapCm * 2.0 + 500.0, Clock);
+		TestTrue(TEXT("(9) 나머지를 지나 완주 (규칙 그대로)"), L.GetState() == EDriveRouteState::Arrived && L.GetPassedCount() == 8);
+	}
+	// (10) 지름길 ((7) 과 같은 길)로 위쪽 직선에 올라서면 놓침이고, 남은 거리의 근거(진행거리)는 지금 자리다. 앞의 안내가 옛 자리에 머물지 않는다.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, TrackL - TrackStartX, Clock);
+		for (double Y = -TrackR; Y <= TrackR; Y += 100.0)
+		{
+			L.Update(Sample(FVector(TrackL, Y, 0), 72.0f, FVector(0, 1, 0)), Clock += 0.05);
+		}
+		const double TopS = TrackL - TrackStartX + UE_DOUBLE_PI * TrackR + 3000.0;
+		Drive(L, TopS - 3000.0, TopS, Clock);
+		TestTrue(*FString::Printf(TEXT("(10) 지름길 뒤 놓침, 진행거리 %.1f m ≈ %.1f m"), L.GetProgressS() / 100.0, TopS / 100.0), L.IsNextCheckpointMissed() && FMath::Abs(L.GetProgressS() - TopS) < 200.0);
+	}
+	// (11) 출발선을 넘었다가 뒤로 60 m 물러난 차: 바퀴의 끝 쪽 길 위에 있지만 앞질러 간 것이 아니다 — 놓침이 아니고 진행 0.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		Drive(L, -40.0, 1000.0, Clock);
+		Drive(L, 1000.0, -6000.0, Clock);
+		TestTrue(TEXT("(11) 출발선 뒤로 물러나도 놓침 아님"), !L.IsNextCheckpointMissed() && L.GetProgressS() < 100.0 && L.GetState() == EDriveRouteState::Driving);
+	}
+	// (12) 게임이 그만두게 한 바퀴의 무효 횟수와 출발선까지의 거리.
+	{
+		FDriveRoute L = MakeLapRoute();
+		double Clock = 0.0;
+		TestFalse(TEXT("(12) 대기 중에는 세지 않는다"), L.CountLapVoided());
+		Drive(L, -40.0, L.GetCheckpointS(0) + 500.0, Clock);
+		TestTrue(TEXT("(12) 달리는 중이면 하나 센다"), L.CountLapVoided() && L.GetAttemptResetCount() == 1);
+		L.Restart();
+		L.Update(Sample(FVector(TrackStartX - 150.0, -TrackR, 0), 0.0f), Clock += 0.05);
+		TestEqual(TEXT("(12) 출발선 1.5 m 뒤: 출발선까지 1.5 m (한 바퀴가 아니다)"), L.GetDistanceToStartCm(), 150.0, 1.0);
+		L.Update(Sample(FVector(TrackStartX + 150.0, -TrackR, 0), 0.0f), Clock += 0.05);
+		TestEqual(TEXT("(12) 출발선을 넘어 놓였으면 0"), L.GetDistanceToStartCm(), 0.0, 1.0);
+	}
 	return true;
 }
 
