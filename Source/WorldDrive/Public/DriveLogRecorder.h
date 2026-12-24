@@ -32,7 +32,7 @@ struct WORLDDRIVE_API FDriveLogSample
  * 파일: <폴더>/drive.csv, UTF-8. 그 이름이 이미 있으면 drive-2.csv, drive-3.csv … (한 실행에서 월드가 다시 열리면 — 실제 지도
  * 실패 뒤 테스트 트랙 대체 등 — 컨트롤러가 새로 생겨 기록이 새로 시작된다. 앞의 기록을 덮지도, 뒤의 기록을 잃지도 않게). 줄 종류는 첫 열 kind — S(프레임) / E(사건). 사건 줄은 시각과 event·text 열만 채운다.
  * 사건 이름: START, END, MARK(사람이 누른 "여기 이상함"), PAUSE, RESUME, RESET, CAMERA, ROUTE_RESTART, DRILL(Enter 로 바꾼 과제 ID — 차를 출발 자세로 옮긴다), CHECKPOINT(정지선 과제에서는 남기지 않음), STOPPED·OVERRAN·OVERRAN_FINAL·VOID(정지선 결과),
- * ARRIVED, RECOVERY(드라이브 루트가 센 복귀 횟수가 늘었다 — 주행 중의 자동 복귀와 R 리셋), INPUT(입력 장치 전환), QUIT(일시정지 메뉴에서 게임 끝내기를 확인함, WD-037).
+ * ARRIVED, RECOVERY(차가 도로로 되돌려졌다 — 게임 모드가 센 누적 복귀. 대기·자유 주행도 포함하고 count 는 이 파일 안의 누적이다, WD-058), LAP_VOID(한 바퀴가 무효가 됨 — 직전의 통과 수, 출발선까지 거리)·LAP_START(한 바퀴 시작 — rolling=1 이면 출발선을 달려서 지난 연습 바퀴), INPUT(입력 장치 전환), QUIT(일시정지 메뉴에서 게임 끝내기를 확인함, WD-037).
  * 프레임 줄은 약 1초마다 파일 버퍼로 넘기고(디스크 동기화는 하지 않는다 — 매초의 동기화가 프레임 지연을 만들지 않게),
  * 사건 줄은 바로 디스크까지 쓴다 (표시를 누른 직후 게임이 죽어도 남게).
  * 쓰기에 실패하면 기록을 멈춘다(IsRecording 이 false 가 된다). 그 뒤의 호출은 아무것도 하지 않는다.
