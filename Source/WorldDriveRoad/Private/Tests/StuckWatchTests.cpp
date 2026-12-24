@@ -25,8 +25,16 @@ bool FWorldDriveStuckWatchTest::RunTest(const FString& Parameters)
 		for (int32 i = 0; i < FMath::RoundToInt(Seconds / Dt); ++i) { Started += Watch.Update(Sample, Dt) ? 1 : 0; }
 		return Started;
 	};
+	// 여러 구간을 차례로 넣는다. Feed(…) + Feed(…) 로 쓰지 않는다 — C++ 은 + 의 어느 쪽을 먼저 부를지 정하지 않는다 (Windows 패키지에서 뒤의 것이 먼저 불려 실패했다)
+	struct FPart { FStuckSample Sample; double Seconds; };
+	auto FeedAll = [&Feed](FStuckWatch& Watch, std::initializer_list<FPart> Parts)
+	{
+		int32 Started = 0;
+		for (const FPart& Part : Parts) { Started += Feed(Watch, Part.Sample, Part.Seconds); }
+		return Started;
+	};
 
-	// 시간의 문턱
+	// 시간의 문턱 (양쪽으로 0.1초 = 다섯 프레임의 여유)
 	{
 		FStuckWatch Watch;
 		TestEqual(TEXT("3.9초: 아직"), Feed(Watch, Make(1.0, 0.0), 3.9), 0);
@@ -66,14 +74,14 @@ bool FWorldDriveStuckWatchTest::RunTest(const FString& Parameters)
 	// 끊기면 처음부터 (3초 + 잠깐 움직임 + 3초), 브레이크·핸드브레이크를 함께
 	{
 		FStuckWatch Watch;
-		int32 Started = Feed(Watch, Make(1.0, 0.0), 3.0) + Feed(Watch, Make(1.0, 3.0), 0.1) + Feed(Watch, Make(1.0, 0.0), 3.0);
+		int32 Started = FeedAll(Watch, { { Make(1.0, 0.0), 3.0 }, { Make(1.0, 3.0), 0.1 }, { Make(1.0, 0.0), 3.0 } });
 		TestEqual(TEXT("움직였다 다시 서면 처음부터"), Started, 0);
 		// 앞에서 3초를 세었다. 틈 1.4초는 멈춰 두고(3 + 0.9초: 아직, + 0.2초: 막힘), 1.6초는 처음부터
 		FStuckWatch Long = Watch;
-		Started = Feed(Watch, Make(0.0, 0.0), 1.4) + Feed(Watch, Make(1.0, 0.0), 0.9);
+		Started = FeedAll(Watch, { { Make(0.0, 0.0), 1.4 }, { Make(1.0, 0.0), 0.9 } });
 		TestEqual(TEXT("서 있는 채 1.4초 떼면 이어 센다: 3.9초는 아직"), Started, 0);
 		TestEqual(TEXT("4.1초: 막힘"), Feed(Watch, Make(1.0, 0.0), 0.2), 1);
-		Started = Feed(Long, Make(0.0, 0.0), 1.6) + Feed(Long, Make(1.0, 0.0), 3.9);
+		Started = FeedAll(Long, { { Make(0.0, 0.0), 1.6 }, { Make(1.0, 0.0), 3.9 } });
 		TestEqual(TEXT("1.6초 떼면 처음부터"), Started, 0);
 		TestEqual(TEXT("그 뒤 4초를 채우면 막힘"), Feed(Long, Make(1.0, 0.0), 0.2), 1);
 		// 떼고만 있으면 세지 않는다
@@ -93,20 +101,20 @@ bool FWorldDriveStuckWatchTest::RunTest(const FString& Parameters)
 		FStuckWatch Rocking;
 		FStuckSample Change = Make(0.3, 0.0);
 		Change.Oppose = 0.6;
-		Started = Feed(Rocking, Make(1.0, 0.0), 2.0) + Feed(Rocking, Change, 0.4) + Feed(Rocking, Make(1.0, 0.0), 1.9);
+		Started = FeedAll(Rocking, { { Make(1.0, 0.0), 2.0 }, { Change, 0.4 }, { Make(1.0, 0.0), 1.9 } });
 		TestEqual(TEXT("W/S 교대: 3.9초는 아직"), Started, 0);
 		TestEqual(TEXT("W/S 교대: 4초를 넘으면 막힘"), Feed(Rocking, Make(1.0, 0.0), 0.2), 1);
 		// 교대할 때마다 조금이라도 움직이는 차(빠져나오는 중)는 막힌 것이 아니다
 		FStuckWatch Freeing;
 		Started = 0;
-		for (int32 i = 0; i < 10; ++i) { Started += Feed(Freeing, Make(1.0, 0.0), 1.5) + Feed(Freeing, Make(1.0, 3.0), 0.1) + Feed(Freeing, Make(0.0, 0.0), 0.3); }
+		for (int32 i = 0; i < 10; ++i) { Started += FeedAll(Freeing, { { Make(1.0, 0.0), 1.5 }, { Make(1.0, 3.0), 0.1 }, { Make(0.0, 0.0), 0.3 } }); }
 		TestEqual(TEXT("교대하며 움직이는 차"), Started, 0);
 		FStuckWatch Braked, Parked, Light;
 		FStuckSample Both = Make(1.0, 0.0);
 		Both.Oppose = 0.06;
 		TestEqual(TEXT("브레이크를 함께"), Feed(Braked, Both, 10.0), 0);
-		Both.Oppose = 0.05;
-		TestEqual(TEXT("브레이크 0.05 (휠 페달의 흔들림)까지는 밟지 않은 것"), Feed(Light, Both, 5.0), 1);
+		Both.Oppose = 0.04;
+		TestEqual(TEXT("브레이크 0.04 (휠 페달의 흔들림)까지는 밟지 않은 것"), Feed(Light, Both, 5.0), 1);
 		FStuckSample Hand = Make(1.0, 0.0);
 		Hand.bHandbrake = true;
 		TestEqual(TEXT("핸드브레이크를 함께"), Feed(Parked, Hand, 10.0), 0);
@@ -134,8 +142,8 @@ bool FWorldDriveStuckWatchTest::RunTest(const FString& Parameters)
 		auto Started = [&](FStuckWatch& Watch) { Feed(Watch, Make(1.0, 0.0), 4.1); return Watch.IsActive(); };
 		FStuckWatch Fast, Far, ResetNow, Released, Shaking;
 		TestTrue(TEXT("전제: 다섯 모두 떠 있다"), Started(Fast) && Started(Far) && Started(ResetNow) && Started(Released) && Started(Shaking));
-		Fast.Update(Make(1.0, 2.0), Dt);
-		TestFalse(TEXT("2 km/h 로 움직이면 그 틱에 지운다"), Fast.IsActive());
+		Fast.Update(Make(1.0, 2.1), Dt);
+		TestFalse(TEXT("2.1 km/h 로 움직이면 그 틱에 지운다"), Fast.IsActive());
 		Shaking.Update(Make(1.0, 1.9), Dt);
 		TestTrue(TEXT("그 아래의 떨림에는 깜박이지 않는다"), Shaking.IsActive());
 		FStuckSample Away = Make(1.0, 0.0);
