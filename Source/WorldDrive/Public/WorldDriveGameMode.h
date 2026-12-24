@@ -148,6 +148,14 @@ public:
 	bool ShouldResetInPlaceAfterFailedRecovery() const;
 	/** 주행면의 원점이 지오레퍼런스 원점과 같은지. 순수 함수. */
 	static bool ValidateNetworkSurfaceOrigin(const FRoadSurfaceBundle& Bundle, FString& OutError);
+	/**
+	 * 실제 지도의 시작에서 **지도 요청보다 먼저** 하는 것 (WD-064 에서 StartCesiumWorld 의 앞부분을 떼어 냈다 — 순서·내용은 그대로):
+	 * 연습 코스를 숨기고 바닥을 60 m 아래 안전 바닥으로 → 고른 주행면을 월드 원점(실제 높이)에 → 기본 과제. 지도 요청도 자격 읽기도 없다.
+	 * 되돌리는 함수는 없다 (게임은 맵을 다시 연다). StartCesiumWorld 와 오프라인 시험(WorldDrive.*.RealMap*)이 부른다.
+	 */
+	bool PrepareRealMapGround(FString& OutError);
+	/** 실제 지도의 시작에서 지도 요청 뒤에 하는 것: 이미 스폰된 차를 주행면의 시작 자세에 놓는다. */
+	void PlaceVehiclesOnRealMapStart();
 	/** StartNetworkRoadSurface 로 만든 주행면을 지운다 (연습 코스가 보이면 그 루트로 돌아간다). */
 	void StopNetworkRoadSurface();
 	/** 주행면 파일 + 그래프를 읽고 원점이 지오레퍼런스 원점과 같은지 본다. 순수한 읽기 (액터를 만들지 않는다). */

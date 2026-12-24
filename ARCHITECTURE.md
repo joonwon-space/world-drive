@@ -313,7 +313,7 @@ AWorldDriveGameMode
   AWorldDriveGameMode::InitGame  ─ WorldSourceSelection::Choose (옵션 ?WorldSource=Offline 이면 강제 오프라인)
    ├─ OfflineTestTrack: ATestTrackActor 시작점에 차량
    └─ CesiumIonGoogleTiles:
-        ├─ ATestTrackActor::UseAsSafetyFloor (숨기고 60 m 아래 안전 바닥으로)
+        ├─ PrepareRealMapGround (지도 요청 없음 — 오프라인 시험 WorldDrive.*.RealMap* 이 그대로 부른다): ATestTrackActor::UseAsSafetyFloor (숨기고 60 m 아래 안전 바닥으로) → 새 주행면을 월드 원점에 → 기본 과제
         ├─ AWorldDriveCesiumWorld: ACesiumGeoreference + ACesium3DTileset(ion 2275207, 물리 메시 끔)
         ├─ ARoadSurfaceActor: OSM + USGS 3DEP 도로 → 보이지 않는 충돌 (GeoToUnreal 로 배치)
         ├─ 차량: 원점에서 가장 가까운 도로 위, 도로 방향 / R 리셋도 가장 가까운 도로 위

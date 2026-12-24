@@ -973,12 +973,18 @@ bool FWorldDriveRoadDrillOceanNorthJudgeTest::RunTest(const FString& Parameters)
 	Say(TEXT("복귀가 체크포인트를 3 m 넘겨 놓음"), Nudged);
 	TestTrue(TEXT("조금 넘겨 놓은 것은 통과로 친다 (기록 자격 그대로)"), Arrived(Nudged) && Nudged.Route.GetCrossedCount() == Cps.Num() && !Nudged.Route.HasSkippedAhead());
 
-	// 끝에서는 옮겨진 것이 곧 완주다: 마지막 체크포인트·결승을 복귀 이동으로 넘으면 도착은 하되 기록 제외 (CONSULT-056 1-1).
-	for (const int32 Index : { Cps.Num() - 2, Cps.Num() - 1 })
+	// 결승 바로 앞의 체크포인트(결승 190 m 쯤 앞)는 다른 체크포인트와 같다: 조금 넘겨 놓은 것은 통과이고 기록 자격이 그대로다 (CONSULT-056 재심 A-1).
 	{
-		const FResult Last = Run({ Cps[Index] - 200.0, 500.0, true });
-		Say(Index == Cps.Num() - 1 ? TEXT("복귀가 결승을 3 m 넘겨 놓음") : TEXT("복귀가 마지막 체크포인트를 3 m 넘겨 놓음"), Last);
-		TestTrue(TEXT("도착 · 놓침 0 · 기록 제외(moved)"), Arrived(Last) && Last.Route.GetMissedCount() == 0 && Last.Route.HasSkippedAhead() && FString(FDriveRouteRecordBook::ExclusionTag(Last.Route)) == TEXT("moved"));
+		const FResult BeforeLast = Run({ Cps[Cps.Num() - 2] - 200.0, 500.0, true });
+		Say(TEXT("복귀가 결승 앞 체크포인트를 3 m 넘겨 놓음"), BeforeLast);
+		TestTrue(TEXT("결승 앞 체크포인트: 도착 · 전부 통과 · 기록 자격 그대로"), Arrived(BeforeLast) && BeforeLast.Route.GetCrossedCount() == Cps.Num() && !BeforeLast.Route.HasSkippedAhead()
+			&& FString(FDriveRouteRecordBook::ExclusionTag(BeforeLast.Route)).IsEmpty());
+	}
+	// 결승에서는 옮겨진 것이 곧 완주다: 복귀 이동으로 넘으면 도착은 하되 기록 제외 (CONSULT-056 1-1).
+	{
+		const FResult Last = Run({ Cps.Last() - 200.0, 500.0, true });
+		Say(TEXT("복귀가 결승을 3 m 넘겨 놓음"), Last);
+		TestTrue(TEXT("결승: 도착 · 놓침 0 · 기록 제외(moved)"), Arrived(Last) && Last.Route.GetMissedCount() == 0 && Last.Route.HasSkippedAhead() && FString(FDriveRouteRecordBook::ExclusionTag(Last.Route)) == TEXT("moved"));
 	}
 
 	const FResult Side = Run({ -1.0, 0.0, false, 1, Cps[4] - 4000.0, Cps[4] + 4000.0 });

@@ -27,7 +27,7 @@ namespace
 /**
  * 요청 폭주 차단 → 오프라인 대체의 연결 (WD-038). 게임 모드가 쓰는 같은 함수들을 차례로 잇는다:
  * Cesium 월드 차단(가짜 신호) → 실패 방송 → PlanCesiumFailureFallback(사유·URL 옵션) → 다시 연 맵의 ParseFallbackOptions →
- * ClassifyMapFallback → 시작 안내 문구·HUD 맵 표시. OpenLevel 자체는 부르지 않는다 (시험 도중 맵이 바뀌면 다른 시험이 깨진다).
+ * ClassifyMapFallback → 시작 안내 문구·HUD 맵 표시. OpenLevel 자체는 부르지 않는다 (시험 도중 맵을 바꾸려면 끝에서 되돌리고 확인해야 한다 — RealMapStartTests.cpp 의 방식).
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRequestStormFallbackTest, "WorldDrive.World.RequestStormFallback",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)

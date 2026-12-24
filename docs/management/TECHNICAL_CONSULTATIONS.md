@@ -64,6 +64,7 @@ CTO(Fable 5.2)가 Codex(GPT Astra 6.3)에 독립 검토를 요청한 기록이�
 | CONSULT-054 | 2026-12-24 | WD-059 독립 코드 검토(2회) — **Opus 5.6 독립 검토**. 증거 `Saved/Evidence/CONSULT-054/` | 과제 전환에서 다른 과제의 키로 기록이 들어갈 경로 없음을 확인. 캡처 판정이 로그의 계획 수로 스스로 맞추던 것, 지도 요청을 쓴 뒤 걸러지는 과제 id, 옛 안내문 지적 → 반영 | DECIDED |
 | CONSULT-055 | 2026-12-24 | 루트 그래프 데이터 층 설계 협의 — **Opus 5.6 독립 자문**. 증거 `Saved/Evidence/CONSULT-055/` | CTO 초안(런타임 C++ 탐색을 미리)에 반대: 쓰는 곳이 없고 회전 제한 데이터가 0건(받은 적 없음). 지금은 보류 권고. 탐색에서 걸릴 함정 일곱(유턴을 막으면 오갈 수 있는 범위가 106 → 68 노드 등)을 데이터로 제시. CTO 가 받아들임 → D-21 | DECIDED |
 | CONSULT-056 | 2026-12-24 | WD-062(열린 과제)·WD-063(보이지 않는 판) 독립 코드 검토 — **Opus 5.6 독립 검토** 2회. 증거 `Saved/Evidence/CONSULT-056/` | 부당한 기록 경로 없음. 도착 뒤 추락 위험 지적 → 반영. WD-063 의 원인·고침을 엔진 소스로 확인, 영향 범위와 "판에 얹혀 복귀가 안 되던" 두 번째 증상을 밝힘 | DECIDED |
+| CONSULT-057 | 2026-12-24 | WD-064(실제 지도 조건의 오프라인 시험) 독립 코드 검토 — **Opus 5.6 독립 검토**. 증거 `Saved/Evidence/CONSULT-057/` | 떼어 낸 함수의 동작 불변, 지도 요청에 닿지 않음, 시험이 공허하게 통과하지 않음을 확인. 중간에 조용히 끝날 수 있는 시험 하나 지적 → 반영 | DECIDED |
 | CONSULT-035 | 2026-12-23 | WD-038 실제 지도 요청 폭주 차단기 — 설계 협의 겸 리뷰. **CONSULTATION_UNAVAILABLE (Codex 사용 한도) → Fable 5.2 대체 검토**. 증거 `Saved/Evidence/CONSULT-035/` | 1차 CHANGES_REQUESTED(P1 2건: 타일셋 생성 전 출처 표시 시스템 사전 점검 누락, 신호를 잃으면 그대로 진행) → 재심 **APPROVE**(P2-1 한 줄 수정 권고: `CheckRequestStormSignalsOnce` 가 프로세스 이전 합계로 판정). 재심의 P2-1(신호 판정이 프로세스 이전 합계에 기댐)은 CTO 가 반영(`62239df`, 회귀 시험 포함). 병합됨. 실제 네트워크 검증은 VALIDATION_REQUIRED 로 남는다 | DECIDED |
 
 원문은 `Saved/Evidence/CONSULT-00N/` (로컬). 모두 `gpt-6.3-astra`, 읽기 전용, 추론 강도 high.

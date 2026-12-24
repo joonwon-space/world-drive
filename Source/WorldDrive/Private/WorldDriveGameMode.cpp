@@ -187,7 +187,7 @@ void AWorldDriveGameMode::BeginPlay()
 	}
 }
 
-bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
+bool AWorldDriveGameMode::PrepareRealMapGround(FString& OutError)
 {
 	// 테스트 트랙은 숨기고, 바닥 충돌만 원점 아래 60 m 에 안전 바닥으로 남긴다 (해변 높이 약 -19 m 보다 아래).
 	for (TActorIterator<ATestTrackActor> It(GetWorld()); It; ++It)
@@ -212,6 +212,15 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 		FString DrillError;
 		StartNetworkDrill(DrillError);
 		UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 실제 지도 · %s (새 주행면 %s)"), *GetMapPlaceName(), *SurfaceSelection.Requested);
+	}
+	return true;
+}
+
+bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
+{
+	if (!PrepareRealMapGround(OutError))
+	{
+		return false;
 	}
 
 	CesiumWorld = GetWorld()->SpawnActor<AWorldDriveCesiumWorld>();
@@ -251,6 +260,23 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 		}
 	}
 
+	PlaceVehiclesOnRealMapStart();
+	if (IsValid(NetworkSurface))
+	{
+		return true; // 새 주행면: v1 루트는 만들지 않는다. 한 바퀴 과제는 위에서 걸었다 (걸지 못했으면 자유 주행)
+	}
+	// 드라이브 루트: 차를 놓은 자리(원점에서 가장 가까운 도로, 시작 방위)에서 Ocean Avenue 북쪽 끝까지.
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	FTransform RouteStart;
+	if (!FindRoadResetTransform(FVector::ZeroVector, SpawnForward, RouteStart) || !StartDriveRouteOnRoadSurface(RouteStart))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("드라이브 루트를 만들지 못했습니다 (루트 없이 주행)."));
+	}
+	return true;
+}
+
+void AWorldDriveGameMode::PlaceVehiclesOnRealMapStart()
+{
 	// 이미 스폰된 차량이 있으면 원점에서 가장 가까운 도로 위로 옮긴다.
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
@@ -275,18 +301,6 @@ bool AWorldDriveGameMode::StartCesiumWorld(FString& OutError)
 			OffRoadRecovery.NotifyRecovered(GetWorld()->GetTimeSeconds());
 		}
 	}
-	if (IsValid(NetworkSurface))
-	{
-		return true; // 새 주행면: v1 루트는 만들지 않는다. 한 바퀴 과제는 위에서 걸었다 (걸지 못했으면 자유 주행)
-	}
-	// 드라이브 루트: 차를 놓은 자리(원점에서 가장 가까운 도로, 시작 방위)에서 Ocean Avenue 북쪽 끝까지.
-	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
-	FTransform RouteStart;
-	if (!FindRoadResetTransform(FVector::ZeroVector, SpawnForward, RouteStart) || !StartDriveRouteOnRoadSurface(RouteStart))
-	{
-		UE_LOG(LogWorldDrive, Warning, TEXT("드라이브 루트를 만들지 못했습니다 (루트 없이 주행)."));
-	}
-	return true;
 }
 
 bool AWorldDriveGameMode::FindRoadResetTransform(const FVector& From, const FVector& PreferredForward, FTransform& OutTransform) const
