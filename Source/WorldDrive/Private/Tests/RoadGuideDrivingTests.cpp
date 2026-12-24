@@ -52,7 +52,7 @@ namespace WorldDriveGuideTest
 		}
 	}
 
-	static FString NewLogDir()
+	static FString NewGuideLogDir()
 	{
 		return FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("GuideDriveLog-") + FGuid::NewGuid().ToString(EGuidFormats::Digits));
 	}
@@ -776,7 +776,7 @@ bool FWorldDriveGuideVoidedLapDriveTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	Gm->SetRouteRecordsPath(FString());
-	C->LogDir = NewLogDir();
+	C->LogDir = NewGuideLogDir();
 	TestTrue(TEXT("주행 기록 시작 (시험의 임시 폴더)"), C->Drive->Controller->StartDriveLog(C->LogDir));
 	C->RecoveriesBefore = Gm->GetOffRoadRecovery().GetRecoveryCount();
 	C->LeaveS = Gm->GetNetworkLoopPlan()->Turns[0].S - 25000.0; // 첫 회전 250 m 앞에서 길을 벗어난다 (회전 안내가 떠 있는 자리)
@@ -997,7 +997,7 @@ bool FWorldDriveGuideRollingLapTest::RunTest(const FString& Parameters)
 	}
 	Gm->SetRouteRecordsPath(FString()); // 파일 없음 — 개인 기록을 건드리지 않는다
 	TestEqual(TEXT("빈 기록부에서 시작"), Gm->GetRouteRecords().Num(), 0);
-	C->LogDir = NewLogDir();
+	C->LogDir = NewGuideLogDir();
 	TestTrue(TEXT("주행 기록 시작 (시험의 임시 폴더)"), C->Drive->Controller->StartDriveLog(C->LogDir));
 
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
