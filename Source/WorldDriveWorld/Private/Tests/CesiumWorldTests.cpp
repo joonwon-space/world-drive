@@ -561,8 +561,8 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		}
 		else if (C->Step < 6)
 		{
-			// 바꾼 뒤 10 프레임은 옛 진행률일 수 있다. 다 들어올 때까지 기다린다
-			if ((C->Frames < 10 || T->GetLoadProgress() < 100.0f) && !bLate) { return false; }
+			// 바꾼 뒤 10 프레임은 옛 진행률일 수 있다. 다 들어올 때까지 기다린다 (타일이 오지 않는 실행에서는 진행률이 100% 가 되지 않는다)
+			if ((C->Frames < 10 || (bTiles && T->GetLoadProgress() < 100.0f)) && !bLate) { return false; }
 			const int32 Which = C->Step % 2;
 			const Cesium3DTilesSelection::TilesetOptions& Native = T->GetTileset()->getOptions();
 			TestTrue(FString::Printf(TEXT("%d 번째: 네이티브의 화면 오차 %.1f · 캐시 %lld 바이트"), C->Step, Native.maximumScreenSpaceError, static_cast<long long>(Native.maximumCachedBytes)),
