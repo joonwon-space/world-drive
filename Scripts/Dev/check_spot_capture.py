@@ -12,6 +12,10 @@
   - "자리 캡처 파일 N개 저장 확인" 줄이 있고, "자리 캡처를 멈춥니다" 줄이 없다.
   - "자리 캡처 끝: 타일셋 로드 시작 A회 (시작 때 B회)" 에서 A = B 다 (차를 옮기는 것만으로 타일셋을 다시 만들지 않았다).
 첫 줄이 판정(OK: … / FAILED: …), 종료 코드 0 / 1. 그 아래에 자리마다 한 줄 요약(가장자리 거리 · 타일 대기 · 붙들어 둔 자리)을 적는다.
+수직 기준 비교 캡처 (WD-066, WorldDrive.Capture.MapDatum) 는 --datum 으로 본다 (다른 줄·다른 파일이다. --min-spots 등은 쓰지 않는다):
+    python3 -I Scripts/Dev/check_spot_capture.py <결과 폴더> --datum [--log <로그 파일>]
+  - "[캡처] 기준 판 NN <이름> <판> | 보정 … | 데칼 … | 타일 대기 … | 파일 <추적>, <위>, <옆>" 줄이 여섯 자리(01·13·15·18·20·24) × 네 판(a·b·c·d) 모두 있고,
+    찍는 순간에 읽은 보정·데칼 값이 그 판의 것이며, 72장이 모두 있고 비어 있지 않다. 저장·끝·멈춤 줄은 위와 같다 (타일셋 로드 시작 수가 늘면 실패).
 그림의 내용(차가 차도 위인가 보도·건물 위인가)은 판정하지 않는다 — 사람이나 다른 눈이 본다 (docs/management/SCREEN_REVIEW.md).
 """
 import argparse
@@ -21,6 +25,16 @@ import sys
 
 SPOT_RE = re.compile(r"\[캡처\] 자리 (\d+) (\S+) \| (.*?) \| 파일 (\S+\.png), (\S+\.png)")
 LANEW_RE = re.compile(r"\[캡처\] 차로 폭 (\d+) (\S+) (\d\.\d) m \| (.*?) \| 파일 (\S+\.png)")
+DATUM_RE = re.compile(r"\[캡처\] 기준 판 (\d+) (\S+) (\S+) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 파일 (\S+\.png), (\S+\.png), (\S+\.png)")
+DATUM_SPOTS = (1, 13, 15, 18, 20, 24)
+# 판마다 찍는 순간에 읽혀야 하는 상태 (게임의 DescribeDatumState 와 같은 글자). 보정값은 0.68 m 로 고정이다 (D-22)
+DATUM_STATES = {
+    "a": "보정 0.00 m (Cesium 원점 높이 -16.40 m) | 데칼 세기 0.90 · 깊이 120 cm",
+    "b": "보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 끔",
+    "c": "보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.90 · 깊이 120 cm",
+    "d": "보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.50 · 깊이 120 cm",
+}
+DATUM_VIEWS = ("chase", "top", "side")
 END_RE = re.compile(r"\[캡처\] 자리 캡처 끝: 타일셋 로드 시작 (\d+)회 \(시작 때 (\d+)회\)")
 
 
@@ -101,6 +115,64 @@ def check(run_dir, log_path, min_spots=20, required=(), lane_width_shots=0, lane
     return problems, spots
 
 
+def check_datum(run_dir, log_path):
+    """수직 기준 비교 캡처 (WD-066). (문제 목록, 판 목록). 판 = dict(number, name, key, state, waits, files)."""
+    problems, shots = [], []
+    if not os.path.isdir(run_dir):
+        return ["result folder not found: %s" % run_dir], shots
+    if not os.path.isfile(log_path):
+        return ["log not found: %s" % log_path], shots
+    saved = stopped = False
+    ends, found = [], {}
+    for line in read_log(log_path).splitlines():
+        if "자리 캡처를 멈춥니다" in line:
+            stopped = True
+        if "LogAutomationController" in line:
+            continue
+        if "[캡처] 자리 캡처 파일" in line and "저장 확인" in line:
+            saved = True
+        m = END_RE.search(line)
+        if m:
+            ends.append((int(m.group(1)), int(m.group(2))))
+        m = DATUM_RE.search(line)
+        if m:
+            shot = {"number": int(m.group(1)), "name": m.group(2), "key": m.group(3), "state": m.group(4), "waits": m.group(5), "files": m.group(6, 7, 8)}
+            if (shot["number"], shot["key"]) in found:
+                problems.append("spot %02d case %s is logged twice" % (shot["number"], shot["key"]))
+            found[(shot["number"], shot["key"])] = shot
+            shots.append(shot)
+    if stopped:
+        problems.append("the capture stopped early (log has '자리 캡처를 멈춥니다' — tileset reload, request-storm breaker, or the map went away)")
+    if not shots:
+        problems.append("no case lines in the log ('[캡처] 기준 판 NN …'). Was -WDCaptureDatum given, on the real map with the network surface?")
+        return problems, shots
+    for number in DATUM_SPOTS:
+        for key in sorted(DATUM_STATES):
+            shot = found.pop((number, key), None)
+            if shot is None:
+                problems.append("missing case: spot %02d %s" % (number, key))
+                continue
+            if shot["state"] != DATUM_STATES[key]:
+                problems.append("spot %02d case %s has the wrong state: %s" % (number, key, shot["state"]))
+            wanted = tuple("cesium_datum_%02d_%s_%s.png" % (number, key, view) for view in DATUM_VIEWS)
+            if shot["files"] != wanted:
+                problems.append("spot %02d case %s: file names do not match: %s" % (number, key, ", ".join(shot["files"])))
+            for name in wanted:
+                path = os.path.join(run_dir, name)
+                if not os.path.isfile(path) or os.path.getsize(path) <= 0:
+                    problems.append("missing or empty: %s" % name)
+    for number, key in sorted(found):
+        problems.append("unexpected case: spot %02d %s" % (number, key))
+    if not saved and not stopped:
+        problems.append("no '자리 캡처 파일 … 저장 확인' line (the run did not reach the end)")
+    if not ends:
+        if not stopped:
+            problems.append("no '자리 캡처 끝: 타일셋 로드 시작' line")
+    elif ends[-1][0] != ends[-1][1]:
+        problems.append("tileset load starts changed during the capture: %d -> %d (switching the vertical datum must not reload the tileset)" % (ends[-1][1], ends[-1][0]))
+    return problems, shots
+
+
 def summarize(spot):
     """자리 한 줄: 가장자리 거리 · 바깥 바퀴 밖 · 놓기 · 타일 대기."""
     keep = [part.strip() for part in spot["detail"].split("|")]
@@ -122,10 +194,14 @@ def main(argv=None):
     ap.add_argument("--min-spots", type=int, default=20)
     ap.add_argument("--lane-width-shots", type=int, default=0, help="minimum number of lane-width comparison shots (WD-054)")
     ap.add_argument("--require", nargs="*", default=[], metavar="FILE", help="extra files that must exist in the folder (scenes shot besides the spots)")
+    ap.add_argument("--datum", action="store_true", help="judge the vertical datum comparison capture instead (WD-066)")
     args = ap.parse_args(argv)
     log_path = args.log or os.path.join(args.run_dir, "capture.log")
-    lanes = []
-    problems, spots = check(args.run_dir, log_path, args.min_spots, tuple(args.require), args.lane_width_shots, lanes)
+    lanes, spots, shots = [], [], []
+    if args.datum:
+        problems, shots = check_datum(args.run_dir, log_path)
+    else:
+        problems, spots = check(args.run_dir, log_path, args.min_spots, tuple(args.require), args.lane_width_shots, lanes)
     out = sys.stdout
     try:
         out.reconfigure(encoding="utf-8", errors="replace")   # Windows 콘솔 코드 페이지에서도 한글 줄이 죽지 않게
@@ -133,11 +209,15 @@ def main(argv=None):
         pass
     if problems:
         out.write("FAILED: %s\n" % "; ".join(problems))
+    elif args.datum:
+        out.write("OK: %d spots x %d cases x %d views, %d PNG files, tileset load starts unchanged\n" % (len(DATUM_SPOTS), len(DATUM_STATES), len(DATUM_VIEWS), len(shots) * len(DATUM_VIEWS)))
     else:
         out.write("OK: %d spots, %d PNG files%s%s, tileset load starts unchanged\n" % (len(spots), len(spots) * 2, " + %d lane-width shots" % len(lanes) if lanes else "",
                                                                                      " + %d extra" % len(args.require) if args.require else ""))
     for spot in spots:
         out.write(summarize(spot) + "\n")
+    for shot in shots:
+        out.write("  %02d %-18s %s | %s | %s%s\n" % (shot["number"], shot["name"], shot["key"], shot["state"], shot["waits"], "  <-- TILES INCOMPLETE" if "다 들어오지 않음" in shot["waits"] else ""))
     for lane in lanes:
         picked = [p.strip() for p in lane["detail"].split("|") if p.strip().startswith(("차로 ", "가장자리까지", "바깥 바퀴 밖"))]
         out.write("  %02d %-22s lane width %s m | %s\n" % (lane["number"], lane["name"], lane["width"], " | ".join(picked)))

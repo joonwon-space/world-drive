@@ -129,6 +129,56 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertTrue(csc.check(os.path.join(run, "nope"), log)[0])
         self.assertTrue(csc.check(run, os.path.join(run, "nope.log"))[0])
 
+    def make_datum(self, change=lambda lines: lines, skip_file=None, end=(1, 1), saved=True):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lines = []
+        for number in csc.DATUM_SPOTS:
+            lines.append("LogWorldDrive: Display: [캡처] 기준 자리 %02d fork1_p05 | 갈림 | 노드 1 뒤 5.0 m | 놓기 물리 안정 (닿은 바퀴 4)" % number)
+            for key in "abcd":
+                files = ["cesium_datum_%02d_%s_%s.png" % (number, key, view) for view in csc.DATUM_VIEWS]
+                line = "[캡처] 기준 판 %02d fork1_p05 %s | %s | 타일 대기 chase 1.5초 (100%%), top 1.0초 (100%%), side 6.0초 (97%% — 상한까지 다 들어오지 않음) | 파일 %s" % (
+                    number, key, csc.DATUM_STATES[key], ", ".join(files))
+                lines.append("LogWorldDrive: Display: " + line)
+                lines.append("LogAutomationController: Display: " + line)
+                for name in files:
+                    if name != skip_file:
+                        with open(os.path.join(tmp.name, name), "wb") as f:
+                            f.write(b"x")
+        if saved:
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 파일 72개 저장 확인 (수직 기준 비교: 자리 6곳 × 시점 3 × 판 4). 걸린 시간 200초")
+        if end:
+            lines.append("LogWorldDrive: Display: [캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)" % end)
+        log = os.path.join(tmp.name, "capture.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("\n".join(change(lines)) + "\n")
+        return tmp.name, log
+
+    def test_datum_good_run(self):
+        run, log = self.make_datum()
+        problems, shots = csc.check_datum(run, log)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(shots), 24)
+        self.assertEqual(csc.main([run, "--datum"]), 0)
+        self.assertEqual(csc.main([run]), 1)   # 자리 캡처의 판정으로는 통과하지 않는다 ("기준 자리" 줄을 자리 줄로 세지 않는다)
+        self.assertEqual(csc.check(run, log)[1], [])
+
+    def test_datum_failures(self):
+        def expect(text, **kwargs):
+            run, log = self.make_datum(**kwargs)
+            problems, _ = csc.check_datum(run, log)
+            self.assertTrue(any(text in p for p in problems), (text, problems))
+            self.assertEqual(csc.main([run, "--datum"]), 1)
+        expect("missing or empty: cesium_datum_13_b_side.png", skip_file="cesium_datum_13_b_side.png")
+        expect("tileset load starts changed", end=(2, 1))
+        expect("did not reach the end", saved=False)
+        expect("no '자리 캡처 끝", end=None)
+        expect("missing case: spot 24 d", change=lambda ls: [l for l in ls if "기준 판 24 fork1_p05 d" not in l])
+        expect("spot 01 case a has the wrong state", change=lambda ls: [l.replace("보정 0.00 m (Cesium 원점 높이 -16.40 m)", "보정 0.68 m (Cesium 원점 높이 -17.08 m)") if "기준 판 01" in l else l for l in ls])
+        expect("spot 01 case c has the wrong state", change=lambda ls: [l.replace("보정 0.68", "보정 0.90") if "기준 판 01" in l else l for l in ls])
+        expect("stopped early", change=lambda ls: ls + ["LogAutomationController: Error: 자리 캡처를 멈춥니다: 타일셋 로드 시작 횟수가 캡처 도중 바뀌었습니다"])
+        expect("no case lines", change=lambda ls: [])
+
     def test_summary_flags(self):
         line = csc.SPOT_RE.search(spot_line(24, "runoff1_p43", "놓기 붙들어 둠(바퀴가 면 밖) (닿은 바퀴 2) | 타일 대기 15.0초 (93% — 상한까지 다 들어오지 않음), 위 시점 1.5초 (100%)"))
         text = csc.summarize({"number": 24, "name": line.group(2), "detail": line.group(3), "chase": line.group(4), "top": line.group(5)})

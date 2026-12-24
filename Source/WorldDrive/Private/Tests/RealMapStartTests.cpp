@@ -11,10 +11,14 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/ConfigCacheIni.h"
 #include "RoadGuide.h"
 #include "RoadLaneModel.h"
+#include "RoadNetwork.h"
+#include "RoadSurfaceActor.h"
 #include "TrackSceneryActor.h"
 #include "UObject/UObjectIterator.h"
+#include "WorldDriveCesiumWorld.h"
 
 /**
  * 실제 지도의 시작을 오프라인에서 **실제 높이로** (WD-064).
@@ -975,6 +979,112 @@ bool FWorldDriveRealMapRecoveryTest::RunTest(const FString& Parameters)
 		}
 		}
 	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FReopenMap(*this));
+	return true;
+}
+
+/**
+ * 수직 기준 보정(WD-066, D-22)은 화면의 타일만 옮긴다: 실제 지도의 시작 순서를 설정 끔·켬으로 한 번씩 돌아, 주행면의 모든 정점·과제의 시작 자세·
+ * 차가 놓인 자리·복귀 자리·원점 일치 검사·v1 도로가 두 번 다 같고, 같은 지리 좌표의 타일 점만 0.68 m 올라가는지 본다.
+ * 지오레퍼런스까지 만든다 (지도 요청은 하지 않는다). 끝에서 맵을 다시 연다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveRealMapVerticalDatumTest, "WorldDrive.World.RealMapVerticalDatum",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveRealMapVerticalDatumTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveRealMap;
+	/** 한 번의 시작에서 모은 것 */
+	struct FRun
+	{
+		TArray<FVector> Vertices, V1Points;
+		TArray<FTransform> Recoveries;
+		FTransform Start, V1Reset;
+		FVector VehicleAt = FVector::ZeroVector, TileAtStart = FVector::ZeroVector;
+		double CorrectionM = -1.0;
+		bool bOk = false;
+	};
+	const TSharedPtr<FContext> Drive = Setup(*this);
+	AWorldDriveGameMode* Gm = GameModeOf(Drive);
+	if (!TestTrue(TEXT("오프라인으로 연 게임 월드"), Gm != nullptr))
+	{
+		return false;
+	}
+	UWorld* World = Gm->GetWorld();
+	const FGeoOrigin& Origin = WorldDriveGeo::OceanAvenueOrigin();
+	FRoadNetwork V1;
+	FString Error;
+	const bool bV1Data = FRoadNetwork::LoadFromFile(FRoadNetwork::DefaultDataPath(), V1, Error);
+	TestTrue(FString::Printf(TEXT("v1 도로 데이터 %s"), *Error), bV1Data);
+	const TCHAR* const Section = TEXT("WorldDrive.World");
+	const TCHAR* const Key = TEXT("VerticalDatumCorrection");
+	FString Saved;
+	GConfig->GetString(Section, Key, Saved, GGameIni);
+	FRun Runs[2];
+	for (int32 r = 0; r < 2; ++r)
+	{
+		FRun& Out = Runs[r];
+		GConfig->SetString(Section, Key, r == 0 ? TEXT("False") : TEXT("True"), GGameIni);
+		if (!StartLikeRealMap(*this, Gm)) { break; }
+		const ARoadNetworkSurfaceActor* Net = Gm->GetNetworkRoadSurface();
+		const FRoadSurfaceData& Data = Net->GetBundle().Surface;
+		// 게임은 이 자리에서 지오레퍼런스와 타일셋을 만든다 (타일셋은 만들지 않는다)
+		AWorldDriveCesiumWorld* Geo = World->SpawnActor<AWorldDriveCesiumWorld>();
+		const bool bGeo = Geo && Geo->SpawnGeoreference(Origin, Error);
+		TestTrue(FString::Printf(TEXT("지오레퍼런스 %s"), *Error), bGeo);
+		if (!bGeo) { break; }
+		Out.CorrectionM = Geo->GetVerticalDatumCorrectionM();
+		TestTrue(TEXT("원점 일치 검사 통과 (주행면 파일의 원점 = OceanAvenueOrigin)"), AWorldDriveGameMode::ValidateNetworkSurfaceOrigin(Net->GetBundle(), Error));
+		for (int32 v = 0; v < Data.NumVertices(); ++v) { Out.Vertices.Add(Data.VertexCm(v) + Net->GetActorLocation()); }
+		const bool bStart = Gm->GetNetworkStartTransform(Out.Start);
+		TestTrue(TEXT("시작 자세"), bStart);
+		Gm->PlaceVehiclesOnRealMapStart();
+		Out.VehicleAt = Drive->Vehicle->GetActorLocation();
+		// 복귀 자리: 몸통마다 가운데에서 옆으로 6 m 벗어난 곳
+		for (const FRoadSurfaceChain& Chain : Net->GetIndex().GetChains())
+		{
+			FVector Point, Dir;
+			Chain.PointAlong(Chain.LengthCm() * 0.5, Point, Dir);
+			FTransform Reset;
+			if (Gm->FindRoadResetTransform(Point + RoadLane::RightOf(Dir) * 600.0 + Net->GetActorLocation(), Dir, Reset)) { Out.Recoveries.Add(Reset); }
+		}
+		// 새 주행면의 시작 자리와 같은 지리 좌표(숫자)의 타일 점: 원점 바로 위 2 m
+		TestTrue(TEXT("타일의 점"), Geo->Wgs84ToUnreal(Origin.ToLongitudeLatitudeHeight() + FVector(0.0, 0.0, 2.0), Out.TileAtStart));
+		// v1: 게임이 부르는 것과 같은 GeoToUnreal 로 짓는다
+		ARoadSurfaceActor* Road = World->SpawnActor<ARoadSurfaceActor>();
+		const bool bRoad = bV1Data && Road && Road->Build(V1, [Geo](const FVector& Lla, FVector& U) { return Geo->GeoToUnreal(Lla, U); }, Error);
+		TestTrue(FString::Printf(TEXT("v1 주행면 %s"), *Error), bRoad);
+		if (bRoad)
+		{
+			for (int32 i = 0; i < Road->GetRoadCount(); ++i) { Out.V1Points.Append(Road->GetCenterline(i)); }
+			const bool bReset = Road->FindRightLaneResetPoint(FVector::ZeroVector, FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(Origin.SpawnBearingDeg), 0.0).Vector(), Out.V1Reset);
+			TestTrue(TEXT("v1 의 시작 자리"), bReset);
+		}
+		if (Road) { Road->Destroy(); }
+		Geo->Destroy();
+		Out.bOk = bRoad && bStart;
+	}
+	GConfig->SetString(Section, Key, *Saved, GGameIni);
+	if (TestTrue(TEXT("두 번 다 끝까지 돌았다"), Runs[0].bOk && Runs[1].bOk))
+	{
+		const FRun& Off = Runs[0];
+		const FRun& On = Runs[1];
+		TestTrue(TEXT("설정대로: 첫 번은 끔(0), 둘째는 켬(0.68 m)"), Off.CorrectionM == 0.0 && On.CorrectionM == 0.68);
+		TestTrue(FString::Printf(TEXT("주행면의 정점 %d개가 똑같다"), On.Vertices.Num()), On.Vertices.Num() > 1000 && On.Vertices == Off.Vertices);
+		TestTrue(TEXT("과제의 시작 자세가 같다"), On.Start.Equals(Off.Start, 0.0));
+		TestTrue(TEXT("차가 놓인 자리가 같다"), On.VehicleAt.Equals(Off.VehicleAt, 0.01));
+		bool bSame = On.Recoveries.Num() == Off.Recoveries.Num() && On.Recoveries.Num() > 20;
+		for (int32 i = 0; bSame && i < On.Recoveries.Num(); ++i) { bSame = On.Recoveries[i].Equals(Off.Recoveries[i], 0.001); }
+		TestTrue(FString::Printf(TEXT("복귀 자리 %d곳이 같다"), On.Recoveries.Num()), bSame);
+		double MaxV1 = 0.0;
+		const bool bV1Count = On.V1Points.Num() == Off.V1Points.Num() && On.V1Points.Num() > 100;
+		for (int32 i = 0; bV1Count && i < On.V1Points.Num(); ++i) { MaxV1 = FMath::Max(MaxV1, FVector::Dist(On.V1Points[i], Off.V1Points[i])); }
+		TestTrue(FString::Printf(TEXT("v1 도로의 점 %d개도 제자리다 (차이 최대 %.4f cm)"), On.V1Points.Num(), MaxV1), bV1Count && MaxV1 < 0.1);
+		TestTrue(TEXT("v1 의 시작 자리가 같다"), On.V1Reset.Equals(Off.V1Reset, 0.1));
+		const double Rise = On.TileAtStart.Z - Off.TileAtStart.Z;
+		TestTrue(FString::Printf(TEXT("타일의 점만 올라갔다 (%+.3f cm)"), Rise), FMath::IsNearlyEqual(Rise, 68.0, 0.01) && FVector::Dist2D(On.TileAtStart, Off.TileAtStart) < 0.01);
+		Log(*this, FString::Printf(TEXT("수직 기준 보정 끔 → 켬: 주행면 정점 %d개 · 시작 · 복귀 %d곳 불변, v1 점 %d개 최대 %.4f cm, 타일의 점 %+.3f cm"), On.Vertices.Num(), On.Recoveries.Num(), On.V1Points.Num(), MaxV1, Rise));
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FReopenMap(*this));
 	return true;
 }

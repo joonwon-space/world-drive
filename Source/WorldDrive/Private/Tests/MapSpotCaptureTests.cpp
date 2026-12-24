@@ -457,35 +457,201 @@ bool FWorldDriveMapSpotDryRunTest::RunTest(const FString& Parameters)
 }
 
 /**
- * 실제 지도 전용 자리 지정 캡처 (WD-053). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureSpots` 를 줬을 때만** 찍는다
- * (Scripts/mac-capture.sh cesium-spots). 인자가 없으면 아무것도 하지 않는다 — 평소의 실제 지도 캡처(cesium)를 길게 만들지 않는다.
- * 자리마다 추적 시점 한 장 + 차 위 25 m 에서 수직으로 내려다본 한 장 (cesium_spot_<번호>_<이름>_chase|top.png — WD-053 과 같은 25곳, 차는 차로 모델의 차로에),
- * 그리고 대표 6곳(13·15·19·20·21·25)은 차로 모델의 차로 폭만 3.5 / 3.2 / 3.0 m 로 바꾼 자리를 위에서 한 장씩 (cesium_lanew_<번호>_<차로 폭>_top.png — WD-054. 면은 그대로다).
- * 자리마다 capture.log 에 "[캡처] 자리 NN …" 한 줄, 차로 폭 장면마다 "[캡처] 차로 폭 NN …" 한 줄. 합쳐 68장, 실측 207초(Windows, 2026-12-24).
- * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게).
- * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다.
+ * 수직 기준 비교 캡처의 연습 실행 (WD-066): 실제 지도 캡처와 같은 진행기·같은 판을 타일·스크린샷 없이 돌린다.
+ * 지오레퍼런스는 진짜로 만들고(네트워크 없음) 보정도 진짜로 켜고 끈다. 판마다 읽은 상태, 차가 판 사이에 움직이지 않는지, 옆 시점의 자리, 되돌리기, 중단을 본다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotCaptureTest, "WorldDrive.Capture.MapSpots",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotDatumDryRunTest, "WorldDrive.Functional.MapSpots.DatumDryRun",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
-bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
+bool FWorldDriveMapSpotDatumDryRunTest::RunTest(const FString& Parameters)
 {
 	using namespace WorldDriveMapSpots;
-	if (!FApp::CanEverRender())
+	TSharedPtr<WorldDriveTest::FContext> Ctx = WorldDriveTest::Setup(*this);
+	TWeakObjectPtr<AWorldDriveGameMode> Gm = Ctx ? Ctx->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestTrue(TEXT("게임 모드"), Gm.IsValid()))
 	{
-		AddWarning(TEXT("렌더링이 없는 실행이라 스크린샷을 건너뜁니다 (Scripts/mac-capture.sh cesium-spots 사용)."));
+		return false;
+	}
+	if (Gm->GetWorldSourceDecision().Source != EWorldSource::OfflineTestTrack)
+	{
+		AddInfo(TEXT("연습 코스(오프라인)에서만 도는 시험입니다."));
 		return true;
 	}
-	if (!FParse::Param(FCommandLine::Get(), TEXT("WDCaptureSpots")))
+	TWeakObjectPtr<AWorldDriveVehiclePawn> Vehicle = Ctx->Vehicle;
+	const AWorldDriveGameMode::FRouteRecordsState Records = Gm->CaptureRouteRecordsStateForTest();
+	TWeakObjectPtr<AWorldDriveCesiumWorld> Cesium = Vehicle->GetWorld()->SpawnActor<AWorldDriveCesiumWorld>();
+	auto CleanUp = [Gm, Vehicle, Cesium, Records]()
 	{
-		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처는 -WDCaptureSpots 를 줬을 때만 찍습니다 (Scripts/mac-capture.sh cesium-spots)."));
+		if (Cesium.IsValid()) { Cesium->Destroy(); }
+		if (Vehicle.IsValid()) { Vehicle->SetContactShadowOverride(0.0f, 0.0f); }
+		SpotBackToTrack(Gm.Get(), Vehicle.Get());
+		if (Gm.IsValid()) { Gm->RestoreRouteRecordsStateForTest(Records); }
+	};
+	FSurfaceRoutes Routes;
+	TArray<FTaper> Tapers;
+	FString Error;
+	const bool bGeo = Cesium.IsValid() && Cesium->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error);
+	if (!TestTrue(FString::Printf(TEXT("지오레퍼런스 %s"), *Error), bGeo) || !SpotLoadInputs(*this, Routes, Tapers) || !SpotStartSurface(*this, Gm.Get()))
+	{
+		CleanUp();
+		return false;
+	}
+	FSpotRules Rules;
+	Rules.LaneWidthCm = Gm->NetworkRecoveryOptions.LaneWidthCm;
+	TArray<FMapSpot> All, Spots;
+	TArray<FString> Notes;
+	BuildShotList(Routes, Tapers, Gm->GetNetworkRoadSurface(), Gm->GetNetworkLoopPlan(), Rules, All, Notes);
+	const bool bPicked = PickDatumSpots(All, Spots);
+	TestTrue(TEXT("여섯 자리 (01 · 13 · 15 · 18 · 20 · 24)"), bPicked && Spots.Num() == 6);
+	Gm->RestartDriveRoute(Vehicle.Get());
+	if (Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase) { Vehicle->ToggleCamera(); }
+	// 실제 지도의 시작 상태처럼: 프리셋의 데칼 0.9 / 120, 보정은 설정값(켬)
+	const FWorldDriveMapLookSettings Look = FWorldDriveMapLookSettings::Defaults();
+	Vehicle->SetContactShadowOverride(static_cast<float>(Look.ContactShadowStrength), static_cast<float>(Look.ContactShadowReachCm));
+	const FString StateBefore = DescribeDatumState(Cesium.Get(), Vehicle.Get());
+	TestEqual(TEXT("시작 상태: 설정의 보정 + 프리셋의 데칼"), StateBefore, FString(TEXT("보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.90 · 깊이 120 cm")));
+
+	FSpotSessionOptions Options;
+	Options.Dir = TEXT("(연습 실행)");
+	Options.TileProgress = []() { return 100.0f; };
+	Options.InitialMinSeconds = 0.0;
+	Options.InitialHoldSeconds = 0.0;
+	Options.SpotHoldSeconds = 0.0;
+	Options.TopHoldSeconds = 0.0;
+	Options.VariantHoldSeconds = 0.0;
+	Options.bVerifyFiles = false;
+	const bool bVariants = AddDatumVariants(Options, Cesium.Get(), Vehicle.Get(), Error);
+	if (!TestTrue(FString::Printf(TEXT("네 판을 준비한다 %s"), *Error), bVariants && Options.Variants.Num() == 4) || !bPicked)
+	{
+		CleanUp();
+		return false;
+	}
+	const TArray<FSpotVariant> Variants = Options.Variants;
+	const TFunction<void()> Revert = Options.RevertVariants;
+	TSharedRef<FSpotSession> Session = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), Spots, Options);
+	Session->TrackForLogCm = Routes.LaneKeep.TrackCm;
+	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(1.5f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Session]() { return Session->Tick(); }));
+	ADD_LATENT_AUTOMATION_COMMAND(WorldDriveTest::FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Session, Spots, Variants, Revert, Gm, Vehicle, Cesium, StateBefore, CleanUp]()
+	{
+		if (!Gm.IsValid() || !Vehicle.IsValid() || !Cesium.IsValid())
+		{
+			AddError(TEXT("연습 실행 뒤 게임 모드·차량·지오레퍼런스가 없습니다."));
+			CleanUp();
+			return true;
+		}
+		TestTrue(TEXT("진행기가 끝까지 갔고 실패하지 않았다"), Session->IsDone() && !Session->HasFailed() && Session->WasRestored());
+		const TArray<FString> Expected = FSpotSession::ExpectedVariantFiles(Spots, Variants);
+		TestEqual(TEXT("72장 = 자리 6 × 시점 3 × 판 4"), Expected.Num(), 72);
+		TestTrue(FString::Printf(TEXT("찍은 파일 = 기대 목록 (%d / %d)"), Session->GetShotFiles().Num(), Expected.Num()), Session->GetShotFiles() == Expected);
+		const FRegexPattern Pattern(TEXT("^cesium_datum_(01|13|15|18|20|24)_[abcd]_(chase|top|side)\\.png$"));
+		TSet<FString> Names;
+		for (const FString& File : Expected)
+		{
+			Names.Add(File);
+			TestTrue(FString::Printf(TEXT("파일 이름의 꼴 (%s)"), *File), FRegexMatcher(Pattern, File).FindNext());
+		}
+		TestEqual(TEXT("파일 이름이 겹치지 않는다"), Names.Num(), Expected.Num());
+
+		// 판마다 찍는 순간에 **읽은** 상태
+		TMap<FString, FString> Want;
+		Want.Add(TEXT("a"), TEXT("보정 0.00 m (Cesium 원점 높이 -16.40 m) | 데칼 세기 0.90 · 깊이 120 cm"));
+		Want.Add(TEXT("b"), TEXT("보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 끔"));
+		Want.Add(TEXT("c"), TEXT("보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.90 · 깊이 120 cm"));
+		Want.Add(TEXT("d"), TEXT("보정 0.68 m (Cesium 원점 높이 -17.08 m) | 데칼 세기 0.50 · 깊이 120 cm"));
+		const FRoadSurfaceIndex& Index = Gm->GetNetworkRoadSurface()->GetIndex();
+		double MaxShift = 0.0;
+		for (const FVariantShot& Shot : Session->GetVariantShots())
+		{
+			TestEqual(FString::Printf(TEXT("%s: 찍는 순간의 상태"), *Shot.File), Shot.State, Want.FindRef(Shot.Key));
+			const FVariantShot* First = Session->GetVariantShots().FindByPredicate([&Shot](const FVariantShot& It) { return It.SpotNumber == Shot.SpotNumber; });
+			MaxShift = FMath::Max(MaxShift, FVector::Dist(First->VehicleAt, Shot.VehicleAt));
+			const FMapSpot* Spot = Spots.FindByPredicate([&Shot](const FMapSpot& It) { return It.Number == Shot.SpotNumber; });
+			if (Shot.View == ESpotView::Side && Spot)
+			{
+				int32 Triangle = INDEX_NONE;
+				double Z = 0.0;
+				const bool bOn = Index.FindTriangle(FVector2D(Shot.VehicleAt.X - SpotLift.X, Shot.VehicleAt.Y - SpotLift.Y), Triangle, Z);
+				const double Eye = Shot.CameraAt.Z - (Z + SpotLift.Z);
+				const double Side = FVector2D::DotProduct(FVector2D(Shot.CameraAt - Shot.VehicleAt), RightOf(Spot->Dir));
+				TestTrue(FString::Printf(TEXT("%s: 옆 시점은 차의 왼쪽 4 m (%.0f cm), 주행면 위 0.4 m (%.1f cm)"), *Shot.File, Side, Eye), bOn && FMath::IsNearlyEqual(Side, -400.0, 5.0) && FMath::IsNearlyEqual(Eye, 40.0, 5.0));
+			}
+		}
+		TestEqual(TEXT("기록 72개"), Session->GetVariantShots().Num(), 72);
+		TestTrue(FString::Printf(TEXT("판을 바꿔도 차는 그 자리다 (가장 많이 %.2f cm)"), MaxShift), MaxShift < 1.0);
+		for (int32 i = 0; i < Spots.Num(); ++i)
+		{
+			const FSpotOutcome& O = Session->GetOutcomes()[i];
+			TestTrue(FString::Printf(TEXT("%s: 네 바퀴로 섰다 — 또는 주행면의 끝에 걸쳐 붙들어 둔 자리"), *Spots[i].ShortName), O.bUpright && (O.bPinned ? Spots[i].Kind == ESpotKind::RunOff : O.bSettled && O.WheelsInContact == 4));
+		}
+		// 되돌리기
+		TestEqual(TEXT("끝난 뒤: 보정과 데칼이 시작 때 그대로"), DescribeDatumState(Cesium.Get(), Vehicle.Get()), StateBefore);
+		const APlayerController* Pc = Cast<APlayerController>(Vehicle->GetController());
+		TestTrue(TEXT("끝난 뒤: 시점은 차량의 추적 카메라, 캡처용 카메라 없음"), Pc && Pc->GetViewTarget() == Vehicle.Get() && Session->GetCaptureCamera() == nullptr);
+
+		// 옆 시점의 자세 (수평으로 차를 본다)
+		{
+			const FTopView View = ComputeSideView(FVector(1000.0, 2000.0, 317.0), FRotator(4.0, 0.0, 3.0).Vector(), 17.0);
+			TestTrue(TEXT("옆 시점: 차가 +X 를 보면 왼쪽(-Y) 4 m, 노면 위 40 cm, 수평으로 +Y 를 본다, 가로 화각 90°"), View.Location.Equals(FVector(1000.0, 1600.0, 340.0), 0.01)
+				&& View.Rotation.GetForwardVector().Equals(FVector::RightVector, 1.0e-4) && View.Rotation.GetUpVector().Equals(FVector::UpVector, 1.0e-4) && View.FovDeg == 90.0f);
+		}
+		// 판을 바꾼 뒤에 멈출 이유가 생기면: 실패로 끝나고 보정·데칼이 되돌아온다. 판으로 바꾸지 못해도 멈춘다.
+		{
+			AddExpectedError(TEXT("자리 캡처를 멈춥니다"), EAutomationExpectedErrorFlags::Contains, 2);
+			FSpotSessionOptions Abort;
+			Abort.Dir = TEXT("(연습 실행)");
+			Abort.InitialMinSeconds = Abort.InitialHoldSeconds = 0.0;
+			Abort.SettleMaxWorldSeconds = -1.0; // 안정을 기다리지 않고 바로 판으로 (한 틱에 끝까지 가 본다)
+			Abort.bVerifyFiles = false;
+			Abort.Variants = Variants;
+			Abort.RevertVariants = Revert;
+			const TSharedRef<bool> bChanged = MakeShared<bool>(false);
+			Abort.Variants[0].Apply = [Inner = Variants[0].Apply, bChanged]() { *bChanged = Inner(); return *bChanged; };
+			Abort.AbortReason = [bChanged]() { return *bChanged ? FString(TEXT("시험이 넣은 이유 (타일셋 로드 시작이 늘어난 것을 흉내)")) : FString(); };
+			AddExpectedMessage(TEXT("차가 안정되지 않았습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+			FSpotSession Aborting(*this, Gm.Get(), Vehicle.Get(), Spots, Abort);
+			int32 Ticks = 0;
+			while (!Aborting.Tick() && Ticks < 100) { ++Ticks; }
+			TestTrue(FString::Printf(TEXT("멈출 이유: 판을 바꾼 바로 다음 틱에 멈추고 되돌렸다, 찍지 않았다 (틱 %d)"), Ticks), *bChanged && Aborting.HasFailed() && Aborting.WasRestored() && Aborting.GetShotFiles().IsEmpty());
+			TestEqual(TEXT("멈춘 뒤: 보정과 데칼이 시작 때 그대로"), DescribeDatumState(Cesium.Get(), Vehicle.Get()), StateBefore);
+			Abort.AbortReason = nullptr;
+			Abort.Variants[0].Apply = []() { return false; };
+			FSpotSession Broken(*this, Gm.Get(), Vehicle.Get(), Spots, Abort);
+			Ticks = 0;
+			while (!Broken.Tick() && Ticks < 100) { ++Ticks; }
+			TestTrue(TEXT("판으로 바꾸지 못하면 멈춘다"), Broken.HasFailed() && Broken.WasRestored() && Broken.GetShotFiles().IsEmpty());
+		}
+		CleanUp();
+		return true;
+	}));
+	return true;
+}
+
+/**
+ * 두 캡처 시험의 본문 (관문·준비·감시가 같다). bDatum = 수직 기준 비교 (WD-066): 여섯 자리 × 시점 셋 × 판 넷.
+ * 인자가 없으면 아무것도 하지 않는다. 실제 지도 + 새 주행면이 아니면 실패한다.
+ */
+static bool RunSpotCapture(FAutomationTestBase& Test, bool bDatum)
+{
+	using namespace WorldDriveMapSpots;
+	const TCHAR* const Arg = bDatum ? TEXT("WDCaptureDatum") : TEXT("WDCaptureSpots");
+	const TCHAR* const ScriptMode = bDatum ? TEXT("cesium-datum") : TEXT("cesium-spots");
+	if (!FApp::CanEverRender())
+	{
+		Test.AddWarning(FString::Printf(TEXT("렌더링이 없는 실행이라 스크린샷을 건너뜁니다 (Scripts/mac-capture.sh %s 사용)."), ScriptMode));
+		return true;
+	}
+	if (!FParse::Param(FCommandLine::Get(), Arg))
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s는 -%s 를 줬을 때만 찍습니다 (Scripts/mac-capture.sh %s)."), bDatum ? TEXT("수직 기준 비교") : TEXT("자리 캡처"), Arg, ScriptMode);
 		return true;
 	}
 	UWorld* World = WorldDriveTest::FindGameWorld();
 	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
 	APlayerController* Pc = World ? World->GetFirstPlayerController() : nullptr;
 	AWorldDriveVehiclePawn* Vehicle = Pc ? Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) : nullptr;
-	if (!TestNotNull(TEXT("게임 모드"), Gm) || !TestNotNull(TEXT("차량"), Vehicle))
+	if (!Test.TestNotNull(TEXT("게임 모드"), Gm) || !Test.TestNotNull(TEXT("차량"), Vehicle))
 	{
 		return false;
 	}
@@ -493,19 +659,19 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
 	if (Gm->GetWorldSourceDecision().Source == EWorldSource::OfflineTestTrack || !Cesium.IsValid())
 	{
-		AddError(TEXT("자리 캡처(-WDCaptureSpots)는 실제 지도에서만 찍습니다. 지금은 연습 코스입니다."));
+		Test.AddError(FString::Printf(TEXT("자리 캡처(-%s)는 실제 지도에서만 찍습니다. 지금은 연습 코스입니다."), Arg));
 		return false;
 	}
 	ARoadNetworkSurfaceActor* Surface = Gm->GetNetworkRoadSurface();
 	if (!Surface || !Surface->IsReady())
 	{
-		AddError(TEXT("자리 캡처는 새 주행면(다운타운 블록 도로망)에서만 찍습니다. 지금의 주행면은 예전 한 길(v1)이거나 없습니다."));
+		Test.AddError(TEXT("자리 캡처는 새 주행면(다운타운 블록 도로망)에서만 찍습니다. 지금의 주행면은 예전 한 길(v1)이거나 없습니다."));
 		return false;
 	}
 	FString Dir;
 	if (!FParse::Value(FCommandLine::Get(), TEXT("WDCaptureDir="), Dir, /*bShouldStopOnSeparator*/ false) || Dir.IsEmpty())
 	{
-		Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive")) / (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")) + TEXT("-spots"));
+		Dir = FPaths::ConvertRelativePathToFull(FPaths::ProjectSavedDir() / TEXT("Screenshots/WorldDrive")) / (TEXT("run-") + FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")) + (bDatum ? TEXT("-datum") : TEXT("-spots")));
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 출력 폴더 %s"), *Dir);
 	FSurfaceRoutes Routes;
@@ -513,7 +679,7 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 	FString Error;
 	if (!FSurfaceRoutes::Load(FSurfaceRoutes::DefaultPath(), Routes, Error) || !LoadTapers(Surface->GetBundle().SourcePath.IsEmpty() ? RoadSurfaceSelection::NetworkSurfacePath() : Surface->GetBundle().SourcePath, Tapers, Error))
 	{
-		AddError(FString::Printf(TEXT("자리 목록의 재료를 읽지 못했습니다: %s"), *Error));
+		Test.AddError(FString::Printf(TEXT("자리 목록의 재료를 읽지 못했습니다: %s"), *Error));
 		return false;
 	}
 	TArray<FMapSpot> Spots;
@@ -526,27 +692,44 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 	for (const FMapSpot& Spot : Spots) { TopOnly += Spot.bTopOnly ? 1 : 0; }
 	if (Spots.IsEmpty())
 	{
-		AddError(TEXT("자리 목록이 비었습니다 (경로 목록이 이 주행면의 것이 아니다?)."));
+		Test.AddError(TEXT("자리 목록이 비었습니다 (경로 목록이 이 주행면의 것이 아니다?)."));
 		return false;
 	}
 	FSpotSessionOptions Options;
+	if (bDatum)
+	{
+		TArray<FMapSpot> Picked;
+		if (!PickDatumSpots(Spots, Picked))
+		{
+			Test.AddError(TEXT("수직 기준 비교의 여섯 자리를 목록에서 찾지 못했습니다."));
+			return false;
+		}
+		Spots = MoveTemp(Picked);
+		TopOnly = 0;
+		if (!AddDatumVariants(Options, Cesium.Get(), Vehicle, Error))
+		{
+			Test.AddError(FString::Printf(TEXT("수직 기준 비교를 준비하지 못했습니다: %s"), *Error));
+			return false;
+		}
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 수직 기준 비교: 시작 때 %s"), *DescribeDatumState(Cesium.Get(), Vehicle));
+	}
 	if (const UDecalComponent* Decal = Vehicle->GetContactShadow())
 	{
 		// 접지 그림자 (KI-50): 프리셋이 정한 값 그대로 찍는다. 값만 로그에 남긴다 (WD-053 의 진단 세 장은 뺐다)
 		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처: 차 밑 접지 그림자 데칼 = 세기 %.2f · 깊이 %.0f cm · %s"), Vehicle->GetContactShadowStrength(), Decal->DecalSize.X, Decal->IsVisible() ? TEXT("보임") : TEXT("숨김"));
 	}
-	const TArray<FString> Files = FSpotSession::ExpectedFiles(Spots, Options.ExtraSteps);
+	const TArray<FString> Files = bDatum ? FSpotSession::ExpectedVariantFiles(Spots, Options.Variants) : FSpotSession::ExpectedFiles(Spots, Options.ExtraSteps);
 	for (const FString& File : Files)
 	{
 		if (IFileManager::Get().FileExists(*(Dir / File)))
 		{
-			AddError(FString::Printf(TEXT("이미 있는 파일을 덮어쓰지 않습니다: %s"), *(Dir / File)));
+			Test.AddError(FString::Printf(TEXT("이미 있는 파일을 덮어쓰지 않습니다: %s"), *(Dir / File)));
 			return false;
 		}
 	}
 	const int32 LoadStartsAtBegin = Cesium->GetRequestStormBreaker().GetTotalLoadStarts();
-	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 시작: 자리 %d곳 × 2장 + 차로 폭 비교 %d장 (차로 모델의 차로 폭 %.1f m) = %d장. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차를 옮겨도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
-		Spots.Num() - TopOnly, TopOnly, Rules.LaneWidthCm / 100.0, Files.Num(), LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow,
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 시작: 자리 %d곳 × %d장 + 차로 폭 비교 %d장 (차로 모델의 차로 폭 %.1f m) = %d장. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차를 옮겨도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
+		Spots.Num() - TopOnly, bDatum ? SpotViewCount * Options.Variants.Num() : 2, TopOnly, Rules.LaneWidthCm / 100.0, Files.Num(), LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow,
 		Cesium->GetRequestStormBreaker().GetSettings().MaxTotalLoadStarts);
 
 	TWeakObjectPtr<AWorldDriveGameMode> WeakGm = Gm;
@@ -565,7 +748,7 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 		}
 		return StormAbortReason(Cesium->GetRequestStormBreaker(), LoadStartsAtBegin);
 	};
-	TSharedRef<FSpotSession> Session = MakeShared<FSpotSession>(*this, Gm, Vehicle, Spots, Options);
+	TSharedRef<FSpotSession> Session = MakeShared<FSpotSession>(Test, Gm, Vehicle, Spots, Options);
 	Session->TrackForLogCm = Routes.LaneKeep.TrackCm;
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Session]() { return Session->Tick(); }));
@@ -578,6 +761,36 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	return true;
+}
+
+/**
+ * 실제 지도 전용 자리 지정 캡처 (WD-053). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureSpots` 를 줬을 때만** 찍는다
+ * (Scripts/mac-capture.sh cesium-spots). 인자가 없으면 아무것도 하지 않는다 — 평소의 실제 지도 캡처(cesium)를 길게 만들지 않는다.
+ * 자리마다 추적 시점 한 장 + 차 위 25 m 에서 수직으로 내려다본 한 장 (cesium_spot_<번호>_<이름>_chase|top.png — WD-053 과 같은 25곳, 차는 차로 모델의 차로에),
+ * 그리고 대표 6곳(13·15·19·20·21·25)은 차로 모델의 차로 폭만 3.5 / 3.2 / 3.0 m 로 바꾼 자리를 위에서 한 장씩 (cesium_lanew_<번호>_<차로 폭>_top.png — WD-054. 면은 그대로다).
+ * 자리마다 capture.log 에 "[캡처] 자리 NN …" 한 줄, 차로 폭 장면마다 "[캡처] 차로 폭 NN …" 한 줄. 합쳐 68장, 실측 207초(Windows, 2026-12-24).
+ * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게).
+ * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotCaptureTest, "WorldDrive.Capture.MapSpots",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
+{
+	return RunSpotCapture(*this, false);
+}
+
+/**
+ * 수직 기준 비교 캡처 (WD-066, D-22). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureDatum` 을 줬을 때만** 찍는다 (Scripts/mac-capture.sh cesium-datum).
+ * 여섯 자리 × 시점 셋(추적 · 위 25 m · 바퀴 높이의 옆) × 판 넷(a 보정 끔 + 데칼 0.9/120 · b 보정 + 데칼 끔 · c 보정 + 데칼 0.9/120 · d 보정 + 데칼 0.5/120) = 72장:
+ * cesium_datum_<자리>_<판>_<시점>.png. 보정값(0.68 m)은 찍기 전에 정해져 있고 사진을 보고 바꾸지 않는다. 타일의 높이를 읽거나 재지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDatumCaptureTest, "WorldDrive.Capture.MapDatum",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveMapDatumCaptureTest::RunTest(const FString& Parameters)
+{
+	return RunSpotCapture(*this, true);
 }
 
 #endif

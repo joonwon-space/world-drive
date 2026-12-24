@@ -550,15 +550,61 @@ bool AWorldDriveCesiumWorld::SpawnGeoreference(const FGeoOrigin& Origin, FString
 		return false;
 	}
 	Geo->SetOriginPlacement(EOriginPlacement::CartographicOrigin);
-	Geo->SetOriginLongitudeLatitudeHeight(Origin.ToLongitudeLatitudeHeight());
+	// 수직 기준 보정 (D-22): 우리 높이는 NAD83 타원체고, Cesium 이 받는 것은 WGS84 타원체고다. 주행면은 옮기지 않는다 — 원점이 낮아진 만큼 타일이 올라온다.
+	OriginHeightNad83M = Origin.EllipsoidHeightM;
+	VerticalDatumCorrectionM = ReadVerticalDatumCorrectionEnabled() ? WorldDriveGeo::Nad83HeightAboveWgs84M : 0.0;
+	Geo->SetOriginLongitudeLatitudeHeight(FVector(Origin.LongitudeDeg, Origin.LatitudeDeg, OriginHeightNad83M - VerticalDatumCorrectionM));
 	Georeference = Geo;
 	UE_LOG(LogWorldDrive, Display, TEXT("Cesium 지오레퍼런스 원점: %s (경도 %.6f, 위도 %.6f, 타원체고 %.1f m)"),
 		Origin.Name, Origin.LongitudeDeg, Origin.LatitudeDeg, Origin.EllipsoidHeightM);
+	UE_LOG(LogWorldDrive, Display, TEXT("수직 기준 보정: %s — Cesium 에 넘긴 원점 높이 %.2f m = 우리 타원체고 %.2f m (NAD83) - %.2f m (설정 [WorldDrive.World] VerticalDatumCorrection. 화면의 타일만 옮기고 주행면은 그대로)"),
+		VerticalDatumCorrectionM > 0.0 ? TEXT("켬") : TEXT("끔"), OriginHeightNad83M - VerticalDatumCorrectionM, OriginHeightNad83M, VerticalDatumCorrectionM);
 	return true;
 #else
 	OutError = TEXT("Cesium for Unreal 없이 빌드되었습니다 (WITH_CESIUM=0).");
 	return false;
 #endif
+}
+
+bool AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled()
+{
+	bool bEnabled = true;
+	if (GConfig)
+	{
+		GConfig->GetBool(TEXT("WorldDrive.World"), TEXT("VerticalDatumCorrection"), bEnabled, GGameIni);
+	}
+	return bEnabled;
+}
+
+bool AWorldDriveCesiumWorld::SetVerticalDatumCorrection(bool bEnable)
+{
+#if WITH_CESIUM
+	if (ACesiumGeoreference* Geo = Cast<ACesiumGeoreference>(Georeference); Geo && IsValid(Geo))
+	{
+		const double Wanted = bEnable ? WorldDriveGeo::Nad83HeightAboveWgs84M : 0.0;
+		if (Wanted != VerticalDatumCorrectionM)
+		{
+			// SetOriginHeight → OnGeoreferenceUpdated → 타일셋 뿌리가 변환을 다시 계산하고 타일 부품을 옮긴다 (Cesium3DTilesetRoot.cpp, CesiumGltfPrimitiveComponent.cpp).
+			// DestroyTileset·LoadTileset 을 부르지 않는다 — 타일셋을 다시 만드는 것은 타원체가 바뀔 때(OnEllipsoidChanged)뿐이다.
+			VerticalDatumCorrectionM = Wanted;
+			Geo->SetOriginHeight(OriginHeightNad83M - Wanted);
+		}
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool AWorldDriveCesiumWorld::GetGeoreferenceOriginHeightM(double& OutHeightM) const
+{
+#if WITH_CESIUM
+	if (const ACesiumGeoreference* Geo = Cast<ACesiumGeoreference>(Georeference))
+	{
+		OutHeightM = Geo->GetOriginHeight();
+		return true;
+	}
+#endif
+	return false;
 }
 
 bool AWorldDriveCesiumWorld::SpawnGoogleTiles(const FString& IonAccessToken, FString& OutError)
@@ -663,6 +709,11 @@ float AWorldDriveCesiumWorld::GetTilesetLoadProgress() const
 }
 
 bool AWorldDriveCesiumWorld::GeoToUnreal(const FVector& LongitudeLatitudeHeight, FVector& OutUnreal) const
+{
+	return Wgs84ToUnreal(LongitudeLatitudeHeight - FVector(0.0, 0.0, VerticalDatumCorrectionM), OutUnreal);
+}
+
+bool AWorldDriveCesiumWorld::Wgs84ToUnreal(const FVector& LongitudeLatitudeHeight, FVector& OutUnreal) const
 {
 #if WITH_CESIUM
 	if (const ACesiumGeoreference* Geo = Cast<ACesiumGeoreference>(Georeference))

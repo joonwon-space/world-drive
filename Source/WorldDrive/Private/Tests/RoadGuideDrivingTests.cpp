@@ -19,6 +19,7 @@
 #include "RoadNetwork.h"
 #include "RoadNetworkSurfaceActor.h"
 #include "TestTrackActor.h"
+#include "WorldDriveCesiumWorld.h"
 #include "WorldDriveGameMode.h"
 #include "WorldDriveHUDWidget.h"
 
@@ -577,7 +578,7 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 		}
 		Keys.FindOrAdd(Section).Add(Line.Left(Equals).TrimStartAndEnd().Replace(TEXT("+"), TEXT("")));
 	}
-	const TCHAR* const WorldKeys[] = { TEXT("MapConnectTimeoutSeconds"), TEXT("RequestStormMaxLoadStarts"), TEXT("RequestStormWindowSeconds"), TEXT("RequestStormMaxTotalLoadStarts") };
+	const TCHAR* const WorldKeys[] = { TEXT("MapConnectTimeoutSeconds"), TEXT("RequestStormMaxLoadStarts"), TEXT("RequestStormWindowSeconds"), TEXT("RequestStormMaxTotalLoadStarts"), TEXT("VerticalDatumCorrection") };
 	const TCHAR* const GuidanceKeys[] = { TEXT("EndWarningM"), TEXT("EndWarningHysteresisM"), TEXT("TurnAnnounceM"), TEXT("TurnAngleDeg"), TEXT("CompassHysteresisDeg"),
 		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds"), TEXT("LaneWidthM") };
 	const TSet<FString>* World = Keys.Find(TEXT("WorldDrive.World"));
@@ -606,6 +607,23 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(FString::Printf(TEXT("[WorldDrive.Guidance] 의 %s 는 안내 항목이다"), *Key), UE_ARRAY_COUNT(GuidanceKeys) > 0
 			&& Algo::FindByPredicate(GuidanceKeys, [&Key](const TCHAR* Known) { return Key == Known; }) != nullptr);
+	}
+	// 수직 기준 보정 (WD-066): 파일의 값이 코드 기본값(켬)과 같으므로, 정말 읽는지는 값을 잠깐 바꿔 본다 (끝나면 되돌린다).
+	{
+		const TCHAR* const DatumSection = TEXT("WorldDrive.World");
+		const TCHAR* const DatumKey = TEXT("VerticalDatumCorrection");
+		FString Saved;
+		GConfig->GetString(DatumSection, DatumKey, Saved, GGameIni);
+		TestTrue(FString::Printf(TEXT("%s: 설정 파일의 값(%s)은 켬이고 그대로 읽힌다"), DatumKey, *Saved), Saved.ToBool() && AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled());
+		GConfig->SetString(DatumSection, DatumKey, TEXT("False"), GGameIni);
+		const bool bOff = AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled();
+		GConfig->SetString(DatumSection, DatumKey, TEXT("True"), GGameIni);
+		const bool bOn = AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled();
+		GConfig->RemoveKey(DatumSection, DatumKey, GGameIni);
+		const bool bMissing = AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled();
+		GConfig->SetString(DatumSection, DatumKey, *Saved, GGameIni);
+		TestTrue(TEXT("VerticalDatumCorrection: False 면 끔, True 면 켬, 줄이 없으면 켬"), !bOff && bOn && bMissing);
+		TestTrue(TEXT("VerticalDatumCorrection: 되돌렸다"), AWorldDriveCesiumWorld::ReadVerticalDatumCorrectionEnabled() == Saved.ToBool());
 	}
 	// 막힘 안내 (WD-065): 그 구역에 그 항목만 있고, 게임이 읽는 값이 파일의 값이다 (코드 기본값과 같은 제안값이므로 GConfig 에서 직접 읽어 견준다).
 	TestEqual(TEXT("[WorldDrive.StuckNotice] 의 항목 수 (다른 구역의 항목이 끼어들지 않게)"), Stuck->Num(), static_cast<int32>(UE_ARRAY_COUNT(StuckKeys)));

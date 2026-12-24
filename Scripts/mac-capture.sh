@@ -19,6 +19,10 @@
 #     로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝난다. 판정: Scripts/Dev/check_spot_capture.py (Windows 도 같은 것).
 #     화면 위에 도로 데이터를 그리지 않는다 — 가장자리까지의 거리는 capture.log 의 "[캡처] 자리 NN" 줄에 숫자로 남는다.
 #     (실제 지도로는 Windows 에서 에디터 명령으로 돌렸다 — docs/management/SCREEN_REVIEW.md 7.1. 이 스크립트의 cesium-spots 모드 자체는 Mac 에서 실제 지도로 돌려 보지 않았다.)
+#   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-datum   # 수직 기준 비교 (WD-066, D-22): 여섯 자리(자리 캡처의 01·13·15·18·20·24) × 시점 셋(추적 · 위 ·
+#     바퀴 높이의 옆) × 판 넷(a 보정 끔 + 데칼 0.9/120, b 보정 + 데칼 끔, c 보정 + 데칼 0.9/120, d 보정 + 데칼 0.5/120) = 72장 (cesium_datum_<자리>_<판>_<시점>.png).
+#     시험 WorldDrive.Capture.MapDatum 만 돌린다 (-WDCaptureDatum — 없으면 아무것도 하지 않는다). 어림 4분 안팎(실제 지도로 돌려 본 적이 없다). Google 루트 요청 1회.
+#     보정은 지오레퍼런스의 원점 높이로 켜고 끈다 — 타일셋을 다시 만들지 않고, 로드 시작 횟수가 늘면 그 자리에서 실패로 끝난다. 보정값(0.68 m)은 사진을 보고 바꾸지 않는다.
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-drive   # 주행 캡처 (WD-055): 시험 전용 운전자가 한 바퀴 과제(다운타운 한 바퀴 A)를 실제로 달리며
 #     ① 프레임 시간을 구간별(직선 / 회전 넷 / 전체)로 재고 (capture.log 의 "[캡처] 주행 프레임 | …" 줄, 프레임마다의 값은 drive-frames.csv)
 #     ② 회전 넷 × (진입 30 m 앞 · 교차로 안 · 나온 뒤 30 m) 에서 멈추지 않고 추적 카메라로 찍는다 (cesium_drive_<번호>_turn<N>_<before|inside|after>.png, 12장 —
@@ -47,15 +51,17 @@ case "${1:-offline}" in
   offline) MODE=offline; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation" ;;
   drive-rehearsal) MODE=drive-rehearsal; MAP_URL="/Game/Maps/TestTrack?WorldSource=Offline"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
            FILTER="WorldDrive.Capture.MapDriveRehearsal"; SPOTS_ARG="-WDCaptureDriveRehearsal" ;;
-  cesium|cesium-v1|cesium-spots|cesium-drive)
+  cesium|cesium-v1|cesium-spots|cesium-datum|cesium-drive)
            MODE="$1"; MAP_URL="/Game/Maps/TestTrack"; EXPECT=Map; ACCESS_ARG=""
            [ "$MODE" != "cesium-v1" ] || MAP_URL="/Game/Maps/TestTrack?RoadSurface=v1"
            # 자리 지정 캡처는 그 시험 하나만, 켜는 인자와 함께 (WD-053)
            [ "$MODE" != "cesium-spots" ] || { FILTER="WorldDrive.Capture.MapSpots"; SPOTS_ARG="-WDCaptureSpots"; }
+           # 수직 기준 비교 (WD-066)
+           [ "$MODE" != "cesium-datum" ] || { FILTER="WorldDrive.Capture.MapDatum"; SPOTS_ARG="-WDCaptureDatum"; }
            # 주행 캡처도 그 시험 하나만, 켜는 인자와 함께 (WD-055)
            [ "$MODE" != "cesium-drive" ] || { FILTER="WorldDrive.Capture.MapDrive"; SPOTS_ARG="-WDCaptureDrive"; }
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
-  *) echo "사용법: $0 [drive-rehearsal [과제 id]|cesium|cesium-v1|cesium-spots|cesium-drive [과제 id]]"; exit 2 ;;
+  *) echo "사용법: $0 [drive-rehearsal [과제 id]|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-drive [과제 id]]"; exit 2 ;;
 esac
 [ $# -lt 2 ] || [ -n "$DRILL" ] || { echo "거부: 과제 id 가 비어 있습니다."; exit 2; }
 if [ -n "$DRILL" ]; then
@@ -83,7 +89,7 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG $DRILL_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
 grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성공으로 끝나지 않았습니다."
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
@@ -111,6 +117,14 @@ if [ "$MODE" = "cesium-spots" ]; then
   [ -x "$PYTHON" ] || PYTHON=python3
   "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "자리 지정 캡처: $RUN"
+  exit 0
+fi
+# 수직 기준 비교 (WD-066): 여섯 자리 × 네 판의 상태·파일, 타일셋 로드 시작 수를 로그와 대조한다.
+if [ "$MODE" = "cesium-datum" ]; then
+  PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
+  [ -x "$PYTHON" ] || PYTHON=python3
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --datum || fail "수직 기준 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  echo "수직 기준 비교: $RUN"
   exit 0
 fi
 # 주행 캡처 (WD-055): 장면·복귀 자리의 파일 이름, 프레임 통계 줄, 프레임 표, 타일셋 로드 시작 수를 로그와 대조한다.
