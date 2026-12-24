@@ -193,4 +193,5 @@ WorldDrive.World.MapServiceAccess
 WorldDrive.World.RedactSecrets
 WorldDrive.World.RequestStormBreaker
 WorldDrive.World.RequestStormFallback
+WorldDrive.World.SafetyFloor
 WorldDrive.World.StartupDecision
