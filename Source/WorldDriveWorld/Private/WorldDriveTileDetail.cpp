@@ -7,6 +7,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
+#include "HAL/PlatformProperties.h"
 
 #if WITH_CESIUM
 #include "Cesium3DTileset.h"
@@ -190,6 +191,16 @@ namespace WorldDriveTileDetail
 	}
 
 #if WITH_DEV_AUTOMATION_TESTS
+	bool CanBuildTilesForTest()
+	{
+		return FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData();
+	}
+
+	FString TilesSkippedForTest(const TCHAR* What)
+	{
+		return FString::Printf(TEXT("화면 없는 패키지 실행이라 타일을 만들 수 없어 건너뜁니다: %s"), What);
+	}
+
 	AActor* SpawnEllipsoidTilesetForTest(const AWorldDriveCesiumWorld* CesiumWorld)
 	{
 #if WITH_CESIUM
@@ -199,8 +210,9 @@ namespace WorldDriveTileDetail
 		Tiles->SetGeoreference(Geo);
 		Tiles->SetTilesetSource(ETilesetSource::FromEllipsoid);
 		Tiles->SetCreatePhysicsMeshes(false);
-		// 화면 없는 실행(-nullrhi)에는 뷰포트가 없어 플러그인이 볼 시점이 없다(타일 0개). 그때만 고정 시점 하나를 준다: 원점 위 500 m 에서 아래로 30°, 1440p
-		if (ACesiumCameraManager* Cameras = FApp::CanEverRender() ? nullptr : ACesiumCameraManager::GetDefaultCameraManager(Geo))
+		// 화면 없는 실행(-nullrhi)에는 뷰포트가 없어 플러그인이 볼 시점이 없다(타일 0개). 그때만 고정 시점 하나를 준다: 원점 위 500 m 에서 아래로 30°, 1440p.
+		// 타일을 만들 수 없는 실행에는 주지 않는다: 시점이 없으면 타일도 오지 않아 타일셋만 산다 (CanBuildTilesForTest)
+		if (ACesiumCameraManager* Cameras = FApp::CanEverRender() || !CanBuildTilesForTest() ? nullptr : ACesiumCameraManager::GetDefaultCameraManager(Geo))
 		{
 			Cameras->AdditionalCameras = { FCesiumCamera(FVector2D(2560.0, 1440.0), FVector(0.0, 0.0, 50000.0), FRotator(-30.0, 0.0, 0.0), 90.0) };
 		}

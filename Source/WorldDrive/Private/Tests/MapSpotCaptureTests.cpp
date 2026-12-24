@@ -1139,6 +1139,13 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		const FString Where = Edge ? Edge->Name : Spots[i].AtEdge;
 		TestTrue(FString::Printf(TEXT("자리 %02d %s 는 %s 에 있다 (%s)"), Spots[i].Number, *Spots[i].ShortName, Streets[i], *Where), Where.StartsWith(Streets[i]));
 	}
+	if (!WorldDriveTileDetail::CanBuildTilesForTest())
+	{
+		// 여기까지(값 인자 · 여섯 자리 · 길 이름)는 돌았다. 사진과 주행의 연습은 타일이 있어야 한다 — Mac·Windows 의 에디터 실행이 끝까지 확인한다
+		AddWarning(WorldDriveTileDetail::TilesSkippedForTest(TEXT("세밀도 비교의 연습 (42장, 주행, 도중에 멈춤, 망 장애)")));
+		CleanUp();
+		return true;
+	}
 	Gm->RestartDriveRoute(Vehicle.Get());
 	if (Vehicle->GetCameraMode() != EWorldDriveCameraMode::Chase) { Vehicle->ToggleCamera(); }
 

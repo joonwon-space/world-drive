@@ -80,6 +80,14 @@ namespace WorldDriveTileDetail
 	/** 네이티브 타일셋의 주소 (같은 타일셋인지 견주는 데만 쓴다). */
 	WORLDDRIVEWORLD_API const void* NativeTileset(const AActor* TilesetActor);
 #if WITH_DEV_AUTOMATION_TESTS
+	/**
+	 * 이 실행에서 타일의 그림을 만들 수 있는가. 쿠킹된 게임을 화면 없이(-nullrhi) 돌리면 false: 엔진이 메시의 렌더 자원 만들기를 막아
+	 * (StaticMesh.cpp InitResources 의 checkf) 타일 하나만 들어와도 죽는다. 에디터 실행 파일은 화면이 없어도 된다.
+	 * false 면 시험은 타일이 필요한 본문만 건너뛰고 아래 문구를 경고로 남긴다. 건너뛴 내용은 Mac·Windows 의 에디터 실행(mac-test.sh · mac-isolated-test.sh · win-test.bat)이 계속 끝까지 확인한다.
+	 */
+	WORLDDRIVEWORLD_API bool CanBuildTilesForTest();
+	/** 건너뜀의 표식. What = 건너뛴 본문. 앞의 고정 문구는 Scripts/Dev/check_automation_log.py 의 PACKAGED_HEADLESS_REASON 과 같아야 한다 (다르면 패키지 시험이 실패로 판정된다). */
+	WORLDDRIVEWORLD_API FString TilesSkippedForTest(const TCHAR* What);
 	/** 네트워크를 쓰지 않는 타원체 타일셋(FromEllipsoid — URL 도 토큰도 없다)을 그 월드의 지오레퍼런스에 건다. 시험·연습 전용. 다 쓰면 아래 함수로 지운다. */
 	WORLDDRIVEWORLD_API AActor* SpawnEllipsoidTilesetForTest(const AWorldDriveCesiumWorld* CesiumWorld);
 	WORLDDRIVEWORLD_API void DestroyEllipsoidTilesetForTest(AActor* TilesetActor);

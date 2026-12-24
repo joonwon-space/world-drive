@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """자동화 테스트 로그 판정 (WD-004, CR-05). Mac 과 Windows 가 같은 기준으로 성공·실패를 정한다.
 
-  python3 check_automation_log.py <automation.log> [--filter WorldDrive] [--engine-exit N] [--allow-skips]
+  python3 check_automation_log.py <automation.log> [--filter WorldDrive] [--engine-exit N] [--allow-skips] [--packaged-headless]
                                   [--expected Scripts/Dev/expected-tests.txt] [--write-expected]
 
 성공(종료 코드 0)의 조건 — 하나라도 어긋나면 1:
@@ -16,6 +16,8 @@
   - 필터가 기본 전체("WorldDrive")면 완료한 테스트 이름이 기대 목록과 정확히 같다 (빠지거나 새로 생긴 이름은 실패)
   - 본문을 건너뛴 시험이 허용 목록(렌더링이 필요한 WorldDrive.Capture.*) 밖에 없다. --allow-skips 를 주면 Cesium 없이
     빌드했을 때 건너뛰는 시험(CESIUM_SKIPPED)까지 허용한다 (첫 Windows 실행용 — 이름만 Success 이고 기능을 확인한 것이 아니다).
+    --packaged-headless(화면 없는 패키지 게임. mac-package-check.sh 와 win-package-test.bat 만 준다)를 주면 PACKAGED_HEADLESS_SKIPPED 의
+    이름이 정해진 까닭으로 건너뛴 것만 더 허용하고, 그 이름을 따로 한 줄로 적는다. 에디터 실행에서는 같은 건너뜀이 실패다.
 실패하면 로그의 오류 줄과 마지막 부분을 함께 출력한다 (이 출력만으로 원인을 볼 수 있게. 키·토큰처럼 보이는 값은 가린다).
 
 표준 라이브러리만 쓴다 (엔진에 들어 있는 Python 으로 실행: Engine/Binaries/ThirdParty/Python3).
@@ -45,6 +47,13 @@ CESIUM_SKIPPED = (
     "WorldDrive.World.Cesium.GeoreferenceOrigin",
     "WorldDrive.World.Cesium.SurfaceTransform",
 )
+# 화면 없는 패키지 게임에서만 타일이 필요한 본문을 건너뛰는 시험 (WD-069): 쿠킹된 실행은 화면 없이 메시의 렌더 자원을 만들지 못한다(엔진의 checkf).
+# 정확한 이름만, 그리고 까닭이 모두 아래 고정 문구일 때만 (WorldDriveTileDetail.cpp 의 TilesSkippedForTest 와 같아야 한다). 같은 본문은 Mac·Windows 의 에디터 실행이 확인한다.
+PACKAGED_HEADLESS_SKIPPED = (
+    "WorldDrive.Functional.MapSpots.DetailDryRun",
+    "WorldDrive.World.Cesium.TileDetailKeepsTileset",
+)
+PACKAGED_HEADLESS_REASON = "화면 없는 패키지 실행이라 타일을 만들 수 없어 건너뜁니다"
 # 키·토큰 이름이 보이면 그 뒤는 줄 끝까지 가린다 (Authorization: Bearer xxx, "token": "xxx", key=xxx 모두).
 RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey\b)(.*)$")
 RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.+/=]{32,}")
@@ -92,6 +101,7 @@ def main():
     ap.add_argument("--filter", default=FULL_FILTER)
     ap.add_argument("--engine-exit", type=int, default=None)
     ap.add_argument("--allow-skips", action="store_true", help="Cesium 없이 빌드하면 건너뛰는 시험(CESIUM_SKIPPED)도 허용한다 (목록은 출력)")
+    ap.add_argument("--packaged-headless", action="store_true", help="화면 없는 패키지 게임의 로그: PACKAGED_HEADLESS_SKIPPED 의 이름이 정해진 까닭으로 건너뛴 것을 허용한다 (목록은 출력)")
     ap.add_argument("--expected", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "expected-tests.txt"))
     ap.add_argument("--write-expected", action="store_true", help="이 로그의 테스트 이름으로 기대 목록을 다시 쓴다 (전체 실행이 성공했을 때만)")
     args = ap.parse_args()
@@ -110,7 +120,8 @@ def main():
     results = {}      # path -> result
     duplicates = []
     started = []
-    skipped = {}      # path -> 경고 문구
+    skipped = {}      # path -> 경고 문구 (마지막 것)
+    reasons = {}      # path -> 경고 문구 전부
     current = None
     last_done = None
     complete_code = None
@@ -141,7 +152,9 @@ def main():
             continue
         if "Warning" in line and any(w in line for w in SKIP_WORDS):
             # 자동화 컨트롤러는 시험의 경고를 "Test Completed" 줄 바로 뒤에 찍는다
-            skipped[current or last_done or "(시험 밖)"] = line.split("Warning:", 1)[-1].strip()[:160]
+            path = current or last_done or "(시험 밖)"
+            skipped[path] = line.split("Warning:", 1)[-1].strip()[:160]
+            reasons.setdefault(path, []).append(skipped[path])
 
     failed = sorted(p for p, r in results.items() if r != "Success")
     success = sum(1 for r in results.values() if r == "Success")
@@ -169,7 +182,9 @@ def main():
     if unfinished:
         problems.append("시작만 하고 끝나지 않은 테스트: %s" % ", ".join(unfinished))
     allowed_names = CESIUM_SKIPPED if args.allow_skips else ()
-    unexpected_skips = sorted(p for p in skipped if not p.startswith(ALWAYS_SKIPPED_PREFIXES) and p not in allowed_names)
+    packaged_skips = sorted(p for p in skipped if args.packaged_headless and p in PACKAGED_HEADLESS_SKIPPED
+                            and all(PACKAGED_HEADLESS_REASON in reason for reason in reasons[p]))
+    unexpected_skips = sorted(p for p in skipped if not p.startswith(ALWAYS_SKIPPED_PREFIXES) and p not in allowed_names and p not in packaged_skips)
     if unexpected_skips:
         problems.append("허용 목록 밖에서 본문을 건너뜀 %d개 (기능을 확인하지 못함%s): %s" % (
             len(unexpected_skips), "" if args.allow_skips else ". Cesium 없는 실행이면 --allow-skips", ", ".join(unexpected_skips)))
@@ -213,6 +228,8 @@ def main():
         "?" if found is None else found, len(results), success, len(failed), len(skipped), compared))
     for path in sorted(skipped):
         out("  건너뜀: %s — %s" % (path, redact(skipped[path])))
+    if packaged_skips:
+        out("패키지에서만 건너뜀: %s (타일이 필요한 본문. 에디터 실행이 확인한다)" % ", ".join(packaged_skips))
     if problems:
         for p in problems:
             out("FAIL: %s" % p)

@@ -498,6 +498,7 @@ bool FTileDetailSettingsTest::RunTest(const FString&)
 /**
  * 화면 오차와 캐시 크기를 실행 중에 바꿔도 타일셋을 다시 만들지 않는다 (WD-069 비교 캡처의 전제 — 다시 만들면 Google 루트 요청이 는다), 그리고 값이 네이티브 타일셋에 실제로 닿는다.
  * 네트워크를 쓰지 않는 타원체 타일셋으로 본다. 양성 대조: 플러그인의 SetUseLodTransitions 는 다시 만든다 — 그때는 로드 시작 수가 는다.
+ * 화면 없는 패키지 실행에서는 타일을 만들 수 없다(CanBuildTilesForTest): 그린 타일의 수만 건너뛰고(경고로 남긴다) 네이티브의 값 · 로드 시작 수 · 양성 대조는 그대로 본다. 그린 타일의 수는 Mac·Windows 의 에디터 실행이 확인한다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumTileDetailKeepsTilesetTest, "WorldDrive.World.Cesium.TileDetailKeepsTileset",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
@@ -530,7 +531,9 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		return false;
 	}
 	C->Started = FPlatformTime::Seconds();
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	const bool bTiles = WorldDriveTileDetail::CanBuildTilesForTest();
+	if (!bTiles) { AddWarning(WorldDriveTileDetail::TilesSkippedForTest(TEXT("그린 타일 수의 확인"))); }
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, bTiles]()
 	{
 		auto Finish = [C]()
 		{
@@ -550,8 +553,9 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		const bool bLate = FPlatformTime::Seconds() - C->Started > 20.0;
 		if (C->Step < 0)
 		{
-			if ((Stats.Drawn == 0 || C->Frames < 60) && !bLate) { return false; }
-			if (!TestTrue(FString::Printf(TEXT("로컬 타일셋이 타일을 그린다 (%d, 로드 시작 %d회)"), Stats.Drawn, Loads), Stats.Drawn > 0 && Loads > 0)) { return Finish(); }
+			const bool bReady = Loads > 0 && T->GetTileset() && (bTiles ? Stats.Drawn > 0 : T->GetTileset()->getRootTile() != nullptr);
+			if ((!bReady || C->Frames < 60) && !bLate) { return false; }
+			if (!TestTrue(FString::Printf(TEXT("로컬 타일셋이 %s (그린 타일 %d, 로드 시작 %d회)"), bTiles ? TEXT("타일을 그린다") : TEXT("만들어졌다"), Stats.Drawn, Loads), bReady)) { return Finish(); }
 			C->Native = T->GetTileset();
 			C->Loads = Loads;
 		}
@@ -563,7 +567,7 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 			const Cesium3DTilesSelection::TilesetOptions& Native = T->GetTileset()->getOptions();
 			TestTrue(FString::Printf(TEXT("%d 번째: 네이티브의 화면 오차 %.1f · 캐시 %lld 바이트"), C->Step, Native.maximumScreenSpaceError, static_cast<long long>(Native.maximumCachedBytes)),
 				Native.maximumScreenSpaceError == (Which == 0 ? 32.0 : 8.0) && Native.maximumCachedBytes == (Which == 0 ? 64 : 512) * 1024 * 1024);
-			TestTrue(FString::Printf(TEXT("%d 번째: 다 들어온 뒤 그린 타일 %d 가운데 걸린 값보다 거친 것 %d"), C->Step, Stats.Drawn, Stats.Coarse), !bLate && Stats.Drawn > 0 && Stats.Coarse == 0);
+			if (bTiles) { TestTrue(FString::Printf(TEXT("%d 번째: 다 들어온 뒤 그린 타일 %d 가운데 걸린 값보다 거친 것 %d"), C->Step, Stats.Drawn, Stats.Coarse), !bLate && Stats.Drawn > 0 && Stats.Coarse == 0); }
 			C->Drawn[Which] = Stats.Drawn;
 		}
 		else
@@ -586,7 +590,7 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		const FString Summary = FString::Printf(TEXT("화면 오차 32 · 8 을 세 번씩: 그린 타일 %d · %d, 타일셋 로드 시작 %d → %d회"), C->Drawn[0], C->Drawn[1], C->Loads, Loads);
 		UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
 		AddInfo(Summary);
-		TestTrue(TEXT("세밀한 값이 타일을 더 그린다"), C->Drawn[1] > C->Drawn[0]);
+		if (bTiles) { TestTrue(TEXT("세밀한 값이 타일을 더 그린다"), C->Drawn[1] > C->Drawn[0]); }
 		TestEqual(TEXT("값을 바꿔도 타일셋 로드 시작 수가 늘지 않는다 (= 루트 요청이 늘지 않는다)"), Loads, C->Loads);
 		TestTrue(TEXT("값을 바꿔도 네이티브 타일셋이 그대로다"), T->GetTileset() == C->Native);
 		TestFalse(TEXT("범위 밖의 화면 오차는 걸지 않는다"), WorldDriveTileDetail::SetScreenSpaceError(T, 1.0) || WorldDriveTileDetail::SetScreenSpaceError(T, 100.0));
