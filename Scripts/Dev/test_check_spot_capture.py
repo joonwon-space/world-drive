@@ -674,7 +674,7 @@ class SpotCaptureTest(unittest.TestCase):
         def drives(**laps):
             got, text, _ = self.coarse(laps=laps)
             return sorted("%d%s" % k for k, v in got.items() if v == "HOLD"), text
-        many = {"failed": (11, 1.0009)}
+        many = {"failed": (11, 1.0001)}
         self.assertEqual(drives(b={"failed": (11, 1.0)}, a2={"failed": (11, 1.0)}, c={"failed": (11, 1.0)}, b_new={"failed": (11, 1.0)}, a_new={"failed": (11, 1.0)})[0], [])
         self.assertEqual(drives(b=many)[0], ["3b", "4b"])
         self.assertEqual(drives(b=dict(many, o24=99.0, median=99.0))[0], ["3b", "4b"])
