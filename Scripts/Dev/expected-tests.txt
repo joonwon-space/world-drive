@@ -32,6 +32,7 @@ WorldDrive.Functional.Guide.LoopFirstLeg
 WorldDrive.Functional.Guide.LoopFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.NetworkDrill
+WorldDrive.Functional.Guide.VoidedLapContinues
 WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan
 WorldDrive.Functional.MapSpots.DryRun
@@ -87,12 +88,14 @@ WorldDrive.Road.Drill.LoopJudge
 WorldDrive.Road.Drill.Records
 WorldDrive.Road.Drill.StopLine
 WorldDrive.Road.Drill.Text
+WorldDrive.Road.Drill.VoidedLap
 WorldDrive.Road.DriveRouteRecords
 WorldDrive.Road.Guide.EndWarning
 WorldDrive.Road.Guide.FinishDistance
 WorldDrive.Road.Guide.NameAndHeading
 WorldDrive.Road.Guide.Text
 WorldDrive.Road.Guide.TurnInProgress
+WorldDrive.Road.Guide.VoidedLap
 WorldDrive.Road.InvalidData
 WorldDrive.Road.LaneModel.GeneratorTable
 WorldDrive.Road.LaneModel.RealEdges

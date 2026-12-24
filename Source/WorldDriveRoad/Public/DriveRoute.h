@@ -24,6 +24,15 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	double TeleportJumpCm = 3000.0;
 	/** 끝점이 시작점에서 이 수평 거리 안이면 닫힌 순환 루트(한 바퀴)로 본다 (cm, WD-035). */
 	double LoopJoinToleranceCm = 100.0;
+	/**
+	 * 닫힌 순환 루트의 출발 구역 (cm, WD-058): 게임이 차를 옮겨 놓은 자리가 출발선 뒤 StartAreaBehindCm ~ 앞 StartAreaAheadCm 이고
+	 * 정방향을 보고 도로 폭 안이면 "출발선에 섰다" 고 보고 대기로 둔다. 그 밖이면 무효 상태다.
+	 * 앞쪽은 기록을 받는 출발 구역(FDriveRouteRecordBook::StartZoneCm)과 같다.
+	 */
+	double StartAreaBehindCm = 500.0;
+	double StartAreaAheadCm = 300.0;
+	/** 무효 상태의 안내 자리를 찾을 때, 가장 가까운 구간이 차의 앞과 반대로 가는 구간이면 이만큼까지 더 먼 같은 방향 구간을 고른다 (cm). */
+	double GuideDirectionSlackCm = 500.0;
 };
 
 /** 루트 선: 폴리라인과 점별 도로 반폭 (구간 i 는 HalfWidthCm[i] 를 쓴다). 좌표는 호출자의 월드 좌표 (cm). */
@@ -67,6 +76,11 @@ enum class EDriveRouteState : uint8
 	/** 출발 전: 시계가 멈춰 있다. */
 	Waiting,
 	Driving,
+	/**
+	 * 닫힌 순환 루트에서 차가 옮겨져 이 바퀴가 무효다 (WD-058). 시계·통과가 없고, 이 상태에서는 도착할 수 없다.
+	 * 안내(GetGuideS)는 지금 자리 기준으로 이어진다. 출발선을 정방향으로 지나면 새 바퀴(Driving)가 시작된다.
+	 */
+	Voided,
 	/** 결승 통과: 시계가 멈췄다. */
 	Arrived,
 };
@@ -78,6 +92,11 @@ struct WORLDDRIVEROAD_API FDriveRouteSample
 	FVector Forward = FVector::ForwardVector;
 	/** 차 앞 방향 속도 (km/h, 후진은 음수). */
 	float ForwardSpeedKmh = 0.0f;
+	/**
+	 * 차가 지금 선 길이 루트에서 차지하는 진행거리 구간들 [시작, 끝] (cm, WD-058). 모르거나(교차로 안·면 밖) 루트의 길이 아니면 비운다.
+	 * 무효 상태의 안내 자리를 찾는 데만 쓴다 — 통과·기록 판정에는 쓰지 않는다.
+	 */
+	TArray<FVector2D, TInlineAllocator<2>> RoadRangesS;
 };
 
 /**
@@ -88,9 +107,14 @@ struct WORLDDRIVEROAD_API FDriveRouteSample
  * 닫힌 순환 루트 (끝점 = 시작점, WD-035 한 바퀴, CR-032-01):
  * - 체크포인트는 순서대로, 직전 표본에서 지금 표본으로 그 체크포인트의 선(위치·진행 방향·도로 폭)을 정방향으로 가로질러야 통과다.
  *   진행거리 투영은 안내(남은 거리)에만 쓴다. 지름길·역주행·코스 밖 재진입으로 건너뛴 체크포인트는 소급되지 않는다.
- * - 달리는 도중 복귀(NotifyRecovered)나 순간이동이 있으면 그 바퀴는 무효: Restart 하고 GetAttemptResetCount 를 올린다.
+ * - 달리는 도중 복귀(NotifyRecovered)나 순간이동이 있으면 그 바퀴는 무효: 통과·시계를 지우고 GetAttemptResetCount 를 올린다.
+ *   옮겨진 자리가 출발 구역이면 대기(Waiting), 아니면 무효 상태(Voided, WD-058)다. 대기 중에 출발 구역 밖으로 옮겨져도 Voided 다
+ *   (그 자리에서 시계를 켜면 완주할 수 없는 바퀴가 된다 — 센 바퀴가 없었으므로 횟수는 올리지 않는다).
+ * - 무효 상태: 판정용 진행거리(GetProgressS)는 0 에 두고 쓰지 않는다. 안내용 진행거리(GetGuideS)를 따로 구한다 — 루트 전체를 고리로 보고
+ *   지금 선 길(표본의 RoadRangesS) → 직전 자리 둘레의 창(이음매를 넘는다) → 루트 전체(차의 방향을 본다) 순서로 찾는다.
+ *   끝나는 길은 셋뿐이다: 출발선(= 결승선)을 정방향으로 가로지름 → 새 바퀴의 주행(시계는 그 자리에서), 출발 구역에 다시 놓임 → 대기, Restart.
  * 출발선 근처는 진행거리 0 과 한 바퀴 끝(결승) 두 곳에 똑같이 가깝다.
- * 그래서 전체 재투영(처음, 다시 시작, 복귀, 순간이동)을 루트 전체가 아니라 "직전에 통과한 체크포인트 ~ 다음 체크포인트"
+ * 그래서 판정용 진행거리의 전체 재투영(처음, 다시 시작, 복귀, 순간이동)을 루트 전체가 아니라 "직전에 통과한 체크포인트 ~ 다음 체크포인트"
  * 구간(앞뒤로 투영 창만큼 여유)에서만 한다. 출발 직후 결승으로 붙거나, 복귀·순간이동으로 바퀴를 건너뛰지 않는다.
  * 평소의 창 투영(직전 진행거리 ± 창)은 한 바퀴가 창의 두 배보다 길면 이음매를 넘지 않는다.
  */
@@ -105,7 +129,7 @@ public:
 	bool IsValid() const { return Points.Num() >= 2 && CheckpointS.Num() > 0; }
 	/** 끝점이 시작점으로 돌아오는 루트인가 (Build 때 정해진다). */
 	bool IsClosedLoop() const { return bClosedLoop; }
-	/** 닫힌 순환 루트에서 복귀·순간이동 때문에 바퀴를 처음부터 다시 센 횟수 (누적, Restart 로 지워지지 않는다). */
+	/** 닫힌 순환 루트에서 달리던 바퀴가 복귀·순간이동 때문에 무효가 된 횟수 (누적, Restart 로 지워지지 않는다). */
 	int32 GetAttemptResetCount() const { return AttemptResetCount; }
 	/** 마지막 Update 가 순간이동(한 틱에 TeleportJumpCm 넘게)을 보았는가. */
 	bool WasLastUpdateJump() const { return bLastUpdateJumped; }
@@ -124,12 +148,14 @@ public:
 	double GetCheckpointS(int32 Index) const { return CheckpointS[Index]; }
 	double GetFinishS() const { return CheckpointS.Num() > 0 ? CheckpointS.Last() : 0.0; }
 	double GetTotalLengthCm() const { return Cumulative.Num() > 0 ? Cumulative.Last() : 0.0; }
-	/** 마지막 갱신의 진행거리와 루트 선까지의 수평 거리 (cm). */
+	/** 마지막 갱신의 진행거리와 루트 선까지의 수평 거리 (cm). 무효 상태에서는 진행이 없다 (0) — 안내에는 GetGuideS 를 쓴다. */
 	double GetProgressS() const { return ProgressS; }
+	/** 안내(남은 거리·회전 안내)에 쓰는 진행거리 (cm): 무효 상태에서는 지금 자리를 루트 전체에서 찾은 값, 그 밖에는 GetProgressS (WD-058). */
+	double GetGuideS() const { return State == EDriveRouteState::Voided ? GuideS : ProgressS; }
 	double GetLateralCm() const { return LateralCm; }
-	/** 결승까지 남은 거리 (cm). 결승을 지났거나 도착했으면 0. */
+	/** 결승까지 남은 거리 (cm, GetGuideS 기준 — 무효 상태에서는 출발선까지). 결승을 지났거나 도착했으면 0. */
 	double GetRemainingCm() const;
-	/** 걸린 시간 (월드 초): 대기 0, 주행 중에는 지금까지, 도착 뒤에는 고정. */
+	/** 걸린 시간 (월드 초): 대기·무효 0, 주행 중에는 지금까지, 도착 뒤에는 고정. */
 	double GetElapsedSeconds(double WorldSeconds) const;
 	/** 시계가 시작된 지점에서 결승까지의 평균 속도 (km/h). 도착 전에는 0. */
 	float GetAverageSpeedKmh() const;
@@ -157,11 +183,20 @@ private:
 	int32 AttemptResetCount = 0;
 	/** 체크포인트 Index 의 선을 From → To 가 정방향으로, 도로 폭 안에서 가로질렀는가. */
 	bool CrossesCheckpoint(int32 Index, const FVector& From, const FVector& To) const;
+	/** 닫힌 순환 루트의 출발 구역에 정방향으로 서 있는가 (FDriveRouteConfig::StartAreaBehindCm). */
+	bool IsInStartArea(const FDriveRouteSample& Sample) const;
+	/** 무효 상태의 안내 자리(GuideS)를 구한다. bAnywhere: 직전 자리를 믿지 않는다 (방금 옮겨졌다). */
+	void UpdateGuide(const FDriveRouteSample& Sample, bool bAnywhere);
+	/** 루트 전체에서 가장 가까운 자리. 차의 앞과 반대로 가는 구간이면 비슷하게 가까운 같은 방향 구간을 고른다. */
+	bool ProjectAnywhere(const FDriveRouteSample& Sample, double& OutS, double& OutLateralCm) const;
+	bool IsOnRouteAt(double S, double InLateralCm) const;
+	void UpdateWrongWay(const FDriveRouteSample& Sample, const FVector& Direction, double WorldSeconds);
 
 	EDriveRouteState State = EDriveRouteState::Waiting;
 	int32 PassedCount = 0;
 	double ProgressS = 0.0;
 	double LateralCm = 0.0;
+	double GuideS = 0.0;
 	bool bHasProgress = false;
 	bool bReprojectAll = true;
 	FVector LastLocation = FVector::ZeroVector;

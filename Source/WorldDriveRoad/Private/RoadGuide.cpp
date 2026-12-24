@@ -575,16 +575,29 @@ const FRoadLoopTurn* FRoadLoopPlan::TurnInProgress(double S, int32 CurrentEdgeIn
 	return CurrentEdgeIndex == Before->EdgeIndex && CurrentEdgeIndex != After->EdgeIndex ? Passed : nullptr;
 }
 
-FString FRoadLoopPlan::GuideLine(double S, int32 CurrentEdgeIndex, double AnnounceCm) const
+TArray<FVector2D, TInlineAllocator<2>> FRoadLoopPlan::RangesOfEdge(int32 EdgeIndex) const
+{
+	TArray<FVector2D, TInlineAllocator<2>> Out;
+	for (const FRoadLoopLeg& Leg : Legs)
+	{
+		if (EdgeIndex != INDEX_NONE && Leg.EdgeIndex == EdgeIndex)
+		{
+			Out.Emplace(Leg.StartS, Leg.EndS);
+		}
+	}
+	return Out;
+}
+
+FString FRoadLoopPlan::GuideLine(double S, int32 CurrentEdgeIndex, double AnnounceCm, const TCHAR* FinishName) const
 {
 	if (const FRoadLoopTurn* Turn = TurnInProgress(S, CurrentEdgeIndex))
 	{
 		return RoadLoopDrill::DescribeTurnNow(*Turn);
 	}
-	return TurnLine(S, AnnounceCm);
+	return TurnLine(S, AnnounceCm, FinishName);
 }
 
-FString FRoadLoopPlan::TurnLine(double S, double AnnounceCm) const
+FString FRoadLoopPlan::TurnLine(double S, double AnnounceCm, const TCHAR* FinishName) const
 {
 	if (const FRoadLoopTurn* Turn = NextTurn(S))
 	{
@@ -592,7 +605,7 @@ FString FRoadLoopPlan::TurnLine(double S, double AnnounceCm) const
 		return Distance <= AnnounceCm ? FString::Printf(TEXT("다음: %s · %s"), *RoadLoopDrill::DescribeTurn(*Turn), *RoadGuideText::FormatGuideDistance(Distance)) : FString();
 	}
 	const double ToFinish = LengthCm - S;
-	return ToFinish >= 0.0 && ToFinish <= AnnounceCm ? FString::Printf(TEXT("다음: 결승선 · %s"), *RoadGuideText::FormatGuideDistance(ToFinish)) : FString();
+	return ToFinish >= 0.0 && ToFinish <= AnnounceCm ? FString::Printf(TEXT("다음: %s · %s"), FinishName, *RoadGuideText::FormatGuideDistance(ToFinish)) : FString();
 }
 
 void FRoadLoopPlan::Translate(const FVector& Offset)

@@ -162,6 +162,7 @@ public:
 	 *    출발선 근처의 검증된 자세(충돌 지지·띠 위)를 시작 자세로 삼아 대기 상태로 건다. 실패하면 과제 없이 자유 주행(로그).
 	 *    진행·통과·무효 규칙은 연습 코스의 한 바퀴와 같다 (FDriveRoute 의 닫힌 순환 루트): 체크포인트(교차로를 지난 자리)를 순서대로
 	 *    정방향으로 가로질러야 하고, 경로를 벗어나도 무효가 아니라 돌아오면 이어지며, 도로 복귀·리셋으로 차가 옮겨지면 그 바퀴는 무효다.
+	 *    무효인 동안에도 안내는 지금 자리에서 이어지고, 출발선을 정방향으로 지나면 새 바퀴가 시작된다 (WD-058).
 	 *  - 과제 목록은 [한 바퀴, 자유 주행] 둘이다. Enter(다음 과제)는 둘을 오간다: 자유 주행으로 바꿀 때는 차를 옮기지 않고,
 	 *    한 바퀴로 돌아올 때는 출발선에 세운다. 자유 주행의 다시 시작(Backspace)은 시작 자리로 돌아간다.
 	 *  - 기록은 이 과제가 **실제로 도착한** 주행에 한해 기존 기록 파일에 새 키(`<id>#c<체크포인트 수>-<배치 CRC>`)로 남긴다. 값은 루트의 시계·거리에서
@@ -351,6 +352,8 @@ private:
 	void HandleVehicleMovedByGame(const TCHAR* Why);
 	/** 새 주행면: 길 이름·방위·끝 경고와 경로 이탈 여부를 갱신한다 (관측만). */
 	void UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle);
+	/** 차가 선 새 주행면의 자리 (삼각형 검색만 — 면 밖을 훑지 않는다). 면 밖이거나 새 주행면이 없으면 false. */
+	bool LocateOnNetwork(const AWorldDriveVehiclePawn* Vehicle, FRoadSurfaceLocation& Out) const;
 	/** 새 주행면의 과제 목록에서 Index 번째로 바꾼다 (한 바퀴 ↔ 자유 주행). */
 	bool SwitchNetworkDrill(int32 Index, AWorldDriveVehiclePawn* Vehicle);
 	void ClearNetworkDrills();
