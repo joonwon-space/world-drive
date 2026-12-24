@@ -70,7 +70,7 @@ namespace WorldDriveRealMap
 	/**
 	 * 맵을 오프라인으로 다시 열고, 차가 내려앉을 때까지 기다린 뒤 연습 코스가 처음 상태인지 본다 (시험의 끝에서 되돌리기).
 	 * AtBeginPlay 를 주면 되돌리기가 아니라 시작이다: 새 월드의 BeginPlay 가 끝나는 그 자리에서(같은 프레임, 물리의 첫 틱 앞) 그것을 부르고 확인은 하지 않는다 —
-	 * 게임이 StartCesiumWorld 를 부르는 때(게임 모드의 BeginPlay, 연습 코스의 BeginPlay 는 그 앞)와 같은 상태다.
+	 * 게임 모드의 StartPlay 가 끝난 직후, 첫 물리 틱 앞이다 (연습 코스의 BeginPlay 는 그 앞). 게임은 StartCesiumWorld 를 게임 모드의 BeginPlay 안에서 부르므로 완전히 같은 순간은 아니다.
 	 */
 	class FReopenMap : public IAutomationLatentCommand
 	{
@@ -561,7 +561,7 @@ bool FWorldDriveRealMapClearanceTest::RunTest(const FString& Parameters)
 			&& C->Drills.Num() == 3 && Cover.RouteSamples > 5000);
 		TestTrue(TEXT("주행면의 충돌이 실제 높이에 있다 (구멍 없음, 색인의 높이와 1 cm 안)"), Sweep.RoadHits > 0 && Sweep.RoadHoles == 0 && Sweep.MaxRoadDiffCm < 1.0);
 		TestTrue(TEXT("훑은 노면이 Z = 0 의 위아래에 걸쳐 있다 (높이에 기대는 결함이 보이는 자리)"), Cover.MinZ < -200.0 && Cover.MaxZ > 200.0);
-		TestEqual(FString::Printf(TEXT("길 위(노면 위 2 cm ~ 2 m)에서 차를 막는 물체의 수 — %s"), *Sweep.Describe()), Sweep.Found.Num(), 0);
+		TestEqual(FString::Printf(TEXT("길 위에서 차를 막는 물체의 수 (노면 위 0.3 ~ 2 m 는 상자, 2 ~ 30 cm 는 약 2 m 간격의 쏘기만) — %s"), *Sweep.Describe()), Sweep.Found.Num(), 0);
 	} });
 	// 양성 대조 ①: 고치기 전의 판과 같은 것
 	Steps.Add({ 0.0, [PutSlab]() { PutSlab(FBox(FVector(-GroundHalfCm, -GroundHalfCm, -100.0), FVector(GroundHalfCm, GroundHalfCm, 0.0))); } });
@@ -911,6 +911,7 @@ bool FWorldDriveRealMapRecoveryTest::RunTest(const FString& Parameters)
 		if (!V || !Surface || !C->Spots.IsValidIndex(C->Current))
 		{
 			C->Drive->Keys.ReleaseAll();
+			TestEqual(TEXT("세 자리를 끝까지 봤다 (차·주행면이 사라져 중간에 끝난 것이 아니다)"), C->Current, 3);
 			return true;
 		}
 		const FSpot& Spot = C->Spots[C->Current];
