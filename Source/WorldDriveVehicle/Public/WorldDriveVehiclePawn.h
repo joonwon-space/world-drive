@@ -130,6 +130,11 @@ public:
 	 * BeginPlay 의 겉모습 손질보다 먼저 불려도 값을 기억해 두었다가 손질 뒤에 적용한다.
 	 */
 	bool SetContactShadowOverride(float Strength, float ReachCm);
+	/**
+	 * 접지 그림자 데칼을 숨긴다 / 다시 보인다 (실제 지도 화면 프리셋의 ContactShadowEnabled=False, WD-066). 겉모습 전용. 세기·깊이는 그대로 둔다.
+	 * 데칼 머티리얼이 없으면 false 를 줘도 보이지 않는다. BeginPlay 의 겉모습 손질보다 먼저 불려도 기억해 두어 손질이 다시 켜지 않는다.
+	 */
+	void SetContactShadowHidden(bool bHideShadow);
 	/** 접지 그림자 데칼의 지금 세기 ("Strength" 파라미터, 없으면 음수). 시험·확인용. */
 	float GetContactShadowStrength() const;
 	UStaticMeshComponent* GetBodyVisual() const { return BodyMesh; }
@@ -203,6 +208,8 @@ private:
 	/** SetContactShadowOverride 의 값 (0 = 원래). */
 	float ContactShadowStrengthOverride = 0.0f;
 	float ContactShadowReachOverrideCm = 0.0f;
+	/** SetContactShadowHidden 의 값 (연습 코스는 늘 false). */
+	bool bContactShadowHidden = false;
 	/** 겉모습 손질이 데칼 머티리얼을 넣었는지 (그 전에 온 덮어쓰기는 손질 뒤에 적용한다). */
 	bool bContactShadowReady = false;
 	/** 덮어쓰기를 지금 데칼에 넣는다. 세기를 넣었으면 true. */

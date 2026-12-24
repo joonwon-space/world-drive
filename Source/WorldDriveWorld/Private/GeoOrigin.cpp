@@ -14,7 +14,8 @@ const FGeoOrigin& WorldDriveGeo::OceanAvenueOrigin()
 	//  - 위경도: 미국 인구조사국 Geocoder (TIGER, Public_AR_Current) — 퍼블릭 도메인
 	//  - 지반고 19.34 m (NAVD88): USGS 3DEP Elevation Point Query Service — 퍼블릭 도메인
 	//  - 지오이드고 -35.756 m: NOAA NGS GEOID18 API
-	//  - 타원체고 = 19.34 + (-35.76) ≈ -16.4 m. NAD83 기준이라 WGS84 와 약 1~2 m 차이 가능.
+	//  - 타원체고 = 19.34 + (-35.76) ≈ -16.4 m. GEOID18 이 주는 것은 NAD83(2011) 타원체고다 — 이 자리에서 WGS84 보다 0.68 m 크다.
+	//    여기서는 고치지 않는다(주행면 파일의 원점과 같은 값이어야 한다). Cesium 에 넘길 때만 뺀다 (GeoOrigin.h Nad83HeightAboveWgs84M, D-22).
 	//  - 방위각 315.3°: TIGER 지오코딩 결과 1700 → 1500 Ocean Ave 방향
 	static const FGeoOrigin Origin{
 		-118.495715430707,

@@ -158,14 +158,34 @@ public:
 	 */
 	bool ReportLoadFailure(int32 HttpStatusCode, const FString& RawMessage);
 
-	/** 지오레퍼런스만 만든다(네트워크 사용 없음). */
+	/**
+	 * 지오레퍼런스만 만든다(네트워크 사용 없음). Origin 의 높이는 우리 자료의 기준(NAD83 타원체고)이다.
+	 * 수직 기준 보정(D-22, WD-066)이 켜져 있으면 Cesium 에는 0.68 m 낮은 WGS84 높이를 넘긴다 → 화면의 타일이 주행면에 대해 0.68 m 올라온다.
+	 */
 	bool SpawnGeoreference(const FGeoOrigin& Origin, FString& OutError);
+
+	/** 설정: DefaultGame.ini [WorldDrive.World] VerticalDatumCorrection. 없으면 켬. */
+	static bool ReadVerticalDatumCorrectionEnabled();
+	/**
+	 * 실행 중에 보정을 켜고 끈다 (비교 캡처용 — 게임은 부르지 않는다). 지오레퍼런스의 원점 높이만 바꾼다: 타일 부품의 자리만 옮겨지고
+	 * 타일셋은 다시 만들어지지 않는다 (시험 WorldDrive.World.Cesium.VerticalDatumKeepsTileset). 지오레퍼런스가 없으면 false.
+	 */
+	bool SetVerticalDatumCorrection(bool bEnable);
+	/** 지금 Cesium 에 넘기는 높이에서 뺀 값 (m). 꺼져 있으면 0. */
+	double GetVerticalDatumCorrectionM() const { return VerticalDatumCorrectionM; }
+	/** Cesium 지오레퍼런스가 지금 갖고 있는 원점 높이 (m, 액터에서 읽는다). 지오레퍼런스가 없으면 false. */
+	bool GetGeoreferenceOriginHeightM(double& OutHeightM) const;
 
 	/** Google 3D Tiles 타일셋을 만든다. SpawnGeoreference 이후 호출. 토큰이 비어 있으면 실패. */
 	bool SpawnGoogleTiles(const FString& IonAccessToken, FString& OutError);
 
-	/** 지오레퍼런스 기준 경도·위도·타원체고(m) → Unreal 위치(cm). 지오레퍼런스가 없으면 false. */
+	/**
+	 * **우리 자료의** 경도·위도·타원체고(m, NAD83 — 도로 파일과 OceanAvenueOrigin 의 높이) → Unreal 위치(cm). 지오레퍼런스가 없으면 false.
+	 * Cesium 에 넘기는 높이에 같은 보정을 하므로 결과는 보정을 켜든 끄든 같다 — v1 도로도 새 주행면처럼 제자리에 있고 타일만 옮겨진다.
+	 */
 	bool GeoToUnreal(const FVector& LongitudeLatitudeHeight, FVector& OutUnreal) const;
+	/** WGS84 경도·위도·타원체고(m) → Unreal 위치(cm): 타일의 점이 놓이는 자리. 지오레퍼런스의 변환 그대로다. */
+	bool Wgs84ToUnreal(const FVector& LongitudeLatitudeHeight, FVector& OutUnreal) const;
 
 	AActor* GetGeoreferenceActor() const { return Georeference; }
 	AActor* GetTilesetActor() const { return Tileset; }
@@ -205,6 +225,9 @@ private:
 
 	UPROPERTY() TObjectPtr<AActor> Georeference;
 	UPROPERTY() TObjectPtr<AActor> Tileset;
+	/** 지오레퍼런스 원점의 우리 높이 (NAD83, m) 와, 거기서 빼서 넘긴 값 (m) */
+	double OriginHeightNad83M = 0.0;
+	double VerticalDatumCorrectionM = 0.0;
 
 	bool bLoadFailed = false;
 	/** 첫 실패가 시작 감시의 시간 초과였다 (HTTP 0 의 연결 실패와 구분). */

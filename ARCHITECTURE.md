@@ -308,6 +308,7 @@ AWorldDriveGameMode
 ## 월드와 좌표 (Phase 2 설계 메모)
 
 - Cesium `ACesiumGeoreference` 원점 = 1550 Ocean Ave (경도 -118.495715, 위도 34.012024, 타원체고 -16.4 m). 출처는 DEVELOPMENT.md "원점 좌표". Unreal 축: +X 동, +Y 남, +Z 위.
+- **수직 기준 (WD-066, D-22)**: 우리 높이는 NAD83 타원체고, Cesium 이 받는 것은 WGS84 타원체고다. `SpawnGeoreference` 가 원점 높이에서 0.68 m 를 빼서 넘기고(타일이 올라온다), `GeoToUnreal`(우리 자료 → Unreal, v1 도로가 쓴다)은 입력에서 같은 값을 빼므로 우리 점은 제자리다. 타일의 점이 놓이는 자리는 `Wgs84ToUnreal`. 새 주행면은 어느 변환도 쓰지 않는다. 설정 `[WorldDrive.World] VerticalDatumCorrection`.
 - 런타임 흐름:
   ```
   AWorldDriveGameMode::InitGame  ─ WorldSourceSelection::Choose (옵션 ?WorldSource=Offline 이면 강제 오프라인)

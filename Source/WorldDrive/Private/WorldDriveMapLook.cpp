@@ -113,6 +113,11 @@ FWorldDriveMapLookSettings FWorldDriveMapLookSettings::LoadFromConfig(TArray<FSt
 	{
 		Settings.bTileCastShadows = bTileShadowsValue;
 	}
+	bool bContactShadowValue = Settings.bContactShadowEnabled;
+	if (GConfig->GetBool(ConfigSection, TEXT("ContactShadowEnabled"), bContactShadowValue, GGameIni))
+	{
+		Settings.bContactShadowEnabled = bContactShadowValue;
+	}
 	for (const FMapLookKey& Entry : GWorldDriveMapLookKeys)
 	{
 		FString Text;
@@ -158,6 +163,7 @@ FWorldDriveMapLookSettings FWorldDriveMapLookSettings::V1()
 	S.SkyLightColorTemperatureK = 0.0;
 	S.WhiteBalanceTempK = 0.0;
 	S.SplitToneAmount = 1.0;
+	S.bContactShadowEnabled = true;
 	S.ContactShadowStrength = 0.0;
 	S.ContactShadowReachCm = 0.0;
 	S.bTileCastShadows = true;
@@ -197,10 +203,10 @@ FString FWorldDriveMapLookSettings::Describe() const
 	{
 		return Value == 0.0 ? FString(TEXT("그대로")) : FString::SanitizeFloat(Value) + Unit;
 	};
-	return FString::Printf(TEXT("태양 고도 %.0f° 방위 %.0f° 세기 %.1f 그림자 %.2f, 스카이라이트 %.2f(색 %s), 노출 보정 %+.2f, 안개 %.4f(시작 %.0f m), 대비 %.2f, 채도 %.2f, 화이트 밸런스 %s, 스플릿 톤 %.2f, 타일 그림자 %s, 접지 그림자 세기 %s 깊이 %s"),
+	return FString::Printf(TEXT("태양 고도 %.0f° 방위 %.0f° 세기 %.1f 그림자 %.2f, 스카이라이트 %.2f(색 %s), 노출 보정 %+.2f, 안개 %.4f(시작 %.0f m), 대비 %.2f, 채도 %.2f, 화이트 밸런스 %s, 스플릿 톤 %.2f, 타일 그림자 %s, 접지 그림자 %s"),
 		SunElevationDeg, SunAzimuthDeg, SunIntensityLux, SunShadowAmount, SkyLightIntensity, *KeepOr(SkyLightColorTemperatureK, TEXT(" K")), ExposureBias,
 		FogDensity, FogStartDistanceMeters, ColorContrast, ColorSaturation, *KeepOr(WhiteBalanceTempK, TEXT(" K")), SplitToneAmount,
-		bTileCastShadows ? TEXT("켬(그대로)") : TEXT("끔"), *KeepOr(ContactShadowStrength, TEXT("")), *KeepOr(ContactShadowReachCm, TEXT(" cm")));
+		bTileCastShadows ? TEXT("켬(그대로)") : TEXT("끔"), bContactShadowEnabled ? *FString::Printf(TEXT("세기 %s 깊이 %s"), *KeepOr(ContactShadowStrength, TEXT("")), *KeepOr(ContactShadowReachCm, TEXT(" cm"))) : TEXT("끔"));
 }
 
 namespace WorldDriveMapLook
@@ -344,7 +350,7 @@ namespace WorldDriveMapLook
 		}
 
 		// 차 밑 접지 그림자 (WD-051): 플레이어 차(그 밖의 차는 없다)의 데칼. 프리셋 동안만.
-		if (Settings.ContactShadowStrength > 0.0 || Settings.ContactShadowReachCm > 0.0)
+		if (!Settings.bContactShadowEnabled || Settings.ContactShadowStrength > 0.0 || Settings.ContactShadowReachCm > 0.0)
 		{
 			const APlayerController* Pc = World->GetFirstPlayerController();
 			AWorldDriveVehiclePawn* Vehicle = Pc ? Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) : nullptr;
@@ -360,7 +366,8 @@ namespace WorldDriveMapLook
 				{
 					Missing.Add(TEXT("접지 그림자 세기(데칼 머티리얼·Strength 없음 — 깊이만)"));
 				}
-				Changed.Add(TEXT("접지 그림자"));
+				Vehicle->SetContactShadowHidden(!Settings.bContactShadowEnabled);
+				Changed.Add(Settings.bContactShadowEnabled ? TEXT("접지 그림자") : TEXT("접지 그림자 끔"));
 			}
 			else
 			{
@@ -431,6 +438,7 @@ namespace WorldDriveMapLook
 		if (AWorldDriveVehiclePawn* Vehicle = InOutSnapshot.Vehicle.Get())
 		{
 			Vehicle->SetContactShadowOverride(0.0f, 0.0f);
+			Vehicle->SetContactShadowHidden(false);
 		}
 		if (ADirectionalLight* Sun = InOutSnapshot.Sun.Get())
 		{

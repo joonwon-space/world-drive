@@ -60,6 +60,7 @@ namespace
 		const UMaterialInterface* ContactMaterial = nullptr;
 		float ContactReach = 0.0f;
 		float ContactStrength = 0.0f;
+		bool bContactVisible = false;
 	};
 
 	AWorldDriveVehiclePawn* FindPlayerVehicle(UWorld* World)
@@ -111,6 +112,7 @@ namespace
 				Out.ContactMaterial = Decal->GetDecalMaterial();
 				Out.ContactReach = static_cast<float>(Decal->DecalSize.X);
 				Out.ContactStrength = Vehicle->GetContactShadowStrength();
+				Out.bContactVisible = Decal->IsVisible();
 			}
 		}
 		return Out;
@@ -137,6 +139,7 @@ namespace
 		if (A.ContactMaterial != B.ContactMaterial) { D.Add(FString::Printf(TEXT("접지 그림자 머티리얼 %s/%s"), *GetNameSafe(A.ContactMaterial), *GetNameSafe(B.ContactMaterial))); }
 		if (A.ContactReach != B.ContactReach) { D.Add(FString::Printf(TEXT("접지 그림자 깊이 %.9g/%.9g"), A.ContactReach, B.ContactReach)); }
 		if (A.ContactStrength != B.ContactStrength) { D.Add(FString::Printf(TEXT("접지 그림자 세기 %.9g/%.9g"), A.ContactStrength, B.ContactStrength)); }
+		if (A.bContactVisible != B.bContactVisible) { D.Add(FString::Printf(TEXT("접지 그림자 보임 %d/%d"), A.bContactVisible, B.bContactVisible)); }
 		return FString::Join(D, TEXT(", "));
 	}
 
@@ -183,6 +186,7 @@ namespace
 				const float WantStrength = Look.ContactShadowStrength > 0.0 ? static_cast<float>(Look.ContactShadowStrength) : Before.ContactStrength;
 				if (!FMath::IsNearlyEqual(On.ContactStrength, WantStrength, 1e-5f)) { D.Add(FString::Printf(TEXT("접지 그림자 세기 %.3f (기대 %.3f)"), On.ContactStrength, WantStrength)); }
 			}
+			if (On.bContactVisible != (Before.bContactVisible && Look.bContactShadowEnabled)) { D.Add(FString::Printf(TEXT("접지 그림자 보임 %d"), On.bContactVisible)); }
 			if (Look.ContactShadowStrength <= 0.0 && On.ContactMaterial != Before.ContactMaterial) { D.Add(TEXT("접지 그림자 머티리얼 (그대로여야 함)")); }
 		}
 		return FString::Join(D, TEXT(", "));
@@ -216,8 +220,8 @@ bool FWorldDriveMapLookSettingsTest::RunTest(const FString&)
 	// 저장소의 DefaultGame.ini [WorldDrive.MapLook] 는 코드 기본값과 같다 (값을 바꾸면 둘 다 고친다).
 	// 구역이 없어도 코드 기본값으로 아래 비교는 통과한다 — 구역이 있는지 따로 본다.
 	TArray<FString> SectionKeys;
-	TestTrue(TEXT("DefaultGame.ini 에 [WorldDrive.MapLook] 구역이 있다 (WD-051 항목까지 17개)"),
-		GConfig && GConfig->GetSection(FWorldDriveMapLookSettings::ConfigSection, SectionKeys, GGameIni) && SectionKeys.Num() >= 17);
+	TestTrue(TEXT("DefaultGame.ini 에 [WorldDrive.MapLook] 구역이 있다 (WD-066 항목까지 18개)"),
+		GConfig && GConfig->GetSection(FWorldDriveMapLookSettings::ConfigSection, SectionKeys, GGameIni) && SectionKeys.Num() >= 18);
 	TArray<FString> Warnings;
 	const FWorldDriveMapLookSettings Loaded = FWorldDriveMapLookSettings::LoadFromConfig(Warnings);
 	TestEqual(TEXT("설정 경고 없음"), Warnings.Num(), 0);
@@ -242,6 +246,7 @@ bool FWorldDriveMapLookSettingsTest::RunTest(const FString&)
 	TestEqual(TEXT("설정=기본: 스플릿 톤"), Loaded.SplitToneAmount, D.SplitToneAmount);
 	TestEqual(TEXT("설정=기본: 접지 그림자 세기"), Loaded.ContactShadowStrength, D.ContactShadowStrength);
 	TestEqual(TEXT("설정=기본: 접지 그림자 깊이"), Loaded.ContactShadowReachCm, D.ContactShadowReachCm);
+	TestTrue(TEXT("설정=기본: 접지 그림자는 끔 (WD-066)"), !Loaded.bContactShadowEnabled && !D.bContactShadowEnabled);
 	TestTrue(TEXT("설정=기본: 타일 그림자"), Loaded.bTileCastShadows == D.bTileCastShadows);
 
 	// WD-051: "0 = 그대로" 항목은 0 을 받고, 0 이 아닌 범위 밖 값은 거절한다.
@@ -263,7 +268,7 @@ bool FWorldDriveMapLookSettingsTest::RunTest(const FString&)
 	const FWorldDriveMapLookSettings V1 = FWorldDriveMapLookSettings::V1();
 	TestTrue(TEXT("v1: 그림자 0.5·안개 0.015·대비 0.95"), V1.SunShadowAmount == 0.5 && V1.FogDensity == 0.015 && V1.ColorContrast == 0.95);
 	TestTrue(TEXT("v1: 새 항목은 그대로"), V1.SkyLightColorTemperatureK == 0.0 && V1.WhiteBalanceTempK == 0.0 && V1.SplitToneAmount == 1.0
-		&& V1.ContactShadowStrength == 0.0 && V1.ContactShadowReachCm == 0.0 && V1.bTileCastShadows);
+		&& V1.ContactShadowStrength == 0.0 && V1.ContactShadowReachCm == 0.0 && V1.bContactShadowEnabled && V1.bTileCastShadows);
 	TestTrue(TEXT("v2 는 v1 과 다르다"), D.SunShadowAmount != V1.SunShadowAmount && D.bTileCastShadows != V1.bTileCastShadows);
 	return true;
 }
@@ -313,6 +318,36 @@ bool FWorldDriveMapLookPresetTest::RunTest(const FString&)
 	TestFalse(TEXT("끈 뒤 상태"), Gm->IsMapLookPresetActive());
 	TestFalse(TEXT("두 번 꺼도 바뀌는 것 없음"), Gm->SetMapLookPresetActive(false));
 	TestEqual(TEXT("두 번 꺼도 원래 값"), DiffExactly(Before, ObserveMapLook(World)), FString());
+
+	// 접지 그림자 (WD-066): 기본은 끔이고, 설정(ContactShadowEnabled=True)으로 다시 켜면 예전 값(0.9 · 120 cm)으로 보인다.
+	if (Before.ContactMaterial)
+	{
+		TestTrue(TEXT("연습 코스: 접지 그림자가 보인다. 프리셋을 켜면 숨고, 끄면 다시 보인다"), Before.bContactVisible && !On.bContactVisible && After.bContactVisible);
+		FWorldDriveMapLookSettings WithShadow = Look;
+		WithShadow.bContactShadowEnabled = true;
+		FWorldDriveMapLookSnapshot Snap;
+		FString Log;
+		TestTrue(TEXT("데칼을 켠 설정 적용"), WorldDriveMapLook::Apply(World, WithShadow, Snap, Log));
+		const FMapLookObserved Shown = ObserveMapLook(World);
+		TestEqual(TEXT("데칼을 켠 설정의 값 (다른 항목)"), CheckApplied(WithShadow, Before, Shown), FString());
+		TestTrue(FString::Printf(TEXT("데칼을 켠 설정: 보인다, 세기 %.2f · 깊이 %.0f cm"), Shown.ContactStrength, Shown.ContactReach),
+			Shown.bContactVisible && FMath::IsNearlyEqual(Shown.ContactStrength, 0.9f, 1e-4f) && Shown.ContactReach == 120.0f);
+		WorldDriveMapLook::Restore(Snap);
+		TestEqual(TEXT("데칼을 켠 설정에서도 원래 값으로"), DiffExactly(Before, ObserveMapLook(World)), FString());
+
+		// 프리셋이 차의 겉모습 손질(BeginPlay)보다 먼저 불려도 손질이 데칼을 다시 켜지 않는다
+		const FTransform Far(FVector(0.0, 0.0, 200000.0));
+		AWorldDriveVehiclePawn* Early = World->SpawnActorDeferred<AWorldDriveVehiclePawn>(FindPlayerVehicle(World)->GetClass(), Far, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		if (TestNotNull(TEXT("시험용 차"), Early))
+		{
+			Early->SetContactShadowHidden(true);
+			Early->FinishSpawning(Far);
+			TestTrue(TEXT("손질 전에 숨기면 손질 뒤에도 숨어 있다"), Early->HasActorBegunPlay() && Early->GetContactShadow()->GetDecalMaterial() != nullptr && !Early->GetContactShadow()->IsVisible());
+			Early->SetContactShadowHidden(false);
+			TestTrue(TEXT("다시 보인다"), Early->GetContactShadow()->IsVisible());
+			Early->Destroy();
+		}
+	}
 	return true;
 }
 
@@ -375,13 +410,13 @@ bool FWorldDriveMapLookVariantsTest::RunTest(const FString&)
 		}
 		if (Step == EWorldDriveMapLookVariant::V2 && bHasVehicleDecal)
 		{
-			TestTrue(TEXT("v2: 접지 그림자가 더 깊고 진하다"), Now.ContactReach > Before.ContactReach && Now.ContactStrength > Before.ContactStrength);
+			TestTrue(TEXT("v2: 접지 그림자 데칼은 숨긴다 (WD-066. 연습 코스에서는 보였다)"), Before.bContactVisible && !Now.bContactVisible);
 			TestTrue(TEXT("v2: 스카이라이트 색이 따뜻한 쪽 (파랑 < 빨강)"), Now.SkyColor.B < Now.SkyColor.R);
 		}
 		if (Step == EWorldDriveMapLookVariant::V1)
 		{
 			TestEqual(TEXT("v1: 접지 그림자·스카이 색·게인은 맵 그대로"),
-				FString::Join(TArray<FString>{ Now.ContactMaterial == Before.ContactMaterial ? TEXT("") : TEXT("머티리얼"), Now.ContactReach == Before.ContactReach ? TEXT("") : TEXT("깊이"),
+				FString::Join(TArray<FString>{ Now.ContactMaterial == Before.ContactMaterial ? TEXT("") : TEXT("머티리얼"), Now.ContactReach == Before.ContactReach ? TEXT("") : TEXT("깊이"), Now.bContactVisible == Before.bContactVisible ? TEXT("") : TEXT("보임"),
 					Now.SkyColor == Before.SkyColor ? TEXT("") : TEXT("스카이 색"), Now.GainShadows == Before.GainShadows ? TEXT("") : TEXT("그늘 게인") }, TEXT("")), FString());
 		}
 	}

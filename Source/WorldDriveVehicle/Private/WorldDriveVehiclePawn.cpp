@@ -354,7 +354,7 @@ void AWorldDriveVehiclePawn::ApplyVisualPolish()
 		{
 			ContactShadow->SetDecalMaterial(ContactShadowMaterial);
 			ContactShadow->SetFadeScreenSize(0.0f);
-			ContactShadow->SetVisibility(true);
+			ContactShadow->SetVisibility(!bContactShadowHidden);
 			bContactShadowReady = true;
 			// 실제 지도 화면 프리셋이 손질보다 먼저 값을 줬으면 지금 넣는다 (WD-051). 값이 없으면 아무것도 바꾸지 않는다.
 			if (ContactShadowStrengthOverride > 0.0f || ContactShadowReachOverrideCm > 0.0f)
@@ -409,6 +409,16 @@ bool AWorldDriveVehiclePawn::SetContactShadowOverride(float Strength, float Reac
 			|| (ContactShadowMaterial && ContactShadowMaterial->GetScalarParameterValue(FHashedMaterialParameterInfo(StrengthName), Unused));
 	}
 	return ApplyContactShadowOverride();
+}
+
+void AWorldDriveVehiclePawn::SetContactShadowHidden(bool bHideShadow)
+{
+	bContactShadowHidden = bHideShadow;
+	// 손질 전이면 값만 기억한다 (손질이 이 값으로 보임을 정한다)
+	if (ContactShadow && bContactShadowReady)
+	{
+		ContactShadow->SetVisibility(!bHideShadow);
+	}
 }
 
 bool AWorldDriveVehiclePawn::ApplyContactShadowOverride()

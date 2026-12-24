@@ -9,6 +9,14 @@
 #include "Modules/ModuleManager.h"
 #include "Misc/AutomationTest.h"
 #include "Tests/AutomationCommon.h"
+#include "Components/PrimitiveComponent.h"
+#include "Misc/ConfigCacheIni.h"
+
+#if WITH_CESIUM
+#include "Cesium3DTileset.h"
+#include "Cesium3DTilesSelection/Tileset.h"
+#include "CesiumGeoreference.h"
+#endif
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -193,6 +201,251 @@ bool FCesiumGeoreferenceTest::RunTest(const FString&)
 	TestTrue(TEXT("정리 시 지오레퍼런스도 제거"), !Geo.IsValid() || Geo->IsActorBeingDestroyed());
 	return true;
 }
+
+// 수직 기준 보정 (WD-066, D-22). 네트워크를 쓰지 않는다 — 지오레퍼런스의 변환만 본다.
+//  - 부호: 같은 지리 좌표(WGS84 — 타일의 점)가 보정을 켜면 0.68 m **위로** 간다.
+//  - 우리 자료의 좌표(GeoToUnreal — v1 도로)는 켜든 끄든 같은 자리다. 수평은 그대로다. 끄면 보정 전과 같다.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumVerticalDatumTest, "WorldDrive.World.Cesium.VerticalDatum",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumVerticalDatumTest::RunTest(const FString&)
+{
+	const FGeoOrigin& O = WorldDriveGeo::OceanAvenueOrigin();
+	TestEqual(TEXT("보정값은 0.68 m 로 고정 (사진이나 타일을 보고 바꾸지 않는다 — D-22)"), WorldDriveGeo::Nad83HeightAboveWgs84M, 0.68, 0.0);
+	TestEqual(TEXT("원점 상수의 높이는 그대로 -16.4 m (주행면 파일의 원점과 같은 값)"), O.EllipsoidHeightM, -16.4, 0.0);
+	UWorld* World = FindGameWorldForCesiumTest();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+
+	// 설정을 바꿔 두 지오레퍼런스를 만든다 (게임이 만드는 길 그대로). 끝나면 설정을 되돌린다.
+	FString Saved;
+	GConfig->GetString(TEXT("WorldDrive.World"), TEXT("VerticalDatumCorrection"), Saved, GGameIni);
+	AWorldDriveCesiumWorld* Worlds[2] = { nullptr, nullptr };
+	bool bSpawned = true;
+	for (int32 i = 0; i < 2; ++i)
+	{
+		GConfig->SetString(TEXT("WorldDrive.World"), TEXT("VerticalDatumCorrection"), i == 0 ? TEXT("False") : TEXT("True"), GGameIni);
+		Worlds[i] = World->SpawnActor<AWorldDriveCesiumWorld>();
+		FString Error;
+		const bool bOk = Worlds[i] && Worlds[i]->SpawnGeoreference(O, Error);
+		TestTrue(FString::Printf(TEXT("지오레퍼런스 (보정 %s) %s"), i == 0 ? TEXT("끔") : TEXT("켬"), *Error), bOk);
+		bSpawned &= bOk;
+	}
+	GConfig->SetString(TEXT("WorldDrive.World"), TEXT("VerticalDatumCorrection"), *Saved, GGameIni);
+	AWorldDriveCesiumWorld* Off = Worlds[0];
+	AWorldDriveCesiumWorld* On = Worlds[1];
+	if (bSpawned)
+	{
+		double OffHeight = 0.0, OnHeight = 0.0;
+		TestTrue(TEXT("원점 높이를 읽는다"), Off->GetGeoreferenceOriginHeightM(OffHeight) && On->GetGeoreferenceOriginHeightM(OnHeight));
+		TestEqual(TEXT("끔: Cesium 원점 높이 = -16.4 m (보정 전과 같다)"), OffHeight, -16.4, 1.0e-9);
+		TestEqual(TEXT("켬: Cesium 원점 높이 = -17.08 m (WGS84 = NAD83 - 0.68)"), OnHeight, -17.08, 1.0e-9);
+		TestTrue(TEXT("적용한 보정값"), Off->GetVerticalDatumCorrectionM() == 0.0 && On->GetVerticalDatumCorrectionM() == 0.68);
+
+		double MinRise = 1.0e9, MaxRise = -1.0e9, MaxSide = 0.0, MaxOurs = 0.0, MaxOffChange = 0.0;
+		int32 Points = 0;
+		for (const double DLon : { -0.02, -0.005, 0.0, 0.005, 0.02 })
+		{
+			for (const double DLat : { -0.02, -0.005, 0.0, 0.005, 0.02 })
+			{
+				for (const double DH : { -20.0, 0.0, 20.0 })
+				{
+					const FVector Llh = O.ToLongitudeLatitudeHeight() + FVector(DLon, DLat, DH);
+					FVector TileOff, TileOn, OursOff, OursOn;
+					if (!Off->Wgs84ToUnreal(Llh, TileOff) || !On->Wgs84ToUnreal(Llh, TileOn) || !Off->GeoToUnreal(Llh, OursOff) || !On->GeoToUnreal(Llh, OursOn))
+					{
+						AddError(TEXT("변환 실패"));
+						continue;
+					}
+					++Points;
+					MinRise = FMath::Min(MinRise, TileOn.Z - TileOff.Z);
+					MaxRise = FMath::Max(MaxRise, TileOn.Z - TileOff.Z);
+					MaxSide = FMath::Max(MaxSide, FVector::Dist2D(TileOn, TileOff));
+					MaxOurs = FMath::Max(MaxOurs, FVector::Dist(OursOn, OursOff));
+					MaxOffChange = FMath::Max(MaxOffChange, FVector::Dist(OursOff, TileOff));
+				}
+			}
+		}
+		AddInfo(FString::Printf(TEXT("보정 켬 - 끔 (75점, 원점 ±약 2 km): 타일의 점 Z %+.4f ~ %+.4f cm, 수평 최대 %.4f cm. 우리 좌표의 점 최대 %.4f cm"), MinRise, MaxRise, MaxSide, MaxOurs));
+		TestEqual(TEXT("75점을 견줬다"), Points, 75);
+		TestTrue(FString::Printf(TEXT("같은 지리 좌표의 타일 점이 0.68 m 위로 간다 (%+.3f ~ %+.3f cm)"), MinRise, MaxRise), MinRise > 67.9 && MaxRise < 68.1);
+		TestTrue(FString::Printf(TEXT("타일의 수평 자리는 그대로 (최대 %.4f cm)"), MaxSide), MaxSide < 0.1);
+		TestTrue(FString::Printf(TEXT("우리 자료의 점은 옮겨지지 않는다 (최대 %.4f cm)"), MaxOurs), MaxOurs < 0.1);
+		TestTrue(TEXT("끔: 두 변환이 같다 (보정 전의 GeoToUnreal 그대로)"), MaxOffChange == 0.0);
+		FVector Origin;
+		TestTrue(TEXT("켬: 우리 원점은 그대로 Unreal (0,0,0)"), On->GeoToUnreal(O.ToLongitudeLatitudeHeight(), Origin) && Origin.Size() < 0.01);
+		TestTrue(TEXT("켬: 원점과 같은 숫자의 WGS84 점은 +68 cm"), On->Wgs84ToUnreal(O.ToLongitudeLatitudeHeight(), Origin) && Origin.Equals(FVector(0.0, 0.0, 68.0), 0.01));
+
+		// 실행 중 전환 (비교 캡처): 켜고 끄면 다른 쪽과 똑같아지고, 되풀이해도 쌓이지 않는다
+		const FVector Probe = O.ToLongitudeLatitudeHeight() + FVector(0.004, 0.003, 2.0);
+		FVector Want[2], Got;
+		TestTrue(TEXT("전환 전의 자리"), Off->Wgs84ToUnreal(Probe, Want[0]) && On->Wgs84ToUnreal(Probe, Want[1]));
+		for (int32 i = 1; i <= 7; ++i)
+		{
+			const int32 State = i % 2;
+			const bool bSet = Off->SetVerticalDatumCorrection(State == 1);
+			const bool bMapped = Off->Wgs84ToUnreal(Probe, Got);
+			TestTrue(FString::Printf(TEXT("실행 중 전환 %d 회째 (%s)"), i, State == 1 ? TEXT("켬") : TEXT("끔")), bSet && bMapped && Got.Equals(Want[State], 1.0e-3) && Off->GetVerticalDatumCorrectionM() == (State == 1 ? 0.68 : 0.0));
+		}
+	}
+	for (AWorldDriveCesiumWorld* Each : Worlds)
+	{
+		if (Each) { Each->Destroy(); }
+	}
+	AWorldDriveCesiumWorld* Empty = World->SpawnActor<AWorldDriveCesiumWorld>();
+	if (TestNotNull(TEXT("빈 Cesium 월드"), Empty))
+	{
+		double Height = 0.0;
+		TestTrue(TEXT("지오레퍼런스가 없으면 전환도 읽기도 실패"), !Empty->SetVerticalDatumCorrection(true) && !Empty->GetGeoreferenceOriginHeightM(Height) && Empty->GetVerticalDatumCorrectionM() == 0.0);
+		Empty->Destroy();
+	}
+	return true;
+}
+
+#if WITH_CESIUM
+/**
+ * 실행 중에 보정을 켜고 꺼도 타일셋을 다시 만들지 않는다 (비교 캡처의 전제 — 다시 만들면 Google 루트 요청이 는다).
+ * **네트워크를 쓰지 않는 타일셋**으로 본다: Cesium 의 타원체 타일셋(FromEllipsoid — URL 도 ion 도 없이 로컬에서 지구 타원체를 만든다)을 게임의 지오레퍼런스에 건다.
+ * 실제 지도 타일셋(FromCesiumIon)과 같은 클래스·같은 이벤트 경로다. 양성 대조: RefreshTileset 은 로드 시작 수를 늘린다 (세는 장치가 살아 있다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FCesiumVerticalDatumKeepsTilesetTest, "WorldDrive.World.Cesium.VerticalDatumKeepsTileset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+bool FCesiumVerticalDatumKeepsTilesetTest::RunTest(const FString&)
+{
+	struct FState
+	{
+		TWeakObjectPtr<AWorldDriveCesiumWorld> Cw;
+		TWeakObjectPtr<ACesium3DTileset> Tiles;
+		const void* Native = nullptr;
+		int32 LoadsAtBegin = 0, LoadsBeforeRefresh = 0;
+		double StartZ = 0.0, Started = 0.0;
+		int32 Toggles = 0, Frames = 0, Phase = 0;
+		int32 MaxParts = 0, MaxVisible = 0;
+		/** 옮겨진 거리가 68 cm 와 가장 많이 다른 정도 (cm): 보이는 부품 / 숨은 부품, 그리고 그 숨은 부품의 원점까지의 거리 (km) */
+		double VisibleError = 0.0, HiddenError = 0.0, HiddenFarKm = 0.0;
+	};
+	const TSharedRef<FState> C = MakeShared<FState>();
+	UWorld* World = FindGameWorldForCesiumTest();
+	C->Cw = World ? World->SpawnActor<AWorldDriveCesiumWorld>() : nullptr;
+	FString Error;
+	const bool bGeo = C->Cw.IsValid() && C->Cw->SpawnGeoreference(WorldDriveGeo::OceanAvenueOrigin(), Error) && C->Cw->SetVerticalDatumCorrection(false);
+	if (!TestTrue(FString::Printf(TEXT("지오레퍼런스 %s"), *Error), bGeo))
+	{
+		if (C->Cw.IsValid()) { C->Cw->Destroy(); }
+		return false;
+	}
+	// 플러그인이 타일셋을 만들 때마다 남기는 경고 (연습 코스 맵의 월드 설정에 대한 것 — 이 시험과 무관하다)
+	AddExpectedMessage(TEXT("Enable World Bounds Checks"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 0);
+	// 로드 시작을 세는 것은 게임의 차단기 그대로 (LogCesium 의 "Loading tileset" 줄). 이 시험에서 발동하지 않게 문턱만 높인다.
+	C->Cw->ArmRequestStormBreaker(FMapRequestStormSettings::Sanitize(500, 60.0, 1000));
+	ACesium3DTileset* Tiles = World->SpawnActorDeferred<ACesium3DTileset>(ACesium3DTileset::StaticClass(), FTransform::Identity);
+	if (!TestNotNull(TEXT("타원체 타일셋"), Tiles))
+	{
+		C->Cw->Destroy();
+		return false;
+	}
+	Tiles->SetGeoreference(Cast<ACesiumGeoreference>(C->Cw->GetGeoreferenceActor()));
+	Tiles->SetTilesetSource(ETilesetSource::FromEllipsoid);
+	Tiles->SetCreatePhysicsMeshes(false);
+	Tiles->FinishSpawning(FTransform::Identity);
+	C->Tiles = Tiles;
+	C->Started = FPlatformTime::Seconds();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		auto Finish = [C]()
+		{
+			if (C->Tiles.IsValid()) { C->Tiles->Destroy(); }
+			if (C->Cw.IsValid()) { C->Cw->Destroy(); }
+			return true;
+		};
+		if (!C->Cw.IsValid() || !C->Tiles.IsValid())
+		{
+			AddError(TEXT("시험 중에 액터가 사라졌습니다"));
+			return Finish();
+		}
+		ACesium3DTileset* T = C->Tiles.Get();
+		const int32 Loads = C->Cw->GetRequestStormBreaker().GetTotalLoadStarts();
+		++C->Frames;
+		if (C->Phase == 0)
+		{
+			const bool bRoot = T->GetTileset() && T->GetTileset()->getRootTile() && Loads > 0;
+			if ((!bRoot || C->Frames < 60) && FPlatformTime::Seconds() - C->Started < 20.0) { return false; }
+			if (!TestTrue(FString::Printf(TEXT("로컬 타일셋이 만들어졌다 (로드 시작 %d회)"), Loads), bRoot)) { return Finish(); }
+			C->Native = T->GetTileset();
+			C->LoadsAtBegin = Loads;
+			C->StartZ = T->GetCesiumTilesetToUnrealRelativeWorldTransform()[3].z;
+			C->Phase = 1;
+			C->Frames = 0;
+			return false;
+		}
+		if (C->Phase == 1)
+		{
+			// 3 프레임마다 한 번, 40번 (비교 캡처는 자리·시점마다 두 번씩 36번)
+			if (C->Frames % 3 != 0) { return false; }
+			TArray<UPrimitiveComponent*> Parts;
+			T->GetComponents<UPrimitiveComponent>(Parts);
+			TArray<double> Before;
+			for (const UPrimitiveComponent* Part : Parts) { Before.Add(Part->GetComponentLocation().Z); }
+			const bool bEnable = C->Toggles % 2 == 0;
+			const bool bSet = C->Cw->SetVerticalDatumCorrection(bEnable);
+			++C->Toggles;
+			const double Rise = T->GetCesiumTilesetToUnrealRelativeWorldTransform()[3].z - C->StartZ;
+			if (!bSet || !FMath::IsNearlyEqual(Rise, bEnable ? 68.0 : 0.0, 0.01))
+			{
+				AddError(FString::Printf(TEXT("전환 %d 회째: 타일셋 변환의 Z 가 %+.3f cm (기대 %s)"), C->Toggles, Rise, bEnable ? TEXT("+68") : TEXT("0")));
+			}
+			// 전환한 바로 그 순간에 센다: 부품은 하나도 빠짐없이 함께 옮겨져야 한다 (±0.5 cm).
+			// 숨은 것 가운데 지구 크기의 거친 타일은 원점이 수백 ~ 수천 km 밖이라 옮겨진 거리가 68 cm 에서 0.2 cm 까지 어긋난다 (WD-066 에서 부품마다 확인).
+			int32 Visible = 0, Left = 0;
+			for (int32 i = 0; i < Parts.Num(); ++i)
+			{
+				const bool bShown = Parts[i]->IsVisible();
+				const double OffCm = FMath::Abs(Parts[i]->GetComponentLocation().Z - Before[i] - (bEnable ? 68.0 : -68.0));
+				Visible += bShown ? 1 : 0;
+				Left += OffCm > 0.5 ? 1 : 0;
+				if (bShown) { C->VisibleError = FMath::Max(C->VisibleError, OffCm); }
+				else if (OffCm > C->HiddenError)
+				{
+					C->HiddenError = OffCm;
+					C->HiddenFarKm = Parts[i]->GetComponentLocation().Size() / 1.0e5;
+				}
+			}
+			if (Left > 0)
+			{
+				AddError(FString::Printf(TEXT("전환 %d 회째: 타일 부품 %d개(보이는 것 %d개) 가운데 %d개가 함께 옮겨지지 않았습니다"), C->Toggles, Parts.Num(), Visible, Left));
+			}
+			C->MaxParts = FMath::Max(C->MaxParts, Parts.Num());
+			C->MaxVisible = FMath::Max(C->MaxVisible, Visible);
+			if (C->Toggles < 40) { return false; }
+			C->Phase = 2;
+			C->Frames = 0;
+			return false;
+		}
+		if (C->Phase == 2)
+		{
+			if (C->Frames < 10) { return false; }
+			const FString Parts = C->MaxVisible == 0 ? FString::Printf(TEXT("보이는 타일 부품 0개 (부품 최대 %d개) — 부품 이동은 확인 안 함"), C->MaxParts)
+				: FString::Printf(TEXT("타일 부품 최대 %d개 (보이는 것 최대 %d개). 옮겨진 거리의 어긋남: 보이는 것 최대 %.4f cm, 숨은 것 최대 %.4f cm (원점에서 %.0f km)"), C->MaxParts, C->MaxVisible, C->VisibleError, C->HiddenError, C->HiddenFarKm);
+			const FString Summary = FString::Printf(TEXT("보정 전환 %d회: 타일셋 로드 시작 %d → %d회. %s"), C->Toggles, C->LoadsAtBegin, Loads, *Parts);
+			UE_LOG(LogTemp, Display, TEXT("%s"), *Summary);
+			AddInfo(Summary);
+			TestEqual(TEXT("전환해도 타일셋 로드 시작 수가 늘지 않는다 (= 루트 요청이 늘지 않는다)"), Loads, C->LoadsAtBegin);
+			TestTrue(TEXT("전환해도 네이티브 타일셋이 그대로다"), T->GetTileset() == C->Native);
+			C->LoadsBeforeRefresh = Loads;
+			T->RefreshTileset(); // 양성 대조
+			C->Phase = 3;
+			C->Frames = 0;
+			return false;
+		}
+		if (Loads <= C->LoadsBeforeRefresh && C->Frames < 120) { return false; }
+		TestTrue(FString::Printf(TEXT("양성 대조: 타일셋을 다시 만들면 로드 시작 수가 는다 (%d → %d회)"), C->LoadsBeforeRefresh, Loads), Loads > C->LoadsBeforeRefresh);
+		return Finish();
+	}));
+	return true;
+}
+#endif
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRedactSecretsTest, "WorldDrive.World.RedactSecrets",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
