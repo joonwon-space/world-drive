@@ -74,7 +74,7 @@ Scripts\win-package.bat
 | `win-build.bat game` | `WorldDrive`(게임 타깃) 컴파일 — 패키징이 컴파일하는 것 |
 | `win-test.bat [필터]` | 자동화 테스트 (TestTrack 맵, 게임 모드). `WD_ALLOW_SKIPS` 는 Cesium 없이 빌드하던 때의 것으로 이제 쓰지 않는다 |
 | `win-capture.bat` | 테스트 트랙 스크린샷 6장 → `Saved\Screenshots\WorldDrive\<시각>-<난수>-offline` (새 폴더). 창을 띄우지 않고 GPU 로 그리므로 SSH 세션에서도 된다. 오프라인만 — 실제 지도는 찍지 않는다 |
-| `win-capture-detail.bat [rehearsal\|map] [fine\|coarse]` | 지도 세밀도 비교. 묶음 `fine` = 16 · 8 · 11 (WD-069, 기본), `coarse` = 16 · 24 · 32 (WD-071, **Windows 미검증**). 인자 없이 = `fine` 의 네트워크 없는 연습(2560x1440). `map` 과 `WD_ALLOW_MAP_CAPTURE=1` 이 둘 다 있을 때만 실제 지도 — 승인 뒤, 연습이 통과한 PC 에서 한 번만 |
+| `win-capture-detail.bat [rehearsal\|map] [fine\|coarse]` | 지도 세밀도 비교. 묶음 `fine` = 16 · 8 · 11 (WD-069, 기본), `coarse` = 16 · 24 · 32 (WD-071, **Windows 미검증**. 도착만 재는 자리 19곳이 더 있고, `map` 이면 시작 직전에 Cesium 요청 캐시를 비운다. 어림 20분, 나쁘면 85분). 인자 없이 = `fine` 의 네트워크 없는 연습(2560x1440). `map` 과 `WD_ALLOW_MAP_CAPTURE=1` 이 둘 다 있을 때만 실제 지도 — 승인 뒤, 연습이 통과한 PC 에서 한 번만 |
 | `win-package.bat` | 패키징 → `Build\Win64-<시각>` (새 폴더). 실행 파일·도로 데이터가 있고 비밀 파일이 없는지 확인하고 끝난다 |
 | `win-package-test.bat` | 방금 만든 패키지의 게임으로 자동화 테스트 전체 (렌더링 없음). 마지막 줄 `RESULT: PASS`. 패키지에서 Cesium 플러그인이 실제로 켜졌는지도 여기서 본다(`WorldDrive.World.Cesium.PluginRegistration`) |
 

@@ -13,7 +13,7 @@ REM Both the word "map" and WD_ALLOW_MAP_CAPTURE=1 are needed for the real map. 
 REM and only after the rehearsal OF THE SAME SET passed on this PC with this build.
 REM RIGHT BEFORE THE REAL MAP: run Scripts\win-build.bat, then the rehearsal, then the map run - the SAME build, nothing in
 REM between. An older executable has neither the argument gate nor this test: it would only open the map.
-REM SLEEP: the PC must not go to sleep during the run (up to about 75 minutes). Look, this script changes no setting:
+REM SLEEP: the PC must not go to sleep during the run (coarse: up to about 85 minutes, fine: 75). Look, this script changes no setting:
 REM   powercfg /query SCHEME_CURRENT SUB_SLEEP STANDBYIDLE     "Current AC Power Setting Index: 0x00000000" = never sleeps
 REM   powercfg /query SCHEME_CURRENT SUB_SLEEP HIBERNATEIDLE   the same for hibernation
 REM   powercfg /requests                                      what keeps the PC awake now (needs an administrator prompt)
@@ -22,10 +22,16 @@ REM The real map run is NEVER repeated automatically. If it fails, read the CRIT
 REM one failed spot or drive does not throw the rest away. If no map tile is on screen after 300 s, the run stops by itself.
 REM What it makes: a NEW folder Saved\Screenshots\WorldDrive\<time>-<random>-detail-<rehearsal or map>-<set> with 42 PNG files,
 REM six or more detail-drive-*.csv and capture.log, then the verdict on the criteria (Scripts\Dev\check_spot_capture.py --detail).
+REM coarse starts with 19 ARRIVALS: the car is put on 6 groups of 3 nearby spots (after one spot that is thrown away), one
+REM value each, and only the time to fill the screen is measured (no picture, 45 s at most each).
 REM Drives on the first 800 m of the default drill: fine = b (preparation, not judged), a, b2, c;
 REM coarse = a (preparation, not judged), b, a2, c. Then on a road this session has not seen: b_new (400 m) and a_new (the
 REM next 400 m). The rehearsal drives the same six in the same order.
-REM Time (estimate): about 15 minutes, up to about 75 when the map is slow.
+REM Time (estimate): fine about 15 minutes, up to about 75 when the map is slow; coarse about 20, up to about 85.
+REM CESIUM REQUEST CACHE (tiles saved by earlier runs of this checkout, %ROOT%\cesium-request-cache.sqlite*): "map coarse"
+REM writes what was there (size, time) to cache-before.txt in the result folder and DELETES it right before the run, like
+REM win-map-check.bat, so that the first value does not live on saved tiles. If it cannot be deleted the run does not start.
+REM A rehearsal of coarse only writes what is there. fine does not touch it.
 REM From a Mac over SSH keep both ends awake, for example:
 REM   caffeinate -is ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=10 <user>@<pc> "cd /d <checkout> && Scripts\win-capture-detail.bat"
 REM The token comes from Config\Secrets.ini or the environment as in the game. This script does not read or print it.
@@ -87,7 +93,17 @@ if not exist "%RUN%\" goto :no_folder
 echo Mode: %MODE%
 echo Value set: %SET_NAME%
 echo Folder: "%RUN%"
+if /i "%SET_NAME%"=="fine" goto :run_fine
+call :cache_state
+if not "%MODE%"=="map" goto :run_coarse
+call :cache_delete
+if errorlevel 1 goto :cache_left
+:run_coarse
+echo Running - about 20 minutes, up to about 85. Do not start other work on this PC: it changes the frame times.
+goto :run
+:run_fine
 echo Running - about 15 minutes, up to about 75. Do not start other work on this PC: it changes the frame times.
+:run
 "%EDITOR%" "%ROOT%\WorldDrive.uproject" "%MAP_URL%" -game -RenderOffscreen -ResX=2560 -ResY=1440 -ForceRes -ExecCmds="Automation RunTests %TEST%; Quit" -unattended -nosplash -nosound -NoP4 %MODE_ARGS% -WDCaptureDetailSet=%SET_NAME% "-WDCaptureDir=%RUN%" -FORCELOGFLUSH "-abslog=%RUN%\capture.log" >nul 2>&1
 set "RC=%ERRORLEVEL%"
 if not exist "%RUN%\capture.log" goto :no_log
@@ -105,6 +121,34 @@ if not errorlevel 1 goto :violation
 echo Result folder: "%RUN%"
 echo RESULT: PASS
 exit /b 0
+
+REM What the request cache of this checkout holds: on the screen and in cache-before.txt.
+:cache_state
+set "CACHE_FOUND=0"
+for %%C in ("%ROOT%\cesium-request-cache.sqlite*") do call :cache_line "%%~nxC" "%%~zC" "%%~tC"
+if "%CACHE_FOUND%"=="0" call :cache_say "Request cache before the run: none"
+exit /b 0
+
+:cache_line
+set "CACHE_FOUND=1"
+call :cache_say "Request cache before the run: %~1, %~2 bytes, last written %~3"
+exit /b 0
+
+:cache_say
+echo %~1
+>>"%RUN%\cache-before.txt" echo %~1
+exit /b 0
+
+:cache_delete
+for %%C in ("%ROOT%\cesium-request-cache.sqlite*") do del /f /q "%%~fC" >nul 2>&1
+if exist "%ROOT%\cesium-request-cache.sqlite*" exit /b 1
+call :cache_say "Request cache: empty now"
+exit /b 0
+
+:cache_left
+echo FAILED: could not delete "%ROOT%\cesium-request-cache.sqlite*" - is the game or the editor still open? The map was NOT opened.
+echo RESULT: FAIL
+exit /b 1
 
 :not_allowed
 echo REFUSED: "map" sends real requests to the map services. Set WD_ALLOW_MAP_CAPTURE=1 after the PO approved the run.

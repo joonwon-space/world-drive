@@ -306,16 +306,23 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual(len(shots), 12 * 4 + 1)
         self.assertEqual(csc.main([run, "--contact"]), 1)
 
-    def make_detail(self, change=lambda lines: lines, skip_file=None, end=(1, 1), saved=True, size=(2560, 1440), odd=None, laps=None, world="CesiumGoogle3D", which=None):
-        """which: 값 묶음의 이름 (None = 이름과 문턱 칸이 없는 예전 로그, 값은 fine). laps: 주행마다 바꿀 값 {열쇠: {over, median, p95, max, done, data, vram}}. max 가 1000 을 넘으면 폐기 표시가 붙고, 재주행은 <열쇠>_r 로 따로 준다."""
+    def make_detail(self, change=lambda lines: lines, skip_file=None, end=(1, 1), saved=True, size=(2560, 1440), odd=None, laps=None, world="CesiumGoogle3D", which=None, arrive=None):
+        """which: 값 묶음의 이름 (None = 이름과 문턱 칸이 없는 예전 로그, 값은 fine). laps: 주행마다 바꿀 값 {열쇠: {over, median, p95, max, done, data, vram}}. max 가 1000 을 넘으면 폐기 표시가 붙고, 재주행은 <열쇠>_r 로 따로 준다.
+        arrive: 도착만 재는 자리(coarse)의 채워진 시간 {판: [조 1 ~ 6 의 (24 까지, 32 까지)]}. 문자열은 그대로 적는다 ("45.00초(남음)")."""
         run = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, run)
         head = "[2026.12.25-00.00.00:000][  0]LogWorldDrive: Display: "
         values = {k: "%.1f" % v for k, v in csc.DETAIL_SETS[which or "fine"][0].items()}
         drives = csc.DETAIL_SETS[which or "fine"][1]
-        fill = " | 채워짐 24 까지 3.10초 · 32 까지 2.10초 · 빈 자리 0 (로드 동안 최대 5, 평균 1.250) · 실패 0" if which else ""
+        fill = " | 채워짐 24 까지 3.10초 · 32 까지 2.10초 · 빈 자리 0 (로드 동안 최대 5, 평균 1.250) · 실패 0 (로드 동안 최대 2) · 그림 없음 6" if which else ""
         lines = [head + "[캡처] 월드 소스 %s, 주행면=도로망" % world,
                  head + "[캡처] 세밀도 비교: " + ("묶음 %s · " % which if which else "") + "값 a={a} b={b} c={c}".format(**values) + " | 화면 2560x1440 · DPI 배율 1.00 · 화면 비율 66.67% · 수직 동기 0 · 프레임 상한 0"]
+        if which == "coarse":
+            seconds = lambda v: v if isinstance(v, str) else "%.2f초" % v   # noqa: E731
+            for number, group, place, key in [(101, 0, 1, "a")] + [(100 + g * 10 + p, g, p, k) for g, order in enumerate(csc.DETAIL_ORDERS, 1) for p, k in enumerate(order, 1)]:
+                low, high = (arrive or {}).get(key, [(3.1, 2.1)] * 6)[group - 1] if group else (99.0, 99.0)
+                lines.append(head + "[캡처] 세밀도 도착 %d ocean_mid | 조 %d 차례 %d 판 %s | 화면 오차 %s · 캐시 256 MB | 상한 45초 | 로드 3.2초 (100%%), 가장 긴 프레임 40.1 ms | 타일 그림 288 · 올라옴 575 · 거침 0 · 끝 12 · 안 펼침 3 · 대기 0 · 깊이 18 · 자료 211 MB%s | 차 (22854, -9482)"
+                             % (number, group, place, key, values[key], fill.replace("3.10초", seconds(low)).replace("2.10초", seconds(high))))
         for i, number in enumerate(csc.DETAIL_SPOTS):
             lines.append(head + "[캡처] 세밀도 자리 %02d turn1_m20 | 회전 전 | 놓기 물리 안정" % number)
             for step, (key, view) in enumerate(csc.detail_steps(i)):
@@ -330,10 +337,10 @@ class SpotCaptureTest(unittest.TestCase):
                         f.write(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", w, h))
         laps = laps or {}
         for key in [k for base in drives for k in (base, base + "_r") if k in drives or k in laps]:
-            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB", "unmeasured": 0, "o24": 2.0, "o32": 1.0, "blank": 1, "failed": (0, 0.0)}, **laps.get(key, {}))
+            lap = dict({"over": 3.0, "median": 16.4, "p95": 18.6, "max": 47.59, "done": 1, "data": 290, "vram": "VRAM 최대 3100 MB", "unmeasured": 0, "o24": 2.0, "o32": 1.0, "o36": 30.0, "o48": 20.0, "empty": 40.0, "failed": (0, 0.0)}, **laps.get(key, {}))
             base = key.replace("_r", "")
             segment, first = drives[base]
-            pair = " | 문턱 24 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 0.20%%) | 문턱 32 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 0.10%%) | 빈 자리 있는 프레임 0.50%% (최대 %d · 평균 0.005) · 실패 최대 %d (%.4f%%)" % ((lap["o24"], lap["o32"], lap["blank"]) + lap["failed"]) if which else ""
+            pair = " | 문턱 24 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 0.20%%) | 문턱 32 로 덜 채워진 프레임 %.2f%% (넘는 타일의 평균 0.10%%) | 문턱 36 를 넘는 타일이 있는 프레임 %.2f%% (평균 0.30%%) | 문턱 48 를 넘는 타일이 있는 프레임 %.2f%% (평균 0.40%%) | 빈 자리 있는 프레임 %.2f%% (최대 1 · 평균 0.005) · 실패 최대 %d (%.4f%%) · 그림 없음 최대 7" % ((lap["o24"], lap["o32"], lap["o36"], lap["o48"], lap["empty"]) + lap["failed"]) if which else ""
             retry = base != key
             lines.append(head + "[캡처] 세밀도 주행 %s 시작: 구간 1, 기본 과제 0 m 부터 800 m, 화면 오차 8.0 · 캐시 256 MB" % key)
             lines.append(head + "[캡처] 세밀도 주행 %s | 구간 %d · 첫 통과 %d · 재주행 %d · 폐기 %d | 화면 오차 %s · 캐시 256 MB | 완주 %d · %.0f m · 82.4초 | 프레임 표본 4943 · 중앙값 %.2f ms · 95%% %.2f ms · 최대 %.2f ms | 타일 100%% 미만인 프레임 61.00%%"
@@ -544,132 +551,171 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual([(s["number"], s["key"], s["view"]) for s in shots if s["notice"]], [(20, "a", "chase"), (20, "a", "driver")])
         self.assertEqual("\n".join(csc.detail_report(shots, laps, info)).count("MAP NOTICE"), 2)
 
-    # ---- coarse 묶음 (WD-071 criteria.md 3판) ----
-    @staticmethod
-    def fills(**times):
-        """처음 찍은 판이 문턱까지 채워진 시간: {판: [(24 까지, 32 까지), …]} 두 자리. "남음" 은 뒤에 (남음) 을 붙인다."""
-        spots = {key: [number for number, order in zip(csc.DETAIL_SPOTS, csc.DETAIL_ORDERS) if order[0] == key] for key in "abc"}
-
-        def change(ls):
-            for key, pairs in times.items():
-                for number, (low, high) in zip(spots[key], pairs):
-                    ls = [l.replace("24 까지 3.10초 · 32 까지 2.10초", "24 까지 %s · 32 까지 %s" % tuple(v if isinstance(v, str) else "%.2f초" % v for v in (low, high))) if "세밀도 %02d turn1_m20 %s chase" % (number, key) in l else l for l in ls]
-            return ls
-        return change
-
-    GOOD = {"a": [(10.0, 9.0), (20.0, 19.0)], "b": [(4.0, 99.0), (6.0, 99.0)], "c": [(99.0, 3.0), (99.0, 5.0)]}
+    # ---- coarse 묶음 (WD-071 criteria.md 4판) ----
+    GOOD = {"a": [(10.0 + g, 9.0 + g) for g in range(6)], "b": [(4.0, 99.0)] * 6, "c": [(99.0, 3.0)] * 6}
+    LEFT = "45.00초(남음)"
 
     def coarse(self, laps=None, change=lambda ls: ls, times=None, **kwargs):
         """모두 통과하는 coarse 실행에서 준 것만 바꾼다."""
-        fills = self.fills(**dict(self.GOOD, **(times or {})))
-        return self.verdicts(which="coarse", laps=laps, change=lambda ls: change(fills(ls)), **kwargs)
+        return self.verdicts(which="coarse", laps=laps, change=change, arrive=dict(self.GOOD, **(times or {})), **kwargs)
+
+    def fill(self, key, a, own, change=lambda ls: ls):
+        """기준 2 의 판정. a, own 은 조마다의 시간이고 다른 문턱에는 99초를 적는다 (보지 않아야 한다)."""
+        at = lambda v: (v, 99.0) if key == "b" else (99.0, v)   # noqa: E731
+        got, text, _ = self.coarse(times={"a": [at(v) for v in a], key: [at(v) for v in own]}, change=change)
+        return got[2, key], next(l for l in text.splitlines() if "criterion 2, %s" % key in l)
 
     def test_coarse_all_pass(self):
         got, text, problems = self.coarse()
         self.assertEqual(problems, [])
         self.assertEqual(got, {**{(1, k): "HUMAN" for k in "bc"}, **{(n, k): "PASS" for n in (2, 3, 4, 5) for k in "bc"}})
-        self.assertIn("CRITERIA 2-5 (WD-071 criteria.md, 3rd edition)\n", text)
+        self.assertIn("CRITERIA 2-5 (WD-071 criteria.md, 4th edition)\n", text)
         self.assertIn("DECISION: b PASS(통과), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 24 if b meets it, otherwise 32 if c meets it, otherwise stay at 16.", text)
-        for limit in ("two DIFFERENT spots per value", "one drive per value", "the first pass of c (32) was not measured, it follows b (24)", "cannot show tiles changing", "a person must still check", "not repeated automatically"):
+        for limit in ("near each other but NOT the same", "one drive per value", "the first pass of c (32) was not measured, it follows b (24)", "cannot show tiles changing", "a person must still check", "not repeated automatically"):
             self.assertIn(limit, text)
-        # 짝의 문턱으로 견준다: 다른 문턱의 99초는 보지 않는다
-        self.assertIn("filled to SSE 24 (no tile above it, no blank tile): 4.00/6.00 s against 10.00/20.00 s of a", text)
-        self.assertIn("filled to SSE 32 (no tile above it, no blank tile): 3.00/5.00 s against 9.00/19.00 s of a", text)
+        # 짝의 문턱으로 견준다: 다른 문턱의 99초와 버리는 자리의 99초는 보지 않는다
+        self.assertIn("filled to SSE 24 (no tile above it, no blank tile), b/a by group: 1 4.00/10.00, 2 4.00/11.00, 3 4.00/12.00, 4 4.00/13.00, 5 4.00/14.00, 6 4.00/15.00; median of a 12.500 s", text)
+        self.assertIn("filled to SSE 32 (no tile above it, no blank tile), c/a by group: 1 3.00/9.00, 2 3.00/10.00", text)
 
     def test_coarse_fill_edges(self):
-        """기준 2: 60% 이하, 3초 이상 짧음, a 의 평균이 5초를 넘음. 경계와 같으면 앞의 둘은 통과, 5초는 실패."""
-        def two(key, a, low, high=None):
-            at = lambda v: (v, 99.0) if key == "b" else (99.0, v)   # noqa: E731
-            return self.coarse(times={"a": [at(a[0]), at(a[1])], key: [at(low), at(low if high is None else high)]})[0][2, key]
+        """기준 2: 조별 비율의 중앙값 0.6 이하, 중앙값이 3초 이상 짧음, 80% 의 조에서 빠름, a 의 중앙값이 5초를 넘음."""
         for key in "bc":
-            self.assertEqual(two(key, (10.0, 20.0), 9.0), "PASS")            # 15 의 60%
-            self.assertEqual(two(key, (10.0, 20.0), 9.0, 9.01), "FAIL")
-            self.assertEqual(two(key, (10.0, 20.0), 0.0, 18.0), "PASS")      # 평균으로 견준다
-            self.assertEqual(two(key, (5.01, 5.01), 2.01), "PASS")           # 3초 짧다
-            self.assertEqual(two(key, (5.01, 5.01), 2.01, 2.02), "FAIL")
-            self.assertEqual(two(key, (6.0, 6.0), 3.0), "PASS")
-            self.assertEqual(two(key, (6.0, 6.0), 3.0, 3.01), "FAIL")        # 60% 이하지만 3초가 모자란다
-            self.assertEqual(two(key, (5.0, 5.0), 0.0), "FAIL")              # 이득 없음
-            self.assertEqual(two(key, (5.0, 5.01), 0.0), "PASS")
-        self.assertIn("nothing to gain (이득 없음)", self.coarse(times={"a": [(5.0, 5.0), (5.0, 5.0)]})[1])
-        # 값마다 자기 목표까지의 시간(진행률 100%)은 판정에 쓰지 않는다
-        slow = lambda ls: [l.replace("3.2초 (100%)", "44.0초 (100%)") if " b chase |" in l or " c chase |" in l else l for l in ls]   # noqa: E731
-        got = self.coarse(change=slow)[0]
+            state = lambda a, own: self.fill(key, a, own)[0]   # noqa: B023,E731
+            self.assertEqual(state([10.0] * 6, [6.0] * 6), "PASS")
+            self.assertEqual(state([10.0] * 6, [6.0] * 3 + [6.01] * 3), "FAIL")   # 가운데 둘의 평균
+            self.assertEqual(state([10.0] * 6, [6.0] * 4 + [9.9] * 2), "PASS")    # 평균이 아니라 중앙값
+            self.assertEqual(state([7.5] * 6, [4.5] * 6), "PASS")                 # 정확히 3초
+            self.assertEqual(state([7.0] * 6, [4.0] * 6), "PASS")
+            self.assertEqual(state([7.0] * 6, [4.01] * 6), "FAIL")                # 비율은 되지만 3초가 모자란다
+            self.assertEqual(state([5.0] * 6, [0.0] * 6), "FAIL")                 # 이득 없음
+            self.assertEqual(state([5.01] * 6, [0.0] * 6), "PASS")
+            # 조 안에서 견준다: 값마다의 중앙값의 비율(7 / 10)이 아니라 조마다의 비율의 중앙값(0.5)
+            self.assertEqual(state([10.0] * 4 + [20.0] * 2, [5.0] * 3 + [9.0] * 3), "PASS")
+            # 여섯 조의 80% 는 다섯 조다
+            self.assertEqual(state([10.0] * 6, [4.0] * 5 + [44.0]), "PASS")
+            self.assertEqual(state([10.0] * 6, [4.0] * 4 + [44.0] * 2), "FAIL")
+            self.assertEqual(state([10.0] * 6, [4.0] * 4 + [10.0] * 2), "FAIL")   # 같으면 빠른 것이 아니다
+        self.assertIn("nothing to gain (이득 없음)", self.fill("b", [5.0] * 6, [1.0] * 6)[1])
+        # 진행률 100% 까지의 시간은 판정에 쓰지 않는다
+        got = self.coarse(change=lambda ls: [l.replace("로드 3.2초 (100%)", "로드 45.0초 (99% — 상한까지 다 들어오지 않음)") if "세밀도 도착" in l else l for l in ls])[0]
         self.assertEqual((got[2, "b"], got[2, "c"]), ("PASS", "PASS"))
 
-    def test_coarse_fill_hold(self):
-        """기준 2 의 보류: 채워지지 않은 채 찍힌 처음 도착, 덜 들어온 a, 빠진 사진, 덜 들어온 시작."""
-        left = "45.00초(남음)"
-        self.assertEqual([self.coarse(times={"b": [(4.0, 1.0), (left, 1.0)]})[0][2, k] for k in "bc"], ["HOLD", "PASS"])
-        self.assertEqual([self.coarse(times={"c": [(left, left), (9.0, 1.0)]})[0][2, k] for k in "bc"], ["PASS", "HOLD"])
-        self.assertEqual([self.coarse(times={"c": [(left, 3.0), (left, 5.0)]})[0][2, k] for k in "bc"], ["PASS", "PASS"])   # c 는 24 를 넘어도 된다
-        self.assertEqual([self.coarse(times={"a": [(left, 9.0), (20.0, 19.0)]})[0][2, k] for k in "bc"], ["HOLD", "PASS"])
+    def test_coarse_fill_cap(self):
+        """상한까지 안 채워진 판은 상한 시간, 둘 다 그러면 그 조를 뺀다. 5조보다 적으면 보류. 빠진 조도 80% 의 분모에는 남는다."""
+        left = self.LEFT
+        for key in "bc":
+            state, text = self.fill(key, [left] * 6, [27.0] * 6)   # 45 의 60%
+            self.assertEqual(state, "PASS", text)
+            self.assertIn("27.00/45.00", text)
+            self.assertEqual(self.fill(key, [left] * 6, [27.01] * 6)[0], "FAIL")
+            self.assertEqual(self.fill(key, ["12.00초(남음)"] * 6, [27.0] * 6)[0], "PASS")   # 마지막으로 넘은 때가 아니라 상한
+            self.assertEqual(self.fill(key, [10.0] * 6, [4.0] * 5 + [left])[0], "PASS")
+            state, text = self.fill(key, [10.0] * 5 + [left], [4.0] * 5 + [left])
+            self.assertEqual(state, "PASS", text)
+            self.assertIn("6 45.00/45.00 (left out: both not filled in time)", text)
+            self.assertIn("faster in 5 of all 6 groups", text)
+            self.assertEqual(self.fill(key, [10.0] * 5 + [left], [4.0] * 4 + [11.0, left])[0], "FAIL")   # 4 / 6
+            state, text = self.fill(key, [10.0] * 4 + [left] * 2, [4.0] * 4 + [left] * 2)
+            self.assertEqual(state, "HOLD")
+            self.assertIn("only 4 usable groups (5 needed)", text)
+        # 빠진 도착 자리: 그 조를 못 쓴다. 한 조까지는 판정한다
+        gone = lambda *tags: lambda ls: [l for l in ls if not any("세밀도 도착 " + tag in l for tag in tags)]   # noqa: E731
+        two = lambda change: [self.coarse(change=change)[0][2, k] for k in "bc"]   # noqa: E731
+        self.assertEqual(two(gone("112")), ["PASS", "PASS"])
+        self.assertEqual(two(gone("112", "121")), ["HOLD", "PASS"])   # 조 1 · 2 의 b
+        self.assertEqual(two(gone("111", "123")), ["HOLD", "HOLD"])   # 조 1 · 2 의 a
+        self.assertEqual(two(gone("101")), ["PASS", "PASS"])
+        self.assertIn("the arrivals are not the expected 19 in order (missing: 112 b)", " ".join(self.coarse(change=gone("112"))[2]))
+        failed = lambda ls: gone("112")(ls) + ["LogWorldDrive: Error: [캡처] 세밀도 도착 자리 112 실패: 차가 제한 시간 안에 자리에 놓이지 않았습니다"]   # noqa: E731
+        self.assertIn("spot 112 failed and was left", " ".join(self.coarse(change=failed)[2]))
+        # 판이나 값이 다르면 수치를 통째로 못 쓴다
+        for old, new, text in (("차례 2 판 b | 화면 오차 24.0", "차례 2 판 c | 화면 오차 32.0", "the arrivals are not the expected"), ("차례 2 판 b | 화면 오차 24.0", "차례 2 판 b | 화면 오차 16.0", "arrival 112 b: the tileset had screen-space error 16.0, expected 24.0")):
+            got, _, problems = self.coarse(change=lambda ls: [l.replace(old, new) if "세밀도 도착 112" in l else l for l in ls])   # noqa: B023
+            self.assertIn(text, " ".join(problems))
+            self.assertEqual(set(got.values()), {"HOLD"})
+
+    def test_coarse_stills(self):
+        """기준 5 와 망 의심은 사진만 본다. 사진의 첫 도착은 기준 2 에 쓰지 않는다."""
         fives = lambda change: [self.coarse(change=change)[0][n, k] for n, k in ((2, "b"), (2, "c"), (5, "b"), (5, "c"))]   # noqa: E731
-        self.assertEqual(fives(self.late("22 turn1_m20 b chase")), ["HOLD", "PASS", "FAIL", "PASS"])
-        self.assertEqual(fives(self.late("b driver")), ["PASS", "PASS", "FAIL", "PASS"])   # 처음 도착이 아니다
+        self.assertEqual(fives(self.late("22 turn1_m20 b chase")), ["PASS", "PASS", "FAIL", "PASS"])
         self.assertEqual(fives(self.late("c driver")), ["PASS", "PASS", "PASS", "FAIL"])
         self.assertEqual(fives(self.late("22 turn1_m20 b2 chase")), ["PASS", "PASS", "FAIL", "PASS"])
-        self.assertEqual(fives(self.late("a2 chase")), ["HOLD"] * 4)
-        self.assertEqual(fives(self.late("a driver", "b driver")), ["HOLD"] * 4)
+        self.assertEqual(fives(self.late("a2 chase")), ["PASS", "PASS", "HOLD", "HOLD"])
+        self.assertEqual(fives(self.late("a driver", "b driver")), ["PASS", "PASS", "HOLD", "HOLD"])
         start = "LogWorldDrive: Warning: [캡처] 자리 캡처: 처음 타일 로드가 덜 들어옴 (62%, 300초) — 적고 계속합니다."
-        self.assertEqual(fives(lambda ls: [start] + ls), ["HOLD"] * 4)
-        self.assertEqual(fives(lambda ls: [l for l in ls if "세밀도 22 turn1_m20 b" not in l]), ["HOLD", "PASS", "HOLD", "PASS"])
-        self.assertEqual(fives(lambda ls: [l for l in ls if "세밀도 20 turn1_m20 a chase" not in l]), ["HOLD", "HOLD", "PASS", "PASS"])
+        self.assertEqual(fives(lambda ls: [start] + ls), ["PASS", "PASS", "HOLD", "HOLD"])
+        self.assertEqual(fives(lambda ls: [l for l in ls if "세밀도 22 turn1_m20 b" not in l]), ["PASS", "PASS", "HOLD", "PASS"])
+        self.assertEqual(fives(lambda ls: [l.replace("24 까지 3.10초", "24 까지 45.00초(남음)") if "turn1_m20" in l else l for l in ls]), ["PASS"] * 4)
 
     def test_coarse_drive_edges(self):
-        """기준 3 · 4: a2 와 같으면 통과, 0.01 이라도 많으면 실패. 프레임 시간은 +0.50 ms 까지."""
+        """기준 3: 빈 자리와 1.5배 문턱. 재주행 +5, 첫 통과 +10 까지. 기준 4: 중앙값 +0.50, 95% +2.00 ms 까지."""
         def one(number, **laps):
             got = self.coarse(laps=laps)[0]
             return [got[number, k] for k in "bc"]
-        self.assertEqual(one(3, b={"o24": 2.0, "o32": 50.0}, c={"o32": 1.0, "o24": 50.0}), ["PASS", "PASS"])   # 짝의 문턱만 본다
-        self.assertEqual(one(3, b={"o24": 2.01}), ["FAIL", "PASS"])
-        self.assertEqual(one(3, c={"o32": 1.01}), ["PASS", "FAIL"])
-        self.assertEqual(one(3, a2={"o24": 1.99}), ["FAIL", "PASS"])
-        self.assertEqual(one(3, a2={"o32": 0.99}), ["PASS", "FAIL"])
-        self.assertEqual(one(3, a={"o24": 0.0, "o32": 0.0, "median": 1.0}), ["PASS", "PASS"])   # 준비 주행은 쓰지 않는다
+        self.assertEqual(one(3, b={"o24": 99.0, "o32": 99.0, "o48": 99.0, "o36": 35.0, "empty": 45.0}, c={"o24": 99.0, "o32": 99.0, "o36": 99.0, "o48": 25.0, "empty": 45.0}), ["PASS", "PASS"])   # 자기 문턱만, 여유와 같으면 통과
+        self.assertEqual(one(3, b={"o36": 35.01}), ["FAIL", "PASS"])
+        self.assertEqual(one(3, b={"empty": 45.01}), ["FAIL", "PASS"])
+        self.assertEqual(one(3, c={"o48": 25.01}), ["PASS", "FAIL"])
+        self.assertEqual(one(3, c={"empty": 45.01}), ["PASS", "FAIL"])
+        self.assertEqual(one(3, a2={"o36": 24.99}), ["FAIL", "PASS"])
+        self.assertEqual(one(3, a2={"o48": 14.99}), ["PASS", "FAIL"])
+        self.assertEqual(one(3, a2={"empty": 34.99}), ["FAIL", "FAIL"])
+        self.assertEqual(one(3, a={"o36": 0.0, "o48": 0.0, "empty": 0.0}), ["PASS", "PASS"])   # 준비 주행은 쓰지 않는다
+        # 첫 통과는 b_new 와 a_new 를 문턱 36 으로 견주고, c 는 그 결과를 따른다
+        self.assertEqual(one(3, b_new={"o36": 40.0, "empty": 50.0, "o24": 99.0, "o48": 99.0}), ["PASS", "PASS"])
+        self.assertEqual(one(3, b_new={"o36": 40.01}), ["FAIL", "FAIL"])
+        self.assertEqual(one(3, b_new={"empty": 50.01}), ["FAIL", "FAIL"])
+        self.assertEqual(one(3, a_new={"o36": 19.99}), ["FAIL", "FAIL"])
+        text = self.coarse(laps={"b": {"o36": 33.0, "o24": 7.0}})[1]
+        self.assertIn("frames with a tile above SSE 36: 33.00% against 30.00%, +3.00 points (limit +5; mean share of such tiles 0.30% against 0.30%); for reference, not filled to SSE 24 7.00% against 2.00%, SSE 32 1.00% against 1.00%", text)
+        for name, base, room in (("median", 16.4, 0.5), ("p95", 18.6, 2.0)):
+            self.assertEqual(one(4, b={name: base + room}, c={name: base + room}), ["PASS", "PASS"])
+            self.assertEqual(one(4, b={name: base + room + 0.01}), ["FAIL", "PASS"])
+            self.assertEqual(one(4, c={name: base + room + 0.01}), ["PASS", "FAIL"])
+            self.assertEqual(one(4, a2={name: base - room - 0.01}), ["FAIL", "FAIL"])
         self.assertEqual(one(4, a={"median": 1.0, "p95": 1.0}), ["PASS", "PASS"])
-        # 첫 통과는 문턱 24 로 b_new 와 a_new 를 견주고, c 는 그 결과를 따른다
-        self.assertEqual(one(3, b_new={"o24": 2.0, "o32": 99.0}), ["PASS", "PASS"])
-        self.assertEqual(one(3, b_new={"o24": 2.01}), ["FAIL", "FAIL"])
-        self.assertEqual(one(3, a_new={"o24": 1.99}), ["FAIL", "FAIL"])
-        for name, base in (("median", 16.4), ("p95", 18.6)):
-            self.assertEqual(one(4, b={name: base + 0.5}, c={name: base + 0.5}), ["PASS", "PASS"])
-            self.assertEqual(one(4, b={name: base + 0.51}), ["FAIL", "PASS"])
-            self.assertEqual(one(4, c={name: base + 0.51}), ["PASS", "FAIL"])
-            self.assertEqual(one(4, a2={name: base - 0.51}), ["FAIL", "FAIL"])
+        # 잡음의 눈금
+        self.assertIn("the two drives of a differ by -0.60 ms (median) and +1.60 ms (p95)", self.coarse(laps={"a": {"median": 17.0, "p95": 17.0}})[1])
+        self.assertIn("the two drives of a cannot be compared", self.coarse(laps={"a": {"max": 1100}, "a_r": {"max": 1100}})[1])
 
     def test_coarse_drive_hold(self):
         def states(**laps):
             got = self.coarse(laps=laps)[0]
             return [got[n, k] for n, k in ((3, "b"), (3, "c"), (4, "b"), (4, "c"))]
         long = {"max": 1100}
-        self.assertEqual(states(b={"max": 1000.01, "median": 99.0, "o24": 99.0}, b_r={}), ["PASS"] * 4)   # 재주행으로 판정한다
+        self.assertEqual(states(b={"max": 1000.01, "median": 99.0, "o36": 99.0}, b_r={}), ["PASS"] * 4)   # 재주행으로 판정한다
         self.assertEqual(states(b={"max": 1000.0, "median": 99.0}), ["PASS", "PASS", "FAIL", "PASS"])
         self.assertEqual(states(b=long, b_r=long), ["HOLD", "PASS", "HOLD", "PASS"])
         self.assertEqual(states(c=long, c_r=long), ["PASS", "HOLD", "PASS", "HOLD"])
-        self.assertEqual(states(a2=dict(long, o24=0.0), a2_r={}), ["PASS"] * 4)
+        self.assertEqual(states(a2=dict(long, o36=0.0), a2_r={}), ["PASS"] * 4)
         self.assertEqual(states(a2=long, a2_r=long), ["HOLD"] * 4)
         self.assertEqual(states(a={"done": 0}), ["HOLD"] * 4)   # 준비가 끝까지 가지 못했다
         self.assertEqual(states(a=long, a_r=long), ["PASS"] * 4)
         # 첫 통과가 폐기되면 재주행은 첫 통과가 아니다 → 기준 3 은 둘 다 보류 (재주행이 떨어졌어도)
-        for laps in ({"b_new": long, "b_new_r": {}}, {"a_new": long, "a_new_r": {}}, {"b_new": {"done": 0}}, {"a_new": long, "a_new_r": {}, "b": {"o24": 9.0}}):
+        for laps in ({"b_new": long, "b_new_r": {}}, {"a_new": long, "a_new_r": {}}, {"b_new": {"done": 0}}, {"a_new": long, "a_new_r": {}, "b": {"o36": 99.0}}):
             self.assertEqual(states(**laps), ["HOLD", "HOLD", "PASS", "PASS"])
         for key in ("a2", "b", "c", "b_new", "a_new"):
-            self.assertEqual(states(**{key: {"unmeasured": 1, "o24": 0.0, "o32": 0.0}}), ["HOLD", "HOLD", "PASS", "PASS"])
+            self.assertEqual(states(**{key: {"unmeasured": 1, "o36": 30.0}}), ["HOLD", "HOLD", "PASS", "PASS"])
 
     def test_coarse_failed_tiles(self):
         """끝내 실패한 타일: 그릴 목록의 1% 까지는 괜찮고, 넘은 장·주행을 쓰는 기준만 보류다 (떨어졌을 기준도)."""
         def shots(tag, failed, drawn=300, **kwargs):
-            got = self.coarse(change=lambda ls: [l.replace("실패 0 |", "실패 %d |" % failed).replace("타일 그림 288", "타일 그림 %d" % drawn) if tag in l else l for l in ls], **kwargs)[0]
+            got = self.coarse(change=lambda ls: [l.replace("실패 0 (", "실패 %d (" % failed).replace("타일 그림 288", "타일 그림 %d" % drawn) if tag in l else l for l in ls], **kwargs)[0]
             return sorted("%d%s" % k for k, v in got.items() if v == "HOLD")
         self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 3), [])          # 3 / 300 = 1%
-        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 3, 299), ["1b", "2b", "5b"])
-        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 4), ["1b", "2b", "5b"])
-        self.assertEqual(shots("세밀도 22 turn1_m20 b driver", 4), ["1b", "5b"])   # 처음 도착이 아니다
+        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 3, 299), ["1b", "5b"])
+        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 4), ["1b", "5b"])
+        self.assertEqual(shots("세밀도 22 turn1_m20 b driver", 4), ["1b", "5b"])
         self.assertEqual(shots("세밀도 22 turn1_m20 b2 chase", 4), ["5b"])
-        self.assertEqual(shots("세밀도 19 turn1_m20 c chase", 4), ["1c", "2c", "5c"])
-        self.assertEqual(shots("세밀도 20 turn1_m20 a chase", 4), ["1b", "1c", "2b", "2c"])
-        self.assertEqual(shots("세밀도 22 turn1_m20 b chase", 4, times={"b": [(99.0, 99.0), (99.0, 99.0)]}), ["1b", "2b", "5b"])
+        self.assertEqual(shots("세밀도 19 turn1_m20 c chase", 4), ["1c", "5c"])
+        self.assertEqual(shots("세밀도 20 turn1_m20 a chase", 4), ["1b", "1c"])
+        # 도착 자리는 기준 2 에만, 버리는 자리는 아무 데도
+        self.assertEqual(shots("세밀도 도착 112", 3), [])
+        self.assertEqual(shots("세밀도 도착 112", 4), ["2b"])
+        self.assertEqual(shots("세밀도 도착 113", 4), ["2c"])
+        self.assertEqual(shots("세밀도 도착 111", 4), ["2b", "2c"])
+        self.assertEqual(shots("세밀도 도착 101", 4), [])
+        self.assertEqual(shots("세밀도 도착 112", 4, times={"b": [(99.0, 99.0)] * 6}), ["2b"])
 
         def drives(**laps):
             got, text, _ = self.coarse(laps=laps)
@@ -677,8 +723,8 @@ class SpotCaptureTest(unittest.TestCase):
         many = {"failed": (11, 1.0001)}
         self.assertEqual(drives(b={"failed": (11, 1.0)}, a2={"failed": (11, 1.0)}, c={"failed": (11, 1.0)}, b_new={"failed": (11, 1.0)}, a_new={"failed": (11, 1.0)})[0], [])
         self.assertEqual(drives(b=many)[0], ["3b", "4b"])
-        self.assertEqual(drives(b=dict(many, o24=99.0, median=99.0))[0], ["3b", "4b"])
-        self.assertEqual(drives(b=many, b_new={"o24": 99.0})[0], ["3b", "4b"])   # 첫 통과가 떨어졌어도 c 만 실패로 남는다
+        self.assertEqual(drives(b=dict(many, o36=99.0, median=99.0))[0], ["3b", "4b"])
+        self.assertEqual(drives(b=many, b_new={"o36": 99.0})[0], ["3b", "4b"])   # 첫 통과가 떨어졌어도 c 만 실패로 남는다
         self.assertEqual(drives(c=many)[0], ["3c", "4c"])
         self.assertEqual(drives(a2=many)[0], ["3b", "3c", "4b", "4c"])
         self.assertEqual(drives(a=many)[0], [])   # 준비 주행
@@ -692,7 +738,7 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertIn("b FAIL(실패), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 32 (c) if it meets it, otherwise stay at 16", end(laps={"b": {"median": 20.0}}))
         self.assertIn("b HOLD(보류), c PASS(통과) before the reviewers. Criterion 1 (사람 판정 필요) decides: 32 (c)", end(laps={"b": {"max": 1100}, "b_r": {"max": 1100}}))
         self.assertIn("decides: 24 (b) if it meets it", end(laps={"c": {"median": 20.0}}))
-        self.assertIn("a criterion failed: stay at 16", end(laps={"b_new": {"o24": 9.0}}))   # b 의 첫 통과가 떨어지면 c 도
+        self.assertIn("a criterion failed: stay at 16", end(laps={"b_new": {"o36": 99.0}}))   # b 의 첫 통과가 떨어지면 c 도
         self.assertIn("a criterion failed: stay at 16", end(laps={"b": {"median": 20.0}, "c": {"max": 1100}, "c_r": {"max": 1100}}))
         self.assertIn("undecided (모름, stays 16)", end(laps={"b_new": {"max": 1100}, "b_new_r": {}}))
         self.assertIn("b FAIL(실패), c PASS(통과)", end(change=self.late("b driver")))   # 덜 들어온 사진 하나만으로도 떨어진다
@@ -717,8 +763,11 @@ class SpotCaptureTest(unittest.TestCase):
         problems, shots, laps, info = csc.check_detail(run, log)
         self.assertEqual([lap["key"] for lap in laps], ["a", "b", "a2", "c", "b_new", "a_new"])
         report = "\n".join(csc.detail_report(shots, laps, info))
-        self.assertIn("filled to 24: 3.10 s · 32: 2.10 s · blank 0 (while loading max 5, mean 1.250) · failed 0", report)
-        self.assertIn("not filled to SSE 24 2.00% (share above it 0.20%) | not filled to SSE 32 1.00% (share above it 0.10%) | blank in 0.50% (max 1, mean 0.005) · failed max 0 (0.0000%)", report)
+        self.assertIn("filled to 24: 3.10 s · 32: 2.10 s · blank 0 (while loading max 5, mean 1.250) · failed 0 (while loading max 2) · without a picture 6", report)
+        self.assertEqual(report.count("  arrival "), 19)
+        self.assertIn("arrival 101 ocean_mid      THROWN AWAY a SSE 16.0", report)
+        self.assertIn("arrival 163 ocean_mid      group 6 c SSE 32.0 | load   3.2 s | filled to 24: 3.10 s", report)
+        self.assertIn("not filled to SSE 24 2.00% (share above it 0.20%) | not filled to SSE 32 1.00% (share above it 0.10%) | tiles above SSE 36 in 30.00% (share 0.30%) | tiles above SSE 48 in 20.00% (share 0.40%) | blank in 40.00% (max 1, mean 0.005) · failed max 0 (0.0000%) · without a picture max 7", report)
         self.assertEqual([l.split()[1] for l in report.splitlines() if "preparation, not judged" in l], ["a"])
         # fine 은 이름이 있든 없든 같은 판정이다
         self.assertEqual(self.verdicts(which="fine")[0], self.verdicts()[0])
@@ -728,7 +777,9 @@ class SpotCaptureTest(unittest.TestCase):
             self.assertEqual(csc.main([run, "--detail", "--set", "coarse"]), 1)
         for change, text in ((lambda ls: [l.replace("묶음 coarse", "묶음 rough") for l in ls], "unknown value set in the log: rough"),
                              (lambda ls: [re.sub(r" \| 채워짐 [^|]*(?= \|)", "", l) if "세밀도 13 turn1_m20 a driver" in l else l for l in ls], "no numbers for the thresholds"),
-                             (lambda ls: [re.sub(r"( \| (문턱|빈 자리) [^|]*)+(?= \|)", "", l) if "주행 c |" in l else l for l in ls], "no numbers for the thresholds")):
+                             (lambda ls: [re.sub(r"( \| (문턱|빈 자리) [^|]*)+(?= \|)", "", l) if "주행 c |" in l else l for l in ls], "no numbers for the thresholds"),
+                             (lambda ls: [re.sub(r"( \| 문턱 (36|48) [^|]*)+(?= \|)", "", l) for l in ls], "no numbers for the thresholds"),   # 3판의 실행 파일
+                             (lambda ls: [re.sub(r" \| 채워짐 [^|]*(?= \|)", "", l) if "세밀도 도착 142" in l else l for l in ls], "no numbers for the thresholds")):
             got, _, problems = self.verdicts(which="coarse", change=change)
             self.assertIn(text, " ".join(problems))
             self.assertEqual(set(got.values()), {"HOLD"})

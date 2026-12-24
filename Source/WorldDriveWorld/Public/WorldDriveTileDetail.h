@@ -57,6 +57,9 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	/** 걸린 값과 무관하게 늘 함께 세는 두 문턱 (WD-071). 값마다 자기 목표로 재면 거친 값이 저절로 이기므로, 짝마다 같은 문턱으로 견준다: 16 과 24 는 24 로, 16 과 32 는 32 로 */
 	static constexpr double PairErrorLow = 24.0;
 	static constexpr double PairErrorHigh = 32.0;
+	/** 달리기에서 견주는 문턱 (WD-071 criteria.md 4판): 후보 목표의 1.5배. 후보 자신의 목표로 재면 달리는 동안에는 거친 값이 저절로 진다 (a 는 새 타일의 부모가 이미 문턱 아래다) */
+	static constexpr double DriveErrorLow = 36.0;
+	static constexpr double DriveErrorHigh = 48.0;
 
 	bool bValid = false;
 	/** 지금 걸려 있는 값 */
@@ -66,7 +69,7 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	/** 그린 타일 가운데 그릴 내용이 실제로 들어온 것. 0 이면 화면에 지도가 없다 (목록에는 아직 안 온 타일도 든다) */
 	int32 Shown = 0;
 	double DataMB = 0.0;
-	/** 화면 오차를 잴 수 있었는가. 플러그인이 내준 화면 오차의 수가 그린 타일의 수와 다르면 false 이고, 그때 Coarse · CoarseByReference · OverLow · OverHigh 의 0 은 "거친 것이 없다" 가 아니다 */
+	/** 화면 오차를 잴 수 있었는가. 플러그인이 내준 화면 오차의 수가 그린 타일의 수와 다르면 false 이고, 그때 Coarse · CoarseByReference · Over* 의 0 은 "거친 것이 없다" 가 아니다 */
 	bool bMeasured = false;
 	/** 그린 타일 가운데: 걸린 값보다 거친데 더 세밀한 타일이 있는 것 = 아직 덜 들어온 것 */
 	int32 Coarse = 0;
@@ -75,9 +78,14 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	/** 그린 타일 가운데: 화면 오차가 PairErrorLow · PairErrorHigh 를 넘고 더 세밀한 타일이 있는 것 */
 	int32 OverLow = 0;
 	int32 OverHigh = 0;
+	/** 같은 꼴로 DriveErrorLow · DriveErrorHigh 를 넘는 것 */
+	int32 OverDriveLow = 0;
+	int32 OverDriveHigh = 0;
+	/** 내용은 다 왔지만 그림이 없고 자식이 있는 것 (외부 타일셋을 가리키는 타일 따위). 플러그인은 그리지 않고 건너뛴다. 빈 자리로 세지 않으므로 그 수를 따로 적어 둔다 (CONSULT-066) */
+	int32 Pictureless = 0;
 	/**
 	 * 그릴 목록에 들었지만 내용이 아직 안 온 것 = 빈 자리. 플러그인은 구멍을 막지 않으므로(ForbidHoles 기본 false) 새로 보이는 곳이 비어 있을 수 있고, 그 타일의 화면 오차는 문턱 이하일 수 있다.
-	 * 끝내 실패한 타일은 여기에 세지 않고 Failed 에 따로 센다. 실패했고 자식도 없으면 더 나아질 수 없으므로 OverLow · OverHigh 에도 세지 않는다.
+	 * 끝내 실패한 타일은 여기에 세지 않고 Failed 에 따로 센다. 실패했고 자식도 없으면 더 나아질 수 없으므로 Over* 에도 세지 않는다.
 	 */
 	int32 Blank = 0;
 	int32 Failed = 0;

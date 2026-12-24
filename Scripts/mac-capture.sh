@@ -36,8 +36,8 @@
 #     4th St · 교차로) × 추적 · 운전자 시점 + a · b 가운데 먼저 찍은 값의 추적을 한 번 더 = 42장 (cesium_detail_<자리>_<a|b|c|a2|b2>_<chase|driver>.png. 자리마다 값의 순서가 다르다),
 #     이어서 구간 1(과제 A 의 앞 800 m)을 네 번(fine 은 b(준비) → a → b2 → c, coarse 는 a(준비) → b → a2 → c), 안 간 길(Ocean Ave 북쪽)을 b(첫 통과) → a(첫 통과)로 400 m 씩 달린다 (detail-drive-<주행>.csv, 1초 넘는 프레임으로 폐기한 주행의 재주행은 _r).
 #     시험 WorldDrive.Capture.MapDetail 만 돌린다 (-WDCaptureDetail — 없으면 아무것도 하지 않는다). 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 1회다(늘면 멈추고 실패).
-#     채택 기준은 Windows(RX 590)에서만 판정한다 — 그쪽 명령은 Scripts\win-capture-detail.bat. 어림 15분, 나쁘면 75분(Mac 에서는 실제 지도로 돌려 본 적이 없다). 실패해도 자동으로 다시 돌리지 않는다.
-#     값은 묶음으로만 고른다: WD_CAPTURE_DETAIL_SET=fine (기본, b 8 · c 11 — WD-069) 또는 coarse (b 24 · c 32 — WD-071). detail-rehearsal 도 같다. 크기는 2560x1440 이어야 한다 — 인자가 틀리면 맵을 열기 전에 끝난다.
+#     채택 기준은 Windows(RX 590)에서만 판정한다 — 그쪽 명령은 Scripts\win-capture-detail.bat. 어림 15분, 나쁘면 75분(coarse 는 20분, 나쁘면 85분. Mac 에서는 실제 지도로 돌려 본 적이 없다). 실패해도 자동으로 다시 돌리지 않는다.
+#     값은 묶음으로만 고른다: WD_CAPTURE_DETAIL_SET=fine (기본, b 8 · c 11 — WD-069) 또는 coarse (b 24 · c 32 — WD-071. 사진보다 먼저 도착만 재는 자리 19곳을 돈다). detail-rehearsal 도 같다. 크기는 2560x1440 이어야 한다 — 인자가 틀리면 맵을 열기 전에 끝난다.
 #   ./Scripts/mac-capture.sh detail-rehearsal   # 세밀도 비교의 화면 켠 연습: 연습 코스에서 그림 없는 타원체 타일셋으로 42장과 주행 여섯을 돌린다 — 지도 서비스에 닿지 않는다 (-WDIsolatedAutomation).
 #     시험 WorldDrive.Functional.MapSpots.DetailDryRun. 약 10분. 기본 크기 1280x720 (WD_CAPTURE_SIZE=2560x1440 으로 바꾼다). 여기서 나온 로드·프레임 시간은 실제 지도와 무관하다.
 #   WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium-drive   # 주행 캡처 (WD-055): 시험 전용 운전자가 한 바퀴 과제(다운타운 한 바퀴 A)를 실제로 달리며

@@ -169,6 +169,7 @@ namespace WorldDriveTileDetail
 			Out.Failed += Arrival == ETileArrival::Failed ? 1 : 0;
 			Out.Shown += bDone && Tile->isRenderContent() ? 1 : 0;
 			const bool bNoChildren = Tile->getChildren().empty();
+			Out.Pictureless += bDone && !Tile->isRenderContent() && !bNoChildren ? 1 : 0;
 			const bool bArrived = bDone && (Tile->isRenderContent() || Tile->isEmptyContent());
 			if (bNoChildren && bArrived)
 			{
@@ -184,6 +185,8 @@ namespace WorldDriveTileDetail
 				const bool bCannotImprove = Arrival == ETileArrival::Failed && bNoChildren;
 				Out.OverLow += Error > FTileDetailStats::PairErrorLow && !bCannotImprove ? 1 : 0;
 				Out.OverHigh += Error > FTileDetailStats::PairErrorHigh && !bCannotImprove ? 1 : 0;
+				Out.OverDriveLow += Error > FTileDetailStats::DriveErrorLow && !bCannotImprove ? 1 : 0;
+				Out.OverDriveHigh += Error > FTileDetailStats::DriveErrorHigh && !bCannotImprove ? 1 : 0;
 			}
 		}
 #endif

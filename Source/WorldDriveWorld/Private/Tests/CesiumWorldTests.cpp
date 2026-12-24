@@ -577,10 +577,11 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 			if (bTiles) { TestTrue(FString::Printf(TEXT("%d 번째: 다 들어온 뒤 그린 타일 %d 가운데 걸린 값보다 거친 것 %d, 빈 자리 %d, 실패 %d"), C->Step, Stats.Drawn, Stats.Coarse, Stats.Blank, Stats.Failed), !bLate && Stats.Drawn > 0 && Stats.Coarse == 0 && Stats.Blank == 0 && Stats.Failed == 0); }
 			if (bTiles)
 			{
-				// 늘 세는 두 문턱 (WD-071) 은 걸린 값과 무관하다: 같은 화면을 그 문턱으로 따로 센 것과 같고, 거친 값에서는 둘 다 넘는 타일이 있고 세밀한 값에서는 없다
-				TestTrue(FString::Printf(TEXT("%d 번째: 문턱 24 를 넘는 타일 %d, 32 를 넘는 타일 %d"), C->Step, Stats.OverLow, Stats.OverHigh), Stats.bMeasured
+				// 늘 세는 네 문턱 (WD-071) 은 걸린 값과 무관하다: 같은 화면을 그 문턱으로 따로 센 것과 같고, 거친 값에서는 넷 다 넘는 타일이 있고 세밀한 값에서는 없다
+				TestTrue(FString::Printf(TEXT("%d 번째: 문턱 24 를 넘는 타일 %d, 32 는 %d, 36 은 %d, 48 은 %d"), C->Step, Stats.OverLow, Stats.OverHigh, Stats.OverDriveLow, Stats.OverDriveHigh), Stats.bMeasured
 					&& Stats.OverLow == WorldDriveTileDetail::ReadStats(T, 24.0).CoarseByReference && Stats.OverHigh == WorldDriveTileDetail::ReadStats(T, 32.0).CoarseByReference
-					&& (Which == 0 ? Stats.OverHigh > 0 && Stats.OverLow > Stats.OverHigh : Stats.OverLow == 0 && Stats.OverHigh == 0));
+					&& Stats.OverDriveLow == WorldDriveTileDetail::ReadStats(T, 36.0).CoarseByReference && Stats.OverDriveHigh == WorldDriveTileDetail::ReadStats(T, 48.0).CoarseByReference
+					&& (Which == 0 ? Stats.OverDriveHigh > 0 && Stats.OverDriveLow >= Stats.OverDriveHigh && Stats.OverHigh >= Stats.OverDriveLow && Stats.OverLow > Stats.OverDriveHigh : Stats.OverLow == 0 && Stats.OverDriveLow == 0));
 			}
 			C->Drawn[Which] = Stats.Drawn;
 		}
