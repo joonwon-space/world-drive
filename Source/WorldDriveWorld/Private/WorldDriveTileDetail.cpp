@@ -150,11 +150,18 @@ namespace WorldDriveTileDetail
 		{
 			const auto& Tile = View.tilesToRenderThisFrame[i];
 			if (!Tile) { continue; }
-			if (Tile->getChildren().empty())
+			// 자식이 없어 보인다고 다 끝은 아니다: 외부 타일셋을 가리키는 타일은 내용을 받은 뒤에야 자식이 붙는다(TileContent.h TileExternalContent).
+			// 그런 타일도 그릴 목록에 들어온다 (Cesium3DTileset.cpp forEachRenderableTile 의 주석 — 플러그인은 그리지 않고 건너뛴다). 끝으로 세면 거친 타일이 실제보다 적게 나오므로
+			// 따로 세고, 화면 오차로 견준다. (암시적 타일링의 "나중에 만들어지는 자식" 은 공개된 함수가 없어 알 수 없다 — 내용이 들어온 타일이면 끝으로 센다)
+			const bool bNoChildren = Tile->getChildren().empty();
+			const bool bArrived = Tile->getState() == Cesium3DTilesSelection::TileLoadState::Done && (Tile->isRenderContent() || Tile->isEmptyContent());
+			if (bNoChildren && bArrived)
 			{
 				++Out.Leaf;
+				continue;
 			}
-			else if (bErrors)
+			Out.Unopened += bNoChildren ? 1 : 0;
+			if (bErrors)
 			{
 				Out.Coarse += View.tileScreenSpaceErrorThisFrame[i] > Out.ScreenSpaceError ? 1 : 0;
 				Out.CoarseByReference += View.tileScreenSpaceErrorThisFrame[i] > ReferenceError ? 1 : 0;

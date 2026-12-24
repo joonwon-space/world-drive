@@ -50,8 +50,10 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	int32 Coarse = 0;
 	/** 그린 타일 가운데: 화면 오차가 ReferenceError 를 넘고 더 세밀한 타일이 있는 것 (값이 다른 두 판을 같은 자로 견준다) */
 	int32 CoarseByReference = 0;
-	/** 그린 타일 가운데 더 세밀한 자식이 없는 것 (알려진 트리의 끝) */
+	/** 그린 타일 가운데 내용이 들어왔고 더 세밀한 자식이 없는 것 (트리의 끝 — 화면 오차가 커도 거친 것으로 세지 않는다) */
 	int32 Leaf = 0;
+	/** 그린 타일 가운데 자식이 없어 보이지만 끝인지 모르는 것: 아직 내용이 들어오지 않았다 (펼쳐지지 않은 외부 타일셋 포함). 화면 오차가 크면 거친 것으로 센다 */
+	int32 Unopened = 0;
 	/** 기다리는 타일 (작업 스레드 + 게임 스레드) */
 	int32 Queue = 0;
 	int32 MaxDepth = 0;

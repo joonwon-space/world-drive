@@ -98,23 +98,84 @@ class BlindTest(unittest.TestCase):
         os.remove(os.path.join(self.run_dir, broken))
         refuse("missing: " + broken)
 
-    def test_detail_capture(self):
-        """세밀도 비교 (WD-069): a·b 만 p·q 로, 24장. a2·b2 는 넣지 않는다."""
+    def write_detail(self, notice_at=(), skip=()):
+        """세밀도 비교의 사진과 로그. notice_at 의 장은 지도 안내가 떠 있을 때 찍었다."""
+        lines = []
         for i, number in enumerate(csc.DETAIL_SPOTS):
             for key, view in csc.detail_steps(i):
+                if (number, key, view) in skip:
+                    continue
                 name = csc.detail_file(number, key, view)
                 self.write(name, png(name))
-        self.assertEqual(bdc.main([self.run_dir, self.out, "--key", self.key, "--detail"]), 0)
-        copies = self.read(self.out)
-        self.assertEqual(sorted(copies), sorted("blind_%02d_%s_%s.png" % (n, l, v) for n in csc.DETAIL_SPOTS for l in "pq" for v in csc.DETAIL_VIEWS))
+                if (number, key, view) in notice_at:
+                    lines.append("지도 불러오기 안내: 시작")
+                lines.append("[캡처] 세밀도 %02d x %s %s | 화면 오차 16.0 · 캐시 256 MB | 로드(자리) 3.2초 (100%%), 가장 긴 프레임 40.1 ms | 프레임 표본 120 · 중앙값 16.40 ms · 95%% 18.60 ms · 최대 43.50 ms | 타일 그림 288 · 올라옴 575 · 거침 0"
+                             " · 끝 12 · 안 펼침 3 · 대기 0 · 깊이 18 · 자료 211 MB | 프로세스 3470 MB · VRAM 미확인 | 카메라 %s (1.00, 2.00, 3.00 / 0.000, 45.000, 0.000) | 파일 %s" % (number, key, view, view, name))
+                if (number, key, view) in notice_at:
+                    lines.append("지도 불러오기 안내: 들어옴 — 31.0초")
+        self.write("capture.log", ("\n".join(lines) + "\n").encode())
+
+    def run_detail(self):
+        text = io.StringIO()
+        with contextlib.redirect_stdout(text):
+            code = bdc.main([self.run_dir, self.out, "--key", self.key, "--detail"])
+        return code, text.getvalue()
+
+    def test_detail_capture(self):
+        """세밀도 비교 (WD-069): a-b 와 a-c 두 묶음, 묶음마다 p·q 로 24장. a2·b2 는 넣지 않는다."""
+        self.write_detail()
+        code, text = self.run_detail()
+        self.assertEqual(code, 0)
+        self.assertIn("OK: 48", text)
+        self.assertIn("ONLY ONE set", text)
+        self.assertNotIn("LEFT OUT", text)
         with open(self.key, encoding="utf-8") as f:
-            key = json.load(f)["cases_by_letter"]
-        for spot, cases in key.items():
-            self.assertEqual(sorted(cases.values()), ["a", "b"])
-            for letter, case in cases.items():
-                for view in csc.DETAIL_VIEWS:
-                    source = csc.detail_file(int(spot), case, view)
-                    self.assertEqual(copies["blind_%s_%s_%s.png" % (spot, letter, view)][0], bdc.strip_png(png(source), source))
+            sets = json.load(f)["sets"]
+        self.assertEqual(sorted(s["pair"] for s in sets.values()), ["a-b", "a-c"])
+        for folder, one in sets.items():
+            copies = self.read(os.path.join(self.out, folder))
+            self.assertEqual(sorted(copies), sorted("blind_%02d_%s_%s.png" % (n, l, v) for n in csc.DETAIL_SPOTS for l in "pq" for v in csc.DETAIL_VIEWS))
+            self.assertEqual({t for _, t in copies.values()}, {bdc.FIXED_TIME * 10 ** 9})
+            for spot, cases in one["cases_by_letter"].items():
+                self.assertEqual(sorted(cases.values()), one["pair"].split("-"))
+                for letter, case in cases.items():
+                    for view in csc.DETAIL_VIEWS:
+                        source = csc.detail_file(int(spot), case, view)
+                        self.assertEqual(copies["blind_%s_%s_%s.png" % (spot, letter, view)][0], bdc.strip_png(png(source), source))
+                        self.assertNotIn(b"cesium_detail", copies["blind_%s_%s_%s.png" % (spot, letter, view)][0])
+
+    def test_detail_sets_and_letters_are_shuffled(self):
+        self.write_detail()
+        first, letters = set(), set()
+        for seed in range(20):
+            bdc.blind_detail(self.run_dir, self.out + str(seed), self.key + str(seed), random.Random(seed))
+            with open(self.key + str(seed), encoding="utf-8") as f:
+                sets = json.load(f)["sets"]
+            first.add(sets["set1"]["pair"])
+            letters |= {spot["p"] for spot in sets["set1"]["cases_by_letter"].values()}
+            self.assertNotEqual(sets["set1"]["pair"], sets["set2"]["pair"])
+        self.assertEqual((first, letters), ({"a-b", "a-c"}, set("abc")))
+
+    def test_detail_leaves_out_notice_and_missing(self):
+        """안내가 찍힌 사진은 그 짝의 시점째로, 찍지 못한 판은 그 짝만 뺀다."""
+        self.write_detail(notice_at={(20, "a", "chase")}, skip={(19, "c", "chase"), (19, "c", "driver"), (26, "b", "driver")})
+        code, text = self.run_detail()
+        self.assertEqual(code, 0)
+        with open(self.key, encoding="utf-8") as f:
+            key = json.load(f)
+        folder = {one["pair"]: name for name, one in key["sets"].items()}
+        got = {pair: {n[6:8] + n[10:] for n in self.read(os.path.join(self.out, folder[pair]))} for pair in folder}
+        full = {"%02d_%s.png" % (n, v) for n in csc.DETAIL_SPOTS for v in csc.DETAIL_VIEWS}
+        self.assertEqual(got["a-b"], full - {"20_chase.png", "26_driver.png"})
+        self.assertEqual(got["a-c"], full - {"20_chase.png", "19_chase.png", "19_driver.png"})
+        self.assertEqual(text.count("LEFT OUT"), 5)
+        self.assertIn("LEFT OUT: %s spot 20 chase (map notice on screen)" % folder["a-b"], text)
+
+    def test_detail_needs_the_log(self):
+        self.write_detail()
+        os.remove(os.path.join(self.run_dir, "capture.log"))
+        self.assertEqual(self.run_detail()[0], 1)
+        self.assertFalse(os.path.exists(self.out))
 
     def test_key_inside_the_copy_is_refused(self):
         with self.assertRaises(bdc.BlindError):

@@ -292,11 +292,12 @@ namespace WorldDriveMapDrive
 	}
 
 	/** 운전자의 기준 경로를 목표 속도대로 달릴 때의 시간 (초, 어림): 정지에서 출발하는 가속은 들어 있지 않다. 주행 상한 시간의 바탕이다. */
-	inline double ExpectedDriveSeconds(const FRefPath& Path)
+	inline double ExpectedDriveSeconds(const FRefPath& Path, double FromCm = 0.0, double ToCm = 1.0e12)
 	{
 		double Seconds = 0.0;
 		for (int32 i = 0; i + 1 < Path.Line.Cum.Num() && i + 1 < Path.SpeedCm.Num(); ++i)
 		{
+			if (Path.Line.Cum[i + 1] <= FromCm || Path.Line.Cum[i] >= ToCm) { continue; }
 			// 끝에서 멈추는 계획이라 목표 속도가 0 으로 간다 — 걷는 속도(1.5 m/s) 아래로는 보지 않는다
 			const double Speed = FMath::Max(0.5 * (Path.SpeedCm[i] + Path.SpeedCm[i + 1]), 150.0);
 			Seconds += (Path.Line.Cum[i + 1] - Path.Line.Cum[i]) / Speed;
@@ -398,6 +399,8 @@ namespace WorldDriveMapDrive
 		TFunction<FString()> AbortReason;
 		/** 처음: 타일 로드 100% 가 InitialHold 초 유지 (최소 InitialMin 초 뒤), 못 하면 InitialMax 초에서 실패 (실제 시간 — 자리 캡처와 같다) */
 		double InitialMinSeconds = 10.0, InitialHoldSeconds = 3.0, InitialMaxSeconds = 120.0;
+		/** 처음 타일이 InitialMax 초 안에 다 들어오지 않아도 그 사실을 적고 달린다 (세밀도 비교 — 한 번의 지도 요청을 헛되이 끝내지 않는다) */
+		bool bContinueWhenIncomplete = false;
 		/** 조향 보정을 하는 평지 패드: 출발 자리 위 이만큼 (cm) */
 		double PadHeightCm = 10000.0;
 		/** 조향 보정을 한다. false 는 운전자가 이미 보정 표를 갖고 있을 때만 (시험이 앞 실행의 표를 넘겨줄 때) */
@@ -414,7 +417,9 @@ namespace WorldDriveMapDrive
 		bool bLaneSpots = true;
 		/** 달리는 중의 스크린샷을 찍는다 (false: 프레임만 잰다 — 세밀도 비교 WD-069) */
 		bool bDriveShots = true;
-		/** 0 보다 크면 운전자가 이만큼(cm) 달린 곳에서 멈추고 완주로 본다 (세밀도 비교의 짧은 주행) */
+		/** 운전자 경로의 이 자리(cm)에서 출발한다. 0 = 출발선 */
+		double StartAtCm = 0.0;
+		/** 0 보다 크면 출발한 곳에서 이만큼(cm) 달린 곳에서 멈추고 완주로 본다 (세밀도 비교의 짧은 주행) */
 		double StopAfterCm = 0.0;
 		/** 달리는 동안 프레임마다 (프레임 기록을 더한 뒤) */
 		TFunction<void()> OnRunFrame;
@@ -550,6 +555,11 @@ namespace WorldDriveMapDrive
 					UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처: 처음 타일 로드 완료 (%.0f초)"), Elapsed);
 					BeginCalibration();
 				}
+				else if (Elapsed > Options.InitialMaxSeconds && Options.bContinueWhenIncomplete)
+				{
+					UE_LOG(LogWorldDrive, Warning, TEXT("[캡처] 주행 캡처: 처음 타일이 %.0f초 안에 다 들어오지 않았습니다 (%.0f%%) — 적고 계속합니다."), Elapsed, Progress());
+					BeginCalibration();
+				}
 				else if (Elapsed > Options.InitialMaxSeconds)
 				{
 					return Abort(FString::Printf(TEXT("처음 타일 로드가 끝나지 않았습니다 (%.0f%%, %.0f초). 달리지 않습니다."), Progress(), Elapsed));
@@ -595,7 +605,7 @@ namespace WorldDriveMapDrive
 					RunDeadline = WorldDriveTest::FDeadline();
 					// 프레임 기록의 자리를 미리 잡는다 (달리는 중에 배열을 다시 잡아 프레임 시간을 흐리지 않게): 상한 시간 × 240 fps 까지
 					Frames.Reserve(FMath::Clamp(FMath::CeilToInt32(RunCapSeconds * 240.0), 1024, 200000));
-					Drive->Driver.Begin();
+					Drive->Driver.Begin(Options.StartAtCm);
 					ResetStallTrace();
 					Enter(EPhase::Run, Now);
 				}
@@ -755,7 +765,11 @@ namespace WorldDriveMapDrive
 				}
 				if (!Options.CsvPath.IsEmpty() && IFileManager::Get().FileExists(*Options.CsvPath)) { return Abort(FString::Printf(TEXT("이미 있는 파일을 덮어쓰지 않습니다: %s"), *Options.CsvPath)); }
 			}
-			ExpectedSeconds = ExpectedDriveSeconds(Path);
+			if (Options.StartAtCm < 0.0 || Options.StartAtCm + FMath::Max(Options.StopAfterCm, 0.0) > Path.Length())
+			{
+				return Abort(FString::Printf(TEXT("달릴 구간 %.0f + %.0f m 가 운전자 경로(%.0f m)를 벗어납니다."), Options.StartAtCm / 100.0, Options.StopAfterCm / 100.0, Path.Length() / 100.0));
+			}
+			ExpectedSeconds = ExpectedDriveSeconds(Path, Options.StartAtCm, Options.StopAfterCm > 0.0 ? Options.StartAtCm + Options.StopAfterCm : Path.Length());
 			RunCapSeconds = ExpectedSeconds * Options.RunCapFactor;
 			DrillName = Plan->Def.Name;
 			RouteLengthCm = Plan->LengthCm;
@@ -773,7 +787,7 @@ namespace WorldDriveMapDrive
 			Gm->RestartDriveRoute(V);
 			Gm->ShowScreenNotice(FString());
 			FVector2D Dir;
-			const FVector2D StartCenter = Path.Line.At(0.0, &Dir);
+			const FVector2D StartCenter = Path.Line.At(Options.StartAtCm, &Dir);
 			const FVector2D Origin2D = StartCenter - Dir * Drive->Dims.CenterCm();
 			FVector At = FVector(Origin2D.X, Origin2D.Y, 0.0) + Surface->GetActorLocation();
 			FHitResult Hit;
@@ -887,7 +901,7 @@ namespace WorldDriveMapDrive
 				LogStall(V, Driver);
 				return FailDrive(Now, FString::Printf(TEXT("길 위에서 멈춰 움직이지 않습니다 — %s"), *DescribeStuck()));
 			}
-			if (Driver.Progress >= Path.Length() - 150.0 || (Options.StopAfterCm > 0.0 && Driver.Progress >= Options.StopAfterCm))
+			if (Driver.Progress >= Path.Length() - 150.0 || (Options.StopAfterCm > 0.0 && Driver.Progress >= Options.StartAtCm + Options.StopAfterCm))
 			{
 				bCompleted = true;
 				StopDeadline = WorldDriveTest::FDeadline();
