@@ -108,6 +108,16 @@ bool FWorldDriveShiftSchedulerTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("무효 설정이면 그대로"), ChooseForwardGear(Bad, 1, Kmh(200), 1.0f, 100.0f), 1);
 	Bad = C; Bad.DownshiftRpmFull = 7000.0f;
 	TestFalse(TEXT("다운시프트 rpm 이 업시프트보다 높으면 무효"), Bad.IsValid());
+
+	// 표시용 기어 (WD-057): 변속 중의 순간 중립(현재 0, 목표는 전진·후진 단)만 목표 기어로 바꾼다.
+	TestEqual(TEXT("표시: 2 → 3 변속 중(현재 0)에는 목표 3"), DisplayGear(0, 3), 3);
+	TestEqual(TEXT("표시: 3 → 2 변속 중에는 목표 2"), DisplayGear(0, 2), 2);
+	TestEqual(TEXT("표시: 후진으로 바꾸는 중에는 목표 -1 (R)"), DisplayGear(0, -1), -1);
+	TestEqual(TEXT("표시: 실제 중립(목표도 0)은 0 (N)"), DisplayGear(0, 0), 0);
+	TestEqual(TEXT("표시: 변속이 없으면 현재 단"), DisplayGear(4, 4), 4);
+	TestEqual(TEXT("표시: 목표가 방금 바뀌었고 물리가 아직 옛 단이면 옛 단"), DisplayGear(2, 3), 2);
+	TestEqual(TEXT("표시: 중립을 넣는 중(목표 0)에는 아직 걸린 단"), DisplayGear(3, 0), 3);
+	TestEqual(TEXT("표시: 후진은 그대로"), DisplayGear(-1, -1), -1);
 	return true;
 }
 

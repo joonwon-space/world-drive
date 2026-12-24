@@ -58,4 +58,13 @@ namespace ShiftScheduler
 	 */
 	WORLDDRIVEVEHICLE_API int32 ChooseForwardGear(const FShiftSchedulerConfig& Config, int32 CurrentGear,
 		float SpeedCmPerSec, float Throttle, float SecondsSinceLastShift);
+
+	/**
+	 * 화면(계기판)에 보일 기어 (WD-057). **표시 전용이다 — 변속 판단·주행 기록은 이 값을 쓰지 않는다.**
+	 * Chaos 는 변속하는 동안(GearChangeTime) 현재 기어를 0 으로 내놓는다. 그것을 그대로 그리면 달리는 중에 기어 칸이 "N" 으로 깜박인다.
+	 * 그래서 현재 기어가 0 인데 목표 기어가 0 이 아니면(= 변속 중) 목표 기어를 돌려준다. 그 밖에는 현재 기어 그대로:
+	 *  - 실제 중립(목표도 0)은 0, 후진은 음수 그대로.
+	 *  - 목표가 방금 바뀌었고 현재 기어가 아직 옛 단이면 옛 단 (물리 쪽이 변속을 시작하면 목표로 넘어간다).
+	 */
+	WORLDDRIVEVEHICLE_API int32 DisplayGear(int32 CurrentGear, int32 TargetGear);
 }

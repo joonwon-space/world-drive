@@ -930,6 +930,7 @@ FString UWorldDriveHUDWidget::GetRouteText() const { return RouteText ? RouteTex
 bool UWorldDriveHUDWidget::IsSystemNoticeVisible() const { return SystemNoticeBox && SystemNoticeBox->GetVisibility() != ESlateVisibility::Collapsed; }
 FString UWorldDriveHUDWidget::GetSystemNoticeText() const { return SystemNoticeText ? SystemNoticeText->GetText().ToString() : FString(); }
 FString UWorldDriveHUDWidget::GetRouteNoticeText() const { return RouteNoticeText ? RouteNoticeText->GetText().ToString() : FString(); }
+FString UWorldDriveHUDWidget::GetGearText() const { return GearText ? GearText->GetText().ToString() : FString(); }
 FString UWorldDriveHUDWidget::GetArrivalText() const
 {
 	if (!ArrivalTitleText)

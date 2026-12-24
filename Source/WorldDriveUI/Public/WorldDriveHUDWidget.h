@@ -293,6 +293,8 @@ public:
 	/** 지금 화면에 넣은 루트 문구 (테스트·확인용). */
 	FString GetRouteText() const;
 	FString GetRouteNoticeText() const;
+	/** 지금 화면의 기어 칸 글자 ("N"·"R"·"3" — 테스트·확인용). */
+	FString GetGearText() const;
 	/** 도착 화면 문구를 위에서부터 줄바꿈으로 이은 것: 도착, 목적지, "걸린 시간 …", (기록 줄), 보조 줄, 다시 달리기. */
 	FString GetArrivalText() const;
 	FString GetSystemNoticeText() const;
