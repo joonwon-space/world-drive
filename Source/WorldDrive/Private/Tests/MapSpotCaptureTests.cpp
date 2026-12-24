@@ -1283,6 +1283,8 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			Options.Dir = TEXT("(연습 실행)");
 			Options.InitialMaxSeconds = 0.2;
 			Options.bVerifyFiles = false;
+			Options.DetailHoldSeconds = Options.DetailSampleSeconds = 0.0;
+			Options.DetailMaxSeconds = 0.1; // 멈추지 못하면 42장을 다 찍고 아래에서 걸린다 (장마다 45초를 기다리지 않게)
 			Options.TileProgress = []() { return 0.0f; };
 			Options.TileStats = [Tiles]()
 			{
