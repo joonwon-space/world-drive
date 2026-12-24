@@ -1868,10 +1868,12 @@ bool FWorldDriveGuideOpenDrillRecoveryTest::RunTest(const FString& Parameters)
 }
 
 /**
- * 한 바퀴에서 체크포인트를 놓친 뒤의 안내 (WD-067, TD-41). 고치기 전에는 놓친 뒤에도 회전·결승을 정상 주행처럼 안내했고, 결승 자리에서는 윗줄의 "남은 거리 0 m" 와
- * 안내 줄의 "다음: 결승선 · 10 m" 가 함께 떴다. 두 주행:
- * ① 가운데의 체크포인트 하나를 옆으로 비켜 지나 결승 앞까지 → 그동안 윗줄은 놓침, 안내는 할 일 하나. 되돌아가 지나면 안내가 이어지고 완주한다 (판정 규칙은 그대로다).
+ * 한 바퀴에서 체크포인트를 놓친 뒤의 안내 (WD-067, TD-41). 고치기 전에는 놓친 뒤에도 회전·결승을 정상 주행처럼 안내했고(재현), 결승 자리에서는 윗줄의 "남은 거리 0 m" 와
+ * 안내 줄의 "다음: 결승선 · 10 m" 가 함께 뜰 수 있었다(코드로 추론 — 재현 시험은 결승 5 m 앞까지만 보았다). 두 주행:
+ * ① 가운데의 체크포인트 하나를 옆으로 비켜 지나 결승 앞까지 → 그동안 윗줄은 놓침, 안내는 할 일 하나. 되돌아가(선 12 m 앞까지) 돌아서 지나는 동안
+ *   놓침과 반대되는 말("반대 방향")이 없고, 지나면 안내가 이어지고 완주한다 (판정 규칙은 그대로다).
  * ② 둘째 길의 가운데에서 블록을 가로질러 넷째 길로 → 새 길에 올라선 뒤에도 옛 자리의 안내가 남지 않고 놓침을 말한다. 가로지르는 동안(면 밖) 길 이름은 잠깐만 남는다.
+ *   그대로 결승선을 지나면 왜 도착이 아닌지 한 번 알린다.
  * **시험이 차를 프레임마다 옮긴다 (실제 주행이 아니다).** 기록은 메모리에만 남는다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideMissedCheckpointTest, "WorldDrive.Functional.Guide.MissedCheckpoint",
@@ -1897,6 +1899,8 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		double CutDone = 0.0, CutToS = 0.0;
 		double OffSince = -1.0;
 		int32 OffSamples = 0, OffShown = 0;
+		int32 Contrary = 0, LostEarly = 0, Turning = 0, FinishNotices = 0;
+		FString FirstContrary, PrevScreenNotice;
 	};
 	TSharedRef<FState> C = MakeShared<FState>();
 	C->Drive = Setup(*this);
@@ -1968,6 +1972,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			}
 		}
 		const int32 Missed = C->Missed;
+		const FString MissedNotice = FString::Printf(TEXT("체크포인트 %d로 돌아가세요 (처음부터: Backspace)"), Route.GetPassedCount() + 1);
 		const FString MissedHead = FString::Printf(TEXT("체크포인트 %d 놓침 (통과 %d/8) · "), Missed + 1, Missed);
 		const double Now = WorldNow(), Total = Route.GetTotalLengthCm(), MissedS = Route.GetCheckpointS(Missed);
 		const FDrillHudView View = Gm->DescribeDrill(Now);
@@ -1984,7 +1989,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		{
 			++C->Samples;
 			C->LastSeen = FString::Printf(TEXT("\"%s\" / \"%s\""), *View.Line, *View.Notice);
-			if (!View.Line.StartsWith(LineHead) || View.Notice != TEXT("돌아가서 지나세요 (처음부터: Backspace)"))
+			if (!View.Line.StartsWith(LineHead) || (Route.GetPassedCount() != 2 && Route.GetPassedCount() != 5 ? View.Notice != MissedNotice : !View.Notice.EndsWith(TEXT("으로 돌아가세요 (처음부터: Backspace)"))))
 			{
 				++C->Wrong;
 				C->FirstWrong = C->FirstWrong.IsEmpty() ? C->LastSeen : C->FirstWrong;
@@ -2015,11 +2020,31 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			PlaceOnRoute(FMath::Min(C->PuppetS, Total - 500.0), Side, 40.0, false);
 			return false;
 		}
-		case 1: // 되돌아간다 (놓친 체크포인트의 30 m 앞까지)
-			C->PuppetS -= 400.0;
-			PlaceOnRoute(C->PuppetS, 0.0, 40.0, true);
-			C->Phase = C->PuppetS <= MissedS - 3000.0 ? 2 : 1;
+		case 1: // 되돌아간다 (놓친 체크포인트의 12 m 앞까지. 가까이에서는 25 cm 씩 — 반대 방향으로 3초가 넘게) → 1초 서서 돌아선다
+		{
+			const bool bContrary = View.Notice.Contains(TEXT("반대"));
+			const bool bEarly = C->PuppetS > MissedS - 400.0 && C->PuppetS < Total - 1500.0 && !View.Notice.Contains(TEXT("돌아가세요 (처음부터"));
+			C->Contrary += bContrary ? 1 : 0;
+			C->LostEarly += bEarly ? 1 : 0;
+			if ((bContrary || bEarly) && C->FirstContrary.IsEmpty())
+			{
+				C->FirstContrary = FString::Printf(TEXT("선에서 %.0f m, \"%s\" / \"%s\""), (C->PuppetS - MissedS) / 100.0, *View.Line, *View.Notice);
+			}
+			if (C->PuppetS > MissedS - 1200.0)
+			{
+				C->PuppetS -= C->PuppetS < MissedS + 3000.0 ? 25.0 : 400.0;
+				PlaceOnRoute(C->PuppetS, 0.0, 40.0, true);
+				return false;
+			}
+			PlaceOnRoute(C->PuppetS, 0.0, 0.0, ++C->Turning < 30);
+			if (C->Turning >= 60)
+			{
+				Log(*this, FString::Printf(TEXT("① 되돌아가 돌아서기까지: 반대되는 말 %d틱, 일찍 풀린 틱 %d, 처음 %s"), C->Contrary, C->LostEarly, *C->FirstContrary));
+				TestTrue(TEXT("① 안내대로 되돌아가 돌아설 때까지 반대되는 말이 없다: ") + C->FirstContrary, C->Contrary == 0 && C->LostEarly == 0);
+				C->Phase = 2;
+			}
 			return false;
+		}
 		case 2: // 다시 앞으로 — 놓친 것을 지나고 끝까지
 			if (Route.GetState() == EDriveRouteState::Arrived)
 			{
@@ -2034,7 +2059,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 				C->Phase = 3;
 				return false;
 			}
-			if (C->PuppetS > MissedS + 2000.0 && C->PuppetS < MissedS + 2400.0)
+			if (C->PuppetS > MissedS + 2000.0 && C->PuppetS <= MissedS + 2400.0)
 			{
 				TestTrue(FString::Printf(TEXT("① 되돌아가 지난 뒤: 통과가 하나 늘고 안내가 이어진다 (\"%s\")"), *View.Line), Route.GetPassedCount() == Missed + 1 && View.Line.StartsWith(TEXT("목적지 다운타운 한 바퀴 A · 남은 거리 ")) && View.Line.Contains(FString::Printf(TEXT("체크포인트 %d/8"), Missed + 1)));
 			}
@@ -2104,19 +2129,28 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			return false;
 		}
 		default: // ② 넷째 길에 올라서서 결승 앞까지
-			if (C->PuppetS > C->CutToS + 2000.0)
+			if (C->PuppetS > C->CutToS + 2000.0 && C->PuppetS <= Total - 500.0)
 			{
 				CheckMissed(TEXT("체크포인트 "));
 			}
-			if (C->PuppetS >= Total - 500.0)
+			C->FinishNotices += Gm->GetScreenNotice() != C->PrevScreenNotice && Gm->GetScreenNotice().Contains(TEXT("완주가 아닙니다")) ? 1 : 0;
+			C->PrevScreenNotice = Gm->GetScreenNotice();
+			if (C->PuppetS >= Total + 3000.0)
 			{
-				Log(*this, FString::Printf(TEXT("② 지름길 뒤: 통과 %d, 표본 %d, 기대와 다름 %d, 처음 다른 것 %s, 결승 5 m 앞 %s"), Route.GetPassedCount(), C->Samples, C->Wrong, *C->FirstWrong, *C->LastSeen));
+				Log(*this, FString::Printf(TEXT("② 지름길 뒤: 통과 %d, 표본 %d, 기대와 다름 %d, 처음 다른 것 %s, 마지막 표본 %s"), Route.GetPassedCount(), C->Samples, C->Wrong, *C->FirstWrong, *C->LastSeen));
 				TestTrue(TEXT("② 무효가 아니고 달리는 중"), Route.GetState() == EDriveRouteState::Driving && Route.GetAttemptResetCount() == 0);
+				// 표본 기준 10: 넷째 길의 가운데에서 20 m 간 뒤부터 결승 5 m 앞까지가 약 65 m 뿐이라 한 틱 4 m 로 15개쯤이다 (①은 길어서 50).
 				TestTrue(TEXT("② 새 길에 올라선 뒤 내내 놓침과 할 일만 말한다 — 처음 다른 것: ") + C->FirstWrong, C->Samples > 10 && C->Wrong == 0);
+				TestEqual(FString::Printf(TEXT("② 놓친 채 결승선을 지나면 까닭을 한 번 알린다 (\"%s\")"), *C->PrevScreenNotice), C->FinishNotices, 1);
+				TestEqual(TEXT("② 기록은 되돌아가 완주한 하나뿐"), Gm->GetRouteRecords().Num(), 1);
 				return Finish();
 			}
 			C->PuppetS += 400.0;
-			PlaceOnRoute(FMath::Min(C->PuppetS, Total - 500.0), 0.0, 40.0, false);
+			PlaceOnRoute(FMath::Min(C->PuppetS, Total), 0.0, 40.0, false);
+			if (C->PuppetS > Total)
+			{
+				V->AddActorWorldOffset(V->GetActorForwardVector().GetSafeNormal2D() * (C->PuppetS - Total), false, nullptr, ETeleportType::TeleportPhysics);
+			}
 			return false;
 		}
 	}));

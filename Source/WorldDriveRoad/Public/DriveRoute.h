@@ -38,6 +38,12 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	 * "건너뛴 체크포인트" 로 세고 다음으로 넘어간다 (cm). 꺾이는 곳에서는 선을 넘는 틱과 진행거리가 넘는 틱이 조금 다를 수 있어 여유를 둔다.
 	 */
 	double MissedCheckpointMarginCm = 1000.0;
+	/**
+	 * 닫힌 순환 루트의 놓침 안내를 끄는 자리: 놓친 체크포인트의 앞으로 이만큼 되돌아왔을 때 (앞의 것과의 간격이 좁으면 그 절반, cm. CONSULT-062).
+	 * 켜는 자리는 위의 여유다. 풀린 뒤 체크포인트 앞 MissedTurnRoomCm 안에서는 거꾸로 가도 "반대 방향" 이라고 하지 않는다 (돌아설 자리).
+	 */
+	double MissedCheckpointReleaseCm = 500.0;
+	double MissedTurnRoomCm = 3000.0;
 	/** 같은 루트에서, 복귀·순간이동으로 앞쪽으로 옮겨진 거리의 합이 이보다 크면 기록에 넣지 않는다 (cm). */
 	double MovedAheadLimitCm = 3000.0;
 };
@@ -198,9 +204,11 @@ public:
 	double GetLateralCm() const { return LateralCm; }
 	/**
 	 * 닫힌 순환 루트에서 다음 체크포인트를 지나지 않은 채 그 너머의 루트 위에 있다 (WD-067). 이대로 가면 결승선을 지나도 도착이 아니다.
-	 * 그 체크포인트의 앞으로 되돌아가거나, 지나거나, 결승 자리를 지나 새로 돌기 시작하면 false. 루트 밖에서는 직전 값 그대로. 안내에만 쓴다.
+	 * 그 체크포인트의 5 m 앞(MissedReleaseCm)까지 되돌아가거나, 지나거나, 결승 자리를 지나 새로 돌기 시작하면 false. 루트 밖에서는 직전 값 그대로. 안내에만 쓴다.
 	 */
 	bool IsNextCheckpointMissed() const { return bNextMissed && State == EDriveRouteState::Driving; }
+	/** 놓친 채 결승선을 정방향으로 지난 횟수 (놓침 한 번에 한 번만 센다). 게임이 Update 앞뒤로 견줘 까닭을 알린다. 판정에는 쓰지 않는다. */
+	int32 GetMissedFinishCount() const { return MissedFinishCount; }
 	/**
 	 * 차가 있는 자리에서 출발선까지 앞으로 갈 거리 (cm, WD-067 — 주행 기록의 to_start_m). 무효 상태에서는 GetRemainingCm.
 	 * 그 밖(출발 구역에 놓였거나 출발선으로 옮겨졌다)에서는 출발선 뒤로 떨어진 곧은 거리이고, 출발선에 있거나 넘었으면 0 — 한 바퀴 길이가 아니다.
@@ -238,6 +246,9 @@ private:
 	bool bMovedOverFinish = false;
 	/** 가로지르지 않은 체크포인트 Index 를 놓친 것으로 보는 여유 (cm). */
 	double MissedMarginCm(int32 Index) const;
+	/** 놓친 체크포인트 Index 의 앞으로 이만큼 되돌아오면 놓침을 끈다 (cm). */
+	double MissedReleaseCm(int32 Index) const;
+	void SetNextMissed(bool bMissed);
 	bool bRecoveredPending = false;
 	bool bLastUpdateJumped = false;
 	int32 AttemptResetCount = 0;
@@ -263,6 +274,11 @@ private:
 	double LateralCm = 0.0;
 	double GuideS = 0.0;
 	bool bNextMissed = false;
+	/** 놓침이 풀릴 만큼 되돌아왔고 아직 다시 지나지 않았다 (돌아설 자리 안). */
+	bool bReturnedToMissed = false;
+	/** 지금의 놓침으로 결승선을 이미 지났다. */
+	bool bMissedAtFinish = false;
+	int32 MissedFinishCount = 0;
 	bool bHasProgress = false;
 	bool bReprojectAll = true;
 	FVector LastLocation = FVector::ZeroVector;
@@ -298,6 +314,12 @@ namespace DriveRouteText
 	 * 0 이어도 10 m 다: 진행거리가 결승 자리에 닿았고 도착 판정이 아직인 틱.
 	 */
 	WORLDDRIVEROAD_API FString FormatRemaining(double Meters, bool bFinishIsNext = false);
+	/** 숫자 뒤의 조사 "로"/"으로" (1로, 3으로, 6으로, 10으로). */
+	WORLDDRIVEROAD_API const TCHAR* ToParticle(int32 Number);
+	/** 숫자 뒤의 조사 "을"/"를" (1을, 2를, 4를). */
+	WORLDDRIVEROAD_API const TCHAR* ObjectParticle(int32 Number);
+	/** 놓친 채 결승선을 지났을 때의 알림 (제안값): "체크포인트 4를 지나지 않아 완주가 아닙니다". */
+	WORLDDRIVEROAD_API FString MissedAtFinish(int32 CheckpointNumber);
 	/** `03:12` (분:초, 초는 버림). */
 	WORLDDRIVEROAD_API FString FormatClock(double Seconds);
 	/** `00:13.6` (분:초.십분의 일초, 반올림). 도착 화면용. */

@@ -91,7 +91,8 @@ namespace RoadGuideText
  *  - 이어진 끝이면 그 노드에서 합법적으로(일방통행·군집 안 흡수 엣지를 지켜) 들어설 수 있는 다른 몸통들로 이어서 센다.
  *    어느 한 갈래라도 EndWarningCm 넘게 이어지면 경고하지 않는다 (교차로를 지나 이어지는 길이 있다).
  *    들어설 몸통이 하나도 없으면(만들지 않은 엣지·범위 끝) 그 노드가 끝이다.
- *  - 교차로 안에서는 들어서기 전의 판단을 이어 가되, 들어간 만큼 거리를 줄이고 90° 넘게 돌아서면(온 길로 되돌아간다) 끈다 (WD-067).
+ *  - 교차로 안에서는 들어서기 전에 잰 값에서 매 틱 다시 판단한다: 들어간 만큼 거리를 줄이고, 들어온 방향에서 TurnedBackDeg(135°) 이상 돌아서
+ *    온 길로 되돌아가는 동안에만 끈다 (WD-067). 90° 를 넘는 정상 회전(105°·125°)에서는 켜져 있고, 후진했다가 다시 나아가거나 면 밖에서 돌아오면 되살아난다.
  *  - 면 밖에서는 위의 시간 동안 직전 판단 그대로다. 표시 거리는 갈 수 있는 가장 먼 길의 길이다.
  */
 class WORLDDRIVEROAD_API FRoadGuide
@@ -101,6 +102,9 @@ public:
 
 	/** 면 밖에서 길 이름과 끝 경고를 유지하는 시간 (초). */
 	static constexpr double OffSurfaceHoldSeconds = 1.0;
+
+	/** 교차로 안에서 들어온 방향과 이 각도 이상 벌어지면 온 길로 되돌아가는 것으로 본다 (도). */
+	static constexpr double TurnedBackDeg = 135.0;
 
 	void Reset();
 	/** Where: 위치 검색 결과 (못 찾았으면 nullptr). TravelDirection: 진행 방향 (수평 성분만 쓴다). DeltaSeconds: 지난 갱신부터의 월드 시간 (면 밖에 있은 시간을 센다). */
@@ -138,6 +142,7 @@ private:
 	FVector MeasuredAt = FVector::ZeroVector;
 	FVector MeasuredDirection = FVector::ZeroVector;
 	double MeasuredEndCm = 0.0;
+	bool bMeasuredWarning = false;
 };
 
 /**

@@ -1433,6 +1433,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		const double Now = GetWorld()->GetTimeSeconds();
 		const EDriveRouteState Before = DriveRoute.GetState();
 		const bool bSkippedBefore = DriveRoute.HasSkippedAhead();
+		const int32 MissedFinishBefore = DriveRoute.GetMissedFinishCount();
 		DriveRoute.Update(Sample, Now);
 		if (!bStopLine && Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
 		{
@@ -1459,6 +1460,12 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			UE_LOG(LogWorldDrive, Display, TEXT("열린 과제: 이번 주행은 기록하지 않음 (지나지 않은 체크포인트 %d개, 앞쪽으로 옮겨진 거리 %.1f m)"), DriveRoute.GetMissedCount(), DriveRoute.GetMovedAheadCm() / 100.0);
 			ShowScreenNotice(DriveRoute.GetMissedCount() > 0 ? TEXT("체크포인트를 건너뛰었습니다 — 이번 주행은 기록하지 않습니다 (처음부터: Backspace)")
 				: TEXT("차가 앞쪽으로 옮겨져 이번 주행은 기록하지 않습니다 (처음부터: Backspace)"), 6.0);
+		}
+		// 한 바퀴: 체크포인트를 놓친 채 결승선을 지났다 — 왜 도착이 아닌지 한 번 알린다 (WD-067, 문구는 제안값). 규칙과 주행은 그대로다.
+		if (DriveRoute.GetMissedFinishCount() != MissedFinishBefore)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("한 바퀴: 체크포인트 %d 을(를) 지나지 않은 채 결승선 통과 — 완주 아님"), DriveRoute.GetPassedCount() + 1);
+			ShowScreenNotice(DriveRouteText::MissedAtFinish(DriveRoute.GetPassedCount() + 1), 6.0);
 		}
 		// 한 바퀴: 무효였던 차가 출발선을 정방향으로 지나 새 바퀴가 시작됐다 (WD-058, 문구는 제안값).
 		if (Before == EDriveRouteState::Voided && DriveRoute.GetState() == EDriveRouteState::Driving)

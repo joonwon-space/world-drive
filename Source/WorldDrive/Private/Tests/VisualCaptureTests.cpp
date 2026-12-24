@@ -2520,7 +2520,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 				return false;
 			}
 			const UWorldDriveHUDWidget* Hud = C->Controller->GetHUDWidget();
-			if (!Hud->GetRouteText().StartsWith(TEXT("체크포인트 1 놓침 (통과 0/8) · ")) || Hud->GetRouteNoticeText() != TEXT("돌아가서 지나세요 (처음부터: Backspace)"))
+			if (!Hud->GetRouteText().StartsWith(TEXT("체크포인트 1 놓침 (통과 0/8) · ")) || Hud->GetRouteNoticeText() != TEXT("체크포인트 1로 돌아가세요 (처음부터: Backspace)"))
 			{
 				return Fail(FString::Printf(TEXT("35: 화면의 글자가 기대와 다릅니다 (루트 \"%s\", 안내 \"%s\")."), *Hud->GetRouteText(), *Hud->GetRouteNoticeText()));
 			}

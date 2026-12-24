@@ -418,6 +418,23 @@ bool FWorldDriveRoadGuideJunctionWarningTest::RunTest(const FString& Parameters)
 			Note(*this, FString::Printf(TEXT("%s교차로에 들기 전 %.1f m, %.0f m 들어간 뒤 %.1f m"), *Tag, Entry / 100.0, Inside / 100.0, Guide.GetEndDistanceCm() / 100.0));
 			TestTrue(Tag + TEXT("교차로 안에서도 그쪽으로 가는 동안에는 켜져 있다"), Guide.IsEndWarningActive());
 			TestEqual(Tag + TEXT("들어간 만큼 거리가 준다"), Guide.GetEndDistanceCm(), FMath::Max(0.0, Entry - Inside), 1.0);
+			const double Held = Guide.GetEndDistanceCm();
+			// 90° 를 넘는 정상 회전 (Bay St → North Ocean Ave 약 105°, Ocean Ave → Bicknell Ave 약 125°): 꺼지지 않는다 (CONSULT-062 P2-2).
+			for (const double Turn : { 105.0, -105.0, 125.0, -125.0 })
+			{
+				Guide.Update(W->Bundle, W->Index, &Where, Dir.RotateAngleAxis(Turn, FVector::UpVector));
+				TestTrue(FString::Printf(TEXT("%s교차로 안에서 %.0f° 돌아도 켜져 있다"), *Tag, Turn), Guide.IsEndWarningActive());
+			}
+			// 살짝 후진(진행 방향 = 뒤)했다가 다시 끝으로: 되살아난다.
+			Guide.Update(W->Bundle, W->Index, &Where, -Dir);
+			TestFalse(Tag + TEXT("후진하는 동안에는 온 길로 간다 — 꺼진다"), Guide.IsEndWarningActive());
+			Guide.Update(W->Bundle, W->Index, &Where, Dir);
+			TestTrue(Tag + TEXT("후진했다가 다시 끝으로 가면 다시 켜진다, 거리도 그대로"), Guide.IsEndWarningActive() && FMath::IsNearlyEqual(Guide.GetEndDistanceCm(), Held, 1.0));
+			// 면 밖에 오래(2초) 나갔다가 교차로 안으로 돌아온다.
+			Guide.Update(W->Bundle, W->Index, nullptr, Dir, 2.0);
+			TestTrue(Tag + TEXT("면 밖에 오래 있으면 말하지 않는다"), Guide.GetEndWarningLine().IsEmpty() && Guide.GetRoadLine().IsEmpty());
+			Guide.Update(W->Bundle, W->Index, &Where, Dir, 0.02);
+			TestTrue(Tag + TEXT("면 밖에서 교차로 안으로 돌아오면 끝 경고와 길 이름이 되살아난다"), Guide.IsEndWarningActive() && Guide.GetRoadLine().StartsWith(Name));
 			Guide.Update(W->Bundle, W->Index, &Where, -Dir);
 			TestFalse(Tag + TEXT("교차로 안에서 돌아서면 꺼진다"), Guide.IsEndWarningActive() || !Guide.GetEndWarningLine().IsEmpty());
 			TestEqual(Tag + TEXT("길 이름은 그대로 (깜박이지 않는다)"), Guide.GetRoadName(), Name);

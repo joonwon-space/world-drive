@@ -315,13 +315,12 @@ void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceInde
 	OffSurfaceSeconds = 0.0;
 	if (!Bundle.Graph.Edges.IsValidIndex(Where->EdgeIndex))
 	{
-		// 교차로 안: 길 이름은 그대로. 끝 경고는 들어간 만큼 줄이고, 돌아섰으면 끈다.
-		if (bEndWarning)
-		{
-			const FVector Moved = Where->SurfacePoint - MeasuredAt;
-			bEndWarning = TravelDirection.X * MeasuredDirection.X + TravelDirection.Y * MeasuredDirection.Y >= 0.0;
-			EndDistanceCm = bEndWarning ? FMath::Max(0.0, MeasuredEndCm - Moved.Size2D()) : 0.0;
-		}
+		// 교차로 안: 길 이름은 그대로. 끝 경고는 들어서기 전에 잰 값에서 매 틱 다시 판단한다 (지금 켜져 있는지는 보지 않는다 — 후진·면 밖 뒤에도 되살아난다).
+		const double MovedCm = (Where->SurfacePoint - MeasuredAt).Size2D();
+		const double Cos = FVector::DotProduct(TravelDirection.GetSafeNormal2D(), MeasuredDirection.GetSafeNormal2D());
+		// 잰 자리에서 경고 거리보다 멀리 왔으면 그 교차로가 아니다 (면 밖을 돌아 다른 교차로로 들어왔다).
+		bEndWarning = bMeasuredWarning && MovedCm <= Config.EndWarningCm && Cos > FMath::Cos(FMath::DegreesToRadians(TurnedBackDeg));
+		EndDistanceCm = bEndWarning ? FMath::Max(0.0, MeasuredEndCm - MovedCm) : 0.0;
 		return;
 	}
 	if (Where->EdgeIndex != EdgeIndex)
@@ -345,6 +344,7 @@ void FRoadGuide::Update(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceInde
 	MeasuredAt = Where->SurfacePoint;
 	MeasuredDirection = TravelDirection;
 	MeasuredEndCm = EndDistanceCm;
+	bMeasuredWarning = bEndWarning;
 }
 
 FString FRoadGuide::GetRoadLine() const
