@@ -1364,7 +1364,7 @@ Ocean Ave(남동쪽으로) → Broadway → 4th St → Wilshire Blvd → Ocean A
 
 그 밖의 시험: `WorldDrive.Road.Drill.OceanNorth`(계획·거부·우선순위), `…OceanNorthJudge`(합성 궤적: 복귀·옆길·순간이동·되풀이 `R`·도착 비켜 감), `WorldDrive.Functional.Guide.OpenDrill`(시험이 차를 옮겨: 기록 자격·알림·전환·겹침·주행 기록), `…NetworkDrill`·`…SwitchDuringLap`(전환 순서), `WorldDrive.Functional.MapDrive.PlanOpen`.
 
-**주행 캡처**: `-WDCaptureDriveDrill=ocean.northbound`. 회전이 없으므로 출발 ~ 도착을 고르게 나눈 12곳(`cesium_drive_<번호>_at_<진행거리>m.png`, 약 210 m 간격)에서 찍고, 복귀 자리는 1곳(California Ave 북쪽의 4차로 f3 / b1 조각), 프레임 통계는 전체·직선뿐이다. A·B 의 장면 자리와 이름은 그대로다. @REHEARSAL@
+**주행 캡처**: `-WDCaptureDriveDrill=ocean.northbound`. 회전이 없으므로 출발 ~ 도착을 고르게 나눈 12곳(`cesium_drive_<번호>_at_<진행거리>m.png`, 약 210 m 간격)에서 찍고, 복귀 자리는 1곳(California Ave 북쪽의 4차로 f3 / b1 조각), 프레임 통계는 전체·직선뿐이다. A·B 의 장면 자리와 이름은 그대로다. 지도 없는 화면 켠 연습(Mac, `drive-rehearsal ocean.northbound`)에서 12 + 2장이 써졌고 고정 스텝이 아닌 프레임에서도 완주했다(17/17, 복귀 0회). 오프라인 캡처의 새 장면은 `32_network_open_drill`(출발선에서 180 m — 안내 줄이 비어 있는 보통의 구간)이다.
 
 **미검증**: 실제 지도 화면(특히 Wilshire 북쪽), Windows, 사람 주행. 북쪽 구간의 차로 수가 데이터에서 추정값(2차로 7 m)이라 차로 위치가 화면과 맞는지 모른다.
 
