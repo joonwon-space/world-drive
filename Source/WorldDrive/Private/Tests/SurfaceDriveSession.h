@@ -59,6 +59,8 @@ namespace WorldDriveSurfaceIT
 		FString Group;
 		/** 틱마다 실제 네 바퀴 자리(보이는 바퀴의 중심)를 위치 검색해 가장자리 여유를 잰다 (WD-052 — 갈림의 차로 유지) */
 		bool bTrackWheels = false;
+		/** 차를 출발 자리에 놓기 바로 앞에 한 번 부른다 (이 경로의 과제를 거는 데 쓴다 — WD-064) */
+		TFunction<void(AWorldDriveGameMode&)> Prepare;
 
 		// 결과
 		bool bStarted = false, bCompleted = false, bFlipped = false, bTimedOut = false;
@@ -96,6 +98,10 @@ namespace WorldDriveSurfaceIT
 		FString CalSummary;
 		/** 켤 주행면 파일. 비어 있으면 v1 기준선 과제만 돈다 */
 		FString SurfacePath;
+		/** 새 주행면·v1 을 놓는 자리 (월드). 기본은 연습 코스 위 500 m — 실제 높이의 시험(WD-064)은 월드 원점이다 */
+		FVector SurfaceAt = SurfaceLift();
+		/** 새 주행면을 켜는 방법. 비어 있으면 SurfaceAt 에 StartNetworkRoadSurface. 켠 주행면은 SurfaceAt 에 있어야 한다 */
+		TFunction<bool(AWorldDriveGameMode&, FString&)> StartSurface;
 		FSurfaceRoutes Routes;
 		FRouteDriver Driver;
 		FVehicleDims Dims;
@@ -129,7 +135,7 @@ namespace WorldDriveSurfaceIT
 			PhaseStart = WorldNow();
 			Deadline = FDeadline();
 		}
-		FVector OriginFor(const FDriveJob& Job) const { return Job.bPad ? PadAt : SurfaceLift(); }
+		FVector OriginFor(const FDriveJob& Job) const { return Job.bPad ? PadAt : SurfaceAt; }
 		UProceduralMeshComponent* MeshFor(const FDriveJob& Job) const
 		{
 			if (Job.bPad) { return PadMesh.Get(); }
@@ -382,7 +388,8 @@ namespace WorldDriveSurfaceIT
 					const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
 					S.Records = Gm->CaptureRouteRecordsStateForTest();
 					S.bRecordsSaved = true;
-					if (!Test.TestTrue(FString::Printf(TEXT("주행면 시작 (%s) %s"), *Error, *S.SurfacePath), Gm->StartNetworkRoadSurface(S.SurfacePath, SurfaceLift(), Error, SpawnForward)))
+					const bool bSurfaceOk = S.StartSurface ? S.StartSurface(*Gm, Error) : Gm->StartNetworkRoadSurface(S.SurfacePath, S.SurfaceAt, Error, SpawnForward);
+					if (!Test.TestTrue(FString::Printf(TEXT("주행면 시작 (%s) %s"), *Error, *S.SurfacePath), bSurfaceOk))
 					{
 						return FinishSession(S);
 					}
@@ -416,6 +423,7 @@ namespace WorldDriveSurfaceIT
 			}
 			At.Z = Hit.ImpactPoint.Z + AWorldDriveGameMode::ResetHeightCm;
 			S.Driver.Hold();
+			if (Job.Prepare) { Job.Prepare(*Gm); }
 			PlaceVehicle(V, At, FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X)));
 			S.Driver.Begin();
 			S.TurnFlags.Init(false, Job.Path.Kappa.Num());

@@ -624,6 +624,7 @@ namespace WorldDriveMapDrive
 					// 프레임 기록의 자리를 미리 잡는다 (달리는 중에 배열을 다시 잡아 프레임 시간을 흐리지 않게): 상한 시간 × 240 fps 까지
 					Frames.Reserve(FMath::Clamp(FMath::CeilToInt32(RunCapSeconds * 240.0), 1024, 200000));
 					Drive->Driver.Begin();
+					ResetStallTrace();
 					Enter(EPhase::Run, Now);
 				}
 				return false;
@@ -927,36 +928,71 @@ namespace WorldDriveMapDrive
 			return false;
 		}
 
-		/** 바퀴 넷의 상태 한 줄: 접지 · 서스펜션 길이(0~1) · 스프링 힘 · 구동/제동 토크 */
-		static FString DescribeWheels(const AWorldDriveVehiclePawn* V)
+		/** 멈춤 진단의 표본 하나: 달리는 동안에는 값만 옮겨 담고, 글자는 멈췄을 때 만든다 (프레임 시간을 재는 구간이다 — CONSULT-056 재심 C-1). */
+		struct FStallSample
 		{
-			FString Out;
-			const UChaosWheeledVehicleMovementComponent* Move = V->GetChaosMovement();
-			for (int32 i = 0; Move && i < Move->GetNumWheels(); ++i)
+			struct FWheel { bool bContact = false; float Length = 0.0f, Spring = 0.0f, Drive = 0.0f, Brake = 0.0f; };
+			double Seconds = 0.0, ProgressCm = 0.0, Kmh = 0.0, TargetCm = 0.0;
+			FVector Location = FVector::ZeroVector;
+			FRotator Rotation = FRotator::ZeroRotator;
+			int32 Gear = 0, TargetGear = 0, NumWheels = 0;
+			float Rpm = 0.0f, Throttle = 0.0f, Brake = 0.0f;
+			bool bHandbrake = false;
+			FWheel Wheels[4];
+
+			FString Describe() const
 			{
-				const FWheelStatus& Wheel = Move->GetWheelState(i);
-				Out += FString::Printf(TEXT("[%d %s 길이 %.2f 힘 %.0f 구동 %.0f 제동 %.0f] "), i, Wheel.bInContact ? TEXT("닿음") : TEXT("뜸"), Wheel.NormalizedSuspensionLength, Wheel.SpringForce, Wheel.DriveTorque, Wheel.BrakeTorque);
+				FString Out = FString::Printf(TEXT("t %.2f | 경로 %.2f m | %.1f km/h (목표 %.0f) | 위치 %.1f %.1f %.1f | 피치 %.2f 롤 %.2f | 기어 %d→%d %.0f rpm | 액셀 %.2f 브레이크 %.2f 핸드브레이크 %d | "),
+					Seconds, ProgressCm / 100.0, Kmh, TargetCm * 0.036, Location.X, Location.Y, Location.Z, Rotation.Pitch, Rotation.Roll, Gear, TargetGear, Rpm, Throttle, Brake, bHandbrake ? 1 : 0);
+				// 바퀴 넷: 접지 · 서스펜션 길이(0~1) · 스프링 힘 · 구동/제동 토크
+				for (int32 i = 0; i < NumWheels; ++i)
+				{
+					Out += FString::Printf(TEXT("[%d %s 길이 %.2f 힘 %.0f 구동 %.0f 제동 %.0f] "), i, Wheels[i].bContact ? TEXT("닿음") : TEXT("뜸"), Wheels[i].Length, Wheels[i].Spring, Wheels[i].Drive, Wheels[i].Brake);
+				}
+				return Out;
 			}
-			return Out;
+		};
+		static constexpr int32 MaxStallSamples = 60;
+		/** 달리기를 시작할 때마다 앞 주행의 기록을 지운다 (C-3). */
+		void ResetStallTrace()
+		{
+			Trace.Reset();
+			Trace.Reserve(MaxStallSamples + 1);
+			LastTraceSeconds = -1.0;
+			StalledSeconds = 0.0;
 		}
-		/** 0.1초마다 한 줄씩, 최근 60줄만 들고 있는다 (멈춰 버렸을 때만 로그에 쓴다). */
+		/** 0.1초마다 하나씩, 최근 60개만 들고 있는다 (멈춰 버렸을 때만 로그에 쓴다). */
 		void TraceSample(const AWorldDriveVehiclePawn* V, const FRouteDriver& Driver, double Kmh)
 		{
 			if (RunWorldSeconds - LastTraceSeconds < 0.1) { return; }
 			LastTraceSeconds = RunWorldSeconds;
-			const FVector L = V->GetActorLocation();
-			const FRotator R = V->GetActorRotation();
+			if (Trace.Num() >= MaxStallSamples) { Trace.RemoveAt(0, 1, EAllowShrinking::No); }
+			FStallSample& Sample = Trace.AddDefaulted_GetRef();
+			Sample.Seconds = RunWorldSeconds;
+			Sample.ProgressCm = Driver.Progress;
+			Sample.Kmh = Kmh;
+			Sample.TargetCm = Driver.TargetSpeedCm;
+			Sample.Location = V->GetActorLocation();
+			Sample.Rotation = V->GetActorRotation();
 			UChaosWheeledVehicleMovementComponent* Move = V->GetChaosMovement();
-			Trace.Add(FString::Printf(TEXT("t %.2f | 경로 %.2f m | %.1f km/h (목표 %.0f) | 위치 %.1f %.1f %.1f | 피치 %.2f 롤 %.2f | 기어 %d→%d %.0f rpm | 액셀 %.2f 브레이크 %.2f 핸드브레이크 %d | %s"),
-				RunWorldSeconds, Driver.Progress / 100.0, Kmh, Driver.TargetSpeedCm * 0.036, L.X, L.Y, L.Z, R.Pitch, R.Roll,
-				Move ? Move->GetCurrentGear() : 0, Move ? Move->GetTargetGear() : 0, Move ? Move->GetEngineRotationSpeed() : 0.0f,
-				Move ? Move->GetThrottleInput() : 0.0f, Move ? Move->GetBrakeInput() : 0.0f, Move && Move->GetHandbrakeInput() ? 1 : 0, *DescribeWheels(V)));
-			if (Trace.Num() > 60) { Trace.RemoveAt(0, Trace.Num() - 60); }
+			if (!Move) { return; }
+			Sample.Gear = Move->GetCurrentGear();
+			Sample.TargetGear = Move->GetTargetGear();
+			Sample.Rpm = Move->GetEngineRotationSpeed();
+			Sample.Throttle = Move->GetThrottleInput();
+			Sample.Brake = Move->GetBrakeInput();
+			Sample.bHandbrake = Move->GetHandbrakeInput();
+			Sample.NumWheels = FMath::Min(Move->GetNumWheels(), static_cast<int32>(UE_ARRAY_COUNT(Sample.Wheels)));
+			for (int32 i = 0; i < Sample.NumWheels; ++i)
+			{
+				const FWheelStatus& Wheel = Move->GetWheelState(i);
+				Sample.Wheels[i] = { Wheel.bInContact, Wheel.NormalizedSuspensionLength, Wheel.SpringForce, Wheel.DriveTorque, Wheel.BrakeTorque };
+			}
 		}
 		/** 멈춘 까닭을 가를 자료: 멈추기 전 몇 초의 기록, 차체와 겹치거나 바퀴 아래에 있는 모든 충돌 물체 (막지 않는 것도). */
 		void LogStall(const AWorldDriveVehiclePawn* V, const FRouteDriver& Driver)
 		{
-			for (const FString& Line : Trace) { UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] %s"), *Line); }
+			for (const FStallSample& Sample : Trace) { UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] %s"), *Sample.Describe()); }
 			UWorld* World = V->GetWorld();
 			const FVector L = V->GetActorLocation();
 			const FCollisionQueryParams Params(SCENE_QUERY_STAT(WDStall), /*bTraceComplex*/ true, V);
@@ -977,6 +1013,16 @@ namespace WorldDriveMapDrive
 				for (const FHitResult& Hit : Hits)
 				{
 					UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 아래로 쏨 %d: %s / %s, 차 원점보다 %.1f cm, 법선 %s"), i, *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), Hit.ImpactPoint.Z - L.Z, *Hit.ImpactNormal.ToCompactString());
+				}
+			}
+			// 위로도 하나: 차를 위에서 누르는 판은 아래로 쏘아서는 보이지 않는다 (WD-063 의 경우 — CONSULT-056 재심 C-2)
+			{
+				TArray<FHitResult> Hits;
+				World->LineTraceMultiByObjectType(Hits, L, L + FVector(0.0, 0.0, 1000.0), All, Params);
+				if (Hits.IsEmpty()) { UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 위로 쏨: 10 m 안에 닿은 것 없음")); }
+				for (const FHitResult& Hit : Hits)
+				{
+					UE_LOG(LogWorldDrive, Display, TEXT("[멈춤] 위로 쏨: %s / %s, 차 원점보다 %.1f cm 위, 법선 %s"), *GetNameSafe(Hit.GetActor()), *GetNameSafe(Hit.GetComponent()), Hit.ImpactPoint.Z - L.Z, *Hit.ImpactNormal.ToCompactString());
 				}
 			}
 			UPrimitiveComponent* Body = Cast<UPrimitiveComponent>(V->GetRootComponent());
@@ -1119,7 +1165,7 @@ namespace WorldDriveMapDrive
 		TSharedPtr<FDriveSession> Drive;
 		FDriveCaptureOptions Options;
 		TWeakObjectPtr<AWorldDriveGameMode> Gm;
-		TArray<FString> Trace;
+		TArray<FStallSample> Trace;
 		double LastTraceSeconds = -1.0;
 		double StalledSeconds = 0.0;
 		TWeakObjectPtr<AWorldDriveVehiclePawn> Vehicle;

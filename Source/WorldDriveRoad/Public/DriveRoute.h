@@ -60,7 +60,7 @@ struct WORLDDRIVEROAD_API FDriveRoutePath
 	/**
 	 * 열린 루트에서 체크포인트를 실제로 가로질렀는지 따로 센다 (WD-062, 도로망의 열린 과제). 도착까지의 진행은 열린 루트 그대로다 — 건너뛰어도 막히지 않는다.
 	 * 건너뛴 것이 있거나 앞쪽으로 옮겨졌으면 FDriveRoute::HasSkippedAhead 가 true 가 되어 게임이 그 주행을 기록하지 않는다.
-	 * 마지막 체크포인트나 결승을 복귀 이동으로 넘은 주행도 도착은 인정하고 기록에서만 뺀다.
+	 * 결승을 복귀 이동으로 넘은 주행도 도착은 인정하고 기록에서만 뺀다.
 	 * false(연습 코스 직선·v1)면 예전 그대로다. 닫힌 순환 루트에서는 쓰지 않는다.
 	 */
 	bool bTrackCrossings = false;
@@ -178,7 +178,7 @@ public:
 	int32 GetMissedCount() const { return MissedCount; }
 	/** 실제로 통과한 체크포인트 수 = GetPassedCount − GetMissedCount. 화면과 주행 기록이 쓴다. */
 	int32 GetCrossedCount() const { return PassedCount - MissedCount; }
-	/** 이번 주행에서 경로의 일부를 달리지 않았다: 건너뛴 체크포인트가 있거나, 복귀·순간이동이 앞쪽으로 옮긴 거리가 한계를 넘었거나, 복귀 이동이 마지막 체크포인트·결승을 넘겼다. 기록에 넣지 않는다. */
+	/** 이번 주행에서 경로의 일부를 달리지 않았다: 건너뛴 체크포인트가 있거나, 복귀·순간이동이 앞쪽으로 옮긴 거리가 한계를 넘었거나, 복귀 이동이 결승을 넘겼다. 기록에 넣지 않는다. */
 	bool HasSkippedAhead() const { return bTrackCrossings && (MissedCount > 0 || MovedAheadCm > Config.MovedAheadLimitCm || bMovedOverFinish); }
 	/** 달리는 동안 복귀·순간이동이 앞쪽으로 옮긴 거리의 합 (cm). */
 	double GetMovedAheadCm() const { return MovedAheadCm; }
@@ -219,7 +219,7 @@ private:
 	bool bTrackCrossings = false;
 	int32 MissedCount = 0;
 	double MovedAheadCm = 0.0;
-	/** 복귀 이동이 마지막 체크포인트나 결승을 넘겨 통과로 쳤다. */
+	/** 복귀 이동이 결승을 넘겨 통과로 쳤다. */
 	bool bMovedOverFinish = false;
 	/** 가로지르지 않은 체크포인트 Index 를 놓친 것으로 보는 여유 (cm). */
 	double MissedMarginCm(int32 Index) const;

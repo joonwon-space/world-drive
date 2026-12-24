@@ -410,8 +410,8 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 			else if (bOnRoute && bNudged && S > BeforeS && S <= ProgressS)
 			{
 				LastPassTime = WorldSeconds;
-				// 끝에서는 옮겨진 것이 곧 완주가 된다: 도착은 인정하고 기록에서만 뺀다 (CONSULT-056 1-1).
-				bMovedOverFinish |= PassedCount >= CheckpointS.Num() - 2;
+				// 결승을 옮겨져서 넘으면 옮겨진 것이 곧 완주가 된다: 도착은 인정하고 기록에서만 뺀다 (CONSULT-056 1-1).
+				bMovedOverFinish |= PassedCount >= CheckpointS.Num() - 1;
 			}
 			else if (bOnRoute && ProgressS >= S + MissedMarginCm(PassedCount))
 			{
