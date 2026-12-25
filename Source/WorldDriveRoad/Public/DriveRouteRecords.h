@@ -86,6 +86,7 @@ public:
 	/**
 	 * 파일 글자 ↔ 기록. 형식이 틀린 줄은 건너뛴다(개수를 돌려준다). v2 줄: 키 <탭> 값 <탭> 맥락 <탭> 단위(s|m).
 	 * v1 머리말이면 모두 시간 기록으로 읽는다. 시간 0 은 받지 않는다 (깰 수 없는 기록이 된다).
+	 * 여러 판의 게임이 v2 파일을 함께 쓴다 (WD-073): 모르는 줄(주석·모르는 단위·건너뛴 줄)과 다섯째 열부터는 쓰지 않지만 보관했다가 다시 쓴다.
 	 */
 	int32 LoadFromString(const FString& Text);
 	FString SaveToString() const;
@@ -96,8 +97,8 @@ public:
 	 * 저장은 언제나 v2 머리말로 한다 (v1 만 아는 옛 실행 파일은 v2 파일을 거부하므로 덮어쓰지 않는다).
 	 */
 	bool Load(const FString& Path);
-	/** 다른 책의 기록을 합친다 (키마다 작은 값, 옮겨 옴 표시는 둘 중 하나라도). */
-	void MergeFrom(const FDriveRouteRecordBook& Other);
+	/** 다른 책의 기록을 합친다 (키마다 작은 값, 옮겨 옴 표시는 둘 중 하나라도, 모르는 줄은 모두). 새로 들어오거나 더 좋아진 기록 수를 돌려준다. */
+	int32 MergeFrom(const FDriveRouteRecordBook& Other);
 	/** v1(route-best.tsv) 기록을 이미 옮겨 왔는가. 파일에 표시 줄로 남는다 — 옮기기에 성공할 때까지 매 시작에 다시 시도한다. */
 	bool IsLegacyImported() const { return bLegacyImported; }
 	void MarkLegacyImported() { bLegacyImported = true; }
@@ -137,8 +138,10 @@ public:
 	int32 Num() const { return Records.Num(); }
 
 private:
-	struct FEntry { double Value = 0.0; EDriveRecordUnit Unit = EDriveRecordUnit::Seconds; FString Context; };
+	struct FEntry { double Value = 0.0; EDriveRecordUnit Unit = EDriveRecordUnit::Seconds; FString Context; /** 다음 판이 더한 열 (탭까지 그대로). */ FString Extra; };
 	TMap<FString, FEntry> Records;
+	/** v2 파일에서 읽었지만 이 판이 모르는 줄. */
+	TSet<FString> UnknownLines;
 	bool bLoadedFromBackup = false;
 	bool bLoadedLegacyFormat = false;
 	bool bLegacyImported = false;

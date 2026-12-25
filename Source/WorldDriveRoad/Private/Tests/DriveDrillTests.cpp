@@ -929,6 +929,32 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		TestTrue(TEXT("잠금: 저장이 끝나면 뮤텍스를 놓는다"), Released.IsValid());
 	}
 
+	// 다음 판이 같은 v2 파일에 더한 것(주석 줄·단위·열)을 이 판이 저장해도 잃지 않는다 (WD-073: 여러 판이 한 파일을 함께 쓴다)
+	{
+		const FString Shared2 = Dir / TEXT("shared-newer.tsv");
+		const FString Head = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n");
+		const FString Note = TEXT("# next-version-note\n");
+		const FString Score = TEXT("track.drift|980m|v|r2\t1200.000\tnew\tpts\n");
+		const FString LapLine = TEXT("track.lap|980m|v|r2\t80.000\tnew\ts\tghost=7\tx\n");
+		const FString SprintLine = TEXT("track.sprint|180m|v|r2\t12.000\tnew\ts\tghost=8\n");
+		FFileHelper::SaveStringToFile(Head + Note + Score + LapLine + SprintLine, *Shared2, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FDriveRouteRecordBook Mine;
+		TestTrue(TEXT("다음 판의 파일을 읽음"), Mine.Load(Shared2) && Mine.Num() == 2);
+		TestFalse(TEXT("모르는 단위의 값을 시간 기록으로 읽지 않음"), Mine.Find(TEXT("track.drift|980m|v|r2"), V));
+		Mine.Submit(TEXT("track.sprint|180m|v|r2"), 11.0, TEXT("mine"));
+		TestTrue(TEXT("저장 두 번"), Mine.Save(Shared2) && Mine.Save(Shared2));
+		FString Kept;
+		FFileHelper::LoadFileToString(Kept, *Shared2);
+		TestEqual(TEXT("모르는 줄·열은 남고, 새 기록이 난 줄의 옛 열만 없어짐"), Kept, Head + Note + Score + LapLine + TEXT("track.sprint|180m|v|r2\t11.000\tmine\ts\n"));
+		// 이 파일을 모르는 채로 시작한 실행이 저장해도 같다
+		FDriveRouteRecordBook Blind;
+		Blind.Submit(TEXT("track.lap|980m|v|r2"), 90.0, TEXT("blind"));
+		TestTrue(TEXT("모르는 채로 저장"), Blind.Save(Shared2));
+		FString KeptAgain;
+		FFileHelper::LoadFileToString(KeptAgain, *Shared2);
+		TestEqual(TEXT("모르는 채로 저장해도 그대로"), KeptAgain, Kept);
+	}
+
 	// v2 본 파일이 없고 .bak 만 남은 복구 상태에서 저장해도 .bak 의 기록을 잃지 않는다 (재심 2 신규 P1)
 	{
 		const FString Half = Dir / TEXT("half.tsv");
