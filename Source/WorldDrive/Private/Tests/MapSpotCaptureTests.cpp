@@ -1408,7 +1408,7 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 				Stats.OverLow = Done() == 1 ? 1 : 0; // 둘째는 24 를 끝까지 넘는다
 				Stats.OverHigh = Done() == 3 ? 1 : 0; // 넷째는 32 만 넘는다고 적는다: 도착은 24 만 기다린다
 				Stats.Blank = bEarly ? 2 : 0;
-				Stats.Failed = bEarly ? 3 : Done() == 2 ? 4 : 1; // 상한에 걸리는 둘째 · 셋째 가운데 셋째만 앞(최대 3)보다 많다
+				Stats.Failed = bEarly ? 3 : Done() == 2 ? 30 : 1; // 상한에 걸리는 둘째 · 셋째 가운데 셋째만 앞(최대 3)보다 크게 많다
 				Stats.Retry = 0;
 				return Stats;
 			};
@@ -1424,7 +1424,7 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		}
 		return C->Arrive->Tick();
 	}));
-	// 막힘 (criteria.md 5판): 상한에 걸린 도착 하나로는 멈추지 않고, 둘이 잇따르며 실패한 타일이 늘면 그 자리에서 전체를 멈춘다. 일시 실패도 센다
+	// 막힘 (criteria.md 5판): 상한에 걸린 도착 하나로도, 늘어난 실패가 그린 타일의 1% 까지여도 멈추지 않고, 둘이 잇따르며 그보다 늘면 그 자리에서 전체를 멈춘다. 일시 실패도 센다
 	if (!bRehearsal) { AddExpectedError(TEXT("자리 캡처를 멈춥니다: 막힘"), EAutomationExpectedErrorFlags::Contains, 1); }
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Vehicle, Tiles, Values, bRehearsal]()
 	{
@@ -1434,17 +1434,18 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			FSpotSessionOptions Options;
 			FString Why;
 			AddDetailVariants(Options, Tiles->Get(), Values, Why);
-			Options.Arrivals = { C->Arrivals[0], C->Arrivals[1], C->Arrivals[2], C->Arrivals[3], C->Arrivals[4] };
+			Options.Arrivals = { C->Arrivals[0], C->Arrivals[1], C->Arrivals[2], C->Arrivals[3], C->Arrivals[4], C->Arrivals[5], C->Arrivals[6] };
 			auto Done = [C]() { return C->Blocked.IsValid() ? C->Blocked->GetArrivals().Num() : 0; };
 			Options.TileStats = [Done, Reads = 0, Read = Options.TileStats]() mutable
 			{
-				// 상한 · 지나감(실패 1) · 상한(로드하는 동안 잠깐 일시 실패만 2) · 상한(끝내 실패만 2) · 여기에는 오지 않는다
+				// 그린 타일 200: 문턱은 1 + 2 다. 상한 · 지나감(실패 1) · 상한(4) · 상한(3 = 딱 1% 늘어 아직 아니다) · 상한(로드하는 동안 잠깐 일시 실패만 4) · 상한(끝내 실패만 4) · 여기에는 오지 않는다
 				FTileDetailStats Stats = Read();
 				const int32 At = Done();
 				Stats.OverLow = At == 1 ? 0 : 1;
 				Stats.Blank = 0;
-				Stats.Retry = At == 2 && ++Reads <= 10 ? 2 : 0;
-				Stats.Failed = At == 2 ? 0 : At == 1 ? 1 : 2;
+				Stats.Drawn = 200;
+				Stats.Retry = At == 4 && ++Reads <= 10 ? 4 : 0;
+				Stats.Failed = At == 4 ? 0 : At == 1 ? 1 : At == 3 ? 3 : 4;
 				return Stats;
 			};
 			Options.Dir = TEXT("(연습 실행)");
@@ -1608,14 +1609,15 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("a 는 24 까지 기다린다: 상한 %.2f초에서 '남음'"), Came4[1].FillLowSeconds), Came4[1].Key == TEXT("a") && !Came4[1].bFilledLow && Came4[1].FillLowSeconds >= 4.0 && Came4[1].bFilledHigh && Came4[1].FillHighSeconds == 0.0 && Came4[1].bComplete);
 			TestTrue(TEXT("진행률이 100% 가 안 되면 상한까지 기다리되 채워진 시간은 그대로다"), Came4[2].Key == TEXT("b") && Came4[2].bFilledLow && Came4[2].FillLowSeconds == 0.0 && !Came4[2].bComplete && Came4[2].LoadSeconds >= 4.0);
 			TestTrue(FString::Printf(TEXT("32 의 칸은 기다리지 않는다 (%.2f초)"), Came4[3].FillHighSeconds), Came4[3].Key == TEXT("b") && Came4[3].bFilledLow && Came4[3].FillLowSeconds == 0.0 && !Came4[3].bFilledHigh && Came4[3].FillHighSeconds < 4.0 && Came4[3].bComplete);
-			TestTrue(TEXT("상한에 걸린 것은 둘째 · 셋째뿐이고, 하나에서만 실패가 늘었으므로 막힌 것이 아니다"), !Came4[0].bCapped && Came4[1].bCapped && Came4[2].bCapped && !Came4[3].bCapped && Came4[0].MaxTrouble == 3 && Came4[1].MaxTrouble == 1 && Came4[2].MaxTrouble == 4
+			TestTrue(TEXT("상한에 걸린 것은 둘째 · 셋째뿐이고, 하나에서만 실패가 늘었으므로 막힌 것이 아니다"), !Came4[0].bCapped && Came4[1].bCapped && Came4[2].bCapped && !Came4[3].bCapped && Came4[0].MaxTrouble == 3 && Came4[1].MaxTrouble == 1 && Came4[2].MaxTrouble == 30
 				&& C->Arrive->GetFailReason().StartsWith(TEXT("도착 자리 넷")));
 		}
-		if (!bRehearsal && TestTrue(TEXT("막힘: 넷째 도착에서 멈추고 사진은 없다"), C->Blocked.IsValid() && C->Blocked->HasFailed() && C->Blocked->WasRestored() && C->Blocked->GetArrivals().Num() == 4 && C->Blocked->GetVariantShots().Num() == 0))
+		if (!bRehearsal && TestTrue(TEXT("막힘: 여섯째 도착에서 멈추고 사진은 없다"), C->Blocked.IsValid() && C->Blocked->HasFailed() && C->Blocked->WasRestored() && C->Blocked->GetArrivals().Num() == 6 && C->Blocked->GetVariantShots().Num() == 0))
 		{
-			const TArray<FVariantShot>& Came4 = C->Blocked->GetArrivals();
-			TestTrue(TEXT("막힘: 상한 · 지나감 · 상한 · 상한"), Came4[0].bCapped && !Came4[1].bCapped && Came4[2].bCapped && Came4[3].bCapped && Came4[2].MaxRetry == 2 && Came4[2].Tiles.Retry == 0 && Came4[2].MaxTrouble == 2 && Came4[3].MaxTrouble == 2);
-			TestTrue(FString::Printf(TEXT("막힘의 까닭: %s"), *C->Blocked->GetFailReason()), C->Blocked->GetFailReason().Contains(TEXT("도착 102 · 103")) && C->Blocked->GetFailReason().Contains(TEXT("1 → 2 · 2개")));
+			const TArray<FVariantShot>& Came6 = C->Blocked->GetArrivals();
+			TestTrue(TEXT("막힘: 상한 · 지나감 · 상한 넷"), Came6[0].bCapped && !Came6[1].bCapped && Came6[2].bCapped && Came6[3].bCapped && Came6[4].bCapped && Came6[5].bCapped);
+			TestTrue(TEXT("막힘: 딱 1% 는 지나가고 일시 실패도 센다"), Came6[2].MaxTrouble == 4 && Came6[3].MaxTrouble == 3 && Came6[4].MaxRetry == 4 && Came6[4].Tiles.Retry == 0 && Came6[4].MaxTrouble == 4 && Came6[5].MaxTrouble == 4);
+			TestTrue(FString::Printf(TEXT("막힘의 까닭: %s"), *C->Blocked->GetFailReason()), C->Blocked->GetFailReason().Contains(TEXT("도착 104 · 105")) && C->Blocked->GetFailReason().Contains(TEXT("1 → 4 · 4개")));
 		}
 		// 되돌리기와 "다시 만들지 않는다"
 		TestEqual(TEXT("끝난 뒤: 화면 오차가 처음 값으로"), WorldDriveTileDetail::ReadStats(Tiles->Get()).ScreenSpaceError, C->Was);

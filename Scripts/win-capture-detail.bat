@@ -24,7 +24,7 @@ REM What it makes: a NEW folder Saved\Screenshots\WorldDrive\<time>-<random>-det
 REM six or more detail-drive-*.csv and capture.log, then the verdict on the criteria (Scripts\Dev\check_spot_capture.py --detail).
 REM coarse decides about 24 only; 32 is measured for reference. It starts with 13 ARRIVALS: the car is put on one spot that is
 REM thrown away and on 12 cold spots at least 238 m apart (16 and 24, six each), and only the time to fill the screen is
-REM measured (no picture, 45 s at most each). BLOCKED: when two arrivals in a row hit the limit while more tiles fail, the
+REM measured (no picture, 45 s at most each). BLOCKED: when two arrivals in a row hit the limit while clearly more tiles fail (over 1 percent), the
 REM session ends itself there - no pictures, no drives, no decision.
 REM Drives on the first 800 m of the default drill: fine = b (preparation, not judged), a, b2, c;
 REM coarse = a (preparation, not judged), b, a2, c. Then on a road this session has not seen: b_new (400 m) and a_new (the
@@ -47,6 +47,7 @@ REM The game checks the arguments BEFORE it opens the map and quits without a ma
 REM Uses the editor executable of this checkout: run Scripts\win-build.bat first after code changes.
 REM Messages are ASCII on purpose (see win-test.bat).
 setlocal EnableExtensions DisableDelayedExpansion
+set "CACHE_LEFT="
 set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
@@ -133,6 +134,7 @@ findstr /C:"WD_MAP_SERVICE_ACCESS_VIOLATION" "%RUN%\capture.log" >nul 2>&1
 if not errorlevel 1 goto :violation
 :map_source
 echo Result folder: "%RUN%"
+call :cache_remind
 echo RESULT: PASS
 exit /b 0
 
@@ -165,7 +167,12 @@ call :cache_state
 if "%CACHE_FOUND%"=="0" exit /b 0
 call :cache_delete
 if not errorlevel 1 exit /b 0
+set "CACHE_LEFT=1"
 call :cache_say "WARNING: the request cache could not be deleted - close the game and the editor, then delete cesium-request-cache.sqlite* in the checkout by hand"
+exit /b 0
+
+:cache_remind
+if defined CACHE_LEFT echo WARNING: tiles of the map are still on this PC - delete cesium-request-cache.sqlite* in the checkout by hand
 exit /b 0
 
 :args_refused
@@ -190,6 +197,7 @@ exit /b 1
 
 :verdict_failed
 echo FAILED: the capture is not complete - see the FAILED line above. Do not run it again without asking.
+call :cache_remind
 echo RESULT: FAIL
 exit /b 1
 
@@ -200,16 +208,19 @@ exit /b 1
 
 :tests_failed
 echo FAILED: the capture test did not finish with exit code 0 - see "%RUN%\capture.log". Do not run it again without asking.
+call :cache_remind
 echo RESULT: FAIL
 exit /b 1
 
 :engine_failed
 echo FAILED: the engine ended with exit code %RC% (2 = an argument was refused before the map was opened) - see "%RUN%\capture.log"
+call :cache_remind
 echo RESULT: FAIL
 exit /b 1
 
 :no_log
 echo FAILED: the engine wrote no log (it did not start): "%RUN%\capture.log"
+call :cache_remind
 echo RESULT: FAIL
 exit /b 1
 

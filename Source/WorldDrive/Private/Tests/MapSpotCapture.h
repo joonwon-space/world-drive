@@ -929,10 +929,12 @@ namespace WorldDriveMapSpots
 		/**
 		 * 도착만 재는 자리 (WD-071 criteria.md 5판, coarse 만, 판은 a · b 뿐): 사진 자리보다 먼저, 이 차례대로. 자리마다 그 판의 값을 건 뒤 차를 놓고, 사진 없이 채워지는 시간만 잰다.
 		 * 문턱 24 까지 채워짐과 진행률 100% 가 DetailHold 초 이어지거나 ArrivalMax 초가 되면 다음 자리로 간다.
-		 * 막힘: 두 자리가 잇따라 상한에 걸리고, 둘 다 로드 동안의 실패 타일(끝내 실패 + 일시 실패의 최대)이 상한에 걸리지 않은 마지막 도착(없으면 0)보다 많으면 전체를 멈춘다.
+		 * 막힘: 두 자리가 잇따라 상한에 걸리고, 둘 다 로드 동안의 실패 타일(끝내 실패 + 일시 실패의 최대)이 상한에 걸리지 않은 마지막 도착(없으면 0)보다 그 도착이 그린 타일의 BlockedPct % 를 넘게 많으면 전체를 멈춘다.
+		 * 한두 타일이 잠깐 실패한 것으로는 멈추지 않는다 — 한 번뿐인 세션을 잃는다 (CONSULT-066 3차).
 		 */
 		TArray<FMapSpot> Arrivals;
 		double ArrivalMaxSeconds = 45.0;
+		double BlockedPct = 1.0;
 		TFunction<FTileDetailStats()> TileStats;
 		/** GPU 메모리 한 줄 (MapDetailCapture.h 의 DescribeVideoMemory) */
 		TFunction<FString()> VideoMemory;
@@ -1617,9 +1619,10 @@ namespace WorldDriveMapSpots
 			for (const FVariantShot& Earlier : ArrivalShots) { Usual = Earlier.bCapped ? Usual : Earlier.MaxTrouble; }
 			const FVariantShot& Before = ArrivalShots[Last - 1];
 			const FVariantShot& Now = ArrivalShots[Last];
-			if (Before.MaxTrouble <= Usual || Now.MaxTrouble <= Usual) { return FString(); }
-			return FString::Printf(TEXT("도착 %d · %d 이 잇따라 상한 %.0f초에 걸렸고 실패한 타일(끝내 실패 + 일시 실패)이 늘었습니다 (%d → %d · %d개). 사진과 주행을 하지 않습니다."), Before.SpotNumber, Now.SpotNumber, Options.ArrivalMaxSeconds, Usual,
-				Before.MaxTrouble, Now.MaxTrouble);
+			const auto Grew = [this, Usual](const FVariantShot& S) { return 100.0 * (S.MaxTrouble - Usual) > Options.BlockedPct * FMath::Max(S.Tiles.Drawn, 1); };
+			if (!Grew(Before) || !Grew(Now)) { return FString(); }
+			return FString::Printf(TEXT("도착 %d · %d 이 잇따라 상한 %.0f초에 걸렸고 실패한 타일(끝내 실패 + 일시 실패)이 그린 타일의 %.0f%% 를 넘게 늘었습니다 (%d → %d · %d개). 사진과 주행을 하지 않습니다."), Before.SpotNumber, Now.SpotNumber, Options.ArrivalMaxSeconds,
+				Options.BlockedPct, Usual, Before.MaxTrouble, Now.MaxTrouble);
 		}
 
 		/** 도착만 재는 자리 하나 (판정 도구 check_spot_capture.py --detail 이 이 꼴을 읽는다). */

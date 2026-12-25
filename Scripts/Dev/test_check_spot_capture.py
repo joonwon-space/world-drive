@@ -671,6 +671,17 @@ class SpotCaptureTest(unittest.TestCase):
         run, _ = self.make_detail(which="coarse", change=blocked, saved=False)
         self.assertEqual(csc.main([run, "--detail", "--set", "coarse", "--size", "2560x1440"]), 1)
 
+    def test_coarse_blank_never_counted(self):
+        """어느 도착에서도 빈 자리가 없었으면 "정보 없음" 을 적는다. 한 곳이라도 있었으면 적지 않는다."""
+        note = "빈 자리 항목은 정보 없음"
+        self.assertNotIn(note, self.coarse()[1])
+        none = lambda ls: [l.replace("최대 5, 평균", "최대 0, 평균") if "세밀도 도착" in l else l for l in ls]   # noqa: E731
+        got, text, _ = self.coarse(change=none)
+        self.assertIn(note, text)
+        self.assertEqual(got[2, "b"], "PASS")
+        one = lambda ls: [l if "세밀도 도착 105" in l else k for l, k in zip(ls, none(ls))]   # noqa: E731
+        self.assertNotIn(note, self.coarse(change=one)[1])
+
     def test_coarse_stills(self):
         """기준 5 와 망 의심은 사진만 본다. 사진의 첫 도착은 기준 2 에 쓰지 않는다."""
         fives = lambda change: [self.coarse(change=change)[0][n, k] for n, k in ((2, "b"), (5, "b"), (5, "c"))]   # noqa: E731
