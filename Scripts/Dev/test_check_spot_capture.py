@@ -672,14 +672,16 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual(csc.main([run, "--detail", "--set", "coarse", "--size", "2560x1440"]), 1)
 
     def test_coarse_blank_never_counted(self):
-        """어느 도착에서도 빈 자리가 없었으면 "정보 없음" 을 적는다. 한 곳이라도 있었으면 적지 않는다."""
+        """어느 도착 · 주행에서도 빈 자리가 없었으면 "정보 없음" 을 적는다. 한 곳이라도 있었으면 적지 않는다."""
         note = "빈 자리 항목은 정보 없음"
+        arrivals = lambda ls: [l.replace("최대 5, 평균", "최대 0, 평균") if "세밀도 도착" in l else l for l in ls]   # noqa: E731
+        both = lambda ls: [l.replace("(최대 1 · 평균", "(최대 0 · 평균") for l in arrivals(ls)]   # noqa: E731
         self.assertNotIn(note, self.coarse()[1])
-        none = lambda ls: [l.replace("최대 5, 평균", "최대 0, 평균") if "세밀도 도착" in l else l for l in ls]   # noqa: E731
-        got, text, _ = self.coarse(change=none)
+        self.assertNotIn(note, self.coarse(change=arrivals)[1])   # 주행에는 있었다
+        got, text, _ = self.coarse(change=both)
         self.assertIn(note, text)
         self.assertEqual(got[2, "b"], "PASS")
-        one = lambda ls: [l if "세밀도 도착 105" in l else k for l, k in zip(ls, none(ls))]   # noqa: E731
+        one = lambda ls: [l if "세밀도 도착 105" in l else k for l, k in zip(ls, both(ls))]   # noqa: E731
         self.assertNotIn(note, self.coarse(change=one)[1])
 
     def test_coarse_stills(self):

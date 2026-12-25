@@ -828,8 +828,8 @@ def detail_decision(shots, laps, info):
         out.append("  criterion %d, %s (SSE %s)%s: %-22s %s" % (number, key, "%.0f" % info["values"][key] if info["values"] else "?", " [reference only]" if coarse and key == "c" else "", verdict, why))
     if info["blocked"]:
         return out + ["DECISION: none (결정 없음) -- BLOCKED (막힘): two arrivals in a row hit the limit while more tiles failed. This says nothing about the values; the setting stays 16. The run is not repeated automatically."]
-    if coarse and info["map"] and info["arrivals"] and not any(r.get("blank_max") for r in info["arrivals"]):
-        out.append("  NOTE: no arrival ever had a blank tile. Criterion 3 (blank tiles) carries no information (빈 자리 항목은 정보 없음): either this map never leaves blanks or they were not counted.")
+    if coarse and info["map"] and info["arrivals"] and not any(r.get("blank_max") for r in info["arrivals"] + laps):
+        out.append("  NOTE: no arrival and no drive ever had a blank tile. Criterion 3 (blank tiles) carries no information (빈 자리 항목은 정보 없음): either this map never leaves blanks or they were not counted.")
     if not judged:
         return out + ["DECISION: none (결정 없음)"]
     if coarse:
