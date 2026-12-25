@@ -220,21 +220,21 @@ FString FWorldDrivePauseMenu::SettingValue(EWorldDriveSettingItem Item, const FW
 
 namespace
 {
-	/** 바꾼 값이 다음에 켤 때까지 남는가. 저장하지 못했으면 "다시 켜면 적용" 이라고 말하지 않는다 — 아래 저장 줄이 예전 값으로 돌아간다고 말한다. */
-	bool KeepsAfterRestart(const FWorldDriveSettingsView& View)
+	/** 이 항목의 값이 다음에 켤 때까지 남는가. 저장하지 못한 항목은 "다시 켜면 적용" 이라고 말하지 않는다 — 아래 저장 줄이 이번에만 쓰인다고 말한다. */
+	bool KeepsAfterRestart(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View)
 	{
-		return View.Save != EWorldDriveSettingsSave::Failed && View.Save != EWorldDriveSettingsSave::NotPersisted;
+		return View.Save != EWorldDriveSettingsSave::NotPersisted && !View.bUnsaved[static_cast<int32>(Item)];
 	}
 }
 
 const TCHAR* FWorldDrivePauseMenu::SettingPendingNote(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View)
 {
-	return Item == EWorldDriveSettingItem::Quality && View.Quality != View.ActiveQuality && KeepsAfterRestart(View) ? TEXT("다시 켜면 적용") : TEXT("");
+	return Item == EWorldDriveSettingItem::Quality && View.Quality != View.ActiveQuality && KeepsAfterRestart(Item, View) ? TEXT("다시 켜면 적용") : TEXT("");
 }
 
 FString FWorldDrivePauseMenu::SettingDescription(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View)
 {
-	const bool bKeeps = KeepsAfterRestart(View);
+	const bool bKeeps = Item != EWorldDriveSettingItem::Count && KeepsAfterRestart(Item, View);
 	TArray<FString> Lines;
 	switch (Item)
 	{
@@ -288,7 +288,7 @@ const TCHAR* FWorldDrivePauseMenu::SettingsSaveLine(EWorldDriveSettingsSave Save
 	switch (Save)
 	{
 	case EWorldDriveSettingsSave::Saved: return TEXT("저장했습니다");
-	case EWorldDriveSettingsSave::Failed: return TEXT("저장하지 못했습니다 — 다시 켜면 예전 값으로 돌아갑니다");
+	case EWorldDriveSettingsSave::Failed: return TEXT("방금 바꾼 값은 저장하지 못했습니다 — 이번에만 쓰입니다");
 	case EWorldDriveSettingsSave::NotPersisted: return TEXT("이 실행에서는 설정을 저장하지 않습니다");
 	default: return TEXT("");
 	}

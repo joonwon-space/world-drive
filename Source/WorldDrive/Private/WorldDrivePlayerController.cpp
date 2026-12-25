@@ -653,6 +653,9 @@ void AWorldDrivePlayerController::FillSettingsView(bool bJustChanged)
 	View.bQualityFromCommandLine = Startup.bFromCommandLine;
 	View.Save = !Store.HasUnsaved() ? (bJustChanged ? EWorldDriveSettingsSave::Saved : EWorldDriveSettingsSave::None)
 		: Store.WritesToFile() ? EWorldDriveSettingsSave::Failed : EWorldDriveSettingsSave::NotPersisted;
+	View.bUnsaved[static_cast<int32>(EWorldDriveSettingItem::Volume)] = Store.IsVolumeUnsaved();
+	View.bUnsaved[static_cast<int32>(EWorldDriveSettingItem::Quality)] = Store.IsQualityUnsaved();
+	View.bUnsaved[static_cast<int32>(EWorldDriveSettingItem::StartView)] = Store.IsStartViewUnsaved();
 	PauseMenu.SetSettings(View);
 }
 

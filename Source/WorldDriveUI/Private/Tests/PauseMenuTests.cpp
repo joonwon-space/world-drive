@@ -215,6 +215,7 @@ bool FWorldDrivePauseMenuSettingsTest::RunTest(const FString& Parameters)
 		const FString Line = FWorldDrivePauseMenu::SettingsSaveLine(NotSaved);
 		TestTrue(TEXT("저장되지 않은 것을 저장했다고 하지 않음"), !Line.IsEmpty() && Line != FWorldDrivePauseMenu::SettingsSaveLine(ESave::Saved) && !Line.Contains(TEXT("저장했습니다")));
 		View.Save = NotSaved;
+		for (bool& bUnsaved : View.bUnsaved) { bUnsaved = NotSaved == ESave::Failed; }
 		for (const bool bFromArg : { false, true })
 		{
 			for (const EQuality Quality : { EQuality::Low, EQuality::Medium, EQuality::High })
@@ -230,6 +231,20 @@ bool FWorldDrivePauseMenuSettingsTest::RunTest(const FString& Parameters)
 			}
 		}
 	}
+
+	// 한 항목의 저장 실패는 이미 저장된 다른 항목의 말을 바꾸지 않는다 (WD-072 재심 P3-A). 저장 줄은 방금 바꾼 값만 말한다
+	View = FWorldDriveSettingsView();
+	View.Quality = EQuality::High;
+	View.VolumePercent = 30;
+	View.Save = ESave::Failed;
+	View.bUnsaved[static_cast<int32>(ESet::Volume)] = true;
+	TestEqual(TEXT("소리만 저장 실패: 저장된 품질의 값 옆"), Note(ESet::Quality), FString(TEXT("다시 켜면 적용")));
+	TestTrue(TEXT("소리만 저장 실패: 품질·시점의 설명도 그대로"), Describe(ESet::Quality).Contains(TEXT("다시 켜면 적용됩니다")) && Describe(ESet::StartView).Contains(TEXT("다음에 게임을 켤 때")));
+	TestTrue(TEXT("저장 줄은 방금 바꾼 값만 말함"), FString(FWorldDrivePauseMenu::SettingsSaveLine(ESave::Failed)).StartsWith(TEXT("방금 바꾼 값은")));
+	View.bUnsaved[static_cast<int32>(ESet::Volume)] = false;
+	View.bUnsaved[static_cast<int32>(ESet::Quality)] = true;
+	TestTrue(TEXT("품질의 저장 실패: 적용된다고 하지 않음"), Note(ESet::Quality).IsEmpty() && !Describe(ESet::Quality).Contains(TEXT("적용")));
+	TestTrue(TEXT("품질의 저장 실패: 시점의 설명은 그대로"), Describe(ESet::StartView).Contains(TEXT("다음에 게임을 켤 때")));
 	return true;
 }
 

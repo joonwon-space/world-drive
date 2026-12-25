@@ -805,7 +805,8 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
 		{
 			TestTrue(TEXT("화면 글자: 저장하지 못했습니다"), Hud->GetPauseText().Contains(TEXT("저장하지 못했습니다")) && !Hud->GetPauseText().Contains(TEXT("저장했습니다")));
-			TestFalse(TEXT("화면 글자: 실패했을 때는 다시 켜면 적용된다고 하지 않음"), Hud->GetPauseText().Contains(TEXT("적용")));
+			TestTrue(TEXT("화면 글자: 이미 저장된 품질의 다시 켜면 적용은 남음"), Hud->GetPauseText().Contains(TEXT("\n화면 품질 높음 (다시 켜면 적용)\n▶ 시작 시점 추적\n")));
+			TestFalse(TEXT("화면 글자: 저장하지 못한 시작 시점은 다음에 켤 때의 시점이라고 하지 않음"), Hud->GetPauseText().Contains(TEXT("다음에 게임을 켤 때")));
 		}
 		FWorldDriveUserSettingsStore::Get().SetFileOpsForTest(FDriveRouteRecordFileOps::Real());
 	});

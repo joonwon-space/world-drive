@@ -44,10 +44,16 @@ public:
 	bool Change(const FWorldDriveUserSettings& NewSettings);
 	/** 바꿨지만 파일에 쓰지 못한 값이 있는가 (경로가 없는 실행이면 바꾼 뒤 늘 참). */
 	bool HasUnsaved() const { return bVolumeDirty || bQualityDirty || bStartViewDirty; }
+	/** 항목마다의 HasUnsaved. */
+	bool IsVolumeUnsaved() const { return bVolumeDirty; }
+	bool IsQualityUnsaved() const { return bQualityDirty; }
+	bool IsStartViewUnsaved() const { return bStartViewDirty; }
 
 	/** 바꾼 값이 파일로 가는 상태인가 (저장이 실패하는지와는 별개). */
 	bool WritesToFile() const;
 
+	/** 자동화 시험 중에 쓰지 않는 파일 (기본값은 사용자의 실제 파일). */
+	const FString& GetGuardedPath() const { return GuardedPath; }
 	/** 시험용: 이 경로를 "사용자의 실제 파일" 로 여긴다 — 사람의 진짜 파일 없이 위의 거부를 본다. */
 	void SetRealPathForTest(const FString& InRealPath) { GuardedPath = InRealPath; }
 	/** 시험용: 저장 실패를 끼워 넣는다. */

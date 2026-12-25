@@ -194,6 +194,9 @@ bool FWorldDriveUserSettingsIsolationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("쓰기: 평소의 실제 파일"), FStore::MayWrite(Real, Real, false));
 	TestFalse(TEXT("쓰기: 빈 경로"), FStore::MayWrite(FString(), Real, false));
 
+	// 갈아 끼우지 않은 저장소가 지키는 것은 진짜 사용자 파일이다 (아래 재현은 임시 경로로 갈아 끼우므로 이것을 보지 못한다)
+	TestEqual(TEXT("기본 보호 경로"), FStore().GetGuardedPath(), FPaths::ProjectSavedDir() / TEXT("Settings/user-settings.txt"));
+
 	// CONSULT-067 P2-1 재현: 사람이 -unattended 없이 켜서 저장소가 실제 파일로 열린 뒤 시험이 돈다. "실제 파일" 은 임시 폴더의 파일로 흉내 낸다.
 	{
 		TestTrue(TEXT("전제: 자동화 시험 중"), GIsAutomationTesting);

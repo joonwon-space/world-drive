@@ -30,7 +30,7 @@ enum class EWorldDriveSettingsSave : uint8
 	/** 알릴 것 없음 (메뉴를 연 뒤 바꾸지 않았고 밀린 것도 없음) */
 	None,
 	Saved,
-	/** 저장 실패: 바꾼 값은 이 실행에서만 쓰인다 */
+	/** 저장 실패: 파일에 가지 못한 값은 이 실행에서만 쓰인다 (어느 항목인지는 FWorldDriveSettingsView::bUnsaved) */
 	Failed,
 	/** 사용자 파일을 쓰지 않는 실행 (자동화 등) */
 	NotPersisted,
@@ -47,6 +47,8 @@ struct FWorldDriveSettingsView
 	EWorldDriveGraphicsQuality ActiveQuality = EWorldDriveGraphicsQuality::Medium;
 	bool bQualityFromCommandLine = false;
 	EWorldDriveSettingsSave Save = EWorldDriveSettingsSave::None;
+	/** 항목마다: 바꿨지만 파일에 가지 못했는가. 한 항목의 저장 실패가 이미 저장된 다른 항목의 말까지 바꾸지 않게 (WD-072 재심 P3-A). */
+	bool bUnsaved[static_cast<int32>(EWorldDriveSettingItem::Count)] = {};
 };
 
 /** 일시정지 메뉴에서 지금 보이는 화면. */
@@ -104,7 +106,7 @@ struct WORLDDRIVEUI_API FWorldDrivePauseMenu
 	/** 설정 항목의 이름과 지금 값의 화면 글자. */
 	static const TCHAR* SettingLabel(EWorldDriveSettingItem Item);
 	static FString SettingValue(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View);
-	/** 값 옆에 늘 보이는 말: 고른 품질이 지금 쓰는 것과 다르고 파일에 저장됐으면 "다시 켜면 적용". 그 밖은 빈 문자열. 어느 항목을 고르고 있든 같다. */
+	/** 값 옆에 늘 보이는 말: 고른 품질이 지금 쓰는 것과 다르고 그 값이 파일에 저장됐으면 "다시 켜면 적용". 그 밖은 빈 문자열. 어느 항목을 고르고 있든 같다. */
 	static const TCHAR* SettingPendingNote(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View);
 	/** 고른 항목의 설명: 언제 적용되는지, 무엇이 앞서는지. */
 	static FString SettingDescription(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View);

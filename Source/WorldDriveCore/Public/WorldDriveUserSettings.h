@@ -42,7 +42,11 @@ struct WORLDDRIVECORE_API FWorldDriveUserSettings
 
 	static constexpr int32 VolumeStep = 10;
 	static constexpr int32 VolumeMax = 100;
-	/** 파일 형식의 판. 항목의 뜻이 바뀌면 올린다 — 모르는 판은 읽지 않는다. */
+	/**
+	 * 파일 형식의 판. 모르는 판은 읽지 않는다.
+	 * 규칙: 여러 판의 게임이 이 파일을 함께 쓴다 (WD-073). **항목을 더하는 것만으로는 올리지 않는다** — 옛 판은 모르는 항목을 그대로 남기지만(UpdateText),
+	 * 판이 올라간 파일은 옆으로 옮기고 새로 쓰므로 새 판에서 고른 값이 사라진다. 이미 있는 항목의 뜻이나 값의 단위를 바꿀 때만 올리고, 그럴 때도 새 이름의 항목을 먼저 생각한다.
+	 */
 	static constexpr int32 FormatVersion = 1;
 
 	bool operator==(const FWorldDriveUserSettings& Other) const
