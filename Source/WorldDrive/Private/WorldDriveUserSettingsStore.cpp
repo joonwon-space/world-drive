@@ -46,7 +46,8 @@ FWorldDriveUserSettingsStore& FWorldDriveUserSettingsStore::Get()
 	static FWorldDriveUserSettingsStore Store = []()
 	{
 		FWorldDriveUserSettingsStore Opened;
-		Opened.Open(PathForThisRun());
+		const FString RealPath = PathForThisRun();
+		Opened.Open(RealPath, RealPath.IsEmpty() ? FString() : WorldDriveUserData::SettingsFile(WorldDriveUserData::LegacyRoot()));
 		return Opened;
 	}();
 	return Store;
@@ -57,29 +58,21 @@ bool FWorldDriveUserSettingsStore::ShouldPersist(bool bUnattended, bool bIsolate
 	return !bUnattended && !bIsolatedAutomation && !bCommandlet;
 }
 
-FString FWorldDriveUserSettingsStore::RealPath()
-{
-	return FPaths::ProjectSavedDir() / TEXT("Settings") / TEXT("user-settings.txt");
-}
-
 FString FWorldDriveUserSettingsStore::PathForThisRun()
 {
-	return ShouldPersist(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation")), IsRunningCommandlet()) ? RealPath() : FString();
-}
-
-bool FWorldDriveUserSettingsStore::MayWrite(const FString& InPath, const FString& InRealPath, bool bAutomationTesting)
-{
-	return !InPath.IsEmpty() && !(bAutomationTesting && FPaths::IsSamePath(InPath, InRealPath));
+	return ShouldPersist(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation")), IsRunningCommandlet())
+		? WorldDriveUserData::SettingsFile(WorldDriveUserData::ForThisRun().Root) : FString();
 }
 
 bool FWorldDriveUserSettingsStore::WritesToFile() const
 {
-	return MayWrite(Path, GuardedPath, GIsAutomationTesting);
+	return WorldDriveUserData::MayWrite(Path, GuardedPaths, GIsAutomationTesting);
 }
 
-void FWorldDriveUserSettingsStore::Open(const FString& InPath)
+void FWorldDriveUserSettingsStore::Open(const FString& InPath, const FString& LegacyPath)
 {
 	Path = InPath;
+	PendingImport.Reset();
 	Current = FWorldDriveUserSettings();
 	bVolumeDirty = bQualityDirty = bStartViewDirty = false;
 	if (!Path.IsEmpty())
@@ -90,20 +83,76 @@ void FWorldDriveUserSettingsStore::Open(const FString& InPath)
 		const EUserSettingsFile Result = ReadUserSettingsFile(Path, Current, Problems, Source, Text);
 		if (Result == EUserSettingsFile::Unreadable)
 		{
-			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못해 전부 기본값으로 시작합니다 (%s) — %s. 파일은 그대로 두었습니다."), *FString::Join(Problems, TEXT(", ")), *Source);
+			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못해 전부 기본값으로 시작합니다 (%s) — %s. 파일은 그대로 두었습니다."), *FString::Join(Problems, TEXT(", ")), *WorldDriveUserData::ForLog(Source));
 		}
 		else if (Problems.Num() > 0)
 		{
-			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: %s — %s"), *FString::Join(Problems, TEXT(", ")), *Source);
+			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: %s — %s"), *FString::Join(Problems, TEXT(", ")), *WorldDriveUserData::ForLog(Source));
 		}
 		else if (Result == EUserSettingsFile::Ok)
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("사용자 설정: 소리 크기 %d, 화면 품질 %s, 시작 시점 %s — %s"), Current.VolumePercent,
 				Current.Quality.IsSet() ? FWorldDriveUserSettings::QualityName(Current.Quality.GetValue()) : TEXT("(고르지 않음)"),
-				Current.StartView == EWorldDriveStartView::Driver ? TEXT("운전석") : TEXT("추적"), *Source);
+				Current.StartView == EWorldDriveStartView::Driver ? TEXT("운전석") : TEXT("추적"), *WorldDriveUserData::ForLog(Source));
+		}
+		else if (Result == EUserSettingsFile::Missing)
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("사용자 설정: 저장된 것이 없습니다 (바꾸면 저장할 곳: %s)"), *WorldDriveUserData::ForLog(Path));
+			if (!LegacyPath.IsEmpty() && !FPaths::IsSamePath(Path, LegacyPath))
+			{
+				ImportFrom(LegacyPath);
+			}
 		}
 	}
 	AtStart = Current;
+}
+
+void FWorldDriveUserSettingsStore::ImportFrom(const FString& LegacyPath)
+{
+	FWorldDriveUserSettings Old;
+	TArray<FString> Problems;
+	FString Source;
+	FString Text;
+	const EUserSettingsFile Result = ReadUserSettingsFile(LegacyPath, Old, Problems, Source, Text);
+	if (Result == EUserSettingsFile::Missing)
+	{
+		return;
+	}
+	if (Result == EUserSettingsFile::Unreadable)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 옛 위치의 파일을 읽지 못해 가져오지 않습니다 (%s) — %s. 파일은 그대로 두었습니다."), *FString::Join(Problems, TEXT(", ")), *WorldDriveUserData::ForLog(Source));
+		return;
+	}
+	bool bCopied = false;
+	if (WritesToFile())
+	{
+		if (const TFunction<void()> Unlock = Ops.TryLock ? Ops.TryLock(Path) : TFunction<void()>([]() {}))
+		{
+			ON_SCOPE_EXIT { Unlock(); };
+			// 앞에서 읽은 뒤 잠금을 얻기 전에 다른 실행이 만들었을 수 있다: 새 위치에 있으면 그것이 이긴다.
+			FWorldDriveUserSettings Newer;
+			TArray<FString> NewerProblems;
+			FString NewerSource;
+			FString NewerText;
+			const EUserSettingsFile Now = ReadUserSettingsFile(Path, Newer, NewerProblems, NewerSource, NewerText);
+			if (Now != EUserSettingsFile::Missing)
+			{
+				Current = Newer;
+				return;
+			}
+			bCopied = Ops.ReplaceText(Path, Text);
+		}
+	}
+	Current = Old;
+	if (bCopied)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("사용자 설정: 옛 위치에서 한 번 가져왔습니다 (소리 크기 %d, 옛 파일은 그대로 둠) — %s"), Current.VolumePercent, *WorldDriveUserData::ForLog(Source));
+	}
+	else
+	{
+		PendingImport = Text;
+		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 옛 위치의 설정을 새 위치에 복사하지 못했습니다 (이 실행에서는 그 값을 쓰고 다음 시작에 다시 시도) — %s"), *WorldDriveUserData::ForLog(Source));
+	}
 }
 
 bool FWorldDriveUserSettingsStore::Change(const FWorldDriveUserSettings& NewSettings)
@@ -122,7 +171,7 @@ bool FWorldDriveUserSettingsStore::Change(const FWorldDriveUserSettings& NewSett
 	}
 	if (!SaveDirty())
 	{
-		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정을 저장하지 못했습니다 (이 실행에서는 바꾼 값을 쓰고, 다음에 바꿀 때 다시 저장합니다): %s"), *Path);
+		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정을 저장하지 못했습니다 (이 실행에서는 바꾼 값을 쓰고, 다음에 바꿀 때 다시 저장합니다): %s"), *WorldDriveUserData::ForLog(Path));
 		return false;
 	}
 	bVolumeDirty = bQualityDirty = bStartViewDirty = false;
@@ -156,13 +205,13 @@ bool FWorldDriveUserSettingsStore::SaveDirty()
 		{
 			return false;
 		}
-		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못한 파일을 옮겨 두고 새로 씁니다 — %s"), *Aside);
+		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못한 파일을 옮겨 두고 새로 씁니다 — %s"), *WorldDriveUserData::ForLog(Aside));
 		Text = Current.ToText();
 		break;
 	}
 	case EUserSettingsFile::Missing:
 	default:
-		Text = Current.ToText();
+		Text = PendingImport.IsEmpty() ? Current.ToText() : Current.UpdateText(PendingImport, bVolumeDirty, bQualityDirty, bStartViewDirty);
 		break;
 	}
 	return Ops.ReplaceText(Path, Text);

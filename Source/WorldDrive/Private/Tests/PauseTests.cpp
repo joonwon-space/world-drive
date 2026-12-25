@@ -676,7 +676,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		FWorldDriveUserSettingsStore Previous;
 		FString Dir;
 		FString Path;
-		FDateTime RealStamp;
+		TArray<FDateTime> RealStamps;
 		int32 SamplesAtPause = 0;
 		float YawAtPause = 0.0f;
 		float MaxSteering = 0.0f;
@@ -686,7 +686,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 	S->Previous = FWorldDriveUserSettingsStore::Get();
 	S->Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("PauseSettings-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
 	S->Path = S->Dir / TEXT("Settings") / TEXT("user-settings.txt");
-	S->RealStamp = IFileManager::Get().GetTimeStamp(*FWorldDriveUserSettingsStore::RealPath());
+	for (const FString& Real : WorldDriveUserData::RealSettingsFiles()) { S->RealStamps.Add(IFileManager::Get().GetTimeStamp(*Real)); }
 	FWorldDriveUserSettingsStore::Get().Open(S->Path);
 
 	auto Step = [this, C](TFunction<void()> Body)
@@ -843,7 +843,9 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("설정에서 누른 좌우 키가 푼 뒤 조향으로 새지 않음"), S->MaxSteering, 0.0f);
 		TestTrue(TEXT("차의 방향 그대로"), FMath::Abs(FRotator::NormalizeAxis(C->Car()->GetActorRotation().Yaw - S->YawAtPause)) < 0.5);
 		TestEqual(TEXT("푼 뒤에도 소리 배율 0"), GainOf(), 0.0f);
-		TestTrue(TEXT("사용자의 실제 설정 파일은 그대로"), IFileManager::Get().GetTimeStamp(*FWorldDriveUserSettingsStore::RealPath()) == S->RealStamp);
+		TArray<FDateTime> RealStamps;
+		for (const FString& Real : WorldDriveUserData::RealSettingsFiles()) { RealStamps.Add(IFileManager::Get().GetTimeStamp(*Real)); }
+		TestTrue(TEXT("사용자의 실제 설정 파일은 그대로 (새 위치·옛 위치)"), RealStamps == S->RealStamps);
 	});
 
 	// 정리: 눌린 키·일시정지·기록·저장소·소리 배율을 되돌리고 자기 폴더만 지운다.

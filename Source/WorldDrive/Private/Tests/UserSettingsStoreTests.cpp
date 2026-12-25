@@ -184,18 +184,22 @@ bool FWorldDriveUserSettingsIsolationTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("정책: 무인 실행"), FStore::ShouldPersist(true, false, false));
 	TestFalse(TEXT("정책: 격리 자동화"), FStore::ShouldPersist(false, true, false));
 	TestFalse(TEXT("정책: 커맨들릿"), FStore::ShouldPersist(false, false, true));
-	TestTrue(TEXT("실제 경로는 Saved/Settings"), FStore::RealPath().EndsWith(TEXT("Settings/user-settings.txt")));
 
 	// 자동화 시험 중에는 실제 파일에 쓰지 않는다. 임시 경로와 사람의 평소 실행은 쓴다
-	const FString Real = FStore::RealPath();
-	TestFalse(TEXT("쓰기: 시험 중의 실제 파일"), FStore::MayWrite(Real, Real, true));
-	TestFalse(TEXT("쓰기: 시험 중의 실제 파일 (절대 경로로 적어도)"), FStore::MayWrite(FPaths::ConvertRelativePathToFull(Real), Real, true));
-	TestTrue(TEXT("쓰기: 시험 중의 임시 파일"), FStore::MayWrite(Real + TEXT(".other"), Real, true));
-	TestTrue(TEXT("쓰기: 평소의 실제 파일"), FStore::MayWrite(Real, Real, false));
-	TestFalse(TEXT("쓰기: 빈 경로"), FStore::MayWrite(FString(), Real, false));
+	const TArray<FString> RealFiles = WorldDriveUserData::RealSettingsFiles();
+	const FString Real = RealFiles[0];
+	for (const FString& File : RealFiles)
+	{
+		TestFalse(TEXT("쓰기: 시험 중의 실제 파일 (새 위치·옛 위치)"), WorldDriveUserData::MayWrite(File, RealFiles, true));
+		TestFalse(TEXT("쓰기: 시험 중의 실제 파일 (절대 경로로 적어도)"), WorldDriveUserData::MayWrite(FPaths::ConvertRelativePathToFull(File), RealFiles, true));
+		TestTrue(TEXT("쓰기: 평소의 실제 파일"), WorldDriveUserData::MayWrite(File, RealFiles, false));
+	}
+	TestTrue(TEXT("쓰기: 시험 중의 임시 파일"), WorldDriveUserData::MayWrite(Real + TEXT(".other"), RealFiles, true));
+	TestFalse(TEXT("쓰기: 빈 경로"), WorldDriveUserData::MayWrite(FString(), RealFiles, false));
 
-	// 갈아 끼우지 않은 저장소가 지키는 것은 진짜 사용자 파일이다 (아래 재현은 임시 경로로 갈아 끼우므로 이것을 보지 못한다)
-	TestEqual(TEXT("기본 보호 경로"), FStore().GetGuardedPath(), FPaths::ProjectSavedDir() / TEXT("Settings/user-settings.txt"));
+	// 갈아 끼우지 않은 저장소가 지키는 것은 진짜 사용자 파일이다 (아래 재현은 임시 경로로 갈아 끼우므로 이것을 보지 못한다). 경로는 여기서 따로 적는다
+	const TArray<FString> Expected = { FString(FPlatformProcess::UserSettingsDir()) / TEXT("WorldDrive/Settings/user-settings.txt"), FPaths::ProjectSavedDir() / TEXT("Settings/user-settings.txt") };
+	TestTrue(*FString::Printf(TEXT("기본 보호 경로: 새 위치와 옛 위치 (%s)"), *FString::Join(FStore().GetGuardedPaths(), TEXT(" | "))), FStore().GetGuardedPaths() == Expected);
 
 	// CONSULT-067 P2-1 재현: 사람이 -unattended 없이 켜서 저장소가 실제 파일로 열린 뒤 시험이 돈다. "실제 파일" 은 임시 폴더의 파일로 흉내 낸다.
 	{
@@ -226,14 +230,189 @@ bool FWorldDriveUserSettingsIsolationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("이 실행: 연 때의 값이 기본값"), FStore::Get().GetAtStart() == FWorldDriveUserSettings());
 
 	// 저장소의 경로로 바꿔 봐도 실제 파일은 그대로다 (생기지도, 바뀌지도 않는다)
-	const bool bExisted = IFileManager::Get().FileExists(*Real);
-	const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*Real);
+	auto Stamps = [&RealFiles]()
+	{
+		TArray<FDateTime> Found; // 없는 파일은 FDateTime::MinValue
+		for (const FString& File : RealFiles) { Found.Add(IFileManager::Get().GetTimeStamp(*File)); }
+		return Found;
+	};
+	const TArray<FDateTime> Before = Stamps();
 	FStore Copy = FStore::Get();
 	FWorldDriveUserSettings Changed = Copy.GetCurrent();
 	Changed.VolumePercent = Changed.VolumePercent == 0 ? 10 : 0;
 	TestFalse(TEXT("이 실행: 바꿔도 저장했다고 하지 않음"), Copy.Change(Changed));
 	TestTrue(TEXT("이 실행: 메모리의 값은 바뀜"), Copy.GetCurrent() == Changed && Copy.HasUnsaved());
-	TestTrue(TEXT("실제 설정 파일을 만들거나 바꾸지 않음"), IFileManager::Get().FileExists(*Real) == bExisted && IFileManager::Get().GetTimeStamp(*Real) == Stamp);
+	TestTrue(TEXT("실제 설정 파일을 만들거나 바꾸지 않음"), Stamps() == Before);
+	return true;
+}
+
+/**
+ * 사용자 데이터의 위치 (WD-073): 사용자 폴더 아래로 정하고, 얻지 못하면 게임 폴더로 돌아가며, 로그의 경로에 사용자 이름이 없다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveUserDataLocationTest, "WorldDrive.Settings.Location",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveUserDataLocationTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveUserData;
+	TArray<FString> Asked;
+	auto CanMake = [&Asked](const FString& Dir) { Asked.Add(Dir); return true; };
+	auto CannotMake = [](const FString&) { return false; };
+	const FString Saved = TEXT("../../../WorldDrive/Saved/");
+	const FLocation Normal = Resolve(TEXT("C:/Users/kim/AppData/Local/"), Saved, CanMake);
+	TestTrue(TEXT("사용자 폴더 아래의 WorldDrive"), Normal.Root == TEXT("C:/Users/kim/AppData/Local/WorldDrive") && !Normal.bFallback);
+	TestTrue(TEXT("그 폴더를 만들 수 있는지 물음"), Asked.Num() == 1 && Asked[0] == Normal.Root);
+	TestTrue(TEXT("사용자 폴더가 비면 옛 위치"), Resolve(FString(), Saved, CanMake).Root == Saved && Resolve(FString(), Saved, CanMake).bFallback);
+	TestTrue(TEXT("상대 경로(엔진 기본값)면 옛 위치"), Resolve(TEXT("../../../"), Saved, CanMake).Root == Saved);
+	const FLocation Denied = Resolve(TEXT("C:/Users/kim/AppData/Local/"), Saved, CannotMake);
+	TestTrue(TEXT("폴더를 만들 수 없으면 옛 위치"), Denied.Root == Saved && Denied.bFallback);
+	TestEqual(TEXT("폴더를 얻지 못하면 묻지도 않음"), Asked.Num(), 1);
+	TestEqual(TEXT("설정 파일"), SettingsFile(TEXT("R")), FString(TEXT("R/Settings/user-settings.txt")));
+	TestEqual(TEXT("기록 파일"), RecordsFile(TEXT("R")), FString(TEXT("R/Records/drill-best-v2.tsv")));
+	TestEqual(TEXT("첫 기록 파일"), FirstRecordsFile(TEXT("R")), FString(TEXT("R/Records/route-best.tsv")));
+	TestFalse(TEXT("이 PC: 새 위치는 게임 폴더 밖"), FPaths::IsUnderDirectory(PreferredRoot(), FPaths::ProjectDir()));
+
+	const FString Home = TEXT("C:/Users/kim/");
+	const FString Local = TEXT("D:/Data/kim/Local/");
+	TestEqual(TEXT("로그: 홈 아래"), ShortenForLog(TEXT("C:/Users/kim/AppData/Local/WorldDrive/Records/a.tsv"), Home, Local), FString(TEXT("~/AppData/Local/WorldDrive/Records/a.tsv")));
+	TestEqual(TEXT("로그: 옮겨진 사용자 폴더"), ShortenForLog(TEXT("D:/Data/kim/Local/WorldDrive/a"), Home, Local), FString(TEXT("(사용자 설정 폴더)/WorldDrive/a")));
+	TestEqual(TEXT("로그: 이름이 앞부분만 같은 폴더는 그대로"), ShortenForLog(TEXT("C:/Users/kimchi/a"), Home, Local), FString(TEXT("C:/Users/kimchi/a")));
+	TestEqual(TEXT("로그: 홈을 모르면 그대로"), ShortenForLog(TEXT("/a/b"), FString(TEXT("/")), FString()), FString(TEXT("/a/b")));
+	FString HomeName = FPlatformProcess::UserHomeDir();
+	FPaths::NormalizeDirectoryName(HomeName);
+	for (const FString& File : { RealSettingsFiles()[0], RealRecordsFiles()[0] })
+	{
+		TestTrue(*FString::Printf(TEXT("이 PC 의 로그 경로에 홈 폴더가 없음: %s"), *ForLog(File)), !ForLog(File).Contains(HomeName) && ForLog(File).Contains(TEXT("WorldDrive/")));
+	}
+	return true;
+}
+
+/**
+ * 옛 위치에서 가져오기 (WD-073): 새 위치에 없을 때 한 번만 복사하고, 옛 파일은 그대로 두고, 깨진 파일은 가져오지 않고, 복사 실패를 숨기지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveUserSettingsImportTest, "WorldDrive.Settings.Import",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveUserSettingsImportTest::RunTest(const FString& Parameters)
+{
+	AddExpectedMessage(TEXT("옛 위치의 파일을 읽지 못해 가져오지 않습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("새 위치에 복사하지 못했습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3); // 쓰기 실패 · 잠금 실패 · 시험 중의 실제 파일
+	const FString Head = TEXT("# WORLD DRIVE user settings\nversion=1\n");
+	const FString OldText = Head + TEXT("volume=40\nfov=95\nquality=High\nstart_view=Driver\n"); // fov: 이 판이 모르는 항목
+	IFileManager& Files = IFileManager::Get();
+	struct FPair
+	{
+		FSettingsTempDir Temp;
+		FString New() const { return Temp.Dir / TEXT("new") / TEXT("user-settings.txt"); }
+		FString Old() const { return Temp.Dir / TEXT("old") / TEXT("user-settings.txt"); }
+		void Put(const FString& Path, const FString& Text) const { FFileHelper::SaveStringToFile(Text, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+	};
+
+	// 처음: 글자 그대로 복사하고 그 값으로 시작한다. 옛 파일은 그대로. 다음부터는 다시 가져오지 않는다
+	{
+		const FPair P;
+		P.Put(P.Old(), OldText);
+		FWorldDriveUserSettingsStore Store;
+		Store.Open(P.New(), P.Old());
+		TestTrue(TEXT("가져온 값으로 시작"), Store.GetAtStart().VolumePercent == 40 && Store.GetCurrent().Quality == EWorldDriveGraphicsQuality::High && Store.GetAtStart().StartView == EWorldDriveStartView::Driver);
+		TestFalse(TEXT("가져온 값은 밀린 것이 아님"), Store.HasUnsaved());
+		TestEqual(TEXT("새 파일은 옛 글자 그대로 (모르는 항목까지)"), ReadSettingsText(P.New()), OldText);
+		TestEqual(TEXT("옛 파일 그대로"), ReadSettingsText(P.Old()), OldText);
+		TestEqual(TEXT("옛 폴더에 다른 파일을 만들지 않음"), ListSettingsFiles(P.Temp.Dir / TEXT("old"), TEXT("*")).Num(), 1);
+		P.Put(P.Old(), Head + TEXT("volume=90\n"));
+		FWorldDriveUserSettingsStore Again;
+		Again.Open(P.New(), P.Old());
+		TestEqual(TEXT("되풀이 실행: 옛 파일이 바뀌어도 다시 가져오지 않음"), Again.GetCurrent().VolumePercent, 40);
+		TestEqual(TEXT("되풀이 실행: 새 파일 그대로"), ReadSettingsText(P.New()), OldText);
+	}
+	// 새 위치에 이미 있음 (본 파일이든 .bak 이든): 새 것이 이긴다
+	for (const TCHAR* Suffix : { TEXT(""), TEXT(".bak") })
+	{
+		const FPair P;
+		P.Put(P.Old(), OldText);
+		P.Put(P.New() + Suffix, Head + TEXT("volume=20\n"));
+		FWorldDriveUserSettingsStore Store;
+		Store.Open(P.New(), P.Old());
+		TestTrue(TEXT("새 위치의 것이 이김"), Store.GetCurrent().VolumePercent == 20 && !Store.GetCurrent().Quality.IsSet());
+	}
+	// 둘 다 없음: 기본값이고 아무것도 만들지 않는다
+	{
+		const FPair P;
+		FWorldDriveUserSettingsStore Store;
+		Store.Open(P.New(), P.Old());
+		TestTrue(TEXT("둘 다 없음: 기본값, 파일 없음"), Store.GetCurrent() == FWorldDriveUserSettings() && !Files.DirectoryExists(*P.Temp.Dir));
+	}
+	// 옛 파일이 깨짐: 가져오지 않고, 그대로 두고, 새 파일도 만들지 않는다
+	{
+		const FPair P;
+		P.Put(P.Old(), TEXT("엉뚱한 글자"));
+		FWorldDriveUserSettingsStore Store;
+		Store.Open(P.New(), P.Old());
+		TestTrue(TEXT("깨진 옛 파일: 기본값, 새 파일 없음"), Store.GetCurrent() == FWorldDriveUserSettings() && !Files.FileExists(*P.New()));
+		TestEqual(TEXT("깨진 옛 파일 그대로"), ReadSettingsText(P.Old()), FString(TEXT("엉뚱한 글자")));
+	}
+	// 옛 본 파일 없이 .bak 만: 그것을 가져온다
+	{
+		const FPair P;
+		P.Put(P.Old() + TEXT(".bak"), OldText);
+		FWorldDriveUserSettingsStore Store;
+		Store.Open(P.New(), P.Old());
+		TestEqual(TEXT("옛 .bak 에서 가져옴"), ReadSettingsText(P.New()), OldText);
+		TestFalse(TEXT("옛 본 파일을 만들지 않음"), Files.FileExists(*P.Old()));
+	}
+	// 복사 실패 (쓰기·잠금): 이 실행은 옛 값을 쓰고, 다음에 바꿀 때 옛 글자를 바탕으로 쓰고, 다시 열면 또 시도한다
+	for (const bool bLock : { false, true })
+	{
+		const FPair P;
+		P.Put(P.Old(), OldText);
+		FDriveRouteRecordFileOps Broken = FDriveRouteRecordFileOps::Real();
+		if (bLock) { Broken.TryLock = [](const FString&) { return TFunction<void()>(); }; }
+		else { Broken.Write = [](const FString&, const FString&) { return false; }; }
+		FWorldDriveUserSettingsStore Store;
+		Store.SetFileOpsForTest(Broken);
+		Store.Open(P.New(), P.Old());
+		TestTrue(TEXT("복사 실패: 옛 값을 쓰고 새 파일은 없음"), Store.GetAtStart().VolumePercent == 40 && !Files.FileExists(*P.New()));
+		TestEqual(TEXT("복사 실패: 옛 파일 그대로"), ReadSettingsText(P.Old()), OldText);
+		Store.SetFileOpsForTest(FDriveRouteRecordFileOps::Real());
+		if (bLock)
+		{
+			FWorldDriveUserSettings Next = Store.GetCurrent();
+			Next.VolumePercent = 60;
+			TestTrue(TEXT("복사 실패 뒤 바꾸면 저장됨"), Store.Change(Next));
+			TestEqual(TEXT("가져온 나머지와 모르는 항목도 함께 감"), ReadSettingsText(P.New()), OldText.Replace(TEXT("volume=40"), TEXT("volume=60")));
+		}
+		else
+		{
+			Store.Open(P.New(), P.Old());
+			TestEqual(TEXT("다음 시작에 다시 시도해 복사됨"), ReadSettingsText(P.New()), OldText);
+		}
+	}
+	// 읽고 나서 잠금을 얻는 사이에 다른 실행이 새 파일을 만들었다: 그것이 이긴다
+	{
+		const FPair P;
+		P.Put(P.Old(), OldText);
+		const FString Theirs = Head + TEXT("volume=70\n");
+		FDriveRouteRecordFileOps Raced = FDriveRouteRecordFileOps::Real();
+		const FString NewPath = P.New();
+		Raced.TryLock = [NewPath, Theirs](const FString&) -> TFunction<void()>
+		{
+			FFileHelper::SaveStringToFile(Theirs, *NewPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+			return []() {};
+		};
+		FWorldDriveUserSettingsStore Store;
+		Store.SetFileOpsForTest(Raced);
+		Store.Open(P.New(), P.Old());
+		TestTrue(TEXT("그 사이에 생긴 새 파일이 이김"), Store.GetCurrent().VolumePercent == 70 && ReadSettingsText(P.New()) == Theirs);
+	}
+	// 자동화 시험 중의 실제 파일에는 가져오기도 쓰지 않는다
+	{
+		const FPair P;
+		P.Put(P.Old(), OldText);
+		FWorldDriveUserSettingsStore Store;
+		Store.SetRealPathForTest(P.New());
+		Store.Open(P.New(), P.Old());
+		TestFalse(TEXT("시험 중의 실제 파일: 복사하지 않음"), Files.FileExists(*P.New()));
+	}
 	return true;
 }
 
