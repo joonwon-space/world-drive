@@ -19,7 +19,7 @@
  * 타일 하나의 503 이 `LogCesium: Error` 한 줄을 남기고, 자동화 틀은 로그의 오류 줄을 그대로 시험의 실패로 적는다. 여기서는 그 줄만 알아보고
  * 정한 수까지 경고로 낮춰 적는다. 로그 파일의 원래 줄은 그대로 남는다 (판정 도구 check_spot_capture.py 의 lost_tiles 가 그것을 따로 센다).
  *  - 알아보는 것은 타일 내용의 HTTP 상태 한 줄뿐이다: `[시각] [error] [파일.cpp:줄] Received status code 503 for tile content <주소>`.
- *    글자는 플러그인의 Cesium3DTilesSelection 라이브러리에 든 것이고, 앞부분의 꼴은 spdlog 의 기본 꼴이다 (SpdlogUnrealLoggerSink.cpp, WD-001 의 로그).
+ *    글자는 플러그인의 Cesium3DTilesSelection 라이브러리에 든 것이고, 앞부분의 꼴은 spdlog 의 기본 꼴이다 (SpdlogUnrealLoggerSink.cpp). WD-071 세션의 실제 503 줄과 같은 꼴이다 (TilesetJsonLoader.cpp:1098).
  *  - 루트 요청의 실패는 `Errors when loading tileset:` 로 시작하는 여러 줄이라 (WD-034 의 로그) 걸리지 않고 지금처럼 실패다. 그 밖의 오류도 그대로 실패다.
  *  - 인증·한도(IsRefused)는 하나라도 실패다.
  * 다시 요청하지 않는다. 시험이 시작되기 전에 난 오류는 자동화 틀이 보지 못한다 — 판정 도구가 로그 전체에서 센다.
@@ -29,8 +29,9 @@ class FMapCaptureTestBase : public FAutomationTestBase
 public:
 	/**
 	 * 시험을 실패로 만들지 않는, 받지 못한 타일의 수. 5.
-	 * 근거: 30분쯤 걸린 실제 지도 세션(WD-071)에서 1건이었다 — 그 다섯 배 여유. 그 세션이 한 자리에서 그린 타일은 천 장을 넘어 5장은 그 1% 아래이고,
-	 * 한 자리에 몰린 실패는 세밀도 비교의 기준(그릴 목록의 1%)이 따로 거른다. 서비스가 정말 아프면 금방 넘는다.
+	 * **임시값이다.** 근거는 표본 하나뿐이다: 약 19분 걸린 실제 지도 세션(WD-071)에서 1건이었고, 그 다섯 배를 두었다. 캡처의 길이와 종류를 가리지 않고 같다.
+	 * 상한 안이어도 그 사진·주행에는 구멍이 있을 수 있다. 여기서 걸러 주는 것은 없다 — 판정 도구가 어느 장면 사이였는지 적으니 사람이 그 장면을 본다.
+	 * 실제 지도 세션이 쌓이면 그 수로 다시 정한다.
 	 * 판정 도구는 이 값을 요약 줄에서 읽는다 (여기 한 곳에만 적는다).
 	 */
 	static constexpr int32 MaxLostTiles = 5;

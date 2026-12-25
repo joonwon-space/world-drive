@@ -37,10 +37,10 @@ namespace
 		}
 	};
 
-	/** 플러그인이 남기는 줄의 꼴. 주소와 키는 가짜다. */
+	/** 플러그인이 남기는 줄: WD-071 세션의 실제 503 줄 그대로이고, 상태만 바꾸고 주소와 키는 가짜다. */
 	FString LostTileLine(int32 Status, const TCHAR* Url = TEXT("https://tiles.invalid/v1/3dtiles/datasets/x/files/y.glb?session=fake&key=FAKEKEY"))
 	{
-		return FString::Printf(TEXT("[2026-12-25 05:30:01.123] [error] [TilesetJsonLoader.cpp:877] Received status code %d for tile content %s"), Status, Url);
+		return FString::Printf(TEXT("[2026-12-25 12:31:35.710] [error] [TilesetJsonLoader.cpp:1098] Received status code %d for tile content %s"), Status, Url);
 	}
 
 	struct FLostTilesDir
