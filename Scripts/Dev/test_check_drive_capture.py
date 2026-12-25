@@ -6,6 +6,8 @@
 가짜 결과 폴더(PNG 대신 1바이트 파일)와 가짜 로그로 판정만 본다. 실제 지도 실행의 로그로 돌려 본 것은 아니다 —
 로그 줄의 꼴은 게임의 연습 실행(WorldDrive.Functional.MapDrive.DryRun)이 남긴 것을 옮겨 적었다.
 """
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -118,12 +120,17 @@ class DriveCaptureTest(unittest.TestCase):
 
     def test_lost_tiles(self):
         """받지 못한 타일 (WD-074): 판정의 본문은 test_check_spot_capture.py 가 보고, 여기서는 주행 판정에 이어져 있는지만 본다."""
-        raw = "LogCesium: Error: [2026-12-25 05:30:01.123] [error] [TilesetJsonLoader.cpp:877] Received status code %d for tile content https://tiles.invalid/a.glb?key=FAKEKEY"
+        raw = "LogCesium: Error: [2026-12-25 12:31:35.710] [error] [TilesetJsonLoader.cpp:1098] Received status code %d for tile content https://tiles.invalid/a.glb?key=FAKEKEY"
         for status, wanted in ((503, 0), (429, 1)):
             run, _ = self.make(extra_lines=(raw % status, P + "[캡처] 받지 못한 타일 1건 (HTTP %d 1건) · 상한 5건 · 판정 통과" % status))
             with open(os.path.join(run, "lost-tiles.csv"), "w") as f:
                 f.write("http_status,tiles\n%d,1\ntotal,1\n" % status)
-            self.assertEqual(cdc.main([run]), wanted)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(cdc.main([run, "--require-lost-summary"]), wanted)
+            self.assertTrue(out.getvalue().splitlines()[-1].startswith("*** 받지 못한 타일 1건"), out.getvalue())
+        run, _ = self.make()   # 요약 줄이 없는 로그: 새 실행이면 실패, 옛 로그면 통과
+        self.assertEqual((cdc.main([run]), cdc.main([run, "--require-lost-summary"])), (0, 1))
 
     def make_open(self, scenes=12, plan_scenes=12, lanes=("ocean_ave_1",), turn_line=False):
         """열린 과제 (WD-062): 회전 줄이 없고 고르게 나눈 장면만 있다."""

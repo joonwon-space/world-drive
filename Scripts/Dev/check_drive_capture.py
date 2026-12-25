@@ -237,10 +237,11 @@ def main(argv=None):
     ap.add_argument("--min-scenes", type=int, default=12)
     ap.add_argument("--turns", type=int, default=4, help="number of turns that must each have a frame-time line")
     ap.add_argument("--min-lane-spots", type=int, default=3)
+    ap.add_argument("--require-lost-summary", action="store_true", help="fail when the log has no '받지 못한 타일' summary line (for new runs on the real map, WD-074)")
     args = ap.parse_args(argv)
     log_path = args.log or os.path.join(args.run_dir, "capture.log")
     problems, notes, info = check(args.run_dir, log_path, args.min_scenes, args.turns, args.min_lane_spots, args.drill)
-    lost_problems, lost_report = csc.lost_tiles(args.run_dir, log_path)
+    lost_problems, lost_report, lost_last = csc.lost_tiles(args.run_dir, log_path, args.require_lost_summary)
     problems += lost_problems
     out = sys.stdout
     try:
@@ -271,6 +272,8 @@ def main(argv=None):
         out.write("  %02d %-16s %s\n" % (scene["number"], scene["name"], " | ".join(picked)))
     for spot in spots:
         out.write(csc.summarize(spot) + "\n")
+    for line in lost_last:   # 래퍼의 결과 줄 바로 앞에 오게 맨 끝에
+        out.write(line + "\n")
     return 1 if problems else 0
 
 

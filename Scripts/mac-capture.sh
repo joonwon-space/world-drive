@@ -124,12 +124,14 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed "-ResX=${SIZE%x*}" "-ResY=${SIZE#*x}" $FORCE_RES -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG $DRILL_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
+# 새 실행이므로 실제 지도 캡처에는 "[캡처] 받지 못한 타일" 요약 줄이 있어야 한다 (WD-074). 지도가 없는 연습에는 그 줄이 없다.
+LOST_ARG=""; case "$MODE" in cesium-*) LOST_ARG="--require-lost-summary" ;; esac
 grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 # 세밀도 비교는 자리 하나·주행 하나가 실패해도 나머지로 기준을 판정한다 — 시험이 실패한 실행에서도 판정 줄을 먼저 보인다 (실행은 그대로 실패로 끝난다).
 case "$MODE" in cesium-detail|detail-rehearsal)
   if ! grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"; then
     PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"; [ -x "$PYTHON" ] || PYTHON=python3
-    "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" || true
+    "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" $LOST_ARG || true
   fi ;;
 esac
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
@@ -157,7 +159,7 @@ fi
 if [ "$MODE" = "cesium-spots" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 $LOST_ARG || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "자리 지정 캡처: $RUN"
   exit 0
 fi
@@ -165,7 +167,7 @@ fi
 if [ "$MODE" = "cesium-datum" ] || [ "$MODE" = "datum-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --datum || fail "수직 기준 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --datum $LOST_ARG || fail "수직 기준 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "수직 기준 비교: $RUN"
   exit 0
 fi
@@ -173,7 +175,7 @@ fi
 if [ "$MODE" = "cesium-contact" ] || [ "$MODE" = "contact-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --contact || fail "접지 확인 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --contact $LOST_ARG || fail "접지 확인 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "접지 확인: $RUN"
   exit 0
 fi
@@ -181,7 +183,7 @@ fi
 if [ "$MODE" = "cesium-detail" ] || [ "$MODE" = "detail-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" || fail "세밀도 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" $LOST_ARG || fail "세밀도 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "지도 세밀도 비교: $RUN"
   exit 0
 fi
@@ -189,7 +191,7 @@ fi
 if [ "$MODE" = "cesium-drive" ] || [ "$MODE" = "drive-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" --drill "${DRILL:-downtown.loop.a}" || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" --drill "${DRILL:-downtown.loop.a}" $LOST_ARG || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "주행 캡처: $RUN"
   exit 0
 fi
