@@ -7,6 +7,7 @@
 - a2 (a 를 한 번 더, 추적만) 는 사본에 넣지 않는다 — 추적에만 있어 그 글자가 a2 인 것이, 그와 똑같은 사진이 a 인 것이 드러난다. 순서의 영향은 원본으로 본다.
 - --detail (세밀도 비교): a-b 와 a-c 두 묶음을 <사본 폴더>/set1 · set2 에 따로 만든다 (어느 쪽이 어느 묶음인지도 무작위). 묶음마다 자리마다 글자 p·q 를 새로 섞고, 시점은 추적·운전자다. a2·b2 는 넣지 않는다.
   --set 은 값 묶음의 이름이다 (fine = 16,8,11 · coarse = 16,24,32. check_spot_capture.py 와 같다). 로그의 묶음과 다르면 거부하고, 묶음과 값은 대응표에만 적는다.
+  coarse 의 a-c 묶음은 참고다 (criteria.md 5판: 결정은 a-b 로만 한다). 어느 묶음이 a-c 인지는 화면에 적지 않는다 — 대응표에 있다.
   지도 안내(WD-070)가 떠 있을 때 찍은 사진은 그 짝의 시점째로 뺀다 (<캡처 폴더>/capture.log 를 읽는다). 한 자리를 놓친 실행(사진이 없는 자리)은 그 짝을 빼고, 뺀 것을 글로 적는다.
   쓸 수 있는 자리가 5곳보다 적은 묶음은 TOO FEW SPOTS 로 알린다: 그 묶음의 기준 1 은 보류다 (criteria.md 3판).
   **한 사람에게 한 묶음만 준다**: 두 묶음에 똑같은 a 사진이 들어 있어, 둘 다 보면 어느 것이 a 인지 드러난다.
@@ -131,7 +132,7 @@ def blind(run_dir, out_dir, key_path, rng=None):
 
 
 def blind_detail(run_dir, out_dir, key_path, rng=None, log_path=None, expected_set=None):
-    """세밀도 비교: a-b, a-c 두 묶음. (만든 파일 수, 뺀 것의 목록, 묶음마다 쓸 수 있는 자리 수)를 돌려준다."""
+    """세밀도 비교: a-b, a-c 두 묶음. (만든 파일 수, 뺀 것의 목록, 묶음마다 쓸 수 있는 자리 수, 값 묶음의 이름)를 돌려준다."""
     rng = rng or random.SystemRandom()
     check_places(run_dir, out_dir, key_path)
     log_path = log_path or os.path.join(run_dir, "capture.log")
@@ -157,7 +158,7 @@ def blind_detail(run_dir, out_dir, key_path, rng=None, log_path=None, expected_s
         sets[folder] = {"pair": "%s-%s" % pair, "cases_by_letter": mapping}
     if not images:
         raise BlindError("nothing left to compare")
-    return write_copy(run_dir, out_dir, key_path, images, {"value_set": info["set"], "values": info["values"], "sets": sets, "left_out": left_out, "usable_spots": spots, "note": "a2 and b2 are not in the blinded folder; give each reviewer only one set"}), left_out, spots
+    return write_copy(run_dir, out_dir, key_path, images, {"value_set": info["set"], "values": info["values"], "sets": sets, "left_out": left_out, "usable_spots": spots, "reference_pair": "a-c" if info["set"] == "coarse" else None, "note": "a2 and b2 are not in the blinded folder; give each reviewer only one set"}), left_out, spots, info["set"]
 
 
 def main(argv=None):
@@ -173,15 +174,18 @@ def main(argv=None):
         ap.error("--set goes with --detail")
     try:
         if args.detail:
-            count, left_out, spots = blind_detail(args.run_dir, args.out_dir, args.key, log_path=args.log, expected_set=args.set)
+            count, left_out, spots, value_set = blind_detail(args.run_dir, args.out_dir, args.key, log_path=args.log, expected_set=args.set)
         else:
             count, left_out, spots = blind(args.run_dir, args.out_dir, args.key), [], {}
+            value_set = None
     except (BlindError, OSError) as error:
         sys.stdout.write("FAILED: %s\n" % error)
         return 1
     sys.stdout.write("OK: %d blinded PNG files (repeats left out). Give the reviewer only the blinded folder; the key is separate.\n" % count)
     if args.detail:
         sys.stdout.write("Two sets: set1 and set2. Give each reviewer ONLY ONE set - the same picture is in both, so seeing both tells which one is a.\n")
+    if value_set == "coarse":
+        sys.stdout.write("REFERENCE ONLY: the pair a-c does not decide anything in this edition of the criteria (참고); only a-b does. The key says which set is which - do not tell the reviewers.\n")
     for item in left_out:
         sys.stdout.write("LEFT OUT: %s\n" % item)
     for folder, usable in sorted(spots.items()):

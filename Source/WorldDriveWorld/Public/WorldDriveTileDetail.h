@@ -45,8 +45,10 @@ enum class ETileArrival : uint8
 {
 	/** 내용이 다 들어왔다 */
 	Arrived,
-	/** 아직 안 왔다 = 화면의 빈 자리. 일시 실패도 여기다 (다시 받을 수 있다) */
+	/** 아직 안 왔다 = 화면의 빈 자리 */
 	Blank,
+	/** 일시 실패: 아직 안 왔고(빈 자리로 센다) 다시 받을 수 있다. 막혔는지 보려고 따로 센다 (criteria.md 5판) */
+	Retry,
 	/** 끝내 실패했다 (다시 받지 않는다) */
 	Failed,
 };
@@ -57,7 +59,7 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	/** 걸린 값과 무관하게 늘 함께 세는 두 문턱 (WD-071). 값마다 자기 목표로 재면 거친 값이 저절로 이기므로, 짝마다 같은 문턱으로 견준다: 16 과 24 는 24 로, 16 과 32 는 32 로 */
 	static constexpr double PairErrorLow = 24.0;
 	static constexpr double PairErrorHigh = 32.0;
-	/** 달리기에서 견주는 문턱 (WD-071 criteria.md 4판): 후보 목표의 1.5배. 후보 자신의 목표로 재면 달리는 동안에는 거친 값이 저절로 진다 (a 는 새 타일의 부모가 이미 문턱 아래다) */
+	/** 달리기에서 견주는 문턱 (WD-071 criteria.md 5판): 후보 목표의 1.5배. 후보 자신의 목표로 재면 달리는 동안에는 거친 값이 저절로 진다 (a 는 새 타일의 부모가 이미 문턱 아래다) */
 	static constexpr double DriveErrorLow = 36.0;
 	static constexpr double DriveErrorHigh = 48.0;
 
@@ -89,6 +91,8 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	 */
 	int32 Blank = 0;
 	int32 Failed = 0;
+	/** Blank 가운데 일시 실패인 것 */
+	int32 Retry = 0;
 	/** 그 문턱까지 채워졌는가 (Over = OverLow 또는 OverHigh): 그릴 내용이 있고, 화면 오차를 잴 수 있고, 문턱을 넘는 타일도 빈 자리도 없다. */
 	bool IsFilled(int32 Over) const { return bMeasured && Shown > 0 && Over == 0 && Blank == 0; }
 	/** 그린 타일 가운데 내용이 들어왔고 더 세밀한 자식이 없는 것 (트리의 끝 — 화면 오차가 커도 거친 것으로 세지 않는다) */

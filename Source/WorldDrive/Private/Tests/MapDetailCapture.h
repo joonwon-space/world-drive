@@ -11,7 +11,7 @@
 
 /**
  * 지도 세밀도 비교(WD-069 · WD-071)의 시험 전용 도구: 화면 오차(타일이 얼마나 거칠어도 되는가)의 값 셋 — a(지금) · b · c(후보 둘) — 을 한 세션에서 견준다.
- *  (coarse 만) ① 의 앞에 도착만 재는 자리 19곳: 사진 없이 채워지는 시간만 잰다 (ArrivalSeeds).
+ *  (coarse 만) ① 의 앞에 도착만 재는 자리 13곳(버리는 첫 자리 + a · b 여섯 곳씩): 사진 없이 채워지는 시간만 잰다 (ArrivalSeeds). c 는 사진과 주행만 찍는 참고다.
  *  ① 정지: 여섯 자리에서 세 값을 같은 카메라로 찍고, 로드 시간 · 프레임 시간 · 타일 수 · 메모리를 읽는다 (진행기는 자리 캡처의 FSpotSession, bDetail).
  *  ② 주행: 구간 1 을 네 번(첫 번째는 준비, 차례는 묶음마다 다르다 — DetailLapPlans), 이어서 안 간 길을 b(첫 통과, 구간 2) → a(첫 통과, 구간 3)로 달리며 프레임 시간과 덜 들어온 타일을 그린 프레임의 비율을 잰다 (진행기는 주행 캡처의 FDriveCaptureSession).
  * 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 세션 전체에서 1회다. 늘면 그 자리에서 멈춘다 (AbortReason). 자리 하나 · 주행 하나의 실패로는 멈추지 않는다.
@@ -163,44 +163,48 @@ namespace WorldDriveMapDetail
 	}
 
 	/**
-	 * 도착만 재는 자리 (WD-071 criteria.md 4판): 가까운 세 자리가 한 조이고, 조마다 세 판을 하나씩 건다. 조 0 은 버리는 첫 자리다 (처음 서 있던 곳에서 옮겨 온 영향을 받는다).
-	 * 자리는 있는 도로 데이터에서만 골랐다: 엣지 id, 그 엣지의 from 에서 잰 거리 (m), 달리는 방향. 좌표는 적지 않는다.
-	 *  - 조 안: 이웃끼리 약 50 ~ 70 m, 달리는 방향으로 나아간다. 조 사이: 가장 가까운 두 자리가 238 m (둘 다 4th St 이고 서로 등지고 선다). 도는 차례는 이웃한 조가 잇따르지 않게.
-	 *  - 사진 여섯 자리까지 125 m 이상, 주행 구간 2 · 3 까지 259 m 이상 (그 옆길인 Washington · Idaho · Montana · Palisades · Alta · Marguerita · Georgina 는 첫 통과의 타일을 미리 받으므로 쓰지 않는다).
-	 *  - 조 5 는 구간 1 위이자 출발 자리에서 앞으로 보이는 길이라 거친 타일이 이미 와 있다. 구간 1 은 준비 주행 뒤에만 판정하므로 그쪽에는 영향이 없다.
-	 * 한계: 조 안의 뒤 자리는 앞 자리가 받아 둔 타일의 덕을 본다. 조마다 순서를 바꿔(DetailOrder) 어느 두 판이든 서로 먼저 세 번씩이다.
+	 * 도착만 재는 자리 (WD-071 criteria.md 5판): 버리는 첫 자리 + 서로 238 m 이상 떨어진 차가운 도착 12곳. a · b 여섯 곳씩, 차례는 a b b a a b b a a b b a. 자리마다 값 하나만 건다.
+	 * 자리는 있는 도로 데이터에서만 골랐다: 엣지 id, 그 엣지의 from 에서 잰 거리 (m), 달리는 방향, 거는 판. 좌표는 적지 않는다. 실제 거리는 DetailDryRun 이 만들어진 자리에서 재서 적는다.
+	 *  - 버리는 자리까지 넣어 어느 두 자리든 238 m 이상. 잇따르는 두 자리는 400 m 이상. 주행 구간 2 · 3 에서 200 m 이상.
+	 *  - 출발 자리에서 앞으로 보이는 Ocean Ave 는 버리는 자리만 쓴다. 길의 기울기 8% 이하.
+	 *  - a 와 b 에 4th St 둘씩, 트인 곳(Ocean Ave 남쪽 · Pico · Moomat Ahiko) 둘씩. 먼저 간 자리가 보던 쪽 600 m 안에 뒤 자리가 드는 일을 줄이고, 남은 것은 두 값에 나눴다.
+	 * 한계: 자리마다 값 하나라 자리의 차이가 섞인다 — 판정은 중앙값과 함께 모든 짝을 센다 (check_spot_capture.py 의 fill_verdict).
 	 */
 	struct FArrivalSeed
 	{
-		int32 Group;
 		const TCHAR* Name;
 		const TCHAR* Edge;
 		double StationM;
 		bool bForward;
+		int32 Variant;
 	};
-	static constexpr int32 ArrivalGroups = 6, ArrivalsPerGroup = 3;
+	static constexpr int32 ArrivalPlaces = 12;
 	inline TArrayView<const FArrivalSeed> ArrivalSeeds()
 	{
 		static const FArrivalSeed Seeds[] = {
-			{ 0, TEXT("colorado"), TEXT("e169051421_0_0"), 40.0, true },
-			{ 1, TEXT("4th_north"), TEXT("e406474402_0_0"), 25.0, false }, { 1, TEXT("4th_north"), TEXT("e406474412_0_0"), 50.0, false }, { 1, TEXT("4th_north"), TEXT("e42562005_0_0"), 60.0, false },
-			{ 2, TEXT("ocean_south"), TEXT("e397524147_0_0"), 20.0, true }, { 2, TEXT("ocean_south"), TEXT("e397524147_0_0"), 85.0, true }, { 2, TEXT("ocean_south"), TEXT("e397524147_0_0"), 150.0, true },
-			{ 3, TEXT("california"), TEXT("e508404958_0_0"), 20.0, true }, { 3, TEXT("california"), TEXT("e508404958_0_0"), 75.0, true }, { 3, TEXT("california"), TEXT("e508404958_0_0"), 130.0, true },
-			{ 4, TEXT("south_of_pico"), TEXT("e398340945_0_0"), 12.0, true }, { 4, TEXT("south_of_pico"), TEXT("e398340945_0_0"), 62.0, true }, { 4, TEXT("south_of_pico"), TEXT("e13463299_0_0"), 14.0, true },
-			{ 5, TEXT("ocean_mid"), TEXT("e384314827_0_0"), 20.0, true }, { 5, TEXT("ocean_mid"), TEXT("e397524139_0_0"), 3.0, true }, { 5, TEXT("ocean_mid"), TEXT("e397524139_0_0"), 70.0, true },
-			{ 6, TEXT("4th_south"), TEXT("e384809716_0_0"), 60.0, false }, { 6, TEXT("4th_south"), TEXT("e384809716_0_0"), 5.0, false }, { 6, TEXT("4th_south"), TEXT("e398340942_0_0"), 30.0, false },
+			{ TEXT("discard"), TEXT("e168954641_0_0"), 34.0, true, DetailA },
+			{ TEXT("pico"), TEXT("e43992033_0_0"), 48.0, false, DetailA },
+			{ TEXT("4th_north"), TEXT("e42562005_0_0"), 13.0, false, DetailB },
+			{ TEXT("ocean_south"), TEXT("e397524147_0_0"), 58.0, true, DetailB },
+			{ TEXT("california"), TEXT("e508404958_0_0"), 100.0, true, DetailA },
+			{ TEXT("moomat_ahiko"), TEXT("e384961619_0_0"), 23.0, true, DetailA },
+			{ TEXT("2nd_wilshire"), TEXT("e42562001_0_0"), 28.0, false, DetailB },
+			{ TEXT("2nd_south"), TEXT("e1429711124_0_0"), 33.0, false, DetailB },
+			{ TEXT("2nd_mid"), TEXT("e517497558_0_0"), 108.0, false, DetailA },
+			{ TEXT("4th_south"), TEXT("e722158642_0_0"), 43.0, false, DetailA },
+			{ TEXT("4th_mid"), TEXT("e406474409_0_0"), 8.0, false, DetailB },
+			{ TEXT("ocean_end"), TEXT("e13463299_0_0"), 8.0, true, DetailB },
+			{ TEXT("4th_broadway"), TEXT("e398340942_0_0"), 73.0, true, DetailA },
 		};
 		return MakeArrayView(Seeds);
 	}
 
-	/** 도착 자리를 만든다: 그 엣지 · 그 방향의 기본 차로 위. 번호는 100 + 조 × 10 + 차례 (버리는 자리 101). 엣지가 없거나 바퀴가 면 밖이면 false. */
+	/** 도착 자리를 만든다: 그 엣지 · 그 방향의 기본 차로 위. 번호는 100 + 차례 (버리는 자리 100). 엣지가 없거나 바퀴가 면 밖이면 false. */
 	inline bool BuildArrivals(const ARoadNetworkSurfaceActor* Surface, const FSurfaceRoutes& Routes, const FSpotRules& Rules, const FVehicleDims& Dims, TArray<FMapSpot>& Out, FString& OutError)
 	{
 		Out.Reset();
-		int32 Place = 0;
 		for (const FArrivalSeed& Seed : ArrivalSeeds())
 		{
-			Place = Out.Num() > 0 && Out.Last().ArrivalGroup == Seed.Group ? Place + 1 : 1;
 			const FRouteEdge* Line = Routes.Edges.Find(Seed.Edge);
 			const FRoadGraphEdge* Edge = Surface->GetBundle().Graph.Edges.FindByPredicate([&Seed](const FRoadGraphEdge& It) { return It.Id == Seed.Edge; });
 			if (!Line || !Edge)
@@ -208,13 +212,13 @@ namespace WorldDriveMapDetail
 				OutError = FString::Printf(TEXT("도착 자리의 엣지 %s 가 도로 데이터에 없습니다."), Seed.Edge);
 				return false;
 			}
+			const int32 Order = Out.Num();
 			FMapSpot& Spot = Out.AddDefaulted_GetRef();
-			Spot.Number = 100 + Seed.Group * 10 + Place;
+			Spot.Number = 100 + Order;
 			Spot.Kind = ESpotKind::Arrival;
 			Spot.ShortName = Seed.Name;
-			Spot.ArrivalGroup = Seed.Group;
-			Spot.ArrivalPlace = Place;
-			Spot.ArrivalVariant = Seed.Group == 0 ? DetailA : DetailOrder(Seed.Group - 1)[Place - 1];
+			Spot.ArrivalOrder = Order;
+			Spot.ArrivalVariant = Seed.Variant;
 			FVector2D Dir;
 			const FVector2D Center = Line->At(Seed.StationM * 100.0, &Dir);
 			Spot.Dir = Seed.bForward ? Dir : -Dir;
@@ -323,7 +327,7 @@ namespace WorldDriveMapDetail
 	/**
 	 * 주행의 차례. 구간 1 의 첫 주행은 준비다: 뒤의 셋을 "지나간 길" 로 만들 뿐 판정에 쓰지 않는다 (정지 장면과 조향 보정이 이미 지난 길이라 첫 통과가 아니다).
 	 *  fine (WD-069 criteria.md 3판): b(준비) → a → b2 → c — 앞서 받은 이득을 a 가 본다 (더 무거운 후보에 엄격하다).
-	 *  coarse (WD-071 criteria.md 4판): a(준비) → b → a2 → c — 후보만 a 의 뒤에 달려 유리해지지 않게, 셋 다 a 가 받아 둔 타일 위를 지난다.
+	 *  coarse (WD-071 criteria.md 5판): a(준비) → b → a2 → c — 후보만 a 의 뒤에 달려 유리해지지 않게, 셋 다 a 가 받아 둔 타일 위를 지난다.
 	 * 이어서 두 묶음 모두 안 간 길을 b_new(구간 2) → a_new(구간 3). 첫 통과의 판정은 이 둘로 한다. c 의 첫 통과는 재지 않는다.
 	 */
 	inline TArray<FDetailLapPlan> DetailLapPlans(const FDetailValues& Values)
@@ -350,7 +354,7 @@ namespace WorldDriveMapDetail
 		double IncompletePct = 0.0, CoarsePct = 0.0, CoarseShare = 0.0, ReferencePct = 0.0, ReferenceShare = 0.0;
 		/** 모든 값에 같은 문턱 24 · 32 로 덜 채워진 프레임(넘는 타일이나 빈 자리가 있다)의 비율과, 그린 타일 가운데 넘는 타일의 평균 비율 (%) */
 		double LowPct = 0.0, LowShare = 0.0, HighPct = 0.0, HighShare = 0.0;
-		/** 달리기의 문턱 36 · 48 (criteria.md 4판의 기준 3 나): 넘는 타일이 있는 프레임의 비율과 그런 타일의 평균 비율 (%). 빈 자리는 세지 않는다 — 따로 견준다 */
+		/** 달리기의 문턱 36 · 48 (criteria.md 5판의 기준 3 나): 넘는 타일이 있는 프레임의 비율과 그런 타일의 평균 비율 (%). 빈 자리는 세지 않는다 — 따로 견준다 */
 		double DriveLowPct = 0.0, DriveLowShare = 0.0, DriveHighPct = 0.0, DriveHighShare = 0.0;
 		/** 빈 자리(내용이 아직 안 온 타일): 있는 프레임의 비율 (%), 프레임마다의 평균 수, 최대 수. 끝내 실패한 타일의 최대 수와 그릴 목록 가운데의 최대 비율 (%) */
 		double BlankPct = 0.0, BlankMean = 0.0, FailedPct = 0.0;

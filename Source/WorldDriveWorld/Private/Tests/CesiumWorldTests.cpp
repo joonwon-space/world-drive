@@ -514,11 +514,11 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 		int32 Drawn[2] = { 0, 0 };
 		double Started = 0.0;
 	};
-	// 빈 자리의 규칙 (WD-071): 다 들어온 것은 Done 뿐, 끝내 실패한 것은 Failed 뿐이다. 일시 실패는 다시 받을 수 있으므로 빈 자리다
+	// 빈 자리의 규칙 (WD-071): 다 들어온 것은 Done 뿐, 끝내 실패한 것은 Failed 뿐이다. 일시 실패는 다시 받을 수 있으므로 빈 자리로 세되 따로 표시한다
 	using ENative = Cesium3DTilesSelection::TileLoadState;
 	for (const ENative State : { ENative::Unloading, ENative::FailedTemporarily, ENative::Unloaded, ENative::ContentLoading, ENative::ContentLoaded, ENative::Done, ENative::Failed })
 	{
-		const ETileArrival Want = State == ENative::Done ? ETileArrival::Arrived : State == ENative::Failed ? ETileArrival::Failed : ETileArrival::Blank;
+		const ETileArrival Want = State == ENative::Done ? ETileArrival::Arrived : State == ENative::Failed ? ETileArrival::Failed : State == ENative::FailedTemporarily ? ETileArrival::Retry : ETileArrival::Blank;
 		TestTrue(FString::Printf(TEXT("로드 상태 %d"), static_cast<int32>(State)), WorldDriveTileDetail::ClassifyLoadState(static_cast<int32>(State)) == Want);
 	}
 	const TSharedRef<FState> C = MakeShared<FState>();

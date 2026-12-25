@@ -34,9 +34,10 @@
     화면 오차를 잴 수 없는 프레임이 하나라도 있으면 기준 3 · 4 는 보류, 처음 타일이나 a 의 판이 덜 들어왔으면 망 의심이라 기준 5 는 보류다. 실패가 있으면 "stay at 16", 보류뿐이면 "undecided" 로 적는다.
     기준 값은 읽은 그대로 견준다: 상한과 같으면 통과다. 전체가 멈췄거나 크기·값·캐시가 다르면 모두 보류, 연습 실행이면 "연습" 으로 적는다 (지도의 판정이 아니다).
   - 상한까지 다 들어오지 않은 사진은 "TILES INCOMPLETE", 지도 안내(WD-070)가 떠 있을 때 찍은 사진은 "MAP NOTICE" 로 표시한다 — 뒤의 것은 눈가림 사본에서 빠진다 (blind_datum_capture.py --detail).
-  - coarse 의 기준 (Saved/Evidence/WD-071/criteria.md 4판) 2 ~ 5. 준비 주행은 a, 재주행의 a 는 a2 다.
-    기준 2: 사진 자리보다 먼저 도는 도착만 재는 자리 (가까운 세 자리가 한 조, 조마다 세 판이 하나씩). 짝의 문턱(a-b 는 24, a-c 는 32)까지 채워진 시간을 조 안에서 견준다. "채워짐" 은 문턱을 넘는 타일도 빈 자리(내용이 아직 안 온 타일)도 없는 것이다.
-    상한까지 안 채워진 판은 상한 시간으로 넣고, a 와 후보가 둘 다 그러면 그 조는 뺀다. 80%는 뺀 조까지 넣은 전체 조에 대한 것이다. 쓸 수 있는 조가 5조보다 적으면 보류. 사진 자리의 첫 도착과 버리는 첫 자리(조 0)는 참고로만 적는다.
+  - coarse 의 기준 (Saved/Evidence/WD-071/criteria.md 5판) 2 ~ 5. 준비 주행은 a, 재주행의 a 는 a2 다. **결정은 b(24) 만으로 한다.** c(32) 는 사진과 주행만 찍는 참고라 "[reference only]" 로 적는다.
+    기준 2: 사진 자리보다 먼저 도는 도착만 재는 자리 (버리는 첫 자리 + 서로 먼 차가운 도착 12곳, a b b a 세 번). 문턱 24 까지 채워진 시간 — "채워짐" 은 문턱을 넘는 타일도 빈 자리(내용이 아직 안 온 타일)도 없는 것이다. 상한까지 안 채워진 판은 상한 시간.
+    (가) b 의 중앙값이 a 의 0.6배 이하이고 3초 이상 짧다. 아니면 실패 (a 의 중앙값이 5초 이하면 "이득 없음" 으로 실패). (나) a 와 b 의 모든 짝에서 b 가 빠른 짝이 36 중 29 · 30 중 25 · 25 중 21 이상 (같으면 반 짝). (가) 만 되면 보류. 어느 값이든 5곳보다 적으면 보류.
+    도착 둘이 잇따라 막혀 세션이 스스로 끝났으면("[캡처] 세밀도 막힘") "BLOCKED (막힘)" 이고 결정이 없다.
     기준 3: 빈 자리가 있는 프레임과, 후보 목표의 1.5배(b 는 36, c 는 48)를 넘는 타일이 있는 프레임. c 의 첫 통과는 재지 않고 b 의 첫 통과 결과(통과·실패·보류)를 그대로 따른다. 첫 통과가 없거나 폐기됐으면 재주행의 결과와 관계없이 보류다.
     끝내 실패한 타일은 빈 자리로 세지 않고 수를 따로 적는다 — 어느 판·주행이든 그릴 목록의 1% 를 넘으면 그것을 쓰는 기준은 보류다. 문턱의 칸이 없는 로그는 판정하지 않는다.
 그림의 내용(차가 차도 위인가 보도·건물 위인가)은 판정하지 않는다 — 사람이나 다른 눈이 본다 (docs/management/SCREEN_REVIEW.md).
@@ -61,22 +62,24 @@ DETAIL_RE = re.compile(r"\[캡처\] 세밀도 (\d+) (\S+) (a|b|c|a2|b2) (chase|d
                        r" \| 카메라 (?:chase|driver) \(%s, %s, %s / %s, %s, %s\)(?: 남은 각 %s°)? \| 파일 (\S+\.png)" % ((_N,) * 18))
 DETAIL_VALUES_RE = re.compile(r"\[캡처\] 세밀도 비교: (?:묶음 (\S+) · )?값 a=%s b=%s c=%s \| 화면 (\d+)x(\d+) (.*)" % (_N, _N, _N))
 # 문턱의 칸 (WD-071): 멈춘 화면은 24 · 32, 달리기는 36 · 48 도. 예전 로그에는 없다
-DETAIL_FILL_RE = re.compile(r" \| 채워짐 24 까지 %s초(\(남음\))? · 32 까지 %s초(\(남음\))? · 빈 자리 (\d+) \(로드 동안 최대 (\d+), 평균 %s\) · 실패 (\d+) \(로드 동안 최대 (\d+)\) · 그림 없음 (\d+) \| " % (_N, _N, _N))
-# 도착만 재는 자리 (coarse): 번호, 조, 차례, 판, 값, 상한, 로드, 타일
-DETAIL_ARRIVAL_RE = re.compile(r"\[캡처\] 세밀도 도착 (\d+) (\S+) \| 조 (\d+) 차례 (\d+) 판 (a|b|c) \| 화면 오차 %s · 캐시 %s MB \| 상한 %s초 \| 로드 %s초 \((\d+)%%( — 상한까지 다 들어오지 않음)?\), 가장 긴 프레임 %s ms \| 타일 그림 (\d+) · 올라옴 (\d+) · " % ((_N,) * 5))
+DETAIL_FILL_RE = re.compile(r" \| 채워짐 24 까지 %s초(\(남음\))? · 32 까지 %s초(\(남음\))? · 빈 자리 (\d+) \(로드 동안 최대 (\d+), 평균 %s\) · 실패 (\d+) \(로드 동안 최대 (\d+)\) · 일시 실패 (\d+) \(로드 동안 최대 (\d+)\) · 그림 없음 (\d+) \| " % (_N, _N, _N))
+# 도착만 재는 자리 (coarse): 번호, 차례(0 = 버리는 자리), 판, 값, 상한, 로드, 타일
+DETAIL_ARRIVAL_RE = re.compile(r"\[캡처\] 세밀도 도착 (\d+) (\S+) \| 차례 (\d+) 판 (a|b) \| 화면 오차 %s · 캐시 %s MB \| 상한 %s초 \| 로드 %s초 \((\d+)%%( — 상한까지 다 들어오지 않음)?\), 가장 긴 프레임 %s ms \| 타일 그림 (\d+) · 올라옴 (\d+) · " % ((_N,) * 5))
 DETAIL_LAP_PAIR_RE = re.compile(r" \| 문턱 24 로 덜 채워진 프레임 %s%% \(넘는 타일의 평균 %s%%\) \| 문턱 32 로 덜 채워진 프레임 %s%% \(넘는 타일의 평균 %s%%\)"
                                 r" \| 문턱 36 를 넘는 타일이 있는 프레임 %s%% \(평균 %s%%\) \| 문턱 48 를 넘는 타일이 있는 프레임 %s%% \(평균 %s%%\)"
                                 r" \| 빈 자리 있는 프레임 %s%% \(최대 (\d+) · 평균 %s\) · 실패 최대 (\d+) \(%s%%\) · 그림 없음 최대 (\d+) \| " % ((_N,) * 11))
 DETAIL_LAP_RE = re.compile(r"\[캡처\] 세밀도 주행 (\S+) \| 구간 (\d) · 첫 통과 (\d) · 재주행 (\d) · 폐기 (\d) \| 화면 오차 %s · 캐시 %s MB \| 완주 (\d) · %s m · %s초 \| 프레임 표본 (\d+) · 중앙값 %s ms · 95%% %s ms · 최대 %s ms \| 타일 100%% 미만인 프레임 %s%%"
                            r" \| 덜 들어온 타일을 그린 프레임 %s%% \(그린 타일의 평균 %s%%\) \| 화면 오차 %s 를 넘는 타일을 그린 프레임 %s%% \(평균 %s%%\)(?: \| (?:문턱|빈 자리) [^|]*)* \| 화면 오차를 잴 수 없는 프레임 (\d+) \| 타일 그림 최대 (\d+) · 끝 최대 (\d+) · 안 펼침 최대 (\d+) · 올라옴 최대 (\d+) · 자료 최대 %s MB"
                            r" \| 프로세스 %s MB · VRAM (?:미확인|최대 %s MB) \| 표 (\S+\.csv)" % ((_N,) * 16))
+DETAIL_BLOCKED_RE = re.compile(r"\[캡처\] 세밀도 막힘: (.*)")   # 도착 자리가 잇따라 막혀 세션을 끝냈다 (criteria.md 5판)
+DETAIL_ARRIVAL_ORDER = "a" + "abba" * 3   # 버리는 자리 + 12곳 (MapDetailCapture.h 의 ArrivalSeeds)
 DETAIL_SPOT_FAILED_RE = re.compile(r"\[캡처\] 세밀도 (?:도착 )?자리 (\d+) 실패: (.*)")
 DETAIL_LAP_FAILED_RE = re.compile(r"\[캡처\] 세밀도 주행 (\S+) 실패: (.*)")
 DETAIL_SPOTS = (20, 22, 19, 13, 26, 2)   # 찍는 순서 (MapDetailCapture.h 의 DetailSpotNumbers)
 DETAIL_ORDERS = ("abc", "bca", "cab", "cba", "acb", "bac")   # 자리마다의 순서 (MapSpotCapture.h 의 DetailSteps)
 DETAIL_VIEWS = ("chase", "driver")
 DETAIL_LAPS = {"b": (1, False), "a": (1, False), "b2": (1, False), "c": (1, False), "b_new": (2, True), "a_new": (3, True)}   # 차례대로: 구간, 첫 통과 (MapDetailCapture.h 의 DetailLapPlans)
-# coarse 는 준비 주행을 a 로 한다: 후보만 a 의 뒤에 달려 유리해지지 않게 (WD-071 criteria.md 4판)
+# coarse 는 준비 주행을 a 로 한다: 후보만 a 의 뒤에 달려 유리해지지 않게 (WD-071 criteria.md 5판)
 DETAIL_COARSE_LAPS = {"a": (1, False), "b": (1, False), "a2": (1, False), "c": (1, False), "b_new": (2, True), "a_new": (3, True)}
 DETAIL_SEGMENT_M = {1: 800.0, 2: 400.0, 3: 400.0}
 DETAIL_VALUES = {"a": 16.0, "b": 8.0, "c": 11.0}   # 기준이 정해진 조건
@@ -91,6 +94,7 @@ FIRST_OVER, FIRST_OVER_WORSE, FIRST_P95_MS = 50.0, 10.0, 25.0
 STILL_LOAD_S, TILE_DATA_MB = 20.0, 1536.0   # 1.5 GB
 BLIND_SPOTS = 5   # 눈가림에 쓸 수 있어야 하는 자리 수
 PASS, FAIL, HOLD, HUMAN = "PASS(통과)", "FAIL(실패)", "HOLD(보류)", "HUMAN(사람 판정 필요)"
+SKIP = "NOT MEASURED(재지 않음)"   # coarse 의 참고 값 c 의 기준 2
 CONTACT_SPOTS = 25
 CONTACT_VIEWS = ("chase", "left", "right", "rhigh")
 CONTACT_PINNED = (24,)   # 주행면의 끝에 걸쳐 붙들어 둔 자리 (runoff1_p43). 묻힘 판정에서도 뺀다 (D-22 보충)
@@ -431,7 +435,7 @@ def fill_numbers(line):
     m = DETAIL_FILL_RE.search(line)
     # 문턱 → (그 문턱까지 채워진 시간, 끝까지 채워져 있었는가)
     return {"fill": {24: (float(m.group(1)), m.group(2) is None), 32: (float(m.group(3)), m.group(4) is None)}, "blank": int(m.group(5)), "blank_max": int(m.group(6)), "blank_mean": float(m.group(7)),
-            "failed": int(m.group(8)), "failed_max": int(m.group(9)), "pictureless": int(m.group(10))} if m else {"fill": None}
+            "failed": int(m.group(8)), "failed_max": int(m.group(9)), "retry": int(m.group(10)), "retry_max": int(m.group(11)), "pictureless": int(m.group(12))} if m else {"fill": None}
 
 
 def check_detail(run_dir, log_path, size=None, drive=True, expected_set=None):
@@ -440,7 +444,7 @@ def check_detail(run_dir, log_path, size=None, drive=True, expected_set=None):
     그 밖의 것: screen 화면 조건 줄, map 실제 지도인가, set 묶음의 이름, values 세 값, size 사진 크기, unusable 수치를 통째로 믿을 수 없는 까닭들, initial_incomplete, arrivals 도착만 재는 자리들 (coarse).
     """
     problems, shots, laps = [], [], []
-    info = {"screen": "", "map": False, "set": "fine", "values": None, "size": None, "unusable": [], "initial_incomplete": False, "arrivals": []}
+    info = {"screen": "", "map": False, "set": "fine", "values": None, "size": None, "unusable": [], "initial_incomplete": False, "arrivals": [], "blocked": ""}
 
     def unusable(text):
         problems.append(text)
@@ -476,11 +480,14 @@ def check_detail(run_dir, log_path, size=None, drive=True, expected_set=None):
         m = DETAIL_LAP_FAILED_RE.search(line)
         if m:
             problems.append("drive %s could not start: %s" % m.group(1, 2))
+        m = DETAIL_BLOCKED_RE.search(line)
+        if m:
+            info["blocked"] = m.group(1)
         m = DETAIL_ARRIVAL_RE.search(line)
         if m:
             g = m.groups()
-            info["arrivals"].append(dict({"number": int(g[0]), "name": g[1], "group": int(g[2]), "place": int(g[3]), "key": g[4], "error": float(g[5]), "cache": float(g[6]), "cap": float(g[7]), "load": float(g[8]),
-                                          "progress": int(g[9]), "complete": g[10] is None, "load_max": float(g[11]), "drawn": int(g[12]), "loaded": int(g[13])}, **fill_numbers(line)))
+            info["arrivals"].append(dict({"number": int(g[0]), "name": g[1], "order": int(g[2]), "key": g[3], "error": float(g[4]), "cache": float(g[5]), "cap": float(g[6]), "load": float(g[7]),
+                                          "progress": int(g[8]), "complete": g[9] is None, "load_max": float(g[10]), "drawn": int(g[11]), "loaded": int(g[12])}, **fill_numbers(line)))
         m = DETAIL_RE.search(line)
         if m:
             g = m.groups()
@@ -503,6 +510,8 @@ def check_detail(run_dir, log_path, size=None, drive=True, expected_set=None):
             laps[-1].update({"drive": {36: (float(m.group(5)), float(m.group(6))), 48: (float(m.group(7)), float(m.group(8)))}, "blank": float(m.group(9)), "blank_max": int(m.group(10)), "blank_mean": float(m.group(11)),
                              "failed": int(m.group(12)), "failed_pct": float(m.group(13)), "pictureless": int(m.group(14))} if m else {})
     values = info["values"]
+    if info["blocked"]:
+        unusable("BLOCKED (막힘), the session ended itself before the pictures: %s" % info["blocked"])
     if stopped:
         unusable("the capture stopped early (log has '자리 캡처를 멈춥니다' or '전체를 멈춤' — tileset reload, request-storm breaker, or the map went away)")
     if values is None:
@@ -514,7 +523,7 @@ def check_detail(run_dir, log_path, size=None, drive=True, expected_set=None):
         unusable("the log is of the value set %s, not %s" % (info["set"], expected_set))
     order = DETAIL_SETS[info["set"]][1]
     if info["set"] == "coarse" and any(s["fill"] is None for s in shots + info["arrivals"]) | any(lap["pair"] is None for lap in laps):
-        unusable("a line has no numbers for the thresholds 24, 32, 36 and 48 (an executable older than the 4th edition of WD-071?)")
+        unusable("a line has no numbers for the thresholds 24, 32, 36 and 48 (an executable older than the 5th edition of WD-071?)")
     if not shots:
         unusable("no detail lines in the log ('[캡처] 세밀도 NN …'). Was -WDCaptureDetail given, on the real map with the network surface?")
         return problems, shots, laps, info
@@ -524,12 +533,11 @@ def check_detail(run_dir, log_path, size=None, drive=True, expected_set=None):
         missing = [w for w in want if w not in got]
         problems.append("the shots are not the expected %d in order (missing: %s)" % (len(want), ", ".join("%02d %s %s" % w for w in missing) or "none — order or repeats differ"))
     if info["set"] == "coarse":
-        # 조 0 은 버리는 첫 자리, 이어서 조마다 세 자리 (MapDetailCapture.h 의 ArrivalSeeds · BuildArrivals)
-        want = [(101, 0, 1, "a")] + [(100 + group * 10 + place, group, place, key) for group, order_of in enumerate(DETAIL_ORDERS, 1) for place, key in enumerate(order_of, 1)]
-        got = [(r["number"], r["group"], r["place"], r["key"]) for r in info["arrivals"]]
+        want = [(100 + i, i, key) for i, key in enumerate(DETAIL_ARRIVAL_ORDER)]
+        got = [(r["number"], r["order"], r["key"]) for r in info["arrivals"]]
         if got != want:
             missing = [w for w in want if w not in got]
-            (problems.append if got == [w for w in want if w in got] else unusable)("the arrivals are not the expected %d in order (missing: %s)" % (len(want), ", ".join("%d %s" % (w[0], w[3]) for w in missing) or "none — order or repeats differ"))
+            (problems.append if got == [w for w in want if w in got] else unusable)("the arrivals are not the expected %d in order (missing: %s)" % (len(want), ", ".join("%d %s" % (w[0], w[2]) for w in missing) or "none — order or repeats differ"))
         for r in info["arrivals"]:
             if values and r["error"] != values[r["key"]]:
                 unusable("arrival %d %s: the tileset had screen-space error %s, expected %s" % (r["number"], r["key"], r["error"], values[r["key"]]))
@@ -687,12 +695,13 @@ def fine_verdicts(shots, laps, info):
     return out
 
 
-# 채택 기준 2 ~ 5 (WD-071 criteria.md 4판. 사진을 보기 전에 정했다 — 결과를 보고 고치지 않는다)
-FILL_RATIO, FILL_SHORTER_S, FILL_FAST_S, FILL_FASTER_SHARE, FILL_GROUPS = 0.6, 3.0, 5.0, 0.8, 5
+# 채택 기준 2 ~ 5 (WD-071 criteria.md 5판. 사진을 보기 전에 정했다 — 결과를 보고 고치지 않는다)
+FILL_RATIO, FILL_SHORTER_S, FILL_FAST_S, FILL_ARRIVALS = 0.6, 3.0, 5.0, 5
+FILL_PAIRS = {36: 29, 30: 25, 25: 21}   # 짝의 수 → b 가 빨라야 하는 짝 (순위합 검정 한쪽 5%)
 DRIVE_WORSE, DRIVE_FIRST_WORSE = 5.0, 10.0   # %p: 재주행, 첫 통과
 COARSE_MEDIAN_MS, COARSE_P95_MS = 0.5, 2.0
 FAILED_TILES_PCT = 1.0   # 끝내 실패한 타일이 그릴 목록의 이 비율을 넘은 판·주행을 쓰는 기준은 보류
-PAIR_LEVEL = {"b": 24, "c": 32}    # 짝의 문턱 (멈춘 화면)
+FILL_LEVEL = 24   # 도착 자리의 문턱 (a-b 의 짝)
 DRIVE_LEVEL = {"b": 36, "c": 48}   # 후보 목표의 1.5배 (달리기)
 
 
@@ -706,40 +715,30 @@ def exact(value):
     return round(value, 6)
 
 
-def arrival_groups(arrivals, key):
-    """조마다 a 와 후보를 견준다: [(조, a 초, 후보 초, 쓸 수 없는 까닭)]. 채워지지 않은 판은 상한 시간이다."""
-    out = []
-    for group in range(1, len(DETAIL_ORDERS) + 1):
-        rows = [next((r for r in arrivals if r["group"] == group and r["key"] == k), None) for k in ("a", key)]
-        if None in rows:
-            out.append((group, None, None, "not measured"))
-            continue
-        filled = [r["fill"][PAIR_LEVEL[key]] for r in rows]
-        times = [seconds if ok else r["cap"] for r, (seconds, ok) in zip(rows, filled)]
-        out.append((group, times[0], times[1], "both not filled in time" if not any(ok for _, ok in filled) else ""))
-    return out
+def fill_times(arrivals, key):
+    """그 판의 도착 자리마다 문턱 24 까지 채워진 시간 (차례대로, 버리는 자리는 뺀다). 채워지지 않은 판은 상한 시간이다."""
+    return [seconds if ok else r["cap"] for r in arrivals if r["order"] > 0 and r["key"] == key for seconds, ok in [r["fill"][FILL_LEVEL]]]
 
 
-def fill_verdict(arrivals, key):
-    """기준 2."""
-    level, groups = PAIR_LEVEL[key], arrival_groups(arrivals, key)
-    used = [(a, own) for _, a, own, why in groups if not why]
-    text = "time on arrival until filled to SSE %d (no tile above it, no blank tile), %s/a by group: %s" % (level, key, ", ".join(
-        "%d %s" % (group, "%.2f/%.2f" % (own, a) if a is not None else "-") + (" (left out: %s)" % why if why else "") for group, a, own, why in groups))
-    if len(used) < FILL_GROUPS:
-        return HOLD, "%s; only %d usable groups (%d needed)" % (text, len(used), FILL_GROUPS)
-    base, mean = median([a for a, _ in used]), median([own for _, own in used])
-    ratio = median([own / a if a > 0 else 1.0 if own <= 0 else math.inf for a, own in used])
-    faster = sum(own < a for a, own in used)
-    tests = [(exact(base) > FILL_FAST_S, "median of a %.3f s%s" % (base, "" if exact(base) > FILL_FAST_S else ", already %.0f s or less: nothing to gain (이득 없음)" % FILL_FAST_S)),
-             (exact(ratio) <= FILL_RATIO, "median ratio %.4f (limit %.1f)" % (ratio, FILL_RATIO)),
-             (exact(base - mean) >= FILL_SHORTER_S, "median %.3f s, %.3f s shorter (%.0f s needed)" % (mean, base - mean, FILL_SHORTER_S)),
-             (faster >= exact(FILL_FASTER_SHARE * len(groups)), "faster in %d of all %d groups (%.0f%% needed)" % (faster, len(groups), FILL_FASTER_SHARE * 100))]
-    return PASS if all(ok for ok, _ in tests) else FAIL, text + "; " + "; ".join("%s%s" % (words, "" if ok else " <-- not met") for ok, words in tests)
+def fill_verdict(arrivals):
+    """기준 2: (가) 중앙값, (나) 모든 짝에서 b 가 빠른 수. (가) 가 아니면 실패, (가) 는 되는데 (나) 가 아니면 보류."""
+    a, own = fill_times(arrivals, "a"), fill_times(arrivals, "b")
+    text = "time on a cold arrival until filled to SSE %d (no tile above it, no blank tile): a %s; b %s" % (FILL_LEVEL, *("/".join("%.2f" % v for v in values) or "-" for values in (a, own)))
+    needed = FILL_PAIRS.get(len(a) * len(own))
+    if min(len(a), len(own)) < FILL_ARRIVALS or needed is None:
+        return HOLD, "%s; only %d arrivals of a and %d of b (%d of each needed)" % (text, len(a), len(own), FILL_ARRIVALS)
+    base, mean = median(a), median(own)
+    tests = [(exact(base) > FILL_FAST_S, "median of a %.3f s%s" % (base, "" if exact(base) > FILL_FAST_S else ", %.0f s or less: nothing to gain (이득 없음)" % FILL_FAST_S)),
+             (exact(mean - FILL_RATIO * base) <= 0, "median of b %.3f s = %.4f of a (limit %.1f)" % (mean, mean / base if base > 0 else math.inf, FILL_RATIO)),
+             (exact(base - mean) >= FILL_SHORTER_S, "%.3f s shorter (%.0f s needed)" % (base - mean, FILL_SHORTER_S))]
+    faster = sum(1.0 if y < x else 0.5 if y == x else 0.0 for x in a for y in own)
+    text += "; " + "; ".join("%s%s" % (words, "" if ok else " <-- not met") for ok, words in tests)
+    text += "; b faster in %.1f of %d pairs (%d needed)%s" % (faster, len(a) * len(own), needed, "" if faster >= needed else " <-- not met: could be chance")
+    return FAIL if not all(ok for ok, _ in tests) else PASS if faster >= needed else HOLD, text
 
 
 def coarse_verdicts(shots, laps, info):
-    """coarse 묶음의 채택 기준 1 ~ 5 (WD-071 criteria.md 4판): {(기준, 후보): (판정, 까닭)}."""
+    """coarse 묶음의 기준 1 ~ 5 (WD-071 criteria.md 5판): {(기준, 후보): (판정, 까닭)}. c 는 참고이고 결정에 쓰지 않는다."""
     out = {}
 
     def judge(tests):
@@ -779,8 +778,8 @@ def coarse_verdicts(shots, laps, info):
         out[1, key] = (HUMAN, "blinded pair a-%s (blind_datum_capture.py --detail), %d usable spots: a clearly better at none, slightly better at 1 or fewer" % (key, usable)) if usable >= BLIND_SPOTS \
             else (HOLD, "only %d usable spots for the blinded pair a-%s (%d needed)" % (usable, key, BLIND_SPOTS))
         out[1, key] = held(out[1, key], [s for s in shots if s["key"] in ("a", key)])
-        # 2. 도착만 재는 자리가 짝의 문턱까지 채워지는 시간
-        out[2, key] = held(fill_verdict(info["arrivals"], key), [r for r in info["arrivals"] if r["group"] > 0 and r["key"] in ("a", key)])
+        # 2. 도착만 재는 자리가 문턱 24 까지 채워지는 시간 (c 는 도착을 재지 않는다)
+        out[2, key] = held(fill_verdict(info["arrivals"]), [r for r in info["arrivals"] if r["order"] > 0]) if key == "b" else (SKIP, "arrivals are only measured for a and b")
         # 3 · 4. 재주행 (a2 와 견준다), 첫 통과 (b_new 와 a_new. c 는 b 의 결과를 따른다)
         lap, why = usable_lap(laps, key)
         again = worse(lap, a, DRIVE_LEVEL[key], DRIVE_WORSE) if lap and a else (HOLD, why or why_a)
@@ -807,21 +806,14 @@ def detail_verdicts(shots, laps, info):
 
 
 def coarse_decision(verdicts, shots, laps):
-    """coarse 묶음의 결정 줄과 함께 적을 한계."""
-    def state(key):
-        found = [verdicts[n, key][0] for n in range(1, 6)]
-        return FAIL if FAIL in found else HOLD if HOLD in found else PASS
-    b, c = state("b"), state("c")
-    if (b, c) == (PASS, PASS):
-        text = "Criterion 1 (사람 판정 필요) decides: 24 if b meets it, otherwise 32 if c meets it, otherwise stay at 16."
-    elif PASS in (b, c):
-        text = "Criterion 1 (사람 판정 필요) decides: %s if it meets it, otherwise stay at 16." % ("24 (b)" if b == PASS else "32 (c)")
-    elif FAIL in (b, c):
-        text = "Neither candidate can be adopted and a criterion failed: stay at 16."
-    else:
-        text = "Nothing failed, but the run cannot tell: undecided (모름, stays 16)."
-    return ["DECISION: b %s, c %s before the reviewers. %s" % (b, c, text),
-            "  Write with the result: %s; the three spots of a group are near each other but NOT the same, so the difference between spots is mixed in; one drive per value; the first pass of c (32) was not measured, it follows b (24)." % vram_text(shots, shots + laps),
+    """coarse 묶음의 결정 줄과 함께 적을 한계. 결정은 b 만으로 한다 (c 는 참고)."""
+    found = [verdicts[n, "b"][0] for n in range(1, 6)]
+    state = FAIL if FAIL in found else HOLD if HOLD in found else PASS
+    text = {PASS: "Criterion 1 (사람 판정 필요) decides: adopt 24 if b meets it, stay at 16 if b fails it, undecided (모름, stays 16) if the reviewers could not judge.",
+            FAIL: "A criterion failed: stay at 16 (16 유지).", HOLD: "Nothing failed, but the run cannot tell: undecided (모름, stays 16)."}[state]
+    return ["DECISION: b (24) %s before the reviewers. %s" % (state, text),
+            "  c (32) was measured for reference only and cannot be adopted from this run.",
+            "  Write with the result: %s; every arrival has one value only, so the difference between places is mixed in; one drive per value; the first pass of c was not measured." % vram_text(shots, shots + laps),
             "  Still pictures cannot show tiles changing (popping) while driving: if a value is adopted, a person must still check that in a real drive. This PC, this network, this hour. A failed or undecided run is not repeated automatically."]
 
 
@@ -830,10 +822,12 @@ def detail_decision(shots, laps, info):
     verdicts = detail_verdicts(shots, laps, info)
     coarse = info["set"] == "coarse"
     judged = info["map"] and info["values"] == DETAIL_SETS[info["set"]][0] and (info["size"] == DETAIL_SIZE or not shots)
-    out = ["CRITERIA %s%s" % ("2-5 (WD-071 criteria.md, 4th edition)" if coarse else "2-6 (WD-069 criteria.md, 3rd edition)", "" if judged else " -- NOT A VERDICT ON THE MAP: %s. The lines below only show that the tool works." % (
+    out = ["CRITERIA %s%s" % ("2-5 (WD-071 criteria.md, 5th edition)" if coarse else "2-6 (WD-069 criteria.md, 3rd edition)", "" if judged else " -- NOT A VERDICT ON THE MAP: %s. The lines below only show that the tool works." % (
         "this was a rehearsal without the map (연습)" if not info["map"] else "values or size are not %s at 2560x1440" % "/".join("%.0f" % v for v in DETAIL_SETS[info["set"]][0].values())))]
     for (number, key), (verdict, why) in sorted(verdicts.items()):
-        out.append("  criterion %d, %s (SSE %s): %-22s %s" % (number, key, "%.0f" % info["values"][key] if info["values"] else "?", verdict, why))
+        out.append("  criterion %d, %s (SSE %s)%s: %-22s %s" % (number, key, "%.0f" % info["values"][key] if info["values"] else "?", " [reference only]" if coarse and key == "c" else "", verdict, why))
+    if info["blocked"]:
+        return out + ["DECISION: none (결정 없음) -- BLOCKED (막힘): two arrivals in a row hit the limit while more tiles failed. This says nothing about the values; the setting stays 16. The run is not repeated automatically."]
     if not judged:
         return out + ["DECISION: none (결정 없음)"]
     if coarse:
@@ -863,7 +857,7 @@ def detail_report(shots, laps, info):
     """장마다 한 줄, 세 값을 견준 표, 주행 한 줄씩."""
     vram = lambda row: "VRAM %.0f MB" % row["vram"] if row["vram"] is not None else "VRAM ?"   # noqa: E731
     fill = lambda s: "" if not s["fill"] else " | filled to " + " · ".join("%d: %.2f s%s" % (level, seconds, "" if ok else " <-- NOT FILLED") for level, (seconds, ok) in s["fill"].items()) + (   # noqa: E731
-        " · blank %d (while loading max %d, mean %.3f) · failed %d (while loading max %d) · without a picture %d" % (s["blank"], s["blank_max"], s["blank_mean"], s["failed"], s["failed_max"], s["pictureless"]))
+        " · blank %d (while loading max %d, mean %.3f) · failed %d (while loading max %d) · failed for now %d (while loading max %d) · without a picture %d" % (s["blank"], s["blank_max"], s["blank_mean"], s["failed"], s["failed_max"], s["retry"], s["retry_max"], s["pictureless"]))
     pair = lambda lap: "" if not lap["pair"] else "".join(" | not filled to SSE %d %.2f%% (share above it %.2f%%)" % ((level,) + v) for level, v in lap["pair"].items()) + "".join(   # noqa: E731
         " | tiles above SSE %d in %.2f%% (share %.2f%%)" % ((level,) + v) for level, v in lap["drive"].items()) + (
         " | blank in %.2f%% (max %d, mean %.3f) · failed max %d (%.4f%%) · without a picture max %d" % (lap["blank"], lap["blank_max"], lap["blank_mean"], lap["failed"], lap["failed_pct"], lap["pictureless"]))
@@ -871,7 +865,7 @@ def detail_report(shots, laps, info):
     if info["initial_incomplete"]:
         out.append("  <-- the first tiles were NOT all loaded when the shots began (처음 타일이 덜 들어옴)")
     for r in info["arrivals"]:
-        out.append("  arrival %d %-14s %s %s SSE %4.1f | load %5.1f s%s%s | tiles drawn %d · loaded %d" % (r["number"], r["name"], "group %d" % r["group"] if r["group"] else "THROWN AWAY", r["key"], r["error"], r["load"],
+        out.append("  arrival %d %-14s %s %s SSE %4.1f | load %5.1f s%s%s | tiles drawn %d · loaded %d" % (r["number"], r["name"], "cold %2d" % r["order"] if r["order"] else "THROWN AWAY", r["key"], r["error"], r["load"],
                                                                                               "" if r["complete"] else " <-- TILES INCOMPLETE (%d%%, limit %.0f s)" % (r["progress"], r["cap"]), fill(r), r["drawn"], r["loaded"]))
     for s in shots:
         out.append("  %02d %-18s %-2s %-6s SSE %4.1f | load after %s %5.1f s%s%s | frame median %6.2f · p95 %6.2f · max %6.2f ms (while loading max %.1f) | tiles drawn %d (leaf %d, unopened %d, coarse %s) · loaded %d · %.0f MB%s | process %.0f MB · %s" % (

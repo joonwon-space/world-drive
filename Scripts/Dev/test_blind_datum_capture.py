@@ -154,9 +154,12 @@ class BlindTest(unittest.TestCase):
         code, text = self.run_detail("--set", "coarse")
         self.assertEqual(code, 0)
         self.assertNotIn("24", text)
+        self.assertIn("REFERENCE ONLY: the pair a-c", text)
+        self.assertNotIn("set1 is", text)
         with open(self.key, encoding="utf-8") as f:
             key = json.load(f)
         self.assertEqual((key["value_set"], key["values"]), ("coarse", {"a": 16.0, "b": 24.0, "c": 32.0}))
+        self.assertEqual(key["reference_pair"], "a-c")
         shutil.rmtree(self.out)
         os.remove(self.key)
         self.write_detail(head=["[캡처] 세밀도 비교: 묶음 coarse · 값 a=16.0 b=20.0 c=32.0 | 화면 2560x1440 · x"])

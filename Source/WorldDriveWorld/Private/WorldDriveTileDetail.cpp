@@ -135,6 +135,7 @@ namespace WorldDriveTileDetail
 #if WITH_CESIUM
 		if (State == static_cast<int32>(Cesium3DTilesSelection::TileLoadState::Done)) { return ETileArrival::Arrived; }
 		if (State == static_cast<int32>(Cesium3DTilesSelection::TileLoadState::Failed)) { return ETileArrival::Failed; }
+		if (State == static_cast<int32>(Cesium3DTilesSelection::TileLoadState::FailedTemporarily)) { return ETileArrival::Retry; }
 #endif
 		return ETileArrival::Blank;
 	}
@@ -165,7 +166,8 @@ namespace WorldDriveTileDetail
 			// 따로 세고, 화면 오차로 견준다. (암시적 타일링의 "나중에 만들어지는 자식" 은 공개된 함수가 없어 알 수 없다 — 내용이 들어온 타일이면 끝으로 센다)
 			const ETileArrival Arrival = ClassifyLoadState(static_cast<int32>(Tile->getState())); // 로드 스레드가 바꿀 수 있는 값이라 한 번만 읽는다
 			const bool bDone = Arrival == ETileArrival::Arrived;
-			Out.Blank += Arrival == ETileArrival::Blank ? 1 : 0;
+			Out.Blank += Arrival == ETileArrival::Blank || Arrival == ETileArrival::Retry ? 1 : 0;
+			Out.Retry += Arrival == ETileArrival::Retry ? 1 : 0;
 			Out.Failed += Arrival == ETileArrival::Failed ? 1 : 0;
 			Out.Shown += bDone && Tile->isRenderContent() ? 1 : 0;
 			const bool bNoChildren = Tile->getChildren().empty();
