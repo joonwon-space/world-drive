@@ -105,6 +105,8 @@
 | OpenStreetMap | 무료 | ODbL 출처 표시·Share-Alike 의무 | https://www.openstreetmap.org/copyright |
 | GitHub LFS | 계정 플랜 무료 포함량 내 | 초과 시 과금 — 포함량은 GitHub 요금 문서에서 재확인 필요(**미확인**) | — |
 
+- **Cesium ion 사용량 확인 (2026-12-25, 사용량 화면)**: 12월 18~25일 Google Photorealistic 3D Tiles **35세션**(월 한도 문서 기준 1,000), Data Streaming 4.69 MiB(12월 21일뿐). 실제 지도를 연 23~25일에 0 이므로 Google 타일은 스트리밍 15 GB 한도에 잡히지 않고 세션으로만 세는 것으로 보인다.
+
 과금 방식 요점: Google 은 **루트 타일셋 요청 1회**에 과금되고, 그 세션으로 약 3시간 동안 타일을 받을 수 있습니다. 에디터 재시작·PIE 반복마다 루트 요청이 발생할 수 있어 개발 중 요청 수가 예상보다 많을 수 있습니다(정확한 단위 **미확인**). 직접 키를 쓸 경우 Google Cloud 에서 **예산 알림과 일일 쿼터 상한**을 먼저 설정합니다.
 
 권장 순서(판단): Phase 2 초기에는 **Cesium ion Community(무료, 결제 정보 불필요)** 로 시작하고, 상업화 판단 시점에 플랜을 재검토합니다.

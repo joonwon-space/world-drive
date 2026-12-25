@@ -5,6 +5,7 @@ import io
 import json
 import os
 import random
+import shutil
 import struct
 import sys
 import tempfile
@@ -98,9 +99,9 @@ class BlindTest(unittest.TestCase):
         os.remove(os.path.join(self.run_dir, broken))
         refuse("missing: " + broken)
 
-    def write_detail(self, notice_at=(), skip=()):
+    def write_detail(self, notice_at=(), skip=(), head=()):
         """세밀도 비교의 사진과 로그. notice_at 의 장은 지도 안내가 떠 있을 때 찍었다."""
-        lines = []
+        lines = list(head)
         for i, number in enumerate(csc.DETAIL_SPOTS):
             for key, view in csc.detail_steps(i):
                 if (number, key, view) in skip:
@@ -115,10 +116,10 @@ class BlindTest(unittest.TestCase):
                     lines.append("지도 불러오기 안내: 들어옴 — 31.0초")
         self.write("capture.log", ("\n".join(lines) + "\n").encode())
 
-    def run_detail(self):
+    def run_detail(self, *more):
         text = io.StringIO()
         with contextlib.redirect_stdout(text):
-            code = bdc.main([self.run_dir, self.out, "--key", self.key, "--detail"])
+            code = bdc.main([self.run_dir, self.out, "--key", self.key, "--detail", *more])
         return code, text.getvalue()
 
     def test_detail_capture(self):
@@ -143,6 +144,28 @@ class BlindTest(unittest.TestCase):
                         source = csc.detail_file(int(spot), case, view)
                         self.assertEqual(copies["blind_%s_%s_%s.png" % (spot, letter, view)][0], bdc.strip_png(png(source), source))
                         self.assertNotIn(b"cesium_detail", copies["blind_%s_%s_%s.png" % (spot, letter, view)][0])
+
+    def test_detail_value_set(self):
+        """값 묶음 (WD-071): --set 이 로그와 다르면 아무것도 만들지 않는다. 묶음과 값은 대응표에만 적는다."""
+        self.write_detail(head=["[캡처] 세밀도 비교: 묶음 coarse · 값 a=16.0 b=24.0 c=32.0 | 화면 2560x1440 · x"])
+        code, text = self.run_detail("--set", "fine")
+        self.assertEqual((code, os.path.exists(self.out), os.path.exists(self.key)), (1, False, False))
+        self.assertIn("not of the value set fine", text)
+        code, text = self.run_detail("--set", "coarse")
+        self.assertEqual(code, 0)
+        self.assertNotIn("24", text)
+        self.assertIn("REFERENCE ONLY: the pair a-c", text)
+        self.assertNotIn("set1 is", text)
+        with open(self.key, encoding="utf-8") as f:
+            key = json.load(f)
+        self.assertEqual((key["value_set"], key["values"]), ("coarse", {"a": 16.0, "b": 24.0, "c": 32.0}))
+        self.assertEqual(key["reference_pair"], "a-c")
+        shutil.rmtree(self.out)
+        os.remove(self.key)
+        self.write_detail(head=["[캡처] 세밀도 비교: 묶음 coarse · 값 a=16.0 b=20.0 c=32.0 | 화면 2560x1440 · x"])
+        self.assertEqual(self.run_detail()[0], 1)   # 묶음에 없는 값
+        self.write_detail()   # 값 줄이 없는 로그는 묶음을 확인할 수 없다
+        self.assertEqual(self.run_detail("--set", "fine")[0], 1)
 
     def test_detail_sets_and_letters_are_shuffled(self):
         self.write_detail()

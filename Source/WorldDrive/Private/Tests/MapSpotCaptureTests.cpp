@@ -979,7 +979,15 @@ static FDelayedAutoRegisterHelper GDetailValuesArgGate(EDelayedRegisterRunPhase:
 		const TCHAR* const CommandLine = FCommandLine::Get();
 		if (!FParse::Param(CommandLine, TEXT("WDCaptureDetail")) && !FParse::Param(CommandLine, TEXT("WDCaptureDetailRehearsal"))) { return; }
 		FString Error;
-		if (WorldDriveMapDetail::CheckDetailArgs(CommandLine, Error)) { return; }
+		if (WorldDriveMapDetail::CheckDetailArgs(CommandLine, Error))
+		{
+			if (!FParse::Param(CommandLine, TEXT("WDCaptureDetailCheckOnly"))) { return; }
+			// 인자만 확인하고 끝낸다: win-capture-detail.bat 이 요청 캐시를 지우기 전에 부른다 (배치가 이 ASCII 표식을 읽는다)
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 비교: WD_DETAIL_ARGS_OK — 인자 확인만 하고 끝냅니다 (맵을 열기 전, 지도 요청 없음)."));
+			GLog->Flush();
+			FPlatformMisc::RequestExitWithStatus(true, 0);
+			return;
+		}
 		UE_LOG(LogWorldDrive, Error, TEXT("[캡처] 세밀도 비교를 시작하지 않습니다 (맵을 열기 전, 지도 요청 없음): %s"), *Error);
 		GLog->Flush();
 		FPlatformMisc::RequestExitWithStatus(true, 2);
@@ -995,20 +1003,25 @@ bool FWorldDriveMapDetailPlanTest::RunTest(const FString& Parameters)
 	using namespace WorldDriveMapDetail;
 	FDetailValues Values;
 	FString Error;
-	TestTrue(TEXT("인자가 없으면 16, 8, 11. 견주는 자는 지금의 값"), ParseDetailValues(TEXT("-game -WDCaptureDetail"), Values, Error) && Values.A == 16.0 && Values.B == 8.0 && Values.C == 11.0 && Values.Reference() == 16.0);
-	TestTrue(TEXT("16,6.5,12"), ParseDetailValues(TEXT("-WDCaptureDetail -WDCaptureDetailValues=16,6.5,12 -game"), Values, Error) && Values.A == 16.0 && Values.B == 6.5 && Values.C == 12.0);
-	for (const TCHAR* Bad : { TEXT("-WDCaptureDetailValues=16"), TEXT("-WDCaptureDetailValues=16,8"), TEXT("-WDCaptureDetailValues=16,8,11,4"), TEXT("-WDCaptureDetailValues=16,8,1"), TEXT("-WDCaptureDetailValues=16,abc,11"),
-		TEXT("-WDCaptureDetailValues=16,8,8"), TEXT("-WDCaptureDetailValues=16,16,8"), TEXT("-WDCaptureDetailValues=8,16,8"), TEXT("-WDCaptureDetailValues= -game"), TEXT("-WDCaptureDetailValues -game"),
-		TEXT("-WDCaptureDetailValues=16,8,"), TEXT("-WDCaptureDetailValues=nan,8,11"), TEXT("-WDCaptureDetailValues=16,8,65") })
+	auto IsSet = [&Values](const TCHAR* Set, double B, double C) { return FString(Values.Set) == Set && Values.A == 16.0 && Values.B == B && Values.C == C && Values.Reference() == 16.0; };
+	TestTrue(TEXT("인자가 없으면 fine: 16, 8, 11"), ParseDetailValues(TEXT("-game -WDCaptureDetail"), Values, Error) && IsSet(TEXT("fine"), 8.0, 11.0));
+	TestTrue(TEXT("fine"), ParseDetailValues(TEXT("-WDCaptureDetail -WDCaptureDetailSet=fine -game"), Values, Error) && IsSet(TEXT("fine"), 8.0, 11.0));
+	TestTrue(TEXT("coarse: 16, 24, 32"), ParseDetailValues(TEXT("-WDCaptureDetail -WDCaptureDetailSet=\"coarse\" -game"), Values, Error) && IsSet(TEXT("coarse"), 24.0, 32.0));
+	TestEqual(TEXT("시작 줄"), DescribeDetailValues(Values), FString(TEXT("묶음 coarse · 값 a=16.0 b=24.0 c=32.0")));
+	TestTrue(TEXT("묶음은 둘뿐이고, coarse 의 후보가 늘 세는 두 문턱이다"), DetailSets().Num() == 2 && Values.B == FTileDetailStats::PairErrorLow && Values.C == FTileDetailStats::PairErrorHigh);
+	TestTrue(TEXT("달리기의 문턱은 후보 목표의 1.5배 (criteria.md 5판)"), FTileDetailStats::DriveErrorLow == Values.B * 1.5 && FTileDetailStats::DriveErrorHigh == Values.C * 1.5);
+	TestTrue(TEXT("도착만 재는 자리는 coarse 만"), Values.bArrivals && !DetailSets()[0].bArrivals);
+	for (const TCHAR* Bad : { TEXT("-WDCaptureDetailSet=16,24,32"), TEXT("-WDCaptureDetailSet=Coarse"), TEXT("-WDCaptureDetailSet=coarse2"), TEXT("-WDCaptureDetailSet=coar"), TEXT("-WDCaptureDetailSet= -game"), TEXT("-WDCaptureDetailSet -game"),
+		TEXT("-WDCaptureDetailValues=16,8,11"), TEXT("-WDCaptureDetailValues=16,24,32"), TEXT("-WDCaptureDetailSet=coarse -WDCaptureDetailValues=16,20,28") })
 	{
 		Error.Reset();
-		TestTrue(FString::Printf(TEXT("거절: %s"), Bad), !ParseDetailValues(Bad, Values, Error) && !Error.IsEmpty() && Values.B == 8.0 && Values.C == 11.0);
+		TestTrue(FString::Printf(TEXT("거절: %s"), Bad), !ParseDetailValues(Bad, Values, Error) && !Error.IsEmpty() && IsSet(TEXT("fine"), 8.0, 11.0));
 	}
 	// 맵을 열기 전의 관문: 맞는 인자는 지나가고, 하나만 바꿔도 막는다
 	// (엔진은 셸의 "-이름=값" 을 -이름="값" 으로 고쳐 적는다 — CommandLine.cpp BuildFromArgV)
 	const FString Fresh = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("WD069") / FString::Printf(TEXT("gate-%u"), FPlatformProcess::GetCurrentProcessId()));
 	const FString Used = Fresh + TEXT("-used");
-	const FString MapArgs = FString::Printf(TEXT("-game -ResX=2560 -ResY=1440 -ForceRes -ExecCmds=\"Automation RunTests WorldDrive.Capture.MapDetail; Quit\" -WDCaptureDetail -WDCaptureDetailValues=16,8,11 -WDCaptureExpect=Map -WDCaptureDir=\"%s\""), *Fresh);
+	const FString MapArgs = FString::Printf(TEXT("-game -ResX=2560 -ResY=1440 -ForceRes -ExecCmds=\"Automation RunTests WorldDrive.Capture.MapDetail; Quit\" -WDCaptureDetail -WDCaptureDetailSet=coarse -WDCaptureExpect=Map -WDCaptureDir=\"%s\""), *Fresh);
 	const FString RehearsalArgs = FString::Printf(TEXT("-game -ResX=1280 -ResY=720 -ForceRes -ExecCmds=\"Automation RunTests WorldDrive.Functional.MapSpots.DetailDryRun; Quit\" -WDIsolatedAutomation -WDCaptureDetailRehearsal -WDCaptureExpect=Offline -WDCaptureDir=\"%s\""), *Fresh);
 	auto TestPasses = [this](const TCHAR* What, const FString& Args)
 	{
@@ -1017,15 +1030,26 @@ bool FWorldDriveMapDetailPlanTest::RunTest(const FString& Parameters)
 		TestTrue(FString::Printf(TEXT("관문을 지난다: %s (%s)"), What, *Why), bPassed);
 	};
 	TestPasses(TEXT("실제 지도의 맞는 인자"), MapArgs);
+	TestPasses(TEXT("묶음을 주지 않은 실제 지도의 인자"), MapArgs.Replace(TEXT(" -WDCaptureDetailSet=coarse"), TEXT("")));
 	TestPasses(TEXT("연습의 맞는 인자 (크기는 자유)"), RehearsalArgs);
 	IFileManager::Get().MakeDirectory(*Used, true);
 	FFileHelper::SaveStringToFile(TEXT("x"), *(Used / TEXT("capture.log")));
+	// win-capture-detail.bat 이 엔진보다 먼저 쓰는 두 로그 (cache-before.txt 였을 때는 여기서 막혀 coarse 가 시작하지 못했다 — CONSULT-066 재심)
+	FFileHelper::SaveStringToFile(TEXT("x"), *(Used / TEXT("cache-before.log")));
+	FFileHelper::SaveStringToFile(TEXT("x"), *(Used / TEXT("capture-check.log")));
 	TestPasses(TEXT("로그만 있는 폴더는 빈 것으로 본다"), MapArgs.Replace(*Fresh, *Used));
+	for (const TCHAR* const Other : { TEXT("cache-before.txt"), TEXT("detail-drive-a.csv") })
+	{
+		FFileHelper::SaveStringToFile(TEXT("x"), *(Used / Other));
+		FString Why;
+		TestTrue(FString::Printf(TEXT("로그 옆에 다른 파일이 있으면 막는다: %s"), Other), !CheckDetailArgs(*MapArgs.Replace(*Fresh, *Used), Why) && Why.Contains(Other));
+		IFileManager::Get().Delete(*(Used / Other));
+	}
 	FFileHelper::SaveStringToFile(TEXT("x"), *(Used / TEXT("old.png")));
 	const TTuple<const TCHAR*, FString> Blocked[] = {
 		{ TEXT("1280x720"), MapArgs.Replace(TEXT("-ResX=2560 -ResY=1440"), TEXT("-ResX=1280 -ResY=720")) }, { TEXT("-ResY 없음"), MapArgs.Replace(TEXT(" -ResY=1440"), TEXT("")) }, { TEXT("-ForceRes 없음"), MapArgs.Replace(TEXT(" -ForceRes"), TEXT("")) },
 		{ TEXT("연습에서 -ForceRes 없음"), RehearsalArgs.Replace(TEXT(" -ForceRes"), TEXT("")) }, { TEXT("-WDCaptureExpect 없음"), MapArgs.Replace(TEXT(" -WDCaptureExpect=Map"), TEXT("")) }, { TEXT("실제 지도에 Offline"), MapArgs.Replace(TEXT("Expect=Map"), TEXT("Expect=Offline")) },
-		{ TEXT("폴더 없음"), MapArgs.Replace(*FString::Printf(TEXT(" -WDCaptureDir=\"%s\""), *Fresh), TEXT("")) }, { TEXT("쓰던 폴더"), MapArgs.Replace(*Fresh, *Used) }, { TEXT("값이 틀림"), MapArgs.Replace(TEXT("16,8,11"), TEXT("16,8")) },
+		{ TEXT("폴더 없음"), MapArgs.Replace(*FString::Printf(TEXT(" -WDCaptureDir=\"%s\""), *Fresh), TEXT("")) }, { TEXT("쓰던 폴더"), MapArgs.Replace(*Fresh, *Used) }, { TEXT("없는 묶음"), MapArgs.Replace(TEXT("Set=coarse"), TEXT("Set=rough")) }, { TEXT("임의의 값"), MapArgs.Replace(TEXT("DetailSet=coarse"), TEXT("DetailValues=16,20,28")) },
 		{ TEXT("다른 시험"), MapArgs.Replace(TEXT("MapDetail;"), TEXT("MapSpots;")) }, { TEXT("지도 차단과 함께"), MapArgs + TEXT(" -WDIsolatedAutomation") }, { TEXT("연습에 지도 차단 없음"), RehearsalArgs.Replace(TEXT(" -WDIsolatedAutomation"), TEXT("")) },
 		{ TEXT("둘 다"), MapArgs + TEXT(" -WDCaptureDetailRehearsal") } };
 	for (const TTuple<const TCHAR*, FString>& Case : Blocked)
@@ -1063,11 +1087,20 @@ bool FWorldDriveMapDetailPlanTest::RunTest(const FString& Parameters)
 	for (int32 i = 0; i < 9; ++i) { TestEqual(TEXT("어느 판이든 어느 차례로든 두 번"), At[i / 3][i % 3], 2); }
 	TestTrue(TEXT("한 번 더 찍는 판은 a 셋 · b 셋"), Again[0] == 3 && Again[1] == 3);
 
-	const TArray<FDetailLapPlan> Laps = DetailLapPlans(FDetailValues());
-	FString Order;
-	for (const FDetailLapPlan& Lap : Laps) { Order += FString::Printf(TEXT("%s:%.0f:%d%s "), *Lap.Key, Lap.Value, Lap.Segment, Lap.bFirstPass ? TEXT(":first") : TEXT("")); }
+	// 도착만 재는 자리 (WD-071 criteria.md 5판): 버리는 첫 자리(a) + 12곳, a b b a 가 세 번. c 는 없다
+	FString ArrivalValues;
+	for (const FArrivalSeed& Seed : ArrivalSeeds()) { ArrivalValues += Seed.Variant == DetailA ? TEXT("a") : Seed.Variant == DetailB ? TEXT("b") : TEXT("?"); }
+	TestEqual(TEXT("도착 자리의 값의 차례 (첫 글자는 버리는 자리)"), ArrivalValues, FString(TEXT("a") TEXT("abbaabbaabba")));
+
+	auto LapOrder = [](const FDetailValues& Of)
+	{
+		FString Order;
+		for (const FDetailLapPlan& Lap : DetailLapPlans(Of)) { Order += FString::Printf(TEXT("%s:%.0f:%d%s%s "), *Lap.Key, Lap.Value, Lap.Segment, Lap.bFirstPass ? TEXT(":first") : TEXT(""), Lap.bPreparation ? TEXT(":prep") : TEXT("")); }
+		return Order;
+	};
 	TestTrue(TEXT("안 간 길의 두 반쪽이 이어진다: 1,850 → 2,250 → 2,650 m"), FDetailDriveRun::StartCm(2) == 185000.0 && FDetailDriveRun::StartCm(2) + FDetailDriveRun::LengthCm(2) == FDetailDriveRun::StartCm(3) && FDetailDriveRun::StartCm(3) + FDetailDriveRun::LengthCm(3) == 265000.0);
-	TestEqual(TEXT("주행의 차례"), Order, FString(TEXT("b:8:1 a:16:1 b2:8:1 c:11:1 b_new:8:2:first a_new:16:3:first ")));
+	TestEqual(TEXT("fine 의 주행의 차례"), LapOrder(DetailSets()[0]), FString(TEXT("b:8:1:prep a:16:1 b2:8:1 c:11:1 b_new:8:2:first a_new:16:3:first ")));
+	TestEqual(TEXT("coarse 의 주행의 차례"), LapOrder(DetailSets()[1]), FString(TEXT("a:16:1:prep b:24:1 a2:16:1 c:32:1 b_new:24:2:first a_new:16:3:first ")));
 	return true;
 }
 
@@ -1139,10 +1172,53 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		const FString Where = Edge ? Edge->Name : Spots[i].AtEdge;
 		TestTrue(FString::Printf(TEXT("자리 %02d %s 는 %s 에 있다 (%s)"), Spots[i].Number, *Spots[i].ShortName, Streets[i], *Where), Where.StartsWith(Streets[i]));
 	}
+	// 도착만 재는 자리: 도로 데이터에서 만들어지고, 서로와 주행 구간 2 · 3 에서 멀다 (criteria.md 5판)
+	TArray<FMapSpot> Arrivals;
+	const bool bArrivals = BuildArrivals(Gm->GetNetworkRoadSurface(), Routes, Rules, FVehicleDims::Read(Vehicle.Get()), Arrivals, Error);
+	if (!TestTrue(FString::Printf(TEXT("도착 자리를 만든다 %s"), *Error), bArrivals))
+	{
+		CleanUp();
+		return false;
+	}
+	TestEqual(TEXT("도착 자리 수"), Arrivals.Num(), 1 + ArrivalPlaces);
+	for (int32 i = 0; i < Arrivals.Num(); ++i)
+	{
+		const FMapSpot& Spot = Arrivals[i];
+		double Near = 1.0e9, Photo = 1.0e9, NewRoad = 1.0e9;
+		int32 NearSpot = 0, PhotoSpot = 0;
+		for (const FMapSpot& It : Arrivals)
+		{
+			const double M = FVector2D::Distance(It.At, Spot.At) / 100.0;
+			if (It.Number == Spot.Number || M >= Near) { continue; }
+			Near = M;
+			NearSpot = It.Number;
+		}
+		for (const FMapSpot& It : Spots)
+		{
+			const double M = FVector2D::Distance(It.At, Spot.At) / 100.0;
+			if (M >= Photo) { continue; }
+			Photo = M;
+			PhotoSpot = It.Number;
+		}
+		// 구간 2 · 3 (1,850 ~ 2,650 m) 이 지나는 엣지 전부 — 첫 엣지는 1,800 m 부터라 실제보다 가깝게 나온다
+		for (const TCHAR* Id : { TEXT("e301637219_0_102"), TEXT("e301637219_0_78"), TEXT("e301637219_0_61"), TEXT("e301637219_0_42"), TEXT("e301637219_0_22") })
+		{
+			const FRouteEdge* Edge = Routes.Edges.Find(Id);
+			if (!TestTrue(FString::Printf(TEXT("엣지 %s"), Id), Edge != nullptr)) { continue; }
+			NewRoad = FMath::Min(NewRoad, FVector2D::Distance(Edge->Line.At(Edge->Line.Nearest(Spot.At, 0.0, Edge->Line.Length())), Spot.At) / 100.0);
+		}
+		const double Previous = i > 0 ? FVector2D::Distance(Arrivals[i - 1].At, Spot.At) / 100.0 : 0.0;
+		const FRoadGraphEdge* Edge = Gm->GetNetworkRoadSurface()->GetBundle().Graph.Edges.FindByPredicate([&Spot](const FRoadGraphEdge& It) { return It.Id == Spot.LaneEdge; });
+		WorldDriveTest::Log(*this, FString::Printf(TEXT("도착 자리 %d %s 판 %s | 가장 가까운 도착 %.0f m (%d) | 앞 도착 %.0f m | 사진 자리 %.0f m (%02d) | 구간 2 · 3 의 길 %.0f m | %s"), Spot.Number, *Spot.ShortName, Spot.ArrivalVariant == DetailA ? TEXT("a") : TEXT("b"), Near, NearSpot,
+			Previous, Photo, PhotoSpot, NewRoad, Edge ? *Edge->Name : TEXT("?")));
+		TestTrue(FString::Printf(TEXT("도착 자리 %d: 번호와 차례와 판"), Spot.Number), Spot.Number == 100 + i && Spot.ArrivalOrder == i && Spot.ArrivalVariant == ArrivalSeeds()[i].Variant);
+		TestTrue(FString::Printf(TEXT("도착 자리 %d: 다른 도착(버리는 자리 포함) 238 m · 앞 도착 400 m · 구간 2 · 3 의 길 200 m 밖"), Spot.Number), Near >= 238.0 && (i == 0 || Previous >= 400.0) && NewRoad >= 200.0);
+		TestTrue(FString::Printf(TEXT("도착 자리 %d: 차 중심이 면 위"), Spot.Number), Spot.bCenterOn);
+	}
 	if (!WorldDriveTileDetail::CanBuildTilesForTest())
 	{
-		// 여기까지(값 인자 · 여섯 자리 · 길 이름)는 돌았다. 사진과 주행의 연습은 타일이 있어야 한다 — Mac·Windows 의 에디터 실행이 끝까지 확인한다
-		AddWarning(WorldDriveTileDetail::TilesSkippedForTest(TEXT("세밀도 비교의 연습 (42장, 주행, 도중에 멈춤, 망 장애)")));
+		// 여기까지(값 인자 · 여섯 자리 · 길 이름 · 도착 자리)는 돌았다. 사진과 주행의 연습은 타일이 있어야 한다 — Mac·Windows 의 에디터 실행이 끝까지 확인한다
+		AddWarning(WorldDriveTileDetail::TilesSkippedForTest(TEXT("세밀도 비교의 연습 (도착 자리, 42장, 주행, 도중에 멈춤, 망 장애)")));
 		CleanUp();
 		return true;
 	}
@@ -1151,19 +1227,23 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 
 	struct FState
 	{
-		TSharedPtr<FSpotSession> Session, Stopped, Empty;
+		TSharedPtr<FSpotSession> Session, Stopped, Empty, Arrive, Blocked;
 		int32 EmptyShots = 0;
 		TSharedPtr<FDetailDriveRun> Drive;
 		FString DriveDir;
-		TArray<FMapSpot> Spots;
+		TArray<FMapSpot> Spots, Arrivals;
 		const void* Native = nullptr;
 		int32 Loads = 0, StoppedShots = 0;
 		double Started = 0.0, Was = 0.0;
 		/** 도중에 멈춘 실행의 첫 장: 재는 동안 진행률을 한 번 내린 프레임 */
 		uint64 DipFrame = 0;
+		/** 프레임 시간을 재는 동안 타일을 센 횟수 (찍는 순간의 한 번만이어야 한다) */
+		int32 SamplingReads = 0;
+		int32 FillReads = 0, ArriveReads = 0;
 	};
 	const TSharedRef<FState> C = MakeShared<FState>();
 	C->Spots = Spots;
+	C->Arrivals = Arrivals;
 	C->Started = FPlatformTime::Seconds();
 	const bool bRehearsal = FParse::Param(FCommandLine::Get(), TEXT("WDCaptureDetailRehearsal"));
 	if (bRehearsal) { ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame()); }
@@ -1193,14 +1273,21 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		Options.InitialHoldSeconds = 0.0;
 		Options.bVerifyFiles = false;
 		Options.DetailHoldSeconds = Options.DetailSampleSeconds = 0.1;
+		Options.TileStats = [C, Read = Options.TileStats]()
+		{
+			C->SamplingReads += C->Session.IsValid() && C->Session->IsDetailSampling() ? 1 : 0;
+			return Read();
+		};
 		Options.TileProgress = [Tiles]() { return WorldDriveTileDetail::LoadProgress(Tiles->Get()); };
 		Options.AbortReason = Watch;
 		if (bRehearsal)
 		{
 			if (!UseRehearsalFolder(*this, Options, Gm.Get(), FSpotSession::ExpectedDetailFiles(C->Spots, Options.Variants), TEXT("WDCaptureDetailRehearsal"), TEXT("세밀도 비교"))) { return true; }
 			Options.DetailHoldSeconds = Options.DetailSampleSeconds = 0.5;
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 비교: 값 a=%.1f b=%.1f c=%.1f | %s"), Values.A, Values.B, Values.C, *DescribeDetailScreen());
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 비교: %s | %s"), *DescribeDetailValues(Values), *DescribeDetailScreen());
 		}
+		// 화면 없는 실행은 묶음과 관계없이 도착 자리도 돈다 (기본 묶음이 fine 이라 그러지 않으면 아무도 돌리지 않는다)
+		if (Values.bArrivals || !bRehearsal) { Options.Arrivals = C->Arrivals; }
 		C->Session = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), C->Spots, Options);
 		C->Session->TrackForLogCm = TrackCm;
 		return false;
@@ -1227,6 +1314,19 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 				C->Drive->OnFrameForTest = [Vehicle](const FString& Key, int32 Frame, FTileDetailStats& Stats)
 				{
 					if (Key == TEXT("b_new") && Frame >= 200 && Frame < 203) { Stats.bMeasured = false; }
+					if (Key == TEXT("b_new") || Key == TEXT("a_new"))
+					{
+						// 문턱마다 따로 세는가: b_new 는 24 를 100 프레임, 32 를 10 프레임 넘는다 (그 프레임의 타일이 모두)
+						Stats.OverLow = Key == TEXT("b_new") && Frame >= 300 && Frame < 400 ? Stats.Drawn : 0;
+						Stats.OverHigh = Key == TEXT("b_new") && Frame >= 300 && Frame < 310 ? Stats.Drawn : 0;
+						// 달리기의 문턱: b_new 는 36 을 40 프레임, 48 을 5 프레임. 빈 자리만 있는 a_new 의 프레임은 넘은 것으로 세지 않는다
+						Stats.OverDriveLow = Key == TEXT("b_new") && Frame >= 300 && Frame < 340 ? Stats.Drawn : 0;
+						Stats.OverDriveHigh = Key == TEXT("b_new") && Frame >= 300 && Frame < 305 ? Stats.Drawn : 0;
+						Stats.Pictureless = Key == TEXT("a_new") && Frame == 400 ? 7 : 0;
+						// a_new: 빈 자리 하나만으로 50 프레임이 두 문턱 모두 덜 채워진 것이 된다. 끝내 실패한 타일은 그렇지 않다 (b_new 의 한 프레임에 셋)
+						Stats.Blank = Key == TEXT("a_new") && Frame >= 300 && Frame < 350 ? 1 : 0;
+						Stats.Failed = Key == TEXT("b_new") && Frame == 500 ? 3 : 0;
+					}
 					if (Frame != 200) { return; }
 					if (Key == TEXT("a") || Key == TEXT("b2") || Key == TEXT("b2_r")) { FPlatformProcess::Sleep(1.1f); }
 					if (Key == TEXT("c") && Vehicle.IsValid()) { WorldDriveTest::PlaceVehicle(Vehicle.Get(), Vehicle->GetActorLocation() + FVector(0.0, 0.0, 200.0), FRotator(0.0, 0.0, 180.0)); }
@@ -1254,6 +1354,18 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			FSpotSessionOptions Options;
 			FString Why;
 			AddDetailVariants(Options, Tiles->Get(), Values, Why);
+			// 채워짐: 첫 장은 처음 세 번 빈 자리가 하나 있고(두 문턱 모두 덜 채워짐) 재기 시작할 때까지 24 를 넘는다. 둘째 장은 끝내 실패한 타일만 있다(채워진 것이다). 셋째 장은 24 만, 넷째 장은 빈 자리가 끝까지 남는다
+			Options.TileStats = [C, Read = Options.TileStats]()
+			{
+				FTileDetailStats Stats = Read();
+				const bool bEarly = C->StoppedShots == 0 && C->DipFrame == 0;
+				C->FillReads += bEarly && C->Stopped.IsValid() && !C->Stopped->IsWaitingInitial() ? 1 : 0;
+				Stats.OverLow = bEarly || C->StoppedShots == 2 ? 1 : 0;
+				Stats.OverHigh = 0;
+				Stats.Blank = (bEarly && C->FillReads <= 6) || C->StoppedShots == 3 ? 1 : 0;
+				Stats.Failed = C->StoppedShots == 1 ? 2 : 0;
+				return Stats;
+			};
 			Options.Dir = TEXT("(연습 실행)");
 			Options.InitialMaxSeconds = 0.2;
 			Options.InitialMinSeconds = Options.InitialHoldSeconds = Options.DetailHoldSeconds = Options.DetailSampleSeconds = 0.0;
@@ -1276,6 +1388,76 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			C->Stopped = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), C->Spots, Options);
 		}
 		return C->Stopped->Tick();
+	}));
+	// 도착만 재는 자리의 끝내는 조건: 문턱 24 를 기다리고, 채워지지 않거나 진행률이 100% 가 안 되면 상한에서 적고 넘어간다. 둘이 잇따라 상한에 걸려도 실패한 타일이 둘 다에서 늘지 않았으면 막힌 것이 아니다
+	if (!bRehearsal) { AddExpectedError(TEXT("자리 캡처를 멈춥니다: 도착 자리 넷을 다 보았다"), EAutomationExpectedErrorFlags::Contains, 1); }
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Vehicle, Tiles, Values, bRehearsal]()
+	{
+		if (bRehearsal || !C->Session.IsValid() || !Gm.IsValid() || !Vehicle.IsValid()) { return true; }
+		if (!C->Arrive.IsValid())
+		{
+			FSpotSessionOptions Options;
+			FString Why;
+			AddDetailVariants(Options, Tiles->Get(), Values, Why);
+			Options.Arrivals = { C->Arrivals[0], C->Arrivals[1], C->Arrivals[2], C->Arrivals[3] }; // a(버림) a b b
+			auto Done = [C]() { return C->Arrive.IsValid() ? C->Arrive->GetArrivals().Num() : 0; };
+			Options.TileStats = [C, Done, Read = Options.TileStats]()
+			{
+				FTileDetailStats Stats = Read();
+				const bool bEarly = Done() == 0 && C->Arrive.IsValid() && !C->Arrive->IsWaitingInitial() && ++C->ArriveReads <= 5;
+				Stats.OverLow = Done() == 1 ? 1 : 0; // 둘째는 24 를 끝까지 넘는다
+				Stats.OverHigh = Done() == 3 ? 1 : 0; // 넷째는 32 만 넘는다고 적는다: 도착은 24 만 기다린다
+				Stats.Blank = bEarly ? 2 : 0;
+				Stats.Failed = bEarly ? 3 : Done() == 2 ? 30 : 1; // 상한에 걸리는 둘째 · 셋째 가운데 셋째만 앞(최대 3)보다 크게 많다
+				Stats.Retry = 0;
+				return Stats;
+			};
+			Options.Dir = TEXT("(연습 실행)");
+			Options.InitialMinSeconds = Options.InitialHoldSeconds = 0.0;
+			Options.DetailHoldSeconds = 0.05;
+			Options.ArrivalMaxSeconds = 4.0;
+			Options.bWaitForChaseCamera = false; // 카메라를 기다리는 시간이 상한보다 길 수 있다. 카메라까지 기다리는 것은 앞의 본 실행이 본다
+			Options.bVerifyFiles = false;
+			Options.TileProgress = [Done]() { return Done() == 2 ? 90.0f : 100.0f; }; // 셋째(b)는 채워졌지만 진행률이 끝내 100% 가 아니다
+			Options.AbortReason = [Done]() { return Done() >= 4 ? FString(TEXT("도착 자리 넷을 다 보았다")) : FString(); };
+			C->Arrive = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), C->Spots, Options);
+		}
+		return C->Arrive->Tick();
+	}));
+	// 막힘 (criteria.md 5판): 상한에 걸린 도착 하나로도, 늘어난 실패가 그린 타일의 1% 까지여도 멈추지 않고, 둘이 잇따르며 그보다 늘면 그 자리에서 전체를 멈춘다. 일시 실패도 센다
+	if (!bRehearsal) { AddExpectedError(TEXT("자리 캡처를 멈춥니다: 막힘"), EAutomationExpectedErrorFlags::Contains, 1); }
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Vehicle, Tiles, Values, bRehearsal]()
+	{
+		if (bRehearsal || !C->Session.IsValid() || !Gm.IsValid() || !Vehicle.IsValid()) { return true; }
+		if (!C->Blocked.IsValid())
+		{
+			FSpotSessionOptions Options;
+			FString Why;
+			AddDetailVariants(Options, Tiles->Get(), Values, Why);
+			Options.Arrivals = { C->Arrivals[0], C->Arrivals[1], C->Arrivals[2], C->Arrivals[3], C->Arrivals[4], C->Arrivals[5], C->Arrivals[6] };
+			auto Done = [C]() { return C->Blocked.IsValid() ? C->Blocked->GetArrivals().Num() : 0; };
+			Options.TileStats = [Done, Reads = 0, Read = Options.TileStats]() mutable
+			{
+				// 그린 타일 200: 문턱은 1 + 2 다. 상한 · 지나감(실패 1) · 상한(4) · 상한(3 = 딱 1% 늘어 아직 아니다) · 상한(로드하는 동안 잠깐 일시 실패만 4) · 상한(끝내 실패만 4) · 여기에는 오지 않는다
+				FTileDetailStats Stats = Read();
+				const int32 At = Done();
+				Stats.OverLow = At == 1 ? 0 : 1;
+				Stats.Blank = 0;
+				Stats.Drawn = 200;
+				Stats.Retry = At == 4 && ++Reads <= 10 ? 4 : 0;
+				Stats.Failed = At == 4 ? 0 : At == 1 ? 1 : At == 3 ? 3 : 4;
+				return Stats;
+			};
+			Options.Dir = TEXT("(연습 실행)");
+			Options.InitialMinSeconds = Options.InitialHoldSeconds = 0.0;
+			Options.DetailHoldSeconds = 0.05;
+			Options.ArrivalMaxSeconds = 2.0;
+			Options.bWaitForChaseCamera = false;
+			Options.bVerifyFiles = false;
+			Options.TileProgress = []() { return 100.0f; };
+			C->Blocked = MakeShared<FSpotSession>(*this, Gm.Get(), Vehicle.Get(), C->Spots, Options);
+		}
+		return C->Blocked->Tick();
 	}));
 	// 지도가 전혀 오지 않는다 (망 장애): 상한에서 전체를 멈추고 한 장도 찍지 않는다
 	if (!bRehearsal) { AddExpectedError(TEXT("자리 캡처를 멈춥니다: 0초 동안 화면에 나온 지도 타일이 없습니다"), EAutomationExpectedErrorFlags::Contains, 1); }
@@ -1316,7 +1498,22 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		const TArray<FVariantShot>& Shots = C->Session->GetVariantShots();
 		TestTrue(TEXT("진행기가 끝까지 갔고 실패하지 않았다"), C->Session->IsDone() && !C->Session->HasFailed() && C->Session->WasRestored());
 		TestEqual(TEXT("42장"), Shots.Num(), 42);
+		TestEqual(TEXT("프레임 시간을 재는 동안에는 타일을 세지 않는다 (장마다 찍는 순간 한 번)"), C->SamplingReads, Shots.Num());
 		TestEqual(TEXT("실패한 자리 없음"), C->Session->GetFailedSpots().Num(), 0);
+		const TArray<FVariantShot>& Came = C->Session->GetArrivals();
+		TestEqual(TEXT("도착만 재는 자리 (사진은 늘지 않는다)"), Came.Num(), Values.bArrivals || !bRehearsal ? C->Arrivals.Num() : 0);
+		for (int32 i = 0; i < Came.Num(); ++i)
+		{
+			const FVariantShot& S = Came[i];
+			const FMapSpot& Spot = C->Arrivals[i];
+			const TCHAR* const Keys[] = { TEXT("a"), TEXT("b") };
+			const double Value = Spot.ArrivalVariant == DetailA ? Values.A : Values.B;
+			TestTrue(FString::Printf(TEXT("도착 %d: 순서와 판 %s"), S.SpotNumber, *S.Key), S.SpotNumber == Spot.Number && S.Key == Keys[Spot.ArrivalVariant] && S.File.IsEmpty());
+			TestTrue(FString::Printf(TEXT("도착 %d: 화면 오차 %.1f, 채워짐 %.2f · %.2f초, 로드 %.2f초"), S.SpotNumber, S.Tiles.ScreenSpaceError, S.FillLowSeconds, S.FillHighSeconds, S.LoadSeconds), S.Tiles.ScreenSpaceError == Value
+				&& (bRehearsal || (S.bComplete && !S.bCapped && S.bFilledLow)) && S.FillHighSeconds <= S.FillLowSeconds);
+			const FVector Origin = Gm->GetNetworkRoadSurface()->GetActorLocation();
+			TestTrue(FString::Printf(TEXT("도착 %d: 차가 그 자리에 있다"), S.SpotNumber), FVector2D::Distance(FVector2D(S.VehicleAt.X - Origin.X, S.VehicleAt.Y - Origin.Y), Spot.At) < 100.0);
+		}
 		int32 Drawn[3] = {};
 		for (int32 i = 0; i < Shots.Num(); ++i)
 		{
@@ -1332,6 +1529,8 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			TestEqual(FString::Printf(TEXT("%s: 무엇을 바꾼 뒤인가"), *S.File), S.Cause, FString(InSpot == 0 ? TEXT("자리") : InSpot % 2 == 0 ? TEXT("값") : TEXT("시점")));
 			TestTrue(FString::Printf(TEXT("%s: 다 들어온 뒤 찍었다 (로드 %.2f초, 거침 %d), 프레임 표본 %d"), *S.File, S.LoadSeconds, S.Tiles.Coarse, S.Frames.Samples), (S.bComplete || bRehearsal) && (S.Tiles.Coarse == 0 || !S.bComplete) && S.Tiles.bMeasured && S.Tiles.Shown > 0 && S.Tiles.Shown <= S.Tiles.Drawn && S.Frames.Samples > 0 && S.LoadSeconds >= 0.0 && S.ProcessMB > 0.0 && S.VideoMemory.StartsWith(TEXT("VRAM ")));
 			TestTrue(FString::Printf(TEXT("%s: 운전자 시점은 추적보다 차에 가깝다"), *S.File), (FVector::Dist(S.Camera.Location, S.VehicleAt) < 250.0) == bDriver);
+			TestTrue(FString::Printf(TEXT("%s: 채워짐 24 까지 %.2f초 (%d), 32 까지 %.2f초 (%d)"), *S.File, S.FillLowSeconds, S.bFilledLow ? 1 : 0, S.FillHighSeconds, S.bFilledHigh ? 1 : 0),
+				(!S.bComplete || ((S.bFilledLow || Value > FTileDetailStats::PairErrorLow) && S.bFilledHigh)) && S.FillHighSeconds >= 0.0 && S.FillHighSeconds <= S.FillLowSeconds && S.Tiles.OverHigh <= S.Tiles.OverLow);
 			Drawn[Letter] += InSpot < 6 ? S.Tiles.Drawn : 0;
 		}
 		WorldDriveTest::Log(*this, FString::Printf(TEXT("세밀도 연습: 그린 타일의 합 a %d · b %d · c %d (타원체)"), Drawn[0], Drawn[1], Drawn[2]));
@@ -1340,8 +1539,10 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 		if (TestTrue(TEXT("짧은 주행이 끝까지 갔다 (주행 하나의 폐기·실패로 멈추지 않는다)"), C->Drive.IsValid() && !C->Drive->HasFailed()))
 		{
 			struct FWant { const TCHAR* Key; double Value; int32 Segment; bool bFirst, bRetry, bOk, bDiscarded; };
-			const TArray<FWant> Plain = { { TEXT("b"), Values.B, 1, false, false, true, false }, { TEXT("a"), Values.A, 1, false, false, true, false }, { TEXT("b2"), Values.B, 1, false, false, true, false }, { TEXT("c"), Values.C, 1, false, false, true, false },
-				{ TEXT("b_new"), Values.B, 2, true, false, true, false }, { TEXT("a_new"), Values.A, 3, true, false, true, false } };
+			// 연습은 어느 묶음으로든 돌린다: 차례는 계획 그대로 (계획 자체는 WorldDrive.MapDetail.Plan 이 글자로 고정한다)
+			const TArray<FDetailLapPlan> Plans = DetailLapPlans(Values);
+			TArray<FWant> Plain;
+			for (const FDetailLapPlan& It : Plans) { Plain.Add({ *It.Key, It.Value, It.Segment, It.bFirstPass, false, true, false }); }
 			const TArray<FWant> Troubled = { { TEXT("b"), Values.B, 1, false, false, true, false }, { TEXT("a"), Values.A, 1, false, false, true, true }, { TEXT("a_r"), Values.A, 1, false, true, true, false }, { TEXT("b2"), Values.B, 1, false, false, true, true },
 				{ TEXT("b2_r"), Values.B, 1, false, true, true, true }, { TEXT("c"), Values.C, 1, false, false, false, false }, { TEXT("b_new"), Values.B, 2, true, false, true, false }, { TEXT("a_new"), Values.A, 3, true, false, true, false } };
 			const TArray<FWant>& Wants = bRehearsal ? Plain : Troubled;
@@ -1360,7 +1561,22 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 					bRehearsal ? Lap.bDiscarded == (Lap.Frames.MaxMs > 1000.0) : Lap.Plan.bFirstPass == Want->bFirst && Lap.Plan.bRetry == Want->bRetry && Lap.bDiscarded == Want->bDiscarded);
 				TestEqual(FString::Printf(TEXT("주행 %s: 화면 오차를 잴 수 없던 프레임"), *Lap.Plan.Key), Lap.Unmeasured, !bRehearsal && Lap.Plan.Key == TEXT("b_new") ? 3 : 0);
 				TestTrue(FString::Printf(TEXT("주행 %s: 표가 남아 있다"), *Lap.Plan.Key), IFileManager::Get().FileSize(*(C->DriveDir / FDetailDriveRun::CsvFile(Lap.Plan.Key))) > 0);
-				TestTrue(FString::Printf(TEXT("주행 %s: 비율은 0 ~ 100%%"), *Lap.Plan.Key), Lap.IncompletePct >= 0.0 && Lap.IncompletePct <= 100.0 && Lap.CoarseShare <= Lap.CoarsePct + 1.0e-6 && Lap.ReferencePct <= 100.0 && Lap.CoarsePct <= 100.0);
+				TestTrue(FString::Printf(TEXT("주행 %s: 비율은 0 ~ 100%%"), *Lap.Plan.Key), Lap.IncompletePct >= 0.0 && Lap.IncompletePct <= 100.0 && Lap.CoarseShare <= Lap.CoarsePct + 1.0e-6
+					&& Lap.ReferencePct <= 100.0 + 1.0e-6 && Lap.CoarsePct <= 100.0 + 1.0e-6 && Lap.LowPct <= 100.0 + 1.0e-6 && Lap.HighPct <= Lap.LowPct + 1.0e-6); // 모든 프레임이 넘으면 더하기의 끝자리 오차로 100 을 조금 넘는다
+				if (!bRehearsal && Lap.Plan.bFirstPass)
+				{
+					const double Scale = 100.0 / FMath::Max(Lap.Frames.Samples - Lap.Unmeasured, 1);
+					const bool bOver = Lap.Plan.Key == TEXT("b_new");
+					TestTrue(FString::Printf(TEXT("주행 %s: 문턱 24 를 넘는 프레임 %.2f%% (평균 %.2f%%), 32 는 %.2f%% (평균 %.2f%%)"), *Lap.Plan.Key, Lap.LowPct, Lap.LowShare, Lap.HighPct, Lap.HighShare),
+						FMath::IsNearlyEqual(Lap.LowPct, (bOver ? 100.0 : 50.0) * Scale, 0.05) && FMath::IsNearlyEqual(Lap.HighPct, (bOver ? 10.0 : 50.0) * Scale, 0.05)
+						&& FMath::IsNearlyEqual(Lap.LowShare, bOver ? Lap.LowPct : 0.0, 1.0e-6) && FMath::IsNearlyEqual(Lap.HighShare, bOver ? Lap.HighPct : 0.0, 1.0e-6));
+					TestTrue(FString::Printf(TEXT("주행 %s: 36 을 넘는 타일이 있는 프레임 %.2f%% (평균 %.2f%%), 48 은 %.2f%% (평균 %.2f%%), 그림 없음 최대 %d"), *Lap.Plan.Key, Lap.DriveLowPct, Lap.DriveLowShare, Lap.DriveHighPct, Lap.DriveHighShare, Lap.MaxPictureless),
+						FMath::IsNearlyEqual(Lap.DriveLowPct, (bOver ? 40.0 : 0.0) * Scale, 0.05) && FMath::IsNearlyEqual(Lap.DriveHighPct, (bOver ? 5.0 : 0.0) * Scale, 0.05)
+						&& FMath::IsNearlyEqual(Lap.DriveLowShare, Lap.DriveLowPct, 1.0e-6) && FMath::IsNearlyEqual(Lap.DriveHighShare, Lap.DriveHighPct, 1.0e-6) && Lap.MaxPictureless == (bOver ? 0 : 7));
+					TestTrue(FString::Printf(TEXT("주행 %s: 빈 자리 있는 프레임 %.2f%% (최대 %d · 평균 %.3f), 실패 최대 %d (%.4f%%)"), *Lap.Plan.Key, Lap.BlankPct, Lap.MaxBlank, Lap.BlankMean, Lap.MaxFailed, Lap.FailedPct),
+						FMath::IsNearlyEqual(Lap.BlankPct, bOver ? 0.0 : 50.0 * Scale, 0.05) && Lap.MaxBlank == (bOver ? 0 : 1) && FMath::IsNearlyEqual(Lap.BlankMean, Lap.BlankPct / 100.0, 1.0e-6)
+						&& Lap.MaxFailed == (bOver ? 3 : 0) && (bOver ? Lap.FailedPct > 0.0 && Lap.FailedPct < 5.0 : Lap.FailedPct == 0.0));
+				}
 			}
 			const FRoadLoopPlan* const Plan = Gm->GetNetworkLoopPlan();
 			TestTrue(TEXT("끝난 뒤: 기본 과제로 되돌림"), Plan && Plan->Def.Id == TEXT("downtown.loop.a"));
@@ -1375,9 +1591,34 @@ bool FWorldDriveMapSpotDetailDryRunTest::RunTest(const FString& Parameters)
 			{
 				TestTrue(FString::Printf(TEXT("재는 동안 내려가면 다시 기다렸다가 잰다 (로드 %.3f초)"), Half[0].LoadSeconds), C->DipFrame > 0 && Half[0].bComplete && Half[0].LoadSeconds > 0.0);
 				TestTrue(TEXT("진행률이 100% 가 되지 않으면 상한에서 '다 들어오지 않음' 으로 남긴다"), Half[1].bComplete && !Half[2].bComplete && !Half[3].bComplete && Half[2].LoadSeconds >= 0.3 && Half[2].TileProgress == 90.0f);
+				TestTrue(FString::Printf(TEXT("채워짐: 넘던 때까지의 시간 (24 %.3f초, 32 %.3f초), 넘은 적이 없으면 0"), Half[0].FillLowSeconds, Half[0].FillHighSeconds), Half[0].bFilledLow && Half[0].bFilledHigh && Half[0].FillLowSeconds > 0.0
+					&& Half[0].FillHighSeconds > 0.0 && Half[0].FillHighSeconds < Half[0].FillLowSeconds && Half[0].MaxBlank == 1 && Half[0].MeanBlank > 0.0 && Half[0].MeanBlank < 1.0 && Half[0].Tiles.Blank == 0 && Half[0].FillLowSeconds <= Half[0].LoadSeconds && Half[1].bFilledLow && Half[1].FillLowSeconds == 0.0 && Half[1].FillHighSeconds == 0.0 && Half[1].Tiles.Failed == 2 && Half[1].MaxBlank == 0);
+				TestTrue(TEXT("채워짐: 찍을 때까지 남은 문턱만 '남음' 이고, 빈 자리가 하나라도 남으면 둘 다 남음이다"), !Half[2].bFilledLow && Half[2].FillLowSeconds >= 0.3 && Half[2].bFilledHigh && Half[2].FillHighSeconds == 0.0
+					&& !Half[3].bFilledLow && !Half[3].bFilledHigh && Half[3].FillHighSeconds >= 0.3 && Half[3].Tiles.Blank == 1 && Half[3].MaxBlank == 1 && Half[3].MeanBlank == 1.0);
+				FTileDetailStats Unmeasured = Half[1].Tiles;
+				Unmeasured.bMeasured = false;
+				TestTrue(TEXT("채워짐: 화면 오차를 잴 수 없거나 그릴 내용이 없으면 채워진 것이 아니다"), Half[1].Tiles.IsFilled(0) && !Half[1].Tiles.IsFilled(1) && !Unmeasured.IsFilled(0) && !FTileDetailStats().IsFilled(0));
 			}
 		}
 		if (!bRehearsal) { TestTrue(TEXT("화면에 나온 타일이 하나도 없으면 찍지 않고 전체를 멈춘다"), C->Empty.IsValid() && C->Empty->HasFailed() && C->Empty->WasRestored() && !C->Empty->WasInitialIncomplete() && C->EmptyShots == 0); }
+		if (!bRehearsal && TestTrue(TEXT("도착 자리의 끝내는 조건"), C->Arrive.IsValid() && C->Arrive->GetArrivals().Num() == 4 && C->Arrive->GetVariantShots().Num() == 0 && C->Arrive->WasRestored()))
+		{
+			const TArray<FVariantShot>& Came4 = C->Arrive->GetArrivals();
+			TestTrue(FString::Printf(TEXT("빈 자리가 없어질 때까지의 시간 %.3f초, 로드 동안의 최대 (빈 자리 %d · 실패 %d)와 끝난 때의 실패 %d"), Came4[0].FillLowSeconds, Came4[0].MaxBlank, Came4[0].MaxFailed, Came4[0].Tiles.Failed),
+				Came4[0].bFilledLow && Came4[0].FillLowSeconds > 0.0 && Came4[0].FillLowSeconds < 4.0 && Came4[0].FillLowSeconds == Came4[0].FillHighSeconds && Came4[0].MaxBlank == 2 && Came4[0].MaxFailed == 3 && Came4[0].Tiles.Failed == 1);
+			TestTrue(FString::Printf(TEXT("a 는 24 까지 기다린다: 상한 %.2f초에서 '남음'"), Came4[1].FillLowSeconds), Came4[1].Key == TEXT("a") && !Came4[1].bFilledLow && Came4[1].FillLowSeconds >= 4.0 && Came4[1].bFilledHigh && Came4[1].FillHighSeconds == 0.0 && Came4[1].bComplete);
+			TestTrue(TEXT("진행률이 100% 가 안 되면 상한까지 기다리되 채워진 시간은 그대로다"), Came4[2].Key == TEXT("b") && Came4[2].bFilledLow && Came4[2].FillLowSeconds == 0.0 && !Came4[2].bComplete && Came4[2].LoadSeconds >= 4.0);
+			TestTrue(FString::Printf(TEXT("32 의 칸은 기다리지 않는다 (%.2f초)"), Came4[3].FillHighSeconds), Came4[3].Key == TEXT("b") && Came4[3].bFilledLow && Came4[3].FillLowSeconds == 0.0 && !Came4[3].bFilledHigh && Came4[3].FillHighSeconds < 4.0 && Came4[3].bComplete);
+			TestTrue(TEXT("상한에 걸린 것은 둘째 · 셋째뿐이고, 하나에서만 실패가 늘었으므로 막힌 것이 아니다"), !Came4[0].bCapped && Came4[1].bCapped && Came4[2].bCapped && !Came4[3].bCapped && Came4[0].MaxTrouble == 3 && Came4[1].MaxTrouble == 1 && Came4[2].MaxTrouble == 30
+				&& C->Arrive->GetFailReason().StartsWith(TEXT("도착 자리 넷")));
+		}
+		if (!bRehearsal && TestTrue(TEXT("막힘: 여섯째 도착에서 멈추고 사진은 없다"), C->Blocked.IsValid() && C->Blocked->HasFailed() && C->Blocked->WasRestored() && C->Blocked->GetArrivals().Num() == 6 && C->Blocked->GetVariantShots().Num() == 0))
+		{
+			const TArray<FVariantShot>& Came6 = C->Blocked->GetArrivals();
+			TestTrue(TEXT("막힘: 상한 · 지나감 · 상한 넷"), Came6[0].bCapped && !Came6[1].bCapped && Came6[2].bCapped && Came6[3].bCapped && Came6[4].bCapped && Came6[5].bCapped);
+			TestTrue(TEXT("막힘: 딱 1% 는 지나가고 일시 실패도 센다"), Came6[2].MaxTrouble == 4 && Came6[3].MaxTrouble == 3 && Came6[4].MaxRetry == 4 && Came6[4].Tiles.Retry == 0 && Came6[4].MaxTrouble == 4 && Came6[5].MaxTrouble == 4);
+			TestTrue(FString::Printf(TEXT("막힘의 까닭: %s"), *C->Blocked->GetFailReason()), C->Blocked->GetFailReason().Contains(TEXT("도착 104 · 105")) && C->Blocked->GetFailReason().Contains(TEXT("1 → 4 · 4개")));
+		}
 		// 되돌리기와 "다시 만들지 않는다"
 		TestEqual(TEXT("끝난 뒤: 화면 오차가 처음 값으로"), WorldDriveTileDetail::ReadStats(Tiles->Get()).ScreenSpaceError, C->Was);
 		TestTrue(TEXT("끝난 뒤: 같은 네이티브 타일셋"), C->Native && WorldDriveTileDetail::NativeTileset(Tiles->Get()) == C->Native);
@@ -1511,7 +1752,12 @@ static bool RunSpotCapture(FAutomationTestBase& Test, ESpotCaptureMode Mode)
 			Test.AddError(FString::Printf(TEXT("세밀도 비교를 준비하지 못했습니다: %s"), *Error));
 			return false;
 		}
-		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 비교: 값 a=%.1f b=%.1f c=%.1f | %s"), DetailValues.A, DetailValues.B, DetailValues.C, *WorldDriveMapDetail::DescribeDetailScreen());
+		if (DetailValues.bArrivals && !WorldDriveMapDetail::BuildArrivals(Surface, Routes, Rules, FVehicleDims::Read(Vehicle), Options.Arrivals, Error))
+		{
+			Test.AddError(FString::Printf(TEXT("세밀도 비교를 준비하지 못했습니다: %s"), *Error));
+			return false;
+		}
+		UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 세밀도 비교: %s | %s"), *WorldDriveMapDetail::DescribeDetailValues(DetailValues), *WorldDriveMapDetail::DescribeDetailScreen());
 	}
 	if (const UDecalComponent* Decal = Vehicle->GetContactShadow())
 	{
@@ -1638,7 +1884,7 @@ bool FWorldDriveMapContactCaptureTest::RunTest(const FString& Parameters)
 
 /**
  * 지도 세밀도 비교 캡처 (WD-069). **실제 지도 + 새 주행면에서, 실행 인자 `-WDCaptureDetail` 을 줬을 때만** 돈다 (Scripts/mac-capture.sh cesium-detail).
- * 화면 오차 a(16, 지금) · b(8) · c(11) (`-WDCaptureDetailValues=16,8,11`) 를 한 세션에서 견준다: 여섯 자리(Ocean Ave 둘 · 2nd St 둘 · 4th St · 교차로) × 추적 · 운전자 시점 + a · b 가운데 먼저 찍은 판을 한 번 더 = 42장
+ * 화면 오차 a(16, 지금) · b · c (`-WDCaptureDetailSet=fine` 은 8 · 11, `coarse` 는 24 · 32) 를 한 세션에서 견준다: (coarse 만) 사진 없이 도착만 재는 자리 19곳, 여섯 자리(Ocean Ave 둘 · 2nd St 둘 · 4th St · 교차로) × 추적 · 운전자 시점 + a · b 가운데 먼저 찍은 판을 한 번 더 = 42장
  * (cesium_detail_<자리>_<a|b|c|a2|b2>_<chase|driver>.png), 이어서 구간 1 을 b(준비) → a → b → c 로 800 m 씩, 안 간 길을 b(첫 통과) → a(첫 통과)로 400 m 씩 달린다
  * (detail-drive-<b|a|b2|c|b_new|a_new>.csv, 1초 넘는 프레임으로 폐기한 주행의 재주행은 _r. `-WDCaptureDetailNoDrive` 면 달리지 않는다).
  * 한 장·한 번마다 "[캡처] 세밀도 …" 한 줄에 로드 시간 · 프레임 시간 · 타일 수 · 메모리가 남는다. 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 1회이고, 늘면 멈춘다.
