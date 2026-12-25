@@ -93,6 +93,13 @@ struct WORLDDRIVEWORLD_API FTileDetailStats
 	int32 Failed = 0;
 	/** Blank 가운데 일시 실패인 것 */
 	int32 Retry = 0;
+	/** 그릴 목록의 타일 하나를 빈 자리 · 일시 실패 · 끝내 실패로 센다. 일시 실패는 빈 자리로도 센다 (화면에는 비어 있다) */
+	void CountArrival(ETileArrival Arrival)
+	{
+		Blank += Arrival == ETileArrival::Blank || Arrival == ETileArrival::Retry ? 1 : 0;
+		Retry += Arrival == ETileArrival::Retry ? 1 : 0;
+		Failed += Arrival == ETileArrival::Failed ? 1 : 0;
+	}
 	/** 그 문턱까지 채워졌는가 (Over = OverLow 또는 OverHigh): 그릴 내용이 있고, 화면 오차를 잴 수 있고, 문턱을 넘는 타일도 빈 자리도 없다. */
 	bool IsFilled(int32 Over) const { return bMeasured && Shown > 0 && Over == 0 && Blank == 0; }
 	/** 그린 타일 가운데 내용이 들어왔고 더 세밀한 자식이 없는 것 (트리의 끝 — 화면 오차가 커도 거친 것으로 세지 않는다) */

@@ -520,6 +520,11 @@ bool FCesiumTileDetailKeepsTilesetTest::RunTest(const FString&)
 	{
 		const ETileArrival Want = State == ENative::Done ? ETileArrival::Arrived : State == ENative::Failed ? ETileArrival::Failed : State == ENative::FailedTemporarily ? ETileArrival::Retry : ETileArrival::Blank;
 		TestTrue(FString::Printf(TEXT("로드 상태 %d"), static_cast<int32>(State)), WorldDriveTileDetail::ClassifyLoadState(static_cast<int32>(State)) == Want);
+		FTileDetailStats One;
+		One.CountArrival(Want);
+		const bool bEmpty = State != ENative::Done && State != ENative::Failed;
+		TestTrue(FString::Printf(TEXT("로드 상태 %d: 빈 자리 %d · 일시 실패 %d · 끝내 실패 %d"), static_cast<int32>(State), One.Blank, One.Retry, One.Failed),
+			One.Blank == (bEmpty ? 1 : 0) && One.Retry == (State == ENative::FailedTemporarily ? 1 : 0) && One.Failed == (State == ENative::Failed ? 1 : 0));
 	}
 	const TSharedRef<FState> C = MakeShared<FState>();
 	UWorld* World = FindGameWorldForCesiumTest();
