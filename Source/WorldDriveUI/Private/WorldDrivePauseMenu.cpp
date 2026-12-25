@@ -211,47 +211,76 @@ FString FWorldDrivePauseMenu::SettingValue(EWorldDriveSettingItem Item, const FW
 {
 	switch (Item)
 	{
-	case EWorldDriveSettingItem::Volume: return FString::FromInt(View.VolumePercent);
+	case EWorldDriveSettingItem::Volume: return FString::Printf(TEXT("%d%%"), View.VolumePercent);
 	case EWorldDriveSettingItem::Quality: return QualityLabel(View.Quality);
 	case EWorldDriveSettingItem::StartView: return View.StartView == EWorldDriveStartView::Driver ? TEXT("운전석") : TEXT("추적");
 	default: return FString();
 	}
 }
 
+namespace
+{
+	/** 바꾼 값이 다음에 켤 때까지 남는가. 저장하지 못했으면 "다시 켜면 적용" 이라고 말하지 않는다 — 아래 저장 줄이 예전 값으로 돌아간다고 말한다. */
+	bool KeepsAfterRestart(const FWorldDriveSettingsView& View)
+	{
+		return View.Save != EWorldDriveSettingsSave::Failed && View.Save != EWorldDriveSettingsSave::NotPersisted;
+	}
+}
+
+const TCHAR* FWorldDrivePauseMenu::SettingPendingNote(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View)
+{
+	return Item == EWorldDriveSettingItem::Quality && View.Quality != View.ActiveQuality && KeepsAfterRestart(View) ? TEXT("다시 켜면 적용") : TEXT("");
+}
+
 FString FWorldDrivePauseMenu::SettingDescription(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View)
 {
+	const bool bKeeps = KeepsAfterRestart(View);
+	TArray<FString> Lines;
 	switch (Item)
 	{
 	case EWorldDriveSettingItem::Volume:
-		// 멈춘 동안에는 엔진이 차 소리를 멈춘다 — 바꿔도 바로 들리지 않는 까닭을 말한다.
-		return View.VolumePercent == 0 ? TEXT("소리를 끕니다.")
-			: TEXT("멈춘 동안에는 소리가 나지 않습니다.\n계속하기를 누르면 이 크기로 들립니다.");
+		if (View.VolumePercent == 0)
+		{
+			Lines.Add(TEXT("소리를 끕니다."));
+			break;
+		}
+		// 일시정지 중에는 엔진이 차 소리를 멈춘다 — 바꿔도 바로 들리지 않는 까닭을 말한다.
+		Lines.Add(TEXT("일시정지 중에는 소리가 나지 않습니다."));
+		Lines.Add(TEXT("게임을 계속하면 이 크기로 들립니다."));
+		break;
 	case EWorldDriveSettingItem::Quality:
-	{
-		FString Text;
 		if (View.bQualityFromCommandLine)
 		{
-			Text = FString::Printf(TEXT("지금은 실행 인자(-WDGraphics)로 정한 %s입니다.\n고른 값은 그 인자 없이 다시 켜면 적용됩니다."), QualityLabel(View.ActiveQuality));
+			Lines.Add(FString::Printf(TEXT("지금은 실행 인자(-WDGraphics)로 정한 '%s'입니다."), QualityLabel(View.ActiveQuality)));
+			if (bKeeps)
+			{
+				Lines.Add(TEXT("고른 값은 그 인자 없이 다시 켜면 적용됩니다."));
+			}
 		}
 		else if (View.Quality != View.ActiveQuality)
 		{
-			Text = FString::Printf(TEXT("다시 켜면 적용됩니다. 지금은 %s입니다."), QualityLabel(View.ActiveQuality));
+			Lines.Add(FString::Printf(TEXT("%s지금은 '%s'입니다."), bKeeps ? TEXT("게임을 다시 켜면 적용됩니다. ") : TEXT(""), QualityLabel(View.ActiveQuality)));
 		}
 		else
 		{
-			Text = TEXT("지금 쓰는 품질입니다. 바꾸면 다시 켤 때 적용됩니다.");
+			Lines.Add(bKeeps ? TEXT("지금 쓰는 품질입니다. 바꾸면 다시 켤 때 적용됩니다.") : TEXT("지금 쓰는 품질입니다."));
 		}
 		if (View.Quality == EWorldDriveGraphicsQuality::High)
 		{
-			Text += TEXT("\n높음은 게임이 느려질 수 있습니다.");
+			Lines.Add(TEXT("'높음'에서는 게임이 느려질 수 있습니다."));
 		}
-		return Text;
-	}
+		break;
 	case EWorldDriveSettingItem::StartView:
-		return TEXT("다음에 게임을 켤 때의 시점입니다.\n지금 시점은 그대로입니다 (달리는 중에 C 로 바꿉니다).");
+		if (bKeeps)
+		{
+			Lines.Add(TEXT("다음에 게임을 켤 때의 시점입니다."));
+		}
+		Lines.Add(TEXT("지금 시점은 바뀌지 않습니다. 달리는 중에는 C 로 바꿉니다."));
+		break;
 	default:
-		return FString();
+		break;
 	}
+	return FString::Join(Lines, TEXT("\n"));
 }
 
 const TCHAR* FWorldDrivePauseMenu::SettingsSaveLine(EWorldDriveSettingsSave Save)

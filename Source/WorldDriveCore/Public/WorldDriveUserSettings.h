@@ -62,6 +62,12 @@ struct WORLDDRIVECORE_API FWorldDriveUserSettings
 	 */
 	static EWorldDriveUserSettingsRead FromText(const FString& Text, FWorldDriveUserSettings& OutSettings, TArray<FString>& OutProblems);
 
+	/**
+	 * 파일 글자에서 바꾼 항목의 줄만 고쳐 쓴다 (없으면 끝에 더한다). 나머지 줄은 그대로다 — 다음 판이 쓴 모르는 항목도, 바꾸지 않은 항목의 틀린 값도.
+	 * FromText 가 Ok 인 글자에만 쓴다. 같은 항목이 여러 줄이면 하나로 줄인다.
+	 */
+	FString UpdateText(const FString& ExistingText, bool bVolume, bool bQuality, bool bStartView) const;
+
 	/** "low"/"medium"/"high" (대소문자·앞뒤 공백 무시). 그 밖은 false. */
 	static bool ParseQuality(const FString& Text, EWorldDriveGraphicsQuality& OutQuality);
 	/** "Low" / "Medium" / "High". */

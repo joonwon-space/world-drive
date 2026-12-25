@@ -173,6 +173,8 @@ namespace
 	constexpr float SettingsWidth = 560.0f;
 	constexpr float SettingDescriptionHeight = 78.0f;
 	constexpr float SettingSaveHeight = 26.0f;
+	/** 값이 끝에 닿은 쪽 화살표의 진하기. */
+	constexpr float EndArrowOpacity = 0.3f;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -690,7 +692,7 @@ void UWorldDriveHUDWidget::BuildTree()
 			PauseControlsPage = Controls;
 			AddCentered(PauseBox, Controls);
 		}
-		// 설정 (WD-072): 항목마다 목록과 같은 둥근 바탕 한 줄 — 이름(왼쪽) · ◀ 값 ▶(오른쪽). 아래에 고른 항목의 설명과 저장 결과.
+		// 설정 (WD-072): 항목마다 목록과 같은 둥근 바탕 한 줄 — 이름(왼쪽) · 적용 전이면 그 말 · ◀ 값 ▶(오른쪽). 아래에 고른 항목의 설명과 저장 결과.
 		{
 			UVerticalBox* Items = WidgetTree->ConstructWidget<UVerticalBox>();
 			for (int32 i = 0; i < static_cast<int32>(EWorldDriveSettingItem::Count); ++i)
@@ -711,6 +713,11 @@ void UWorldDriveHUDWidget::BuildTree()
 				UHorizontalBoxSlot* LabelSlot = Line->AddChildToHorizontalBox(Label);
 				LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 				LabelSlot->SetVerticalAlignment(VAlign_Center);
+				UTextBlock* Note = MakeText(WidgetTree, ESize::Label, ETone::Accent, true);
+				Note->SetShadowColorAndOpacity(FLinearColor::Transparent);
+				UHorizontalBoxSlot* NoteSlot = Line->AddChildToHorizontalBox(Note);
+				NoteSlot->SetVerticalAlignment(VAlign_Center);
+				NoteSlot->SetPadding(FMargin(0, 0, 16.0f, 0));
 				Line->AddChildToHorizontalBox(Less)->SetVerticalAlignment(VAlign_Center);
 				// 값 칸의 폭을 고정해 값이 바뀌어도 화살표가 움직이지 않게 한다.
 				Line->AddChildToHorizontalBox(Sized(WidgetTree, Value, 110.0f, 0.0f))->SetVerticalAlignment(VAlign_Center);
@@ -723,6 +730,7 @@ void UWorldDriveHUDWidget::BuildTree()
 				Items->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2.0f));
 				SettingRows.Add(Row);
 				SettingLabels.Add(Label);
+				SettingNotes.Add(Note);
 				SettingLessArrows.Add(Less);
 				SettingValues.Add(Value);
 				SettingMoreArrows.Add(More);
@@ -1058,7 +1066,8 @@ FString UWorldDriveHUDWidget::GetPauseText() const
 		for (int32 i = 0; i < SettingLabels.Num(); ++i)
 		{
 			Lines.Add((ShownPauseMenu.GetSelectedSetting() == static_cast<EWorldDriveSettingItem>(i) ? TEXT("▶ ") : TEXT(""))
-				+ SettingLabels[i]->GetText().ToString() + TEXT(" ") + SettingValues[i]->GetText().ToString());
+				+ SettingLabels[i]->GetText().ToString() + TEXT(" ") + SettingValues[i]->GetText().ToString()
+				+ (SettingNotes[i]->GetText().IsEmpty() ? FString() : FString::Printf(TEXT(" (%s)"), *SettingNotes[i]->GetText().ToString())));
 		}
 		Lines.Add(SettingDescriptionText->GetText().ToString());
 		if (!SettingSaveText->GetText().IsEmpty())
@@ -1113,9 +1122,11 @@ void UWorldDriveHUDWidget::SetPauseMenuState(const FWorldDrivePauseMenu& Menu)
 		SettingLabels[i]->SetColorAndOpacity(FSlateColor(Ink));
 		SettingValues[i]->SetColorAndOpacity(FSlateColor(Ink));
 		SettingValues[i]->SetText(FText::FromString(FWorldDrivePauseMenu::SettingValue(Item, Menu.GetSettings())));
-		// 화살표: 고른 줄에만, 더 갈 수 없는 쪽은 감춘다 (자리는 남긴다).
-		SettingLessArrows[i]->SetColorAndOpacity(FSlateColor(Ink.CopyWithNewOpacity(bSelected && Menu.CanAdjust(Item, -1) ? 1.0f : 0.0f)));
-		SettingMoreArrows[i]->SetColorAndOpacity(FSlateColor(Ink.CopyWithNewOpacity(bSelected && Menu.CanAdjust(Item, 1) ? 1.0f : 0.0f)));
+		SettingNotes[i]->SetText(FText::FromString(FWorldDrivePauseMenu::SettingPendingNote(Item, Menu.GetSettings())));
+		SettingNotes[i]->SetColorAndOpacity(FSlateColor(bSelected ? Ink : ToneColor(ETone::Accent)));
+		// 화살표: 고른 줄에만. 더 갈 수 없는 쪽은 흐리게 남긴다 — 좌우로 바꾸는 줄이라는 것이 보이게.
+		SettingLessArrows[i]->SetColorAndOpacity(FSlateColor(Ink.CopyWithNewOpacity(!bSelected ? 0.0f : Menu.CanAdjust(Item, -1) ? 1.0f : EndArrowOpacity)));
+		SettingMoreArrows[i]->SetColorAndOpacity(FSlateColor(Ink.CopyWithNewOpacity(!bSelected ? 0.0f : Menu.CanAdjust(Item, 1) ? 1.0f : EndArrowOpacity)));
 	}
 	const EWorldDriveSettingsSave Save = Menu.GetSettings().Save;
 	SettingDescriptionText->SetText(FText::FromString(FWorldDrivePauseMenu::SettingDescription(Menu.GetSelectedSetting(), Menu.GetSettings())));

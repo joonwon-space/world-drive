@@ -730,7 +730,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("들어가기만 해서는 파일이 생기지 않음"), IFileManager::Get().FileExists(*S->Path));
 		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
 		{
-			TestTrue(TEXT("화면 글자: 세 항목"), Hud->GetPauseText().StartsWith(TEXT("설정\n▶ 소리 크기 100\n화면 품질 ")) && Hud->GetPauseText().Contains(TEXT("\n시작 시점 추적\n")));
+			TestTrue(TEXT("화면 글자: 세 항목"), Hud->GetPauseText().StartsWith(TEXT("설정\n▶ 소리 크기 100%\n화면 품질 ")) && Hud->GetPauseText().Contains(TEXT("\n시작 시점 추적\n")));
 			TestFalse(TEXT("화면 글자: 바꾸기 전에는 저장했다고 하지 않음"), Hud->GetPauseText().Contains(TEXT("저장했습니다")));
 		}
 	});
@@ -751,7 +751,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		TestFalse(TEXT("품질은 고르지 않은 채"), OnDisk().Quality.IsSet());
 		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
 		{
-			TestTrue(TEXT("화면 글자: 90, 저장했습니다"), Hud->GetPauseText().Contains(TEXT("▶ 소리 크기 90\n")) && Hud->GetPauseText().Contains(TEXT("저장했습니다")));
+			TestTrue(TEXT("화면 글자: 90%, 저장했습니다"), Hud->GetPauseText().Contains(TEXT("▶ 소리 크기 90%\n")) && Hud->GetPauseText().Contains(TEXT("저장했습니다")));
 		}
 	});
 	for (int32 i = 0; i < 9; ++i) { Click(EKeys::Left); }
@@ -783,6 +783,10 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 	{
 		TestTrue(TEXT("D: 운전석이 저장됨"), OnDisk().StartView == EWorldDriveStartView::Driver);
 		TestTrue(TEXT("지금 시점은 그대로"), C->Car()->GetCameraMode() == C->CameraAtPause);
+		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
+		{
+			TestTrue(TEXT("화면 글자: 다른 항목을 골라도 품질 옆에 다시 켜면 적용"), Hud->GetPauseText().Contains(TEXT("\n화면 품질 높음 (다시 켜면 적용)\n▶ 시작 시점 운전석\n")));
+		}
 	});
 
 	// ── 5. 저장 실패를 화면이 말하고, 다시 되면 저장된다
@@ -801,6 +805,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
 		{
 			TestTrue(TEXT("화면 글자: 저장하지 못했습니다"), Hud->GetPauseText().Contains(TEXT("저장하지 못했습니다")) && !Hud->GetPauseText().Contains(TEXT("저장했습니다")));
+			TestFalse(TEXT("화면 글자: 실패했을 때는 다시 켜면 적용된다고 하지 않음"), Hud->GetPauseText().Contains(TEXT("적용")));
 		}
 		FWorldDriveUserSettingsStore::Get().SetFileOpsForTest(FDriveRouteRecordFileOps::Real());
 	});
@@ -821,7 +826,6 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 		Expected.StartView = EWorldDriveStartView::Driver;
 		TestTrue(TEXT("파일을 다시 읽으면 바꾼 세 값"), OnDisk() == Expected);
 		TestEqual(TEXT("멈춘 동안 기록에 프레임이 쌓이지 않음"), C->Pc()->GetDriveLog().GetSampleCount(), S->SamplesAtPause);
-		TestEqual(TEXT("멈춘 동안 조향 입력 0"), C->Car()->GetLastAppliedInput().Steering, 0.0f);
 	});
 
 	// ── 7. 풀고 0.5초: 조향이 0 이고 방향도 그대로다
@@ -859,6 +863,143 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 			{
 				AnyPc->SetPause(false);
 			}
+		}
+		if (C->Drive->Vehicle.IsValid())
+		{
+			C->Car()->GetVehicleAudio()->SetOutputGain(VehicleAudioModel::VolumePercentToGain(S->Previous.GetCurrent().VolumePercent));
+			PlaceVehicle(C->Car(), C->StartTransform.GetLocation(), C->StartTransform.Rotator());
+		}
+		IFileManager::Get().DeleteDirectory(*S->Dir, false, true);
+		return true;
+	}));
+	return true;
+}
+
+/**
+ * 좌우 키를 누른 채 멈추고 푸는 경우 (WD-072, CONSULT-067). 같은 A·D 가 달릴 때는 조향이고 설정에서는 값 바꾸기다. 실제 키로 한다.
+ *  1. A 를 누른 채 멈추고 설정에 들어가 뗌 → 값이 바뀌지 않고, 풀면 조향이 커지지 않고 0 으로 돌아가 남지 않는다.
+ *  2. 멈춘 채 설정에서 A 를 누르고 있다가 뗌 → 값은 한 칸, 풀어도 조향은 줄곧 0.
+ *  3. 멈춘 채 누르고 그대로 풂 → 실제로 누르고 있으므로 조향이 들어가고, 떼면 0 (누름 유지 키의 기존 규칙).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDrivePauseHeldSteeringTest, "WorldDrive.Functional.Pause.HeldSteering",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDrivePauseHeldSteeringTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FPauseMenuCtx> C = MakeShared<FPauseMenuCtx>();
+	C->Drive = Setup(*this);
+	if (!C->Drive)
+	{
+		return false;
+	}
+	TWeakObjectPtr<UWorld> WeakWorld = C->Car()->GetWorld();
+	C->Gm = WeakWorld->GetAuthGameMode<AWorldDriveGameMode>();
+	TActorIterator<ATestTrackActor> Track(WeakWorld.Get());
+	if (!TestTrue(TEXT("게임모드·테스트 트랙"), C->Gm.IsValid() && Track))
+	{
+		return false;
+	}
+	C->StartTransform = Track->GetStartTransform();
+	PlaceVehicle(C->Car(), C->StartTransform.GetLocation(), C->StartTransform.Rotator());
+
+	struct FHeldState
+	{
+		FWorldDriveUserSettingsStore Previous;
+		FString Dir;
+		float SteeringAtPause = 0.0f;
+		float MaxSteering = 0.0f;
+		int32 Frames = 0;
+	};
+	TSharedRef<FHeldState> S = MakeShared<FHeldState>();
+	S->Previous = FWorldDriveUserSettingsStore::Get();
+	S->Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("HeldSteering-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	FWorldDriveUserSettingsStore::Get().Open(S->Dir / TEXT("user-settings.txt"));
+
+	auto Check = [this, C](TFunction<void()> Body)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Body]() { if (C->Alive(*this)) { Body(); } return true; }));
+	};
+	auto Set = [C, Check](const FKey& K, bool bDown)
+	{
+		Check([C, K, bDown]() { C->Key(K, bDown); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	};
+	auto Click = [Set](const FKey& K) { Set(K, true); Set(K, false); };
+	auto Steering = [C]() { return FMath::Abs(C->Car()->GetLastAppliedInput().Steering); };
+	auto Volume = [C]() { return C->Pc()->GetPauseMenu().GetSettings().VolumePercent; };
+	// 멈춤 → 설정 (소리 크기가 골라진 채)
+	auto PauseToSettings = [this, C, Check, Click]()
+	{
+		Click(EKeys::Escape);
+		Click(EKeys::Up);
+		Click(EKeys::Up);
+		Click(EKeys::Enter);
+		Check([this, C]() { TestTrue(TEXT("전제: 멈춘 채 설정의 소리 크기"), C->Pc()->IsGamePaused() && C->Page() == EWorldDrivePausePage::Settings && C->Pc()->GetPauseMenu().GetSelectedSetting() == EWorldDriveSettingItem::Volume); });
+	};
+	// 설정 → 목록 → 풀기. 푼 직후부터 60프레임(1초) 동안 가장 큰 조향을 잰다
+	auto ResumeAndMeasure = [this, C, S, Check, Set, Click, Steering]()
+	{
+		Click(EKeys::Escape);
+		Check([C, S]() { S->MaxSteering = 0.0f; S->Frames = 0; C->Key(EKeys::Escape, true); });
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, S, Steering]()
+		{
+			if (C->Drive->Vehicle.IsValid() && !C->Pc()->IsGamePaused()) { S->MaxSteering = FMath::Max(S->MaxSteering, Steering()); }
+			return ++S->Frames >= 60;
+		}));
+		Set(EKeys::Escape, false);
+		Check([this, C]() { TestFalse(TEXT("풀림"), C->Pc()->IsGamePaused()); });
+	};
+
+	// ── 1. 누른 채 멈춤, 멈춘 동안 뗌
+	Set(EKeys::A, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.3f));
+	PauseToSettings();
+	Check([this, S, Steering, Volume]()
+	{
+		S->SteeringAtPause = Steering();
+		TestTrue(TEXT("1 전제: 조향하던 중에 멈춤"), S->SteeringAtPause > 0.1f);
+		TestEqual(TEXT("1: 멈추기 전부터 누르던 A 는 값을 바꾸지 않음"), Volume(), 100);
+	});
+	Set(EKeys::A, false);
+	ResumeAndMeasure();
+	Check([this, S, Steering, Volume]()
+	{
+		TestTrue(*FString::Printf(TEXT("1: 푼 뒤 조향이 커지지 않음 (멈출 때 %.3f, 푼 뒤 최대 %.3f)"), S->SteeringAtPause, S->MaxSteering), S->MaxSteering <= S->SteeringAtPause);
+		TestEqual(TEXT("1: 1초 뒤 조향이 남지 않음"), Steering(), 0.0f);
+	});
+
+	// ── 2. 멈춘 채 누르고 있다가 뗌
+	PauseToSettings();
+	Set(EKeys::A, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
+	Check([this, Volume]() { TestEqual(TEXT("2: 누르고 있어도 값은 한 칸"), Volume(), 90); });
+	Set(EKeys::A, false);
+	ResumeAndMeasure();
+	Check([this, S]() { TestEqual(TEXT("2: 푼 뒤 조향은 줄곧 0"), S->MaxSteering, 0.0f); });
+
+	// ── 3. 멈춘 채 누르고 그대로 풂
+	PauseToSettings();
+	Set(EKeys::A, true);
+	ResumeAndMeasure();
+	Check([this, C, S]()
+	{
+		TestTrue(*FString::Printf(TEXT("3: 누르고 있는 A 는 푼 뒤 왼쪽 조향 (최대 %.3f)"), S->MaxSteering), S->MaxSteering > 0.1f && C->Car()->GetLastAppliedInput().Steering < 0.0f);
+	});
+	Set(EKeys::A, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	Check([this, Steering]() { TestEqual(TEXT("3: 떼면 0"), Steering(), 0.0f); });
+
+	// 정리
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, S, WeakWorld]()
+	{
+		for (const FKey& K : C->HeldKeys.Array())
+		{
+			C->Key(K, false);
+		}
+		FWorldDriveUserSettingsStore::Get() = S->Previous;
+		if (APlayerController* AnyPc = WeakWorld.IsValid() ? WeakWorld->GetFirstPlayerController() : nullptr)
+		{
+			AnyPc->SetPause(false);
 		}
 		if (C->Drive->Vehicle.IsValid())
 		{

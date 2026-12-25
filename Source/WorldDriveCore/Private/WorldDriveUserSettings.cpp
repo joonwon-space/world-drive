@@ -60,12 +60,67 @@ const TCHAR* FWorldDriveUserSettings::QualityName(EWorldDriveGraphicsQuality InQ
 
 FString FWorldDriveUserSettings::ToText() const
 {
-	FString Out = FString::Printf(TEXT("%s\nversion=%d\nvolume=%d\n"), UserSettingsHeaderLine, FormatVersion, VolumePercent);
-	if (Quality.IsSet())
+	return UpdateText(FString::Printf(TEXT("%s\nversion=%d\n"), UserSettingsHeaderLine, FormatVersion), true, Quality.IsSet(), true);
+}
+
+FString FWorldDriveUserSettings::UpdateText(const FString& ExistingText, bool bVolume, bool bQuality, bool bStartView) const
+{
+	struct FItem
 	{
-		Out += FString::Printf(TEXT("quality=%s\n"), QualityName(Quality.GetValue()));
+		const TCHAR* Key;
+		bool bWrite;
+		/** 빈 문자열이면 줄을 지운다 (고르지 않은 품질). */
+		FString Line;
+	};
+	FItem Items[] = {
+		{ TEXT("volume"), bVolume, FString::Printf(TEXT("volume=%d"), VolumePercent) },
+		{ TEXT("quality"), bQuality, Quality.IsSet() ? FString::Printf(TEXT("quality=%s"), QualityName(Quality.GetValue())) : FString() },
+		{ TEXT("start_view"), bStartView, FString::Printf(TEXT("start_view=%s"), StartView == EWorldDriveStartView::Driver ? TEXT("Driver") : TEXT("Chase")) },
+	};
+	TArray<FString> Lines;
+	ExistingText.ParseIntoArrayLines(Lines, false);
+	while (Lines.Num() > 0 && Lines.Last().TrimStartAndEnd().IsEmpty())
+	{
+		Lines.Pop();
 	}
-	Out += FString::Printf(TEXT("start_view=%s\n"), StartView == EWorldDriveStartView::Driver ? TEXT("Driver") : TEXT("Chase"));
+	FString Out;
+	auto AddLine = [&Out](const FString& Line)
+	{
+		Out += Line;
+		Out += TEXT("\n");
+	};
+	for (const FString& Line : Lines)
+	{
+		// 읽을 때와 같은 규칙으로 항목 이름을 본다.
+		const FString Trimmed = Line.TrimStartAndEnd();
+		FString Key;
+		FString Value;
+		FItem* Changed = nullptr;
+		if (!Trimmed.StartsWith(TEXT("#")) && Trimmed.Split(TEXT("="), &Key, &Value))
+		{
+			Key = Key.TrimStartAndEnd().ToLower();
+			for (FItem& Item : Items)
+			{
+				Changed = Item.bWrite && Key == Item.Key ? &Item : Changed;
+			}
+		}
+		if (!Changed)
+		{
+			AddLine(Line);
+		}
+		else if (!Changed->Line.IsEmpty())
+		{
+			AddLine(Changed->Line);
+			Changed->Line.Reset(); // 한 번만 쓴다
+		}
+	}
+	for (const FItem& Item : Items)
+	{
+		if (Item.bWrite && !Item.Line.IsEmpty())
+		{
+			AddLine(Item.Line);
+		}
+	}
 	return Out;
 }
 

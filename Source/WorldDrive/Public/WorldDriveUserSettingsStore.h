@@ -9,6 +9,7 @@
  *  - 엔진 초기화 뒤 품질 단계를 정할 때 처음 읽는다(WorldDriveGraphics::ApplyAtStartup). 읽기만 하고 파일을 만들지 않는다.
  *  - 쓰는 것은 사용자가 값을 바꿨을 때(Change)뿐이다. 읽지 못한 파일은 그때 옆으로 옮겨(.unreadable-…) 남기고 새로 쓴다.
  *  - 사람 없는 실행(-unattended)·격리 자동화·커맨들릿은 파일을 읽지도 쓰지도 않는다: 경로가 비어 있고 값은 기본값에서 시작해 메모리에만 있다.
+ *  - 자동화 시험이 도는 동안(GIsAutomationTesting)에는, 사람이 띄운 실행이라 실제 경로로 열려 있어도 실제 파일에 쓰지 않는다. 시험이 넣은 임시 경로에는 쓴다.
  * 게임 스레드에서만 쓴다. 복사할 수 있다 — 시험·캡처가 상태를 보관했다가 되돌린다.
  */
 class WORLDDRIVE_API FWorldDriveUserSettingsStore
@@ -23,6 +24,9 @@ public:
 	static FString PathForThisRun();
 	/** 사용자의 실제 설정 파일 경로. */
 	static FString RealPath();
+
+	/** 이 경로에 지금 써도 되는가: 빈 경로와, 자동화 시험 중의 실제 파일은 안 된다. 순수 함수. */
+	static bool MayWrite(const FString& InPath, const FString& InRealPath, bool bAutomationTesting);
 
 	/** 이 파일로 새로 연다 (빈 경로면 메모리에만). 읽은 값이 지금 값과 시작 값이 된다. 문제가 있으면 로그 한 줄. */
 	void Open(const FString& InPath);
@@ -41,6 +45,11 @@ public:
 	/** 바꿨지만 파일에 쓰지 못한 값이 있는가 (경로가 없는 실행이면 바꾼 뒤 늘 참). */
 	bool HasUnsaved() const { return bVolumeDirty || bQualityDirty || bStartViewDirty; }
 
+	/** 바꾼 값이 파일로 가는 상태인가 (저장이 실패하는지와는 별개). */
+	bool WritesToFile() const;
+
+	/** 시험용: 이 경로를 "사용자의 실제 파일" 로 여긴다 — 사람의 진짜 파일 없이 위의 거부를 본다. */
+	void SetRealPathForTest(const FString& InRealPath) { GuardedPath = InRealPath; }
 	/** 시험용: 저장 실패를 끼워 넣는다. */
 	void SetFileOpsForTest(const FDriveRouteRecordFileOps& InOps) { Ops = InOps; }
 
@@ -48,6 +57,8 @@ private:
 	bool SaveDirty();
 
 	FString Path;
+	/** 자동화 시험 중에 쓰지 않는 파일. */
+	FString GuardedPath = RealPath();
 	FWorldDriveUserSettings Current;
 	FWorldDriveUserSettings AtStart;
 	bool bVolumeDirty = false;

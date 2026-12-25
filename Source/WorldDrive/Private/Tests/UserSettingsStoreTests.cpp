@@ -4,11 +4,8 @@
 
 #include "DriveTestUtils.h"
 #include "HAL/FileManager.h"
-#include "Misc/App.h"
-#include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
-#include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "WorldDriveGraphicsSettings.h"
 #include "WorldDriveUserSettingsStore.h"
@@ -99,6 +96,22 @@ bool FWorldDriveUserSettingsStoreTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("두 변경이 모두 남음"), Both.GetCurrent().VolumePercent == 80 && Both.GetCurrent().StartView == EWorldDriveStartView::Chase);
 	}
 
+	// 다음 판이 쓴 모르는 항목은 여러 번 바꿔도 남고, 틀린 값은 그 항목을 바꿀 때만 고쳐진다
+	{
+		const FSettingsTempDir Newer;
+		const FString Head = TEXT("# WORLD DRIVE user settings\nversion=1\n");
+		FFileHelper::SaveStringToFile(Head + TEXT("fov=95\nvolume=55\nstart_view=Driver\n"), *Newer.Path(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FWorldDriveUserSettingsStore OnNewer;
+		OnNewer.Open(Newer.Path());
+		FWorldDriveUserSettings Next = OnNewer.GetCurrent();
+		Next.StartView = EWorldDriveStartView::Chase;
+		TestTrue(TEXT("모르는 항목이 있는 파일: 시점 저장"), OnNewer.Change(Next));
+		TestEqual(TEXT("모르는 항목과 틀린 소리 크기는 그대로"), ReadSettingsText(Newer.Path()), Head + TEXT("fov=95\nvolume=55\nstart_view=Chase\n"));
+		Next.VolumePercent = 40;
+		TestTrue(TEXT("모르는 항목이 있는 파일: 소리 저장"), OnNewer.Change(Next));
+		TestEqual(TEXT("두 번째 저장에도 모르는 항목이 남음"), ReadSettingsText(Newer.Path()), Head + TEXT("fov=95\nvolume=40\nstart_view=Chase\n"));
+	}
+
 	// 저장 실패: 값은 이 실행에 남고 밀린 것으로 센다. 파일은 그대로. 다음 변경 때 함께 쓴다
 	{
 		const FString Before = ReadSettingsText(Path);
@@ -173,17 +186,43 @@ bool FWorldDriveUserSettingsIsolationTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("정책: 커맨들릿"), FStore::ShouldPersist(false, false, true));
 	TestTrue(TEXT("실제 경로는 Saved/Settings"), FStore::RealPath().EndsWith(TEXT("Settings/user-settings.txt")));
 
-	const bool bHumanRun = !FApp::IsUnattended() && !FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation"));
-	if (bHumanRun)
+	// 자동화 시험 중에는 실제 파일에 쓰지 않는다. 임시 경로와 사람의 평소 실행은 쓴다
+	const FString Real = FStore::RealPath();
+	TestFalse(TEXT("쓰기: 시험 중의 실제 파일"), FStore::MayWrite(Real, Real, true));
+	TestFalse(TEXT("쓰기: 시험 중의 실제 파일 (절대 경로로 적어도)"), FStore::MayWrite(FPaths::ConvertRelativePathToFull(Real), Real, true));
+	TestTrue(TEXT("쓰기: 시험 중의 임시 파일"), FStore::MayWrite(Real + TEXT(".other"), Real, true));
+	TestTrue(TEXT("쓰기: 평소의 실제 파일"), FStore::MayWrite(Real, Real, false));
+	TestFalse(TEXT("쓰기: 빈 경로"), FStore::MayWrite(FString(), Real, false));
+
+	// CONSULT-067 P2-1 재현: 사람이 -unattended 없이 켜서 저장소가 실제 파일로 열린 뒤 시험이 돈다. "실제 파일" 은 임시 폴더의 파일로 흉내 낸다.
 	{
-		AddInfo(TEXT("사람이 띄운 실행이라 이 실행의 격리는 보지 않습니다 (정책만 확인)."));
-		return true;
+		TestTrue(TEXT("전제: 자동화 시험 중"), GIsAutomationTesting);
+		const FSettingsTempDir Human;
+		const FString Content = TEXT("# WORLD DRIVE user settings\nversion=1\nvolume=70\n");
+		FFileHelper::SaveStringToFile(Content, *Human.Path(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FStore Opened;
+		Opened.SetRealPathForTest(Human.Path());
+		Opened.Open(Human.Path());
+		TestEqual(TEXT("재현: 실제 파일로 열려 있음"), Opened.GetCurrent().VolumePercent, 70);
+		FStore Kept = Opened; // 시험들이 하는 대로 복사해서도
+		FWorldDriveUserSettings Muted = Kept.GetCurrent();
+		Muted.VolumePercent = 0;
+		TestFalse(TEXT("재현: 저장을 거부"), Kept.Change(Muted) || Kept.WritesToFile());
+		TestEqual(TEXT("재현: 파일 그대로"), ReadSettingsText(Human.Path()), Content);
+		TestEqual(TEXT("재현: 곁에 다른 파일도 만들지 않음"), ListSettingsFiles(Human.Dir, TEXT("*")).Num(), 1);
+		// 같은 저장소라도 임시 경로로 다시 열면 쓴다 (다른 시험들의 방식)
+		Kept.Open(Human.Dir / TEXT("other.txt"));
+		TestTrue(TEXT("임시 경로로 다시 열면 저장됨"), Kept.Change(Muted) && IFileManager::Get().FileExists(*(Human.Dir / TEXT("other.txt"))));
 	}
-	TestTrue(TEXT("이 실행: 경로가 비어 있음"), FStore::PathForThisRun().IsEmpty() && FStore::Get().GetPath().IsEmpty());
+
+	// 이 실행. 실제 파일로 열린 실행이면 아래의 Change 까지 가지 않는다.
+	if (!TestTrue(TEXT("이 실행: 경로가 비어 있음 (아니면 -unattended 없이 켠 실행이다 — 스크립트로 돌릴 것)"), FStore::PathForThisRun().IsEmpty() && FStore::Get().GetPath().IsEmpty()))
+	{
+		return false;
+	}
 	TestTrue(TEXT("이 실행: 연 때의 값이 기본값"), FStore::Get().GetAtStart() == FWorldDriveUserSettings());
 
 	// 저장소의 경로로 바꿔 봐도 실제 파일은 그대로다 (생기지도, 바뀌지도 않는다)
-	const FString Real = FStore::RealPath();
 	const bool bExisted = IFileManager::Get().FileExists(*Real);
 	const FDateTime Stamp = IFileManager::Get().GetTimeStamp(*Real);
 	FStore Copy = FStore::Get();

@@ -442,7 +442,8 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	const FString Dir = ResolveCaptureDir();
 	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png"),
 		Dir / TEXT("06_notice.png"), Dir / TEXT("25_attribution_layout.png"),
-		Dir / TEXT("39_settings_default.png"), Dir / TEXT("40_settings_changed.png"), Dir / TEXT("41_settings_volume_zero.png") };
+		Dir / TEXT("39_settings_default.png"), Dir / TEXT("40_settings_changed.png"), Dir / TEXT("41_settings_volume_zero.png"),
+		Dir / TEXT("42_settings_start_view.png"), Dir / TEXT("43_settings_save_failed.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -606,7 +607,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
-	// 설정 화면 (WD-072): 멈춘 채로 메뉴 → 설정. 39 = 처음, 40 = 품질을 높음으로 바꾼 뒤, 41 = 소리 0. 설정 파일은 이 캡처의 폴더에 둔다 (사용자의 파일이 아니다).
+	// 설정 화면 (WD-072): 멈춘 채로 메뉴 → 설정. 39 = 처음, 40 = 품질을 높음으로 바꾼 뒤, 41 = 소리 0, 42 = 시작 시점을 고름, 43 = 저장 실패. 설정 파일은 이 캡처의 폴더에 둔다 (사용자의 파일이 아니다).
 	TSharedRef<FWorldDriveUserSettingsStore> PreviousSettings = MakeShared<FWorldDriveUserSettingsStore>(FWorldDriveUserSettingsStore::Get());
 	auto PressMenuKey = [C, bFailed](TObjectPtr<UInputAction> UWorldDriveInputActions::*Action)
 	{
@@ -646,7 +647,7 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	PressMenuKey(&UWorldDriveInputActions::MenuUp);
 	PressMenuKey(&UWorldDriveInputActions::MenuUp);
 	PressMenuKey(&UWorldDriveInputActions::MenuConfirm);
-	ShootSettings(TEXT("39_settings_default"), TEXT("설정\n▶ 소리 크기 100\n화면 품질 보통\n시작 시점 추적"));
+	ShootSettings(TEXT("39_settings_default"), TEXT("설정\n▶ 소리 크기 100%\n화면 품질 보통\n시작 시점 추적"));
 	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
 	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
 	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
@@ -654,10 +655,27 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	PressMenuKey(&UWorldDriveInputActions::MenuRight);
 	PressMenuKey(&UWorldDriveInputActions::MenuUp);
 	PressMenuKey(&UWorldDriveInputActions::MenuRight);
-	ShootSettings(TEXT("40_settings_changed"), TEXT("설정\n소리 크기 70\n▶ 화면 품질 높음\n시작 시점 운전석"));
+	ShootSettings(TEXT("40_settings_changed"), TEXT("설정\n소리 크기 70%\n▶ 화면 품질 높음 (다시 켜면 적용)\n시작 시점 운전석"));
 	PressMenuKey(&UWorldDriveInputActions::MenuUp);
 	for (int32 Press = 0; Press < 7; ++Press) { PressMenuKey(&UWorldDriveInputActions::MenuLeft); }
-	ShootSettings(TEXT("41_settings_volume_zero"), TEXT("설정\n▶ 소리 크기 0\n화면 품질 높음\n시작 시점 운전석"));
+	ShootSettings(TEXT("41_settings_volume_zero"), TEXT("설정\n▶ 소리 크기 0%\n화면 품질 높음 (다시 켜면 적용)\n시작 시점 운전석"));
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	ShootSettings(TEXT("42_settings_start_view"), TEXT("설정\n소리 크기 0%\n화면 품질 높음 (다시 켜면 적용)\n▶ 시작 시점 운전석"));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, bFailed]()
+	{
+		if (!*bFailed)
+		{
+			AddExpectedMessage(TEXT("사용자 설정을 저장하지 못했습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+			FDriveRouteRecordFileOps Broken = FDriveRouteRecordFileOps::Real();
+			Broken.Write = [](const FString&, const FString&) { return false; };
+			FWorldDriveUserSettingsStore::Get().SetFileOpsForTest(Broken);
+		}
+		return true;
+	}));
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	PressMenuKey(&UWorldDriveInputActions::MenuLeft); // 높음 → 보통 → 낮음: 지금(보통)과 다른데 저장되지 않은 상태
+	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
+	ShootSettings(TEXT("43_settings_save_failed"), TEXT("설정\n소리 크기 0%\n▶ 화면 품질 낮음\n시작 시점 운전석"));
 	// 풀면 도착 화면이 돌아온다
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
 	{

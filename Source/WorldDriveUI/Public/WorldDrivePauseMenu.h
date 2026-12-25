@@ -104,6 +104,8 @@ struct WORLDDRIVEUI_API FWorldDrivePauseMenu
 	/** 설정 항목의 이름과 지금 값의 화면 글자. */
 	static const TCHAR* SettingLabel(EWorldDriveSettingItem Item);
 	static FString SettingValue(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View);
+	/** 값 옆에 늘 보이는 말: 고른 품질이 지금 쓰는 것과 다르고 파일에 저장됐으면 "다시 켜면 적용". 그 밖은 빈 문자열. 어느 항목을 고르고 있든 같다. */
+	static const TCHAR* SettingPendingNote(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View);
 	/** 고른 항목의 설명: 언제 적용되는지, 무엇이 앞서는지. */
 	static FString SettingDescription(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View);
 	/** 저장 결과 한 줄 (알릴 것이 없으면 빈 문자열). */

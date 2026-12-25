@@ -61,6 +61,18 @@ bool FWorldDriveUserSettingsTextTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("모르는 품질·시점은 기본값, 소리 크기는 그대로"), BadOthers.VolumePercent == 40 && !BadOthers.Quality.IsSet() && BadOthers.StartView == EWorldDriveStartView::Chase);
 	TestEqual(TEXT("모르는 항목·줄은 알리고 넘어감"), Read(Head + TEXT("volume=20\ncolour=red\nnonsense\n"), ERead::Ok, 2, TEXT("모르는 항목")).VolumePercent, 20);
 
+	// 바꾼 항목의 줄만 고친다: 다음 판이 쓴 모르는 항목·주석·바꾸지 않은 틀린 값은 그대로 남는다
+	{
+		const FString Existing = Head + TEXT("# 메모\r\nfov=95\nvolume=20\nquality=ultra\nVolume = 30\nnonsense\n\n");
+		FWorldDriveUserSettings Values;
+		Values.VolumePercent = 60;
+		Values.StartView = EWorldDriveStartView::Driver;
+		TestEqual(TEXT("소리만 고침, 같은 항목은 한 줄로"), Values.UpdateText(Existing, true, false, false), Head + TEXT("# 메모\nfov=95\nvolume=60\nquality=ultra\nnonsense\n"));
+		TestEqual(TEXT("없던 항목은 끝에 더함"), Values.UpdateText(Existing, false, false, true), Head + TEXT("# 메모\nfov=95\nvolume=20\nquality=ultra\nVolume = 30\nnonsense\nstart_view=Driver\n"));
+		Values.Quality = EWorldDriveGraphicsQuality::Low;
+		TestEqual(TEXT("틀린 값은 그 항목을 바꿀 때 고침"), Values.UpdateText(Existing, false, true, false), Head + TEXT("# 메모\nfov=95\nvolume=20\nquality=Low\nVolume = 30\nnonsense\n"));
+	}
+
 	// 전부 기본값
 	TestTrue(TEXT("빈 글자"), Read(TEXT(""), ERead::Unreadable, 1, TEXT("빈 글자")) == Defaults);
 	TestTrue(TEXT("머리말 없음"), Read(TEXT("version=1\nvolume=20\n"), ERead::Unreadable, 1, TEXT("머리말 없음")) == Defaults);

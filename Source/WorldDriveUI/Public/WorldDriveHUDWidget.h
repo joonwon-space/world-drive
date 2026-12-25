@@ -419,9 +419,10 @@ private:
 	UPROPERTY() TObjectPtr<UWidget> PauseControlsPage;
 	UPROPERTY() TObjectPtr<UWidget> PauseSettingsPage;
 	UPROPERTY() TObjectPtr<UWidget> PauseConfirmPage;
-	/** 설정 화면의 줄 (WD-072): 바탕, 이름, ◀, 값, ▶. 순서는 EWorldDriveSettingItem. */
+	/** 설정 화면의 줄 (WD-072): 바탕, 이름, "다시 켜면 적용", ◀, 값, ▶. 순서는 EWorldDriveSettingItem. */
 	UPROPERTY() TArray<TObjectPtr<UBorder>> SettingRows;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingLabels;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingNotes;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingLessArrows;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingValues;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingMoreArrows;

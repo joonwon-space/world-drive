@@ -190,23 +190,45 @@ bool FWorldDrivePauseMenuSettingsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("설정에서 결정 → 목록 (명령 없음)"), Menu.Confirm() == ECmd::None && Menu.GetPage() == EPage::Main);
 
 	// 문구
+	using ESave = EWorldDriveSettingsSave;
 	FWorldDriveSettingsView View;
 	auto Describe = [&View](ESet Item) { return FWorldDrivePauseMenu::SettingDescription(Item, View); };
+	auto Note = [&View](ESet Item) { return FString(FWorldDrivePauseMenu::SettingPendingNote(Item, View)); };
 	TestEqual(TEXT("값 글자"), FWorldDrivePauseMenu::SettingValue(ESet::Volume, View) + TEXT("/") + FWorldDrivePauseMenu::SettingValue(ESet::Quality, View) + TEXT("/")
-		+ FWorldDrivePauseMenu::SettingValue(ESet::StartView, View), FString(TEXT("100/보통/추적")));
+		+ FWorldDrivePauseMenu::SettingValue(ESet::StartView, View), FString(TEXT("100%/보통/추적")));
+	TestEqual(TEXT("소리 설명"), Describe(ESet::Volume), FString(TEXT("일시정지 중에는 소리가 나지 않습니다.\n게임을 계속하면 이 크기로 들립니다.")));
 	TestFalse(TEXT("보통에는 느려진다고 하지 않음"), Describe(ESet::Quality).Contains(TEXT("느려질")));
+	TestTrue(TEXT("지금 쓰는 품질이면 값 옆에 말이 없음"), Note(ESet::Quality).IsEmpty());
 	View.Quality = EQuality::High;
-	TestTrue(TEXT("바꾼 품질: 다시 켜면 적용, 지금 품질, 높음은 느릴 수 있음"), Describe(ESet::Quality).Contains(TEXT("다시 켜면 적용")) && Describe(ESet::Quality).Contains(TEXT("지금은 보통")) && Describe(ESet::Quality).Contains(TEXT("느려질")));
+	TestEqual(TEXT("바꾼 품질의 설명"), Describe(ESet::Quality), FString(TEXT("게임을 다시 켜면 적용됩니다. 지금은 '보통'입니다.\n'높음'에서는 게임이 느려질 수 있습니다.")));
+	TestEqual(TEXT("바꾼 품질의 값 옆"), Note(ESet::Quality), FString(TEXT("다시 켜면 적용")));
+	TestTrue(TEXT("다른 항목의 값 옆에는 없음"), Note(ESet::Volume).IsEmpty() && Note(ESet::StartView).IsEmpty());
+	TestEqual(TEXT("시작 시점의 설명"), Describe(ESet::StartView), FString(TEXT("다음에 게임을 켤 때의 시점입니다.\n지금 시점은 바뀌지 않습니다. 달리는 중에는 C 로 바꿉니다.")));
 	View.bQualityFromCommandLine = true;
 	View.ActiveQuality = EQuality::Low;
-	TestTrue(TEXT("실행 인자가 앞서면 그렇게 말함"), Describe(ESet::Quality).Contains(TEXT("-WDGraphics")) && Describe(ESet::Quality).Contains(TEXT("낮음")) && Describe(ESet::Quality).Contains(TEXT("느려질")));
-	TestTrue(TEXT("시작 시점: 다음에 켤 때, 지금은 그대로, C"), Describe(ESet::StartView).Contains(TEXT("다음에")) && Describe(ESet::StartView).Contains(TEXT("그대로")) && Describe(ESet::StartView).Contains(TEXT("C ")));
-	using ESave = EWorldDriveSettingsSave;
+	TestTrue(TEXT("실행 인자가 앞서면 그렇게 말함"), Describe(ESet::Quality).Contains(TEXT("-WDGraphics")) && Describe(ESet::Quality).Contains(TEXT("'낮음'")) && Describe(ESet::Quality).Contains(TEXT("느려질")));
+
+	// 저장되지 않은 값은 다시 켜면 예전 값이다: "적용" 과 함께 말하지 않는다
 	TestTrue(TEXT("알릴 것 없음"), FString(FWorldDrivePauseMenu::SettingsSaveLine(ESave::None)).IsEmpty());
 	for (const ESave NotSaved : { ESave::Failed, ESave::NotPersisted })
 	{
 		const FString Line = FWorldDrivePauseMenu::SettingsSaveLine(NotSaved);
 		TestTrue(TEXT("저장되지 않은 것을 저장했다고 하지 않음"), !Line.IsEmpty() && Line != FWorldDrivePauseMenu::SettingsSaveLine(ESave::Saved) && !Line.Contains(TEXT("저장했습니다")));
+		View.Save = NotSaved;
+		for (const bool bFromArg : { false, true })
+		{
+			for (const EQuality Quality : { EQuality::Low, EQuality::Medium, EQuality::High })
+			{
+				View.bQualityFromCommandLine = bFromArg;
+				View.Quality = Quality;
+				for (const ESet Item : { ESet::Volume, ESet::Quality, ESet::StartView })
+				{
+					const FString Said = Describe(Item) + Note(Item);
+					TestFalse(*FString::Printf(TEXT("저장되지 않았으면 다시 켤 때 적용된다고 하지 않음: %s"), *Said), Said.Contains(TEXT("적용")) || Said.Contains(TEXT("다음에 게임을 켤 때")));
+				}
+				TestTrue(TEXT("그래도 지금 품질은 말함"), Describe(ESet::Quality).StartsWith(TEXT("지금")));
+			}
+		}
 	}
 	return true;
 }

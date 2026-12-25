@@ -18,8 +18,9 @@ namespace
 	enum class EUserSettingsFile : uint8 { Missing, Ok, Unreadable };
 
 	/** 본 파일을, 없으면 직전 판(.bak — 교체 도중 끊긴 경우)을 읽는다. OutSource 는 실제로 본 파일. */
-	EUserSettingsFile ReadUserSettingsFile(const FString& Path, FWorldDriveUserSettings& OutSettings, TArray<FString>& OutProblems, FString& OutSource)
+	EUserSettingsFile ReadUserSettingsFile(const FString& Path, FWorldDriveUserSettings& OutSettings, TArray<FString>& OutProblems, FString& OutSource, FString& OutText)
 	{
+		OutText.Reset();
 		OutSettings = FWorldDriveUserSettings();
 		IFileManager& Files = IFileManager::Get();
 		OutSource = Path;
@@ -31,13 +32,12 @@ namespace
 				return EUserSettingsFile::Missing;
 			}
 		}
-		FString Text;
-		if (Files.FileSize(*OutSource) > MaxUserSettingsBytes || !FFileHelper::LoadFileToString(Text, *OutSource))
+		if (Files.FileSize(*OutSource) > MaxUserSettingsBytes || !FFileHelper::LoadFileToString(OutText, *OutSource))
 		{
 			OutProblems.Add(TEXT("파일을 읽을 수 없습니다"));
 			return EUserSettingsFile::Unreadable;
 		}
-		return FWorldDriveUserSettings::FromText(Text, OutSettings, OutProblems) == EWorldDriveUserSettingsRead::Ok ? EUserSettingsFile::Ok : EUserSettingsFile::Unreadable;
+		return FWorldDriveUserSettings::FromText(OutText, OutSettings, OutProblems) == EWorldDriveUserSettingsRead::Ok ? EUserSettingsFile::Ok : EUserSettingsFile::Unreadable;
 	}
 }
 
@@ -67,6 +67,16 @@ FString FWorldDriveUserSettingsStore::PathForThisRun()
 	return ShouldPersist(FApp::IsUnattended(), FParse::Param(FCommandLine::Get(), TEXT("WDIsolatedAutomation")), IsRunningCommandlet()) ? RealPath() : FString();
 }
 
+bool FWorldDriveUserSettingsStore::MayWrite(const FString& InPath, const FString& InRealPath, bool bAutomationTesting)
+{
+	return !InPath.IsEmpty() && !(bAutomationTesting && FPaths::IsSamePath(InPath, InRealPath));
+}
+
+bool FWorldDriveUserSettingsStore::WritesToFile() const
+{
+	return MayWrite(Path, GuardedPath, GIsAutomationTesting);
+}
+
 void FWorldDriveUserSettingsStore::Open(const FString& InPath)
 {
 	Path = InPath;
@@ -76,7 +86,8 @@ void FWorldDriveUserSettingsStore::Open(const FString& InPath)
 	{
 		TArray<FString> Problems;
 		FString Source;
-		const EUserSettingsFile Result = ReadUserSettingsFile(Path, Current, Problems, Source);
+		FString Text;
+		const EUserSettingsFile Result = ReadUserSettingsFile(Path, Current, Problems, Source, Text);
 		if (Result == EUserSettingsFile::Unreadable)
 		{
 			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못해 전부 기본값으로 시작합니다 (%s) — %s. 파일은 그대로 두었습니다."), *FString::Join(Problems, TEXT(", ")), *Source);
@@ -105,7 +116,7 @@ bool FWorldDriveUserSettingsStore::Change(const FWorldDriveUserSettings& NewSett
 	{
 		return true;
 	}
-	if (Path.IsEmpty())
+	if (!WritesToFile())
 	{
 		return false;
 	}
@@ -127,15 +138,15 @@ bool FWorldDriveUserSettingsStore::SaveDirty()
 	}
 	ON_SCOPE_EXIT { Unlock(); };
 	// 지금 디스크의 파일을 다시 읽는다: 다른 실행이 바꾼 항목을 되돌려 쓰지 않고, 읽지 못하는 파일은 덮어쓰지 않으려고.
-	FWorldDriveUserSettings ToWrite;
+	FWorldDriveUserSettings OnDisk;
+	FString Text;
 	TArray<FString> Problems;
 	FString Source;
-	switch (ReadUserSettingsFile(Path, ToWrite, Problems, Source))
+	switch (ReadUserSettingsFile(Path, OnDisk, Problems, Source, Text))
 	{
 	case EUserSettingsFile::Ok:
-		if (bVolumeDirty) { ToWrite.VolumePercent = Current.VolumePercent; }
-		if (bQualityDirty) { ToWrite.Quality = Current.Quality; }
-		if (bStartViewDirty) { ToWrite.StartView = Current.StartView; }
+		// 바꾼 항목의 줄만 고친다: 다음 판이 쓴 모르는 항목을 지우지 않는다.
+		Text = Current.UpdateText(Text, bVolumeDirty, bQualityDirty, bStartViewDirty);
 		break;
 	case EUserSettingsFile::Unreadable:
 	{
@@ -146,13 +157,13 @@ bool FWorldDriveUserSettingsStore::SaveDirty()
 			return false;
 		}
 		UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못한 파일을 옮겨 두고 새로 씁니다 — %s"), *Aside);
-		ToWrite = Current;
+		Text = Current.ToText();
 		break;
 	}
 	case EUserSettingsFile::Missing:
 	default:
-		ToWrite = Current;
+		Text = Current.ToText();
 		break;
 	}
-	return Ops.ReplaceText(Path, ToWrite.ToText());
+	return Ops.ReplaceText(Path, Text);
 }
