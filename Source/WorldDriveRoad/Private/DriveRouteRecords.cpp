@@ -337,13 +337,10 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 		return false;
 	}
 	ON_SCOPE_EXIT { Unlock(); };
-	// 임시 파일 이름은 실행마다 다르다 (다른 실행의 임시 파일을 옮기거나 지우지 않게).
-	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
-	const FString Backup = Path + TEXT(".bak");
 	// 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 기록을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다.
 	// 읽기는 Load 그대로다 — 본 파일이 없고 .bak 만 남은 복구 상태도 읽고(재심 2), 크기 한도를 넘거나 비었거나 모르는 형식이면 덮어쓰지 않는다.
 	FString Text = SaveToString();
-	if (Ops.Exists(Path) || Ops.Exists(Backup))
+	if (Ops.Exists(Path) || Ops.Exists(Path + TEXT(".bak")))
 	{
 		FDriveRouteRecordBook Disk;
 		if (!Disk.Load(Path))
@@ -354,6 +351,15 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 		Merged.MergeFrom(Disk);
 		Text = Merged.SaveToString();
 	}
+	return Ops.ReplaceText(Path, Text);
+}
+
+bool FDriveRouteRecordFileOps::ReplaceText(const FString& Path, const FString& Text) const
+{
+	const FDriveRouteRecordFileOps& Ops = *this;
+	// 임시 파일 이름은 실행마다 다르다 (다른 실행의 임시 파일을 옮기거나 지우지 않게).
+	const FString Temp = Path + TEXT(".") + FGuid::NewGuid().ToString(EGuidFormats::Digits) + TEXT(".tmp");
+	const FString Backup = Path + TEXT(".bak");
 	if (!Ops.Write(Text, Temp))
 	{
 		Ops.Delete(Temp);

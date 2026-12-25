@@ -46,6 +46,11 @@ struct WORLDDRIVEROAD_API FDriveRouteRecordFileOps
 	/** 기록 파일 경로 → 시스템 전체 뮤텍스 이름 (같은 파일을 쓰는 실행들이 같은 이름을 쓴다). */
 	static FString MakeLockName(const FString& RecordPath);
 	static FDriveRouteRecordFileOps Real();
+	/**
+	 * Text 를 임시 파일에 쓰고, 지금 파일을 .bak 으로 옮긴 뒤, 임시 파일을 제자리로 옮긴다. 어느 단계에서 끊겨도 직전 내용은 본 파일이나
+	 * .bak 중 하나에 남는다. 실패하면 되돌리고 false. 잠금은 부른 쪽이 잡는다. 기록과 사용자 설정(WD-072)이 함께 쓴다.
+	 */
+	bool ReplaceText(const FString& Path, const FString& Text) const;
 };
 
 class WORLDDRIVEROAD_API FDriveRouteRecordBook
