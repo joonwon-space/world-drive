@@ -171,6 +171,7 @@ namespace WorldDriveHUDLayoutTest
 		case EWorldDriveHUDPart::ControlsHint: return TEXT("키캡");
 		case EWorldDriveHUDPart::Gauge: return TEXT("계기");
 		case EWorldDriveHUDPart::Arrival: return TEXT("도착 패널");
+		case EWorldDriveHUDPart::PauseMenu: return TEXT("일시정지 메뉴");
 		}
 		return TEXT("?");
 	}
@@ -659,6 +660,144 @@ bool FWorldDriveHUDAttributionContrastTest::RunTest(const FString& Parameters)
 	const FLinearColor Text = UWorldDriveHUDWidget::AttributionTextColor();
 	TestTrue(TEXT("출처 글자는 불투명 (흐리게 하지 않는다)"), Text.A >= 0.999f);
 	TestTrue(TEXT("출처 글자는 밝은 색 (본문 흰색)"), Text.R > 0.8f && Text.G > 0.8f && Text.B > 0.8f);
+	return true;
+}
+
+/**
+ * 설정 화면의 배치 (WD-072): 실제 위젯을 여러 화면 크기(4:3 · 1440p · 세로 포함)에서 재고 배치해, 판이 화면 안에 있고 출처 표시(오른쪽 위)와
+ * 크레딧 줄(왼쪽 아래, 추정)을 가리지 않는지, 모든 글자가 판 안에서 잘리지 않는지 본다. 항목 셋 × 가장 긴 설명 × 저장 결과.
+ * 목록 화면과 조작 방법 화면도 같은 눈으로 본다 (항목과 문구가 늘었다).
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveHUDSettingsLayoutTest, "WorldDrive.UI.HUD.SettingsLayout",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveHUDSettingsLayoutTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveHUDLayoutTest;
+	if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		AddError(TEXT("Slate 렌더러가 없어 글자를 잴 수 없습니다."));
+		return false;
+	}
+	UWorld* World = FindWorld();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	FHud Hud;
+	Hud.Widget = CreateWidget<UWorldDriveHUDWidget>(World);
+	if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
+	{
+		return false;
+	}
+	Hud.Root = Hud.Widget->TakeWidget();
+	if (!TestTrue(TEXT("위젯 트리"), Hud.Widget->IsBuilt()))
+	{
+		return false;
+	}
+	FWorldDriveHUDData Data;
+	Data.bVehicleReady = true;
+	Data.InputSourceName = TEXT("Keyboard");
+	Data.CameraName = TEXT("추적");
+	Data.BuildLabel = TEXT("개발 빌드 (표시 없음)");
+	Data.MapFallback = EWorldDriveMapFallback::None;
+	Data.MapPlaceName = NetworkPlace;
+	Data.DataAttribution = Attribution;
+	Data.RouteLine = NetworkRouteLine;
+
+	struct FCase { FString Name; FWorldDrivePauseMenu Menu; };
+	TArray<FCase> Cases;
+	{
+		FWorldDrivePauseMenu Menu;
+		Menu.Open(true, false);
+		Cases.Add({ TEXT("목록"), Menu });
+		while (Menu.GetSelected() != EWorldDrivePauseItem::Controls) { Menu.Move(1); }
+		Menu.Confirm();
+		Cases.Add({ TEXT("조작 방법"), Menu });
+	}
+	for (int32 Item = 0; Item < static_cast<int32>(EWorldDriveSettingItem::Count); ++Item)
+	{
+		for (const bool bFromArg : { false, true })
+		{
+			for (const EWorldDriveSettingsSave Save : { EWorldDriveSettingsSave::None, EWorldDriveSettingsSave::Saved, EWorldDriveSettingsSave::Failed, EWorldDriveSettingsSave::NotPersisted })
+			{
+				FWorldDrivePauseMenu Menu;
+				Menu.Open(true, true);
+				while (Menu.GetSelected() != EWorldDrivePauseItem::Settings) { Menu.Move(1); }
+				Menu.Confirm();
+				for (int32 Step = 0; Step < Item; ++Step) { Menu.Move(1); }
+				FWorldDriveSettingsView View;
+				View.Quality = EWorldDriveGraphicsQuality::High; // 설명이 가장 길다
+				View.StartView = EWorldDriveStartView::Driver;
+				View.bQualityFromCommandLine = bFromArg;
+				View.Save = Save;
+				Menu.SetSettings(View);
+				Cases.Add({ FString::Printf(TEXT("설정 항목 %d 인자 %d 저장 %d"), Item, bFromArg ? 1 : 0, static_cast<int32>(Save)), Menu });
+			}
+		}
+	}
+
+	Hud.Widget->SetPauseMenuVisible(true);
+	int32 TextsChecked = 0;
+	for (const FScreen& S : Screens)
+	{
+		TOptional<FVector2D> SettingsPanelSize;
+		for (const FCase& Case : Cases)
+		{
+			const FString Where = FString::Printf(TEXT("%s %dx%d"), *Case.Name, S.Width, S.Height);
+			Hud.Widget->SetPauseMenuState(Case.Menu);
+			for (int32 Frame = 0; Frame < 3; ++Frame)
+			{
+				RunFrame(Hud, &Data, S);
+			}
+			const FVector2D View = ViewOf(S);
+			TMap<const SWidget*, FSlateRect> Arranged;
+			Collect(Hud.Root.ToSharedRef(), FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
+			auto RectOf = [&Arranged](const UWidget* Widget) -> const FSlateRect*
+			{
+				const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
+				const FSlateRect* Found = Slate ? Arranged.Find(Slate.Get()) : nullptr;
+				return Found && Found->GetArea() > 0.0f ? Found : nullptr;
+			};
+			UWidget* PanelWidget = Hud.Widget->GetPartWidget(EWorldDriveHUDPart::PauseMenu);
+			const FSlateRect* Panel = RectOf(PanelWidget);
+			const FSlateRect* Attr = RectOf(Hud.Widget->GetPartWidget(EWorldDriveHUDPart::Attribution));
+			if (!TestTrue(*FString::Printf(TEXT("%s: 메뉴 판과 출처 표시가 배치됨"), *Where), Panel && Attr))
+			{
+				continue;
+			}
+			// 크레딧은 왼쪽 아래의 잰 크기로 본다 — 가운데 판이라 전체 폭 띠로 보면 세로로 긴 판이 닿는지까지 함께 본다.
+			CheckRects(*this, Where, View, { { TEXT("메뉴 판"), *Panel }, { TEXT("출처"), *Attr },
+				{ TEXT("크레딧 줄(추정)"), FSlateRect(0.0f, static_cast<float>(View.Y - CreditsSize.Y), static_cast<float>(View.X), static_cast<float>(View.Y)) } });
+			UWidgetTree::ForWidgetAndChildren(PanelWidget, [&](UWidget* Child)
+			{
+				const UTextBlock* TextWidget = Cast<UTextBlock>(Child);
+				const FSlateRect* R = TextWidget ? RectOf(TextWidget) : nullptr;
+				if (!R || TextWidget->GetText().IsEmpty())
+				{
+					return;
+				}
+				++TextsChecked;
+				const FString Label = TextWidget->GetText().ToString().Left(24).Replace(TEXT("\n"), TEXT(" "));
+				TestTrue(*FString::Printf(TEXT("%s: 글자 \"%s\" %s 가 판 %s 안"), *Where, *Label, *Describe(*R), *Describe(*Panel)),
+					R->Left >= Panel->Left && R->Top >= Panel->Top && R->Right <= Panel->Right && R->Bottom <= Panel->Bottom);
+				const FVector2D Wanted = TextWidget->GetDesiredSize();
+				TestTrue(*FString::Printf(TEXT("%s: 글자 \"%s\" 가 잘리지 않음 (자리 %.0fx%.0f, 글자 %.0fx%.0f)"), *Where, *Label, R->GetSize().X, R->GetSize().Y, Wanted.X, Wanted.Y),
+					R->GetSize().X >= Wanted.X - 0.5 && R->GetSize().Y >= Wanted.Y - 0.5);
+			});
+			if (Case.Menu.GetPage() == EWorldDrivePausePage::Settings)
+			{
+				const FVector2D PanelSize(Panel->GetSize().X, Panel->GetSize().Y);
+				if (SettingsPanelSize.IsSet())
+				{
+					TestTrue(*FString::Printf(TEXT("%s: 항목·저장 결과가 바뀌어도 판 크기가 같음"), *Where), PanelSize.Equals(SettingsPanelSize.GetValue(), 0.5));
+				}
+				SettingsPanelSize = PanelSize;
+			}
+		}
+	}
+	TestTrue(TEXT("글자를 실제로 쟀음"), TextsChecked > 1000);
+	AddInfo(FString::Printf(TEXT("메뉴 글자 검사 %d 건"), TextsChecked));
 	return true;
 }
 

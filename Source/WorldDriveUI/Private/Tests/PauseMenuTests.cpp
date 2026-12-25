@@ -21,7 +21,7 @@ bool FWorldDrivePauseMenuNavigationTest::RunTest(const FString& Parameters)
 	Menu.Open(true, true);
 	TestTrue(TEXT("열면 목록 화면"), Menu.GetPage() == EPage::Main);
 	TestTrue(TEXT("열면 계속하기"), Menu.GetSelected() == EItem::Resume);
-	const EItem Order[] = { EItem::RestartDrill, EItem::NextDrill, EItem::Controls, EItem::Quit, EItem::Resume };
+	const EItem Order[] = { EItem::RestartDrill, EItem::NextDrill, EItem::Controls, EItem::Settings, EItem::Quit, EItem::Resume };
 	for (const EItem Expected : Order)
 	{
 		TestTrue(TEXT("아래로 움직임"), Menu.Move(1));
@@ -56,6 +56,7 @@ bool FWorldDrivePauseMenuNavigationTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("이름: 과제 다시 시작"), FString(FWorldDrivePauseMenu::ItemLabel(EItem::RestartDrill)), FString(TEXT("과제 다시 시작")));
 	TestEqual(TEXT("이름: 다음 과제"), FString(FWorldDrivePauseMenu::ItemLabel(EItem::NextDrill)), FString(TEXT("다음 과제")));
 	TestEqual(TEXT("이름: 조작 방법"), FString(FWorldDrivePauseMenu::ItemLabel(EItem::Controls)), FString(TEXT("조작 방법")));
+	TestEqual(TEXT("이름: 설정"), FString(FWorldDrivePauseMenu::ItemLabel(EItem::Settings)), FString(TEXT("설정")));
 	TestEqual(TEXT("이름: 게임 끝내기"), FString(FWorldDrivePauseMenu::ItemLabel(EItem::Quit)), FString(TEXT("게임 끝내기")));
 	return true;
 }
@@ -123,6 +124,90 @@ bool FWorldDrivePauseMenuQuitConfirmTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("확인 질문"), FString(FWorldDrivePauseMenu::ConfirmQuitQuestion()).Contains(TEXT("끝낼까요")));
 	TestTrue(TEXT("확인 키 안내: Enter 끝내기 · Esc 취소"), FString(FWorldDrivePauseMenu::ConfirmQuitFooter()).Contains(TEXT("Enter 끝내기")) &&
 		FString(FWorldDrivePauseMenu::ConfirmQuitFooter()).Contains(TEXT("Esc 취소")));
+	return true;
+}
+
+/**
+ * 설정 화면 (WD-072).
+ *  - 결정하면 열리고, 위·아래로 항목(끝에서 넘어감), 왼쪽·오른쪽으로 값(끝에서 멈춤)을 바꾼다. 결정·뒤로 모두 목록으로 돌아가고 명령은 없다.
+ *  - 다른 화면에서는 왼쪽·오른쪽이 아무것도 바꾸지 않는다.
+ *  - 설명이 언제 적용되는지, 실행 인자가 앞서는지, 높음이 느릴 수 있는지를 말한다. 저장 실패를 성공이라고 하지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDrivePauseMenuSettingsTest, "WorldDrive.UI.PauseMenu.Settings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDrivePauseMenuSettingsTest::RunTest(const FString& Parameters)
+{
+	using ESet = EWorldDriveSettingItem;
+	using EQuality = EWorldDriveGraphicsQuality;
+	using EView = EWorldDriveStartView;
+	FWorldDrivePauseMenu Menu;
+	Menu.Open(true, true);
+	TestFalse(TEXT("목록에서는 왼쪽·오른쪽이 값을 바꾸지 않음"), Menu.Adjust(-1) || Menu.Adjust(1));
+	Menu.Move(-1);
+	Menu.Move(-1);
+	TestTrue(TEXT("전제: 설정"), Menu.GetSelected() == EItem::Settings);
+	TestTrue(TEXT("설정 결정 → 명령 없음, 설정 화면의 첫 항목"), Menu.Confirm() == ECmd::None && Menu.GetPage() == EPage::Settings && Menu.GetSelectedSetting() == ESet::Volume);
+
+	// 항목 이동
+	for (const ESet Expected : { ESet::Quality, ESet::StartView, ESet::Volume })
+	{
+		TestTrue(TEXT("아래로 (끝에서 처음으로)"), Menu.Move(1) && Menu.GetSelectedSetting() == Expected);
+	}
+	TestTrue(TEXT("위로: 처음에서 끝으로"), Menu.Move(-1) && Menu.GetSelectedSetting() == ESet::StartView);
+	TestFalse(TEXT("0 은 움직이지도 바꾸지도 않음"), Menu.Move(0) || Menu.Adjust(0));
+	Menu.Move(1);
+
+	// 소리 크기: 10 단위, 0 과 100 에서 멈춘다
+	TestFalse(TEXT("100 에서 더 키우지 않음"), Menu.Adjust(1));
+	for (int32 Expected = 90; Expected >= 0; Expected -= 10)
+	{
+		TestTrue(TEXT("왼쪽: 10 줄어듦"), Menu.Adjust(-1) && Menu.GetSettings().VolumePercent == Expected);
+	}
+	TestFalse(TEXT("0 에서 더 줄이지 않음"), Menu.Adjust(-1));
+	TestEqual(TEXT("0 에서 멈춤"), Menu.GetSettings().VolumePercent, 0);
+	TestTrue(TEXT("오른쪽: 10 늘어남"), Menu.Adjust(1) && Menu.GetSettings().VolumePercent == 10);
+	TestTrue(TEXT("소리 크기만 바뀜"), Menu.GetSettings().Quality == EQuality::Medium && Menu.GetSettings().StartView == EView::Chase);
+
+	// 화면 품질: 낮음 - 보통 - 높음
+	Menu.Move(1);
+	TestTrue(TEXT("보통 → 높음"), Menu.Adjust(1) && Menu.GetSettings().Quality == EQuality::High);
+	TestFalse(TEXT("높음에서 멈춤"), Menu.Adjust(1));
+	TestTrue(TEXT("높음 → 보통 → 낮음"), Menu.Adjust(-1) && Menu.Adjust(-1) && Menu.GetSettings().Quality == EQuality::Low);
+	TestFalse(TEXT("낮음에서 멈춤"), Menu.Adjust(-1));
+
+	// 시작 시점: 추적 - 운전석
+	Menu.Move(1);
+	TestFalse(TEXT("추적에서 왼쪽은 그대로"), Menu.Adjust(-1));
+	TestTrue(TEXT("추적 → 운전석"), Menu.Adjust(1) && Menu.GetSettings().StartView == EView::Driver);
+	TestFalse(TEXT("운전석에서 멈춤"), Menu.Adjust(1));
+
+	// 돌아가기: 값과 목록의 고른 자리가 남는다. 다시 열면 첫 항목부터
+	TestTrue(TEXT("뒤로 → 목록 (풀리지 않음), 설정에 그대로"), Menu.Back() == ECmd::None && Menu.GetPage() == EPage::Main && Menu.GetSelected() == EItem::Settings);
+	TestFalse(TEXT("목록으로 돌아온 뒤에는 값이 바뀌지 않음"), Menu.Adjust(-1));
+	Menu.Confirm();
+	TestTrue(TEXT("다시 들어오면 첫 항목, 값은 그대로"), Menu.GetSelectedSetting() == ESet::Volume && Menu.GetSettings().VolumePercent == 10 && Menu.GetSettings().StartView == EView::Driver);
+	TestTrue(TEXT("설정에서 결정 → 목록 (명령 없음)"), Menu.Confirm() == ECmd::None && Menu.GetPage() == EPage::Main);
+
+	// 문구
+	FWorldDriveSettingsView View;
+	auto Describe = [&View](ESet Item) { return FWorldDrivePauseMenu::SettingDescription(Item, View); };
+	TestEqual(TEXT("값 글자"), FWorldDrivePauseMenu::SettingValue(ESet::Volume, View) + TEXT("/") + FWorldDrivePauseMenu::SettingValue(ESet::Quality, View) + TEXT("/")
+		+ FWorldDrivePauseMenu::SettingValue(ESet::StartView, View), FString(TEXT("100/보통/추적")));
+	TestFalse(TEXT("보통에는 느려진다고 하지 않음"), Describe(ESet::Quality).Contains(TEXT("느려질")));
+	View.Quality = EQuality::High;
+	TestTrue(TEXT("바꾼 품질: 다시 켜면 적용, 지금 품질, 높음은 느릴 수 있음"), Describe(ESet::Quality).Contains(TEXT("다시 켜면 적용")) && Describe(ESet::Quality).Contains(TEXT("지금은 보통")) && Describe(ESet::Quality).Contains(TEXT("느려질")));
+	View.bQualityFromCommandLine = true;
+	View.ActiveQuality = EQuality::Low;
+	TestTrue(TEXT("실행 인자가 앞서면 그렇게 말함"), Describe(ESet::Quality).Contains(TEXT("-WDGraphics")) && Describe(ESet::Quality).Contains(TEXT("낮음")) && Describe(ESet::Quality).Contains(TEXT("느려질")));
+	TestTrue(TEXT("시작 시점: 다음에 켤 때, 지금은 그대로, C"), Describe(ESet::StartView).Contains(TEXT("다음에")) && Describe(ESet::StartView).Contains(TEXT("그대로")) && Describe(ESet::StartView).Contains(TEXT("C ")));
+	using ESave = EWorldDriveSettingsSave;
+	TestTrue(TEXT("알릴 것 없음"), FString(FWorldDrivePauseMenu::SettingsSaveLine(ESave::None)).IsEmpty());
+	for (const ESave NotSaved : { ESave::Failed, ESave::NotPersisted })
+	{
+		const FString Line = FWorldDrivePauseMenu::SettingsSaveLine(NotSaved);
+		TestTrue(TEXT("저장되지 않은 것을 저장했다고 하지 않음"), !Line.IsEmpty() && Line != FWorldDrivePauseMenu::SettingsSaveLine(ESave::Saved) && !Line.Contains(TEXT("저장했습니다")));
+	}
 	return true;
 }
 

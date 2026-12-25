@@ -169,6 +169,10 @@ namespace
 	constexpr float GaugeWidth = 300.0f;
 	/** 맵 표시의 둘째 줄을 바꾸는 폭 — 위 가운데 루트 판과 겹치지 않게 좁게. */
 	constexpr float MapDetailWrap = 380.0f;
+	/** 설정 화면 (WD-072): 항목 줄의 폭, 설명 자리(세 줄)와 저장 결과 자리(한 줄)의 높이. */
+	constexpr float SettingsWidth = 560.0f;
+	constexpr float SettingDescriptionHeight = 78.0f;
+	constexpr float SettingSaveHeight = 26.0f;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -247,7 +251,7 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		// Backspace·Enter 는 멈춘 동안에는 듣지 않는다(WD-011, WD-035) — 일시정지 중 Enter 는 메뉴 결정이다(WD-037).
 		{ TEXT("Backspace"), TEXT("달리는 중: 과제 다시 시작") },
 		{ TEXT("Enter"), TEXT("달리는 중: 다음 과제 (연습 코스: 직선 → 한 바퀴 → 정지선)") },
-		{ TEXT("Esc · P"), TEXT("일시정지 메뉴") },
+		{ TEXT("Esc · P"), TEXT("일시정지 메뉴 (소리 크기 · 화면 품질 · 시작 시점은 설정에서)") },
 		{ QuitKeyLabel(), TEXT("게임 바로 끝내기 (메뉴의 게임 끝내기 대신)") },
 		{ TEXT(""), TEXT("") },
 		{ TEXT("F"), TEXT("휠을 쓸 때 주행 방향 D ↔ R (멈추면 전환)") },
@@ -686,6 +690,59 @@ void UWorldDriveHUDWidget::BuildTree()
 			PauseControlsPage = Controls;
 			AddCentered(PauseBox, Controls);
 		}
+		// 설정 (WD-072): 항목마다 목록과 같은 둥근 바탕 한 줄 — 이름(왼쪽) · ◀ 값 ▶(오른쪽). 아래에 고른 항목의 설명과 저장 결과.
+		{
+			UVerticalBox* Items = WidgetTree->ConstructWidget<UVerticalBox>();
+			for (int32 i = 0; i < static_cast<int32>(EWorldDriveSettingItem::Count); ++i)
+			{
+				auto MakeCell = [this](const TCHAR* Initial)
+				{
+					UTextBlock* Cell = MakeText(WidgetTree, ESize::Body, ETone::Text, true);
+					Cell->SetText(FText::FromString(Initial));
+					Cell->SetShadowColorAndOpacity(FLinearColor::Transparent);
+					return Cell;
+				};
+				UTextBlock* Label = MakeCell(FWorldDrivePauseMenu::SettingLabel(static_cast<EWorldDriveSettingItem>(i)));
+				UTextBlock* Less = MakeCell(TEXT("◀"));
+				UTextBlock* Value = MakeCell(TEXT(""));
+				Value->SetJustification(ETextJustify::Center);
+				UTextBlock* More = MakeCell(TEXT("▶"));
+				UHorizontalBox* Line = WidgetTree->ConstructWidget<UHorizontalBox>();
+				UHorizontalBoxSlot* LabelSlot = Line->AddChildToHorizontalBox(Label);
+				LabelSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				LabelSlot->SetVerticalAlignment(VAlign_Center);
+				Line->AddChildToHorizontalBox(Less)->SetVerticalAlignment(VAlign_Center);
+				// 값 칸의 폭을 고정해 값이 바뀌어도 화살표가 움직이지 않게 한다.
+				Line->AddChildToHorizontalBox(Sized(WidgetTree, Value, 110.0f, 0.0f))->SetVerticalAlignment(VAlign_Center);
+				Line->AddChildToHorizontalBox(More)->SetVerticalAlignment(VAlign_Center);
+				UBorder* Row = WidgetTree->ConstructWidget<UBorder>();
+				Row->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, FWorldDriveHUDStyle::KeyRadius));
+				Row->SetBrushColor(FLinearColor::Transparent);
+				Row->SetPadding(FMargin(18.0f, 7.0f));
+				Row->SetContent(Line);
+				Items->AddChildToVerticalBox(Row)->SetPadding(FMargin(0, 2.0f));
+				SettingRows.Add(Row);
+				SettingLabels.Add(Label);
+				SettingLessArrows.Add(Less);
+				SettingValues.Add(Value);
+				SettingMoreArrows.Add(More);
+			}
+			UVerticalBox* SettingsBox = WidgetTree->ConstructWidget<UVerticalBox>();
+			AddCentered(SettingsBox, Sized(WidgetTree, Items, SettingsWidth, 0.0f));
+			// 설명과 저장 결과의 자리는 늘 비워 둔다 — 항목을 옮기거나 값을 바꿔도 판의 크기가 달라지지 않게.
+			SettingDescriptionText = MakeText(WidgetTree, ESize::Label, ETone::Text);
+			SettingDescriptionText->SetJustification(ETextJustify::Center);
+			SettingDescriptionText->SetWrapTextAt(SettingsWidth);
+			AddCentered(SettingsBox, Sized(WidgetTree, SettingDescriptionText, SettingsWidth, SettingDescriptionHeight), FMargin(0, 14.0f, 0, 0));
+			SettingSaveText = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+			SettingSaveText->SetJustification(ETextJustify::Center);
+			AddCentered(SettingsBox, Sized(WidgetTree, SettingSaveText, SettingsWidth, SettingSaveHeight), FMargin(0, 6.0f, 0, 0));
+			UTextBlock* Footer = MakeText(WidgetTree, ESize::Label, ETone::Muted);
+			Footer->SetText(FText::FromString(FWorldDrivePauseMenu::SettingsFooter()));
+			AddCentered(SettingsBox, Footer, FMargin(0, 12.0f, 0, 0));
+			PauseSettingsPage = SettingsBox;
+			AddCentered(PauseBox, SettingsBox);
+		}
 		// 종료 확인: 질문 + 키 안내 (Enter 끝내기 · Esc 취소).
 		{
 			UVerticalBox* Confirm = WidgetTree->ConstructWidget<UVerticalBox>();
@@ -919,6 +976,7 @@ UWidget* UWorldDriveHUDWidget::GetPartWidget(EWorldDriveHUDPart Part) const
 	case EWorldDriveHUDPart::ControlsHint: return ControlsHintRow ? ControlsHintRow->GetParent() : nullptr;
 	case EWorldDriveHUDPart::Gauge: return GaugePanel;
 	case EWorldDriveHUDPart::Arrival: return ArrivalPanel;
+	case EWorldDriveHUDPart::PauseMenu: return PausePanel;
 	}
 	return nullptr;
 }
@@ -996,6 +1054,19 @@ FString UWorldDriveHUDWidget::GetPauseText() const
 		Lines.Add(PauseDescText->GetText().ToString());
 		Lines.Add(FWorldDrivePauseMenu::ControlsFooter());
 		break;
+	case EWorldDrivePausePage::Settings:
+		for (int32 i = 0; i < SettingLabels.Num(); ++i)
+		{
+			Lines.Add((ShownPauseMenu.GetSelectedSetting() == static_cast<EWorldDriveSettingItem>(i) ? TEXT("▶ ") : TEXT(""))
+				+ SettingLabels[i]->GetText().ToString() + TEXT(" ") + SettingValues[i]->GetText().ToString());
+		}
+		Lines.Add(SettingDescriptionText->GetText().ToString());
+		if (!SettingSaveText->GetText().IsEmpty())
+		{
+			Lines.Add(SettingSaveText->GetText().ToString());
+		}
+		Lines.Add(FWorldDrivePauseMenu::SettingsFooter());
+		break;
 	case EWorldDrivePausePage::ConfirmQuit:
 		Lines.Add(FWorldDrivePauseMenu::ConfirmQuitQuestion());
 		Lines.Add(FWorldDrivePauseMenu::ConfirmQuitFooter());
@@ -1027,10 +1098,29 @@ void UWorldDriveHUDWidget::SetPauseMenuState(const FWorldDrivePauseMenu& Menu)
 	}
 	const EWorldDrivePausePage Page = Menu.GetPage();
 	PauseTitleText->SetText(Page == EWorldDrivePausePage::Controls ? LOCTEXT("PauseControls", "조작 방법")
+		: Page == EWorldDrivePausePage::Settings ? LOCTEXT("PauseSettings", "설정")
 		: Page == EWorldDrivePausePage::ConfirmQuit ? LOCTEXT("PauseQuit", "게임 끝내기")
 		: LOCTEXT("PausedTitle", "일시정지"));
 	SetShown(PauseMainPage, Page == EWorldDrivePausePage::Main);
 	SetShown(PauseControlsPage, Page == EWorldDrivePausePage::Controls);
+	SetShown(PauseSettingsPage, Page == EWorldDrivePausePage::Settings);
+	for (int32 i = 0; i < SettingRows.Num(); ++i)
+	{
+		const EWorldDriveSettingItem Item = static_cast<EWorldDriveSettingItem>(i);
+		const bool bSelected = Menu.GetSelectedSetting() == Item;
+		const FLinearColor Ink = bSelected ? ToneColor(ETone::Panel).CopyWithNewOpacity(1.0f) : ToneColor(ETone::Text);
+		SettingRows[i]->SetBrushColor(bSelected ? ToneColor(ETone::Accent) : FLinearColor::Transparent);
+		SettingLabels[i]->SetColorAndOpacity(FSlateColor(Ink));
+		SettingValues[i]->SetColorAndOpacity(FSlateColor(Ink));
+		SettingValues[i]->SetText(FText::FromString(FWorldDrivePauseMenu::SettingValue(Item, Menu.GetSettings())));
+		// 화살표: 고른 줄에만, 더 갈 수 없는 쪽은 감춘다 (자리는 남긴다).
+		SettingLessArrows[i]->SetColorAndOpacity(FSlateColor(Ink.CopyWithNewOpacity(bSelected && Menu.CanAdjust(Item, -1) ? 1.0f : 0.0f)));
+		SettingMoreArrows[i]->SetColorAndOpacity(FSlateColor(Ink.CopyWithNewOpacity(bSelected && Menu.CanAdjust(Item, 1) ? 1.0f : 0.0f)));
+	}
+	const EWorldDriveSettingsSave Save = Menu.GetSettings().Save;
+	SettingDescriptionText->SetText(FText::FromString(FWorldDrivePauseMenu::SettingDescription(Menu.GetSelectedSetting(), Menu.GetSettings())));
+	SettingSaveText->SetText(FText::FromString(FWorldDrivePauseMenu::SettingsSaveLine(Save)));
+	SettingSaveText->SetColorAndOpacity(FSlateColor(ToneColor(Save == EWorldDriveSettingsSave::Failed ? ETone::Warning : ETone::Muted)));
 	SetShown(PauseConfirmPage, Page == EWorldDrivePausePage::ConfirmQuit);
 	for (int32 i = 0; i < PauseItemRows.Num(); ++i)
 	{

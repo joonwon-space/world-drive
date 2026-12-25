@@ -176,6 +176,8 @@ enum class EWorldDriveHUDPart : uint8
 	Gauge,
 	/** 도착·결과 패널 (화면 가운데). */
 	Arrival,
+	/** 일시정지 메뉴 판 (화면 가운데). */
+	PauseMenu,
 };
 
 /**
@@ -326,7 +328,7 @@ public:
 	/**
 	 * 지금 일시정지 화면의 문구 (테스트·확인용): 제목 다음에 지금 화면의 줄을 줄바꿈으로 잇는다.
 	 * 목록 화면은 항목마다 한 줄이고 고른 항목 앞에 "▶ ", 쓸 수 없는 항목 뒤에 " (이유)" 를 붙인다. 마지막 줄은 조작 안내.
-	 * 조작 방법 화면은 키 열, 설명 열, 안내. 종료 확인 화면은 질문과 키 안내.
+	 * 설정 화면은 "이름 값" 세 줄(고른 줄 앞에 "▶ "), 설명, (있으면) 저장 결과, 안내. 조작 방법 화면은 키 열, 설명 열, 안내. 종료 확인 화면은 질문과 키 안내.
 	 */
 	FString GetPauseText() const;
 	/** 조작 방법 화면의 키 표. 키 열과 설명 열의 줄 수가 같다. */
@@ -412,10 +414,19 @@ private:
 	UPROPERTY() TObjectPtr<UTextBlock> PauseTitleText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseKeysText;
 	UPROPERTY() TObjectPtr<UTextBlock> PauseDescText;
-	/** 일시정지 메뉴의 세 화면 (WD-037): 목록, 조작 방법, 종료 확인. */
+	/** 일시정지 메뉴의 화면들 (WD-037, WD-072): 목록, 조작 방법, 설정, 종료 확인. */
 	UPROPERTY() TObjectPtr<UWidget> PauseMainPage;
 	UPROPERTY() TObjectPtr<UWidget> PauseControlsPage;
+	UPROPERTY() TObjectPtr<UWidget> PauseSettingsPage;
 	UPROPERTY() TObjectPtr<UWidget> PauseConfirmPage;
+	/** 설정 화면의 줄 (WD-072): 바탕, 이름, ◀, 값, ▶. 순서는 EWorldDriveSettingItem. */
+	UPROPERTY() TArray<TObjectPtr<UBorder>> SettingRows;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingLabels;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingLessArrows;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingValues;
+	UPROPERTY() TArray<TObjectPtr<UTextBlock>> SettingMoreArrows;
+	UPROPERTY() TObjectPtr<UTextBlock> SettingDescriptionText;
+	UPROPERTY() TObjectPtr<UTextBlock> SettingSaveText;
 	/** 목록 항목 한 줄씩: 바탕(고르면 주황), 이름, 쓸 수 없을 때의 이유. 순서는 EWorldDrivePauseItem. */
 	UPROPERTY() TArray<TObjectPtr<UBorder>> PauseItemRows;
 	UPROPERTY() TArray<TObjectPtr<UTextBlock>> PauseItemTexts;
