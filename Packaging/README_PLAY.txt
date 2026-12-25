@@ -127,11 +127,11 @@
 ■ 설정과 최고 기록이 있는 곳
   게임 폴더 밖에 있어, 새 패키지로 바꿔도 이어집니다.
     Windows  %LOCALAPPDATA%\WorldDrive   (탐색기 주소창에 그대로 붙여 넣으세요)
-    Mac      ~/Library/Application Support/Epic/WorldDrive
+    Mac      ~/Library/Containers/com.YourCompany.WorldDrive/Data/Library/Application Support/Epic/WorldDrive
   그 안의 Records 가 최고 기록, Settings 가 설정(소리 크기 · 화면 품질 · 시작 시점)입니다.
   완전히 지우려면 게임을 끄고 두 곳에서 Records 와 Settings 폴더를 모두 지우세요. 한쪽만 지우면 남거나 다시 돌아옵니다.
     1) 위의 폴더
-    2) 이 게임 폴더의 WorldDrive\Saved   (예전 기록 drill-best-v2.tsv, route-best.tsv 와 .bak 이 남아 있을 수 있습니다)
+    2) Windows 는 이 게임 폴더의 WorldDrive\Saved, Mac 은 위 폴더 안의 Saved   (예전 기록 drill-best-v2.tsv, route-best.tsv 와 .bak 이 남아 있을 수 있습니다)
 
 ■ 문제가 생기면
   어느 빌드인지 알려 주세요: 일시정지(Esc) 화면 맨 아래의 "빌드 ..." 글자.
