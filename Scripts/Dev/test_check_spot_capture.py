@@ -184,6 +184,33 @@ class SpotCaptureTest(unittest.TestCase):
         # 주소의 물음표 뒤에 있는 .json 은 내용의 종류가 아니다
         self.assertIn(".json 0", self.place_run([1, (503, "y.glb?from=a.json"), 2])[1][0])
 
+    @staticmethod
+    def lap(key, error, *lost, first=("주행 캡처: 처음 타일 로드 완료 (9초)", "주행 캡처: 조향 보정을 건너뜀 — 운전자가 이미 가진 표를 쓴다 (끝까지 꺾은 반경 4.4 m)")):
+        """세밀도의 주행 한 번이 남기는 줄의 순서 (WD-071 세션의 실제 로그와 같다). lost 는 출발과 결과 사이에 든다."""
+        return ["세밀도 주행 %s 시작: 구간 1, 기본 과제 0 m 부터 800 m, 화면 오차 %s · 캐시 256 MB" % (key, error), *first,
+                "주행 계획 메모: turn4_after: 나온 뒤 30 m 는 결승선(1484 m)을 넘는다 — 결승선 4 m 앞", "주행 계획: 과제 downtown.loop.a (다운타운 한 바퀴 A) 1484 m", "주행 출발: 타일 100% (출발선에서 2.0초 기다림). 네 바퀴 닿음 4, 시점 추적 카메라",
+                *lost, "주행 프레임 시간의 뜻: 게임 스레드", "주행 프레임 | 전체 | 표본 5008 | 중앙값 16.37 ms", "주행 결과: 완주 1 | 운전자 경로 800 / 1499 m", "주행 프레임 표: detail-drive-%s.csv (5008줄)" % key,
+                "주행 캡처: 차·카메라·입력 장치·기록을 시작 상태로 되돌림", "세밀도 주행 %s | 구간 1 · 첫 통과 0 | 화면 오차 %s · 캐시 256 MB" % (key, error)]
+
+    def test_lost_tiles_in_detail_drives(self):
+        """세밀도의 주행 도중이면 어느 주행인지 (CONSULT-069 재심). 주행들의 진행 줄은 서로 같아서 키가 없으면 구별되지 않고 합쳐진다."""
+        glb = (503, "y.glb")
+        end = "세밀도 주행 끝: 2번. 되돌린 값 화면 오차 16.0 · 캐시 256 MB"
+        in_b, in_a2 = "세밀도 주행 b (화면 오차 24.0) · 주행 출발: 타일 100% ~ 주행 결과: 완주 1", "세밀도 주행 a2 (화면 오차 16.0) · 주행 출발: 타일 100% ~ 주행 결과: 완주 1"
+        # 실제로 있었던 한 건: 주행 b 도중
+        _, report, last = self.place_run(self.lap("a", "16.0") + self.lap("b", "24.0", glb) + self.lap("a2", "16.0") + [end])
+        self.assertEqual(report[1:], ["  lost between (사이) %s: HTTP 503 x1" % in_b])
+        self.assertIn(": %s. 진행 줄은 찍은 뒤에 남으므로 사진은 뒤 진행 줄의 장면부터 본다." % in_b, last[0])
+        # 두 주행에서 한 건씩은 합쳐지지 않는다
+        _, report, last = self.place_run(self.lap("b", "24.0", glb) + self.lap("a2", "16.0", glb) + [end])
+        self.assertEqual(report[1:], ["  lost between (사이) %s: HTTP 503 x1" % p for p in (in_b, in_a2)])
+        self.assertIn(": %s; %s. " % (in_b, in_a2), last[0])
+        # 주행 밖의 자리에는 키가 붙지 않는다: 첫 주행 전, 끝난 뒤, 시작하지 못한 주행 뒤
+        _, report, _ = self.place_run([1, glb, 2] + self.lap("b", "24.0") + [end, glb, 3, glb, 4])
+        self.assertEqual(report[1:], ["  lost between (사이) %s: HTTP 503 x1" % p for p in ("자리 01 fork1_p05 ~ 자리 02 fork2_p05", "세밀도 주행 끝: 2번. 되돌린 값 화면 오차 16.0 · 캐시 256 MB ~ 자리 03 fork3_p05", "자리 03 fork3_p05 ~ 자리 04 fork4_p05")])
+        _, report, _ = self.place_run(self.lap("b", "24.0") + ["세밀도 주행 c 실패: 과제를 바꾸지 못함", glb] + self.lap("a_new", "16.0"))
+        self.assertTrue(report[1].startswith("  lost between (사이) 세밀도 주행 c 실패: 과제를 바꾸지 못함 ~ 세밀도 주행 a_new 시작"), report)
+
     def test_lost_tiles_labels(self):
         for text, wanted in (("접지 05 fork2_p28 left | 보정 0.68 m", "접지 05 fork2_p28 left"), ("기준 판 13 taper1_p25 a2 | 보정", "기준 판 13 taper1_p25 a2"),
                              ("세밀도 도착 3 fork1_p05 | 차례 2 판 b | 화면 오차 24.0", "세밀도 도착 3 fork1_p05 차례 2 판 b"), ("세밀도 주행 a_new 시작: 구간 1 (첫 통과)", "세밀도 주행 a_new 시작: 구간 1"),

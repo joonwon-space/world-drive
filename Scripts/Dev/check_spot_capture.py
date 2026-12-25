@@ -103,6 +103,8 @@ LOST_SUMMARY_RE = re.compile(r"LogWorldDrive: Display: \[캡처\] 받지 못한 
 LOST_CSV = "lost-tiles.csv"
 PROGRESS_RE = re.compile(r"\[캡처\] (.+)$")
 PROGRESS_SKIP = ("월드 소스", "출력 폴더", "받지 못한 타일", "주행 프레임", "주행 계획", "자리 목록 메모", "차량 ")   # 어느 장면인지 말해 주지 않는 줄
+LAP_START_RE = re.compile(r"\[캡처\] 세밀도 주행 (\S+) 시작: (?:.*화면 오차 (\d+(?:\.\d+)?))?")
+LAP_OVER_RE = re.compile(r"\[캡처\] 세밀도 주행 (?:끝: |\S+ 실패: )")
 ARRIVAL_LABEL_RE = re.compile(r"(세밀도 도착 \d+ \S+) \| (차례 \d+ 판 \S+) \|")
 LOST_REFUSED = (400, 401, 403, 429)
 PASS, FAIL, HOLD, HUMAN = "PASS(통과)", "FAIL(실패)", "HOLD(보류)", "HUMAN(사람 판정 필요)"
@@ -190,12 +192,13 @@ def lost_tiles(run_dir, log_path, need_summary=False):
     """받지 못한 타일 (WD-074, KI-56): (문제 목록, 적을 줄들, 맨 끝에 적을 줄들). 게임의 요약 줄을 믿지 않고 플러그인의 오류 줄을 로그 전체에서 따로 센다 — 시험이 시작되기 전의 것도 들어간다.
     상한은 요약 줄에서 읽는다 (MapCaptureTestBase.h 의 MaxLostTiles 한 곳에만 있다). 주소에는 키가 있을 수 있어 옮겨 적지 않는다.
     자리는 오류 줄의 바로 앞과 바로 뒤의 진행 줄로 적는다: 진행 줄은 대개 그 장면을 찍은 **뒤**에 남으므로 앞의 것만으로는 한 장면 이르게 읽힌다.
+    세밀도의 주행은 여럿이고 그 안의 진행 줄이 서로 같으므로, "세밀도 주행 <키> 시작" 부터 "세밀도 주행 끝" 까지는 키와 화면 오차를 앞에 붙인다 (합치는 단위에도 들어간다).
     need_summary: 요약 줄이 없으면 실패 (새 실행을 판정하는 래퍼가 쓴다)."""
     problems, report = [], []
     if not os.path.isfile(log_path):
         return problems, report, []   # 로그가 없다는 것은 다른 판정이 적는다
     root_failures, summaries, on_map = 0, [], False
-    lost, before = [], None   # lost: [상태, .json 인가, 앞의 진행 줄, 뒤의 진행 줄]
+    lost, before, lap = [], None, ""   # lost: [상태, .json 인가, 앞의 진행 줄, 뒤의 진행 줄, 세밀도의 주행]
     for line in read_log(log_path).splitlines():
         if "LogAutomationController" in line:
             continue
@@ -206,19 +209,24 @@ def lost_tiles(run_dir, log_path, need_summary=False):
             for item in lost:
                 item[3] = item[3] or label
             before = label
+        m = LAP_START_RE.search(line)
+        if m:
+            lap = "세밀도 주행 %s%s · " % (m.group(1), " (화면 오차 %s)" % m.group(2) if m.group(2) else "")
+        elif LAP_OVER_RE.search(line):
+            lap = ""
         m = LOST_TILE_RE.search(line)
         if m and "/root.json" in m.group(2):
             root_failures += 1
         elif m:
-            lost.append([int(m.group(1)), re.split(r"[?#]", m.group(2))[0].lower().endswith(".json"), before, None])
+            lost.append([int(m.group(1)), re.split(r"[?#]", m.group(2))[0].lower().endswith(".json"), before, None, lap])
         m = LOST_SUMMARY_RE.search(line)
         if m:
             summaries.append((int(m.group(1)), int(m.group(2)), m.group(3)))
     total = len(lost)
     counts, places, texts = {}, {}, {}
-    for status, is_json, prev, after in lost:
+    for status, is_json, prev, after, drive in lost:
         counts[status] = counts.get(status, 0) + 1
-        place = "%s ~ %s" % (prev or "알 수 없음", after or "알 수 없음")
+        place = "%s%s ~ %s" % (drive, prev or "알 수 없음", after or "알 수 없음")
         places[place] = places.get(place, 0) + 1
         key = (place, status, is_json)
         texts[key] = texts.get(key, 0) + 1
@@ -227,7 +235,7 @@ def lost_tiles(run_dir, log_path, need_summary=False):
     where = ["  lost between (사이) %s: HTTP %d%s x%d" % (place, status, " .json" if is_json else "", n) for (place, status, is_json), n in texts.items()]
     last = []
     if lost:
-        last.append("*** 받지 못한 타일 %d건%s — 이 사진·주행은 구멍이 있을 수 있음 (앞 진행 줄 ~ 뒤 진행 줄): %s. 다시 받지 않을 수 있으므로 뒤의 자리에도 남을 수 있음 ***"
+        last.append("*** 받지 못한 타일 %d건%s — 이 사진·주행은 구멍이 있을 수 있음 (앞 진행 줄 ~ 뒤 진행 줄): %s. 진행 줄은 찍은 뒤에 남으므로 사진은 뒤 진행 줄의 장면부터 본다. 다시 받지 않을 수 있으므로 뒤의 자리에도 남을 수 있음 ***"
                     % (total, " (그중 .json %d건: 묶음이 통째로 빠졌을 수 있음)" % jsons if jsons else "", "; ".join("%s%s" % (p, " x%d" % n if n > 1 else "") for p, n in places.items())))
     if root_failures:
         problems.append("the root request of the map failed (%d log lines)" % root_failures)
