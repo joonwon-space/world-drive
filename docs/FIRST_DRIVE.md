@@ -193,7 +193,8 @@ Windows 패키지 (저장소 체크아웃에서):
 기록과 설정(소리 크기 · 화면 품질 · 시작 시점)은 게임 폴더 밖에 있어, 새 패키지로 바꿔도 이어진다 (WD-073).
 
 - Windows: `%LOCALAPPDATA%\WorldDrive\` (탐색기 주소창에 그대로 붙여 넣는다)
-- Mac: `~/Library/Application Support/Epic/WorldDrive/`
+- Mac 에서 `mac-play.sh` 로 달릴 때: `~/Library/Application Support/Epic/WorldDrive/`
+- Mac 패키지: `~/Library/Containers/com.YourCompany.WorldDrive/Data/Library/Application Support/Epic/WorldDrive/` (macOS 앱 샌드박스 안이라 다르다. 예전 `Saved/` 도 이 안에 있다)
 
 - 기록은 그 안의 `Records/drill-best-v2.tsv`, 설정은 `Settings/user-settings.txt` 다.
 - 예전에 쓰던 게임 폴더의 `Saved/`(패키지는 `WorldDrive/Saved/`)에 기록이 있으면 켤 때마다 더 좋은 것을 가져온다. 설정은 새 폴더에 없을 때만 가져온다. 예전 파일은 바꾸지 않는다.
