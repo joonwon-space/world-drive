@@ -197,7 +197,7 @@ Windows 패키지 (저장소 체크아웃에서):
 
 - 기록은 그 안의 `Records/drill-best-v2.tsv`, 설정은 `Settings/user-settings.txt` 다.
 - 예전에 쓰던 게임 폴더의 `Saved/`(패키지는 `WorldDrive/Saved/`)에 기록이 있으면 켤 때마다 더 좋은 것을 가져온다. 설정은 새 폴더에 없을 때만 가져온다. 예전 파일은 바꾸지 않는다.
-- 다른 패키지 폴더에 남은 기록은 저절로 오지 않는다. 그 패키지의 `WorldDrive/Saved/Records/` 안의 파일을 지금 패키지의 같은 자리에 복사하고 켜면 합쳐진다.
+- 다른 패키지 폴더에 남은 기록은 저절로 오지 않는다. 그 패키지의 `WorldDrive/Saved/Records/` 안의 파일을 지금 패키지의 같은 자리에 복사하고 켜면 합쳐진다. (더 오래된 `route-best.tsv` 는 아직 한 번도 옮긴 적이 없을 때만 읽는다.)
 - **완전히 지우려면** 게임을 끄고 두 곳을 모두 지운다. 한쪽만 지우면 남거나 다시 돌아온다.
   1. 위의 폴더에서 `Records/` 와 `Settings/`
   2. 게임 폴더의 `Saved/` 에서 `Records/`(`drill-best-v2.tsv`, `route-best.tsv` 와 각각의 `.bak`)와 `Settings/`
