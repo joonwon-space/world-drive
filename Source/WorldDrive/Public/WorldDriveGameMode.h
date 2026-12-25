@@ -324,8 +324,11 @@ public:
 	 * 사람이 띄운 실행은 사용자 데이터 폴더의 Records/drill-best-v2.tsv 를 쓴다(WorldDriveUserData, WD-073). 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
 	 * LegacyPath: 한 번 옮겨 올 WD-026 의 route-best.tsv. PreviousPath: 위치를 옮기기 전의 drill-best-v2.tsv — 매 시작에 키마다 좋은 쪽을 합친다
 	 * (옛 판을 다시 켜서 거기에 새 기록을 남겼을 수 있다. 합치기는 되풀이해도 결과가 같다). 두 파일은 읽기만 한다.
+	 * Path 를 읽지 못하면 (다른 판 등) 이번 실행은 저장하지 않고, 옛 위치의 기록은 화면의 비교에만 쓴다.
 	 */
 	void SetRouteRecordsPath(const FString& Path, const FString& LegacyPath = FString(), const FString& PreviousPath = FString());
+	/** 사람이 띄운 실행이 부르는 것 (BeginPlay). */
+	void OpenRouteRecords(const WorldDriveUserData::FRecordsPaths& Paths) { SetRouteRecordsPath(Paths.Path, Paths.First, Paths.Previous); }
 	/** 시험용: 기록 저장소 상태 전체 (경로·메모리 기록·결과 줄·미저장·읽기 실패·파일 동작). 시험이 개인 기록을 건드리지 않게 (CR-032-05). */
 	struct FRouteRecordsState
 	{

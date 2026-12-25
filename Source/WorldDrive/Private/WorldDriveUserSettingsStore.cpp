@@ -2,9 +2,7 @@
 #include "HAL/FileManager.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
-#include "Misc/DateTime.h"
 #include "Misc/FileHelper.h"
-#include "Misc/Guid.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
@@ -17,17 +15,17 @@ namespace
 
 	enum class EUserSettingsFile : uint8 { Missing, Ok, Unreadable };
 
-	/** 본 파일을, 없으면 직전 판(.bak — 교체 도중 끊긴 경우)을 읽는다. OutSource 는 실제로 본 파일. */
+	/** 본 파일을, 없거나 쓰다 끊긴 모양이면 직전 판(.bak)을 읽는다. 둘 다 아니면 Missing — 끊긴 본 파일이 남아 있을 수 있으므로 쓰기 전에 SetTornAside. OutSource 는 실제로 본 파일. */
 	EUserSettingsFile ReadUserSettingsFile(const FString& Path, FWorldDriveUserSettings& OutSettings, TArray<FString>& OutProblems, FString& OutSource, FString& OutText)
 	{
 		OutText.Reset();
 		OutSettings = FWorldDriveUserSettings();
 		IFileManager& Files = IFileManager::Get();
 		OutSource = Path;
-		if (!Files.FileExists(*OutSource))
+		if (!Files.FileExists(*OutSource) || FDriveRouteRecordFileOps::IsTorn(OutSource))
 		{
 			OutSource = Path + TEXT(".bak");
-			if (!Files.FileExists(*OutSource))
+			if (!Files.FileExists(*OutSource) || FDriveRouteRecordFileOps::IsTorn(OutSource))
 			{
 				return EUserSettingsFile::Missing;
 			}
@@ -38,6 +36,12 @@ namespace
 			return EUserSettingsFile::Unreadable;
 		}
 		return FWorldDriveUserSettings::FromText(OutText, OutSettings, OutProblems) == EWorldDriveUserSettingsRead::Ok ? EUserSettingsFile::Ok : EUserSettingsFile::Unreadable;
+	}
+
+	/** 쓰다 끊긴 본 파일이 있으면 옆으로 옮긴다 (그대로 쓰면 멀쩡한 .bak 이 그 빈 파일로 바뀐다). 옮기지 못하면 false — 쓰지 않는다. */
+	bool SetTornAside(const FString& Path, const FDriveRouteRecordFileOps& Ops)
+	{
+		return !FDriveRouteRecordFileOps::IsTorn(Path) || !Ops.SetAside(Path).IsEmpty();
 	}
 }
 
@@ -81,6 +85,11 @@ void FWorldDriveUserSettingsStore::Open(const FString& InPath, const FString& Le
 		FString Source;
 		FString Text;
 		const EUserSettingsFile Result = ReadUserSettingsFile(Path, Current, Problems, Source, Text);
+		if (FDriveRouteRecordFileOps::IsTorn(Path))
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 본 파일이 비어 있습니다 (쓰다 끊긴 모양) — %s. 저장할 때 옆으로 옮겨 둡니다: %s"),
+				Result == EUserSettingsFile::Missing ? TEXT("직전 판도 없습니다") : TEXT("직전 판(.bak)을 봅니다"), *WorldDriveUserData::ForLog(Path));
+		}
 		if (Result == EUserSettingsFile::Unreadable)
 		{
 			UE_LOG(LogWorldDrive, Warning, TEXT("사용자 설정: 읽지 못해 전부 기본값으로 시작합니다 (%s) — %s. 파일은 그대로 두었습니다."), *FString::Join(Problems, TEXT(", ")), *WorldDriveUserData::ForLog(Source));
@@ -140,7 +149,7 @@ void FWorldDriveUserSettingsStore::ImportFrom(const FString& LegacyPath)
 				Current = Newer;
 				return;
 			}
-			bCopied = Ops.ReplaceText(Path, Text);
+			bCopied = SetTornAside(Path, Ops) && Ops.ReplaceText(Path, Text);
 		}
 	}
 	Current = Old;
@@ -175,6 +184,7 @@ bool FWorldDriveUserSettingsStore::Change(const FWorldDriveUserSettings& NewSett
 		return false;
 	}
 	bVolumeDirty = bQualityDirty = bStartViewDirty = false;
+	PendingImport.Reset(); // 파일에 갔다. 남겨 두면 파일이 지워진 뒤의 저장이 옛 글자를 되살린다
 	return true;
 }
 
@@ -200,8 +210,8 @@ bool FWorldDriveUserSettingsStore::SaveDirty()
 	case EUserSettingsFile::Unreadable:
 	{
 		// 깨졌거나 다른 판이 쓴 파일: 버리지 않고 옆으로 옮긴 뒤 새로 쓴다. 옮기지 못하면 쓰지 않는다.
-		const FString Aside = FString::Printf(TEXT("%s.unreadable-%s-%s"), *Path, *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")), *FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
-		if (!Ops.Move(Aside, Source))
+		const FString Aside = Ops.SetAside(Source);
+		if (Aside.IsEmpty())
 		{
 			return false;
 		}
@@ -214,5 +224,5 @@ bool FWorldDriveUserSettingsStore::SaveDirty()
 		Text = PendingImport.IsEmpty() ? Current.ToText() : Current.UpdateText(PendingImport, bVolumeDirty, bQualityDirty, bStartViewDirty);
 		break;
 	}
-	return Ops.ReplaceText(Path, Text);
+	return SetTornAside(Path, Ops) && Ops.ReplaceText(Path, Text);
 }

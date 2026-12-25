@@ -74,6 +74,11 @@ FString WorldDriveUserData::FirstRecordsFile(const FString& Root)
 	return Root / TEXT("Records") / TEXT("route-best.tsv");
 }
 
+WorldDriveUserData::FRecordsPaths WorldDriveUserData::RecordsPathsFor(const FString& Root, const FString& OldRoot)
+{
+	return { RecordsFile(Root), RecordsFile(OldRoot), FirstRecordsFile(OldRoot) };
+}
+
 TArray<FString> WorldDriveUserData::RealSettingsFiles()
 {
 	return { SettingsFile(PreferredRoot()), SettingsFile(LegacyRoot()) };

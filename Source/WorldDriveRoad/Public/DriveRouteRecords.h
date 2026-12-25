@@ -51,6 +51,13 @@ struct WORLDDRIVEROAD_API FDriveRouteRecordFileOps
 	 * .bak 중 하나에 남는다. 실패하면 되돌리고 false. 잠금은 부른 쪽이 잡는다. 기록과 사용자 설정(WD-072)이 함께 쓴다.
 	 */
 	bool ReplaceText(const FString& Path, const FString& Text) const;
+	/**
+	 * 쓰다 끊긴 모양의 파일인가: 있는데 비었거나 0 바이트 값으로만 차 있다 (정전 때 이름만 바뀌고 내용이 디스크에 닿지 않은 경우, CONSULT-068 P2-3).
+	 * 내용이 있는 파일은 읽지 못해도 false 다 — 다른 판이나 남의 파일일 수 있다.
+	 */
+	static bool IsTorn(const FString& Path);
+	/** 읽지 못한 파일을 버리지 않고 옆(.unreadable-<시각>-<번호>)으로 옮긴다. 옮긴 경로, 실패하면 빈 문자열. */
+	FString SetAside(const FString& Path) const;
 };
 
 class WORLDDRIVEROAD_API FDriveRouteRecordBook
@@ -86,19 +93,25 @@ public:
 	/**
 	 * 파일 글자 ↔ 기록. 형식이 틀린 줄은 건너뛴다(개수를 돌려준다). v2 줄: 키 <탭> 값 <탭> 맥락 <탭> 단위(s|m).
 	 * v1 머리말이면 모두 시간 기록으로 읽는다. 시간 0 은 받지 않는다 (깰 수 없는 기록이 된다).
-	 * 여러 판의 게임이 v2 파일을 함께 쓴다 (WD-073): 모르는 줄(주석·모르는 단위·건너뛴 줄)과 다섯째 열부터는 쓰지 않지만 보관했다가 다시 쓴다.
+	 * 여러 판의 게임이 v2 파일을 함께 쓴다 (WD-073): 모르는 줄(주석·모르는 단위·건너뛴 줄)과 다섯째 열부터는 쓰지 않지만 남긴다 (Save).
 	 */
 	int32 LoadFromString(const FString& Text);
 	FString SaveToString() const;
 
 	/**
-	 * 파일이 없으면 빈 책으로 성공. 본 파일이 없고 직전 판(.bak)만 있으면 그것을 읽는다(교체 도중 끊긴 경우의 복구).
+	 * 파일이 없으면 빈 책으로 성공. 본 파일이 없거나 쓰다 끊긴 모양(IsTorn)이면 직전 판(.bak)을 읽는다. 그것도 없으면 빈 책이다. 파일은 건드리지 않는다.
 	 * 읽지 못하거나 우리가 아는 형식(v1·v2 머리말)이 아니면 false — 그 파일 위에 덮어쓰지 않게 하려는 것이다.
 	 * 저장은 언제나 v2 머리말로 한다 (v1 만 아는 옛 실행 파일은 v2 파일을 거부하므로 덮어쓰지 않는다).
 	 */
 	bool Load(const FString& Path);
-	/** 다른 책의 기록을 합친다 (키마다 작은 값, 옮겨 옴 표시는 둘 중 하나라도, 모르는 줄은 모두). 새로 들어오거나 더 좋아진 기록 수를 돌려준다. */
+	/** 다른 책의 기록을 합친다 (키마다 작은 값, 옮겨 옴 표시는 둘 중 하나라도, 같은 값이면 이 책의 것). 새로 들어오거나 더 좋아진 기록 수를 돌려준다. 모르는 줄은 가져오지 않는다. */
 	int32 MergeFrom(const FDriveRouteRecordBook& Other);
+	/** 다른 책의 모르는 줄까지 받는다: 새 위치에 파일이 아직 없을 때의 첫 이전에만 쓴다. 이미 있는 파일에는 섞지 않는다 (지운 줄이 되살아난다). */
+	void AdoptUnknownLines(const FDriveRouteRecordBook& Other) { UnknownLines.Append(Other.UnknownLines); }
+	/** 마지막 Load 가 본 파일이나 .bak 을 실제로 읽었는가. */
+	bool WasFileRead() const { return bFileRead; }
+	/** 마지막 Load 때 본 파일이 쓰다 끊긴 모양이었는가. */
+	bool WasTorn() const { return bTorn; }
 	/** v1(route-best.tsv) 기록을 이미 옮겨 왔는가. 파일에 표시 줄로 남는다 — 옮기기에 성공할 때까지 매 시작에 다시 시도한다. */
 	bool IsLegacyImported() const { return bLegacyImported; }
 	void MarkLegacyImported() { bLegacyImported = true; }
@@ -113,7 +126,8 @@ public:
 	/**
 	 * 새 내용을 .tmp 에 쓰고, 지금 파일을 .bak 으로 옮긴 뒤, .tmp 를 제자리로 옮긴다. 어느 단계에서 끊겨도 직전 기록은
 	 * 본 파일이나 .bak 중 하나에 남는다. 엔진의 재시도(수 초)는 쓰지 않는다 — 주행 중에 부른다.
-	 * 쓰기 전에 지금 디스크의 파일을 다시 읽어 키마다 좋은 값을 합친다 (다른 실행이 남긴 기록 보존). 모르는 형식이면 쓰지 않는다.
+	 * 쓰기 전에 지금 디스크의 파일을 다시 읽어, 그것을 바탕으로 이 책의 더 좋은 기록만 넣는다 — 같은 값의 추가 열과 모르는 줄은 디스크의 것이다.
+	 * 모르는 형식이면 쓰지 않는다. 쓰다 끊긴 모양이면 옆으로 옮긴 뒤 쓰고, 옮기지 못하면 쓰지 않는다.
 	 */
 	bool Save(const FString& Path) const;
 	bool Save(const FString& Path, const FDriveRouteRecordFileOps& Ops) const;
@@ -145,4 +159,6 @@ private:
 	bool bLoadedFromBackup = false;
 	bool bLoadedLegacyFormat = false;
 	bool bLegacyImported = false;
+	bool bFileRead = false;
+	bool bTorn = false;
 };

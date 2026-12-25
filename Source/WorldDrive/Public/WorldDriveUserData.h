@@ -34,6 +34,19 @@ namespace WorldDriveUserData
 	/** WD-026 의 기록 파일. 옛 위치에만 있다. */
 	WORLDDRIVE_API FString FirstRecordsFile(const FString& Root);
 
+	/** 기록을 열 때의 세 파일. 셋 다 같은 꼴의 글자라 순서를 바꿔 넘기지 않게 이름을 붙인다. */
+	struct FRecordsPaths
+	{
+		/** 읽고 쓰는 파일 (새 위치). */
+		FString Path;
+		/** 옛 위치의 같은 파일 (읽기만). */
+		FString Previous;
+		/** 옛 위치의 WD-026 파일 (읽기만). */
+		FString First;
+	};
+	/** Root: 이 실행의 위치, OldRoot: 옛 위치. */
+	WORLDDRIVE_API FRecordsPaths RecordsPathsFor(const FString& Root, const FString& OldRoot);
+
 	/** 사람의 진짜 파일들 (새 위치·옛 위치): 자동화 시험 중에는 여기에 쓰지 않는다. */
 	WORLDDRIVE_API TArray<FString> RealSettingsFiles();
 	WORLDDRIVE_API TArray<FString> RealRecordsFiles();

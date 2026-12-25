@@ -4,6 +4,7 @@
 #include "HAL/PlatformFileManager.h"
 #include "Misc/FileHelper.h"
 #include "HAL/CriticalSection.h"
+#include "Misc/DateTime.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/Guid.h"
 #include "Misc/SecureHash.h"
@@ -210,7 +211,7 @@ int32 FDriveRouteRecordBook::LoadFromString(const FString& Text)
 		const EDriveRecordUnit Unit = UnitText == TEXT("m") ? EDriveRecordUnit::Meters : EDriveRecordUnit::Seconds;
 		// 모르는 단위를 시간으로 읽으면 다른 뜻의 값이 최고 기록이 된다
 		const bool bKnownUnit = UnitText.IsEmpty() || UnitText == TEXT("s") || Unit == EDriveRecordUnit::Meters;
-		const double Value = Cols.Num() >= 2 && Cols[1].IsNumeric() ? FCString::Atod(*Cols[1]) : -1.0;
+		const double Value = Cols.Num() >= 2 && Cols[1].IsNumeric() ? FMath::RoundToDouble(FCString::Atod(*Cols[1]) * 1000.0) / 1000.0 : -1.0; // 저장 정밀도: 다시 쓴 값과 어긋나 되풀이해 쓰지 않게
 		if (Cols.Num() < 2 || Cols[0].TrimStartAndEnd().IsEmpty() || !bKnownUnit || !IsValidValue(Value, Unit))
 		{
 			++Skipped;
@@ -267,13 +268,15 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 	bLegacyImported = false;
 	bLoadedFromBackup = false;
 	bLoadedLegacyFormat = false;
+	bFileRead = false;
 	IFileManager& Fm = IFileManager::Get();
 	FString Source = Path;
-	if (!Fm.FileExists(*Source))
+	bTorn = FDriveRouteRecordFileOps::IsTorn(Path);
+	if (bTorn || !Fm.FileExists(*Source))
 	{
-		// 교체 도중 끊기면 본 파일이 없고 직전 판만 남는다.
+		// 교체 도중 끊기면 본 파일이 없거나 속이 비고 직전 판만 남는다.
 		Source = Path + TEXT(".bak");
-		if (!Fm.FileExists(*Source))
+		if (!Fm.FileExists(*Source) || FDriveRouteRecordFileOps::IsTorn(Source))
 		{
 			return true;
 		}
@@ -288,7 +291,7 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 	{
 		return false;
 	}
-	// 우리가 아는 판의 머리말이 첫 줄에 있어야 한다 (다른 파일·다른 판·빈 파일 위에 덮어쓰지 않는다).
+	// 우리가 아는 판의 머리말이 첫 줄에 있어야 한다 (다른 파일·다른 판 위에 덮어쓰지 않는다).
 	if (!IsKnownRecordText(Text))
 	{
 		return false;
@@ -296,6 +299,7 @@ bool FDriveRouteRecordBook::Load(const FString& Path)
 	LoadFromString(Text);
 	bLoadedLegacyFormat = Text.StartsWith(LegacyHeaderLine);
 	bLoadedFromBackup = Source != Path;
+	bFileRead = true;
 	return true;
 }
 
@@ -355,7 +359,6 @@ int32 FDriveRouteRecordBook::MergeFrom(const FDriveRouteRecordBook& Other)
 			++Better;
 		}
 	}
-	UnknownLines.Append(Other.UnknownLines);
 	bLegacyImported |= Other.bLegacyImported;
 	return Better;
 }
@@ -371,7 +374,7 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 	}
 	ON_SCOPE_EXIT { Unlock(); };
 	// 다른 실행이 그 사이에 남긴 기록을 잃지 않게: 지금 디스크의 기록을 다시 읽어 키마다 좋은 쪽을 합쳐서 쓴다.
-	// 읽기는 Load 그대로다 — 본 파일이 없고 .bak 만 남은 복구 상태도 읽고(재심 2), 크기 한도를 넘거나 비었거나 모르는 형식이면 덮어쓰지 않는다.
+	// 읽기는 Load 그대로다 — 본 파일이 없거나 쓰다 끊겼고 .bak 만 남은 복구 상태도 읽고(재심 2, CONSULT-068), 크기 한도를 넘거나 모르는 형식이면 덮어쓰지 않는다.
 	FString Text = SaveToString();
 	if (Ops.Exists(Path) || Ops.Exists(Path + TEXT(".bak")))
 	{
@@ -380,11 +383,33 @@ bool FDriveRouteRecordBook::Save(const FString& Path, const FDriveRouteRecordFil
 		{
 			return false;
 		}
-		FDriveRouteRecordBook Merged = *this;
-		Merged.MergeFrom(Disk);
-		Text = Merged.SaveToString();
+		if (Disk.WasTorn() && Ops.SetAside(Path).IsEmpty())
+		{
+			return false; // 그대로 두고 쓰면 ReplaceText 가 멀쩡한 .bak 을 이 빈 파일로 바꾼다
+		}
+		if (Disk.WasFileRead())
+		{
+			// 디스크가 바탕이다: 다른 판이 그 사이에 더한 열은 남고, 고치거나 지운 줄은 이 실행이 기억하는 옛 내용으로 되살아나지 않는다.
+			Disk.MergeFrom(*this);
+			Text = Disk.SaveToString();
+		}
 	}
 	return Ops.ReplaceText(Path, Text);
+}
+
+bool FDriveRouteRecordFileOps::IsTorn(const FString& Path)
+{
+	IFileManager& Fm = IFileManager::Get();
+	const int64 Size = Fm.FileSize(*Path); // 없으면 음수
+	TArray<uint8> Bytes;
+	return Size == 0 || (Size > 0 && Size <= MaxRecordFileBytes && FFileHelper::LoadFileToArray(Bytes, *Path)
+		&& !Bytes.ContainsByPredicate([](uint8 Byte) { return Byte != 0; }));
+}
+
+FString FDriveRouteRecordFileOps::SetAside(const FString& Path) const
+{
+	const FString Aside = FString::Printf(TEXT("%s.unreadable-%s-%s"), *Path, *FDateTime::Now().ToString(TEXT("%Y%m%d-%H%M%S")), *FGuid::NewGuid().ToString(EGuidFormats::Digits).Left(8));
+	return Move(Aside, Path) ? Aside : FString();
 }
 
 bool FDriveRouteRecordFileOps::ReplaceText(const FString& Path, const FString& Text) const

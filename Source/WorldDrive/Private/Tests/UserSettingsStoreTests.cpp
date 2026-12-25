@@ -45,9 +45,10 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveUserSettingsStoreTest, "WorldDrive.S
 bool FWorldDriveUserSettingsStoreTest::RunTest(const FString& Parameters)
 {
 	// 같은 글자의 기대를 여러 번 등록하면 횟수가 나뉘지 않는다. 이 시험 전체의 횟수를 한 번만 적는다.
-	AddExpectedMessage(TEXT("사용자 설정을 저장하지 못했습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3); // 쓰기 실패 · 잠금 실패 · 옮기기 실패
-	AddExpectedMessage(TEXT("읽지 못해 전부 기본값으로 시작합니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 4); // 깨진 파일 셋 + 옮기지 못하는 것 하나
-	AddExpectedMessage(TEXT("읽지 못한 파일을 옮겨 두고 새로 씁니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3); // 깨진 파일 셋
+	AddExpectedMessage(TEXT("사용자 설정을 저장하지 못했습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 7); // 쓰기 실패 · 잠금 실패 · 옮기기 실패 · 끊긴 파일을 옮기지 못함 넷
+	AddExpectedMessage(TEXT("읽지 못해 전부 기본값으로 시작합니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3); // 깨진 파일 둘 + 옮기지 못하는 것 하나
+	AddExpectedMessage(TEXT("읽지 못한 파일을 옮겨 두고 새로 씁니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2); // 깨진 파일 둘
+	AddExpectedMessage(TEXT("본 파일이 비어 있습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 4); // 쓰다 끊긴 모양 넷
 	const FSettingsTempDir Temp;
 	const FString Path = Temp.Path();
 	IFileManager& Files = IFileManager::Get();
@@ -139,7 +140,7 @@ bool FWorldDriveUserSettingsStoreTest::RunTest(const FString& Parameters)
 	}
 
 	// 깨진 파일·모르는 판: 기본값으로 시작하고, 읽는 것만으로는 건드리지 않고, 바꾸면 원본을 옮겨 두고 새로 쓴다
-	for (const FString& Foreign : { FString(TEXT("# WORLD DRIVE user settings\nversion=9\nvolume=20\n")), FString(TEXT("엉뚱한 글자")), FString() })
+	for (const FString& Foreign : { FString(TEXT("# WORLD DRIVE user settings\nversion=9\nvolume=20\n")), FString(TEXT("엉뚱한 글자")) })
 	{
 		const FSettingsTempDir Broken;
 		FFileHelper::SaveStringToFile(Foreign, *Broken.Path(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
@@ -154,6 +155,34 @@ bool FWorldDriveUserSettingsStoreTest::RunTest(const FString& Parameters)
 			TestEqual(TEXT("옮긴 원본의 내용"), ReadSettingsText(Broken.Dir / Aside[0]), Foreign);
 		}
 		TestEqual(TEXT("새 파일"), ReadSettingsText(Broken.Path()), Changed.ToText());
+	}
+	// 쓰다 끊긴 모양 (비었거나 0 바이트 값뿐): .bak 이 있으면 그것을, 없으면 기본값을 쓴다. 저장할 때 옆으로 옮기고, 옮기지 못하면 쓰지 않는다
+	for (const int32 Zeros : { 0, 80 })
+	{
+		for (const bool bBak : { true, false })
+		{
+			const FSettingsTempDir Torn;
+			TArray<uint8> Bytes;
+			Bytes.SetNumZeroed(Zeros);
+			const FString BakText = TEXT("# WORLD DRIVE user settings\nversion=1\nvolume=30\nfov=95\n");
+			FFileHelper::SaveArrayToFile(Bytes, *Torn.Path());
+			if (bBak) { FFileHelper::SaveStringToFile(BakText, *(Torn.Path() + TEXT(".bak")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM); }
+			FWorldDriveUserSettingsStore OnTorn;
+			OnTorn.Open(Torn.Path());
+			TestEqual(TEXT("끊김: 직전 판의 값, 없으면 기본값"), OnTorn.GetCurrent().VolumePercent, bBak ? 30 : 100);
+			FDriveRouteRecordFileOps NoAside = FDriveRouteRecordFileOps::Real();
+			NoAside.Move = [](const FString& To, const FString& From) { return !To.Contains(TEXT(".unreadable-")) && FDriveRouteRecordFileOps::Real().Move(To, From); };
+			OnTorn.SetFileOpsForTest(NoAside);
+			FWorldDriveUserSettings Next = OnTorn.GetCurrent();
+			Next.VolumePercent = 50;
+			TestFalse(TEXT("끊김: 옆으로 옮기지 못하면 저장 실패"), OnTorn.Change(Next));
+			TestTrue(TEXT("끊김: 그때 두 파일은 그대로"), Files.FileSize(*Torn.Path()) == Zeros && (!bBak || ReadSettingsText(Torn.Path() + TEXT(".bak")) == BakText));
+			OnTorn.SetFileOpsForTest(FDriveRouteRecordFileOps::Real());
+			TestTrue(TEXT("끊김: 저장됨"), OnTorn.Change(Next));
+			TestEqual(TEXT("끊김: 직전 판을 바탕으로 씀"), ReadSettingsText(Torn.Path()), bBak ? BakText.Replace(TEXT("volume=30"), TEXT("volume=50")) : Next.ToText());
+			TestEqual(TEXT("끊김: 끊긴 파일이 옆에 남음"), ListSettingsFiles(Torn.Dir, TEXT("*.unreadable-*")).Num(), 1);
+			TestTrue(TEXT("끊김: 멀쩡한 .bak 을 끊긴 파일로 바꾸지 않음"), !bBak || ReadSettingsText(Torn.Path() + TEXT(".bak")) == BakText);
+		}
 	}
 	// 원본을 옮기지 못하면 덮어쓰지 않는다
 	{
@@ -380,6 +409,11 @@ bool FWorldDriveUserSettingsImportTest::RunTest(const FString& Parameters)
 			Next.VolumePercent = 60;
 			TestTrue(TEXT("복사 실패 뒤 바꾸면 저장됨"), Store.Change(Next));
 			TestEqual(TEXT("가져온 나머지와 모르는 항목도 함께 감"), ReadSettingsText(P.New()), OldText.Replace(TEXT("volume=40"), TEXT("volume=60")));
+			// 저장된 뒤 파일이 지워지고 다시 바꾸면, 가져오려던 옛 글자를 되살리지 않는다
+			Files.Delete(*P.New());
+			Next.VolumePercent = 70;
+			TestTrue(TEXT("지워진 뒤 다시 저장"), Store.Change(Next));
+			TestEqual(TEXT("옛 글자를 되살리지 않음"), ReadSettingsText(P.New()), Next.ToText());
 		}
 		else
 		{
@@ -403,6 +437,38 @@ bool FWorldDriveUserSettingsImportTest::RunTest(const FString& Parameters)
 		Store.SetFileOpsForTest(Raced);
 		Store.Open(P.New(), P.Old());
 		TestTrue(TEXT("그 사이에 생긴 새 파일이 이김"), Store.GetCurrent().VolumePercent == 70 && ReadSettingsText(P.New()) == Theirs);
+	}
+	// 두 저장소가 서로 다른 옛 위치에서 같은 새 위치로 처음 옮긴다: 먼저 옮긴 쪽이 이기고 둘의 값이 같다
+	{
+		const FPair P;
+		const FPair Q;
+		P.Put(P.Old(), OldText);
+		Q.Put(Q.Old(), Head + TEXT("volume=10\n"));
+		FWorldDriveUserSettingsStore Quick;
+		const FString NewPath = P.New();
+		const FString QuickOld = Q.Old();
+		FDriveRouteRecordFileOps Late = FDriveRouteRecordFileOps::Real();
+		Late.TryLock = [&Quick, NewPath, QuickOld](const FString& InPath)
+		{
+			Quick.Open(NewPath, QuickOld); // 이 저장소가 "없음" 을 본 뒤 다른 저장소가 먼저 끝낸다
+			return FDriveRouteRecordFileOps::Real().TryLock(InPath);
+		};
+		FWorldDriveUserSettingsStore Slow;
+		Slow.SetFileOpsForTest(Late);
+		Slow.Open(NewPath, P.Old());
+		TestTrue(TEXT("먼저 옮긴 쪽이 이김"), Quick.GetCurrent().VolumePercent == 10 && Slow.GetCurrent() == Quick.GetCurrent());
+		TestEqual(TEXT("새 파일은 먼저 옮긴 것"), ReadSettingsText(NewPath), Head + TEXT("volume=10\n"));
+	}
+	// 새 위치의 본 파일이 끊겼고 직전 판이 없다: 옛 위치에서 가져온다
+	{
+		AddExpectedMessage(TEXT("본 파일이 비어 있습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		const FPair P;
+		P.Put(P.Old(), OldText);
+		P.Put(P.New(), FString());
+		FWorldDriveUserSettingsStore Store;
+		Store.Open(P.New(), P.Old());
+		TestEqual(TEXT("끊긴 새 파일: 옛 위치에서 가져옴"), ReadSettingsText(P.New()), OldText);
+		TestEqual(TEXT("끊긴 새 파일이 옆에 남음"), ListSettingsFiles(P.Temp.Dir / TEXT("new"), TEXT("*.unreadable-*")).Num(), 1);
 	}
 	// 자동화 시험 중의 실제 파일에는 가져오기도 쓰지 않는다
 	{
