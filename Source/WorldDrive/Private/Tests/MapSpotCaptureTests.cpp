@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "MapCaptureTestBase.h"
 #include "MapDetailCapture.h"
 #include "Components/DecalComponent.h"
 #include "EngineUtils.h"
@@ -1639,7 +1640,7 @@ enum class ESpotCaptureMode : uint8 { Spots, Datum, Contact, Detail };
  * Detail = 세밀도 비교 (여섯 자리 × 화면 오차 셋 + 짧은 주행 여섯 번, WD-069).
  * 인자가 없으면 아무것도 하지 않는다. 실제 지도 + 새 주행면이 아니면 실패한다.
  */
-static bool RunSpotCapture(FAutomationTestBase& Test, ESpotCaptureMode Mode)
+static bool RunSpotCapture(FMapCaptureTestBase& Test, ESpotCaptureMode Mode)
 {
 	using namespace WorldDriveMapSpots;
 	const bool bDatum = Mode == ESpotCaptureMode::Datum, bContact = Mode == ESpotCaptureMode::Contact, bDetail = Mode == ESpotCaptureMode::Detail;
@@ -1773,6 +1774,10 @@ static bool RunSpotCapture(FAutomationTestBase& Test, ESpotCaptureMode Mode)
 			return false;
 		}
 	}
+	if (!Test.BeginLostTiles(Dir))
+	{
+		return false;
+	}
 	const int32 LoadStartsAtBegin = Cesium->GetRequestStormBreaker().GetTotalLoadStarts();
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 시작: 자리 %d곳 × %d장 + 차로 폭 비교 %d장 (차로 모델의 차로 폭 %.1f m) = %d장. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차를 옮겨도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
 		Spots.Num() - TopOnly, bDatum ? BuildVariantSteps(Options.Variants).Num() : bContact ? ContactViews().Num() : bDetail ? DetailSteps(0).Num() : 2, TopOnly, Rules.LaneWidthCm / 100.0, Files.Num(), LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow,
@@ -1825,8 +1830,9 @@ static bool RunSpotCapture(FAutomationTestBase& Test, ESpotCaptureMode Mode)
 		TSharedRef<WorldDriveMapDetail::FDetailDriveRun> Drive = MakeShared<WorldDriveMapDetail::FDetailDriveRun>(Test, Gm, Cesium->GetTilesetActor(), DetailValues, DriveOptions, Routes);
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Session, Drive, bReady]() { return !*bReady || Session->HasFailed() || Drive->Tick(); }));
 	}
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cesium, LoadStartsAtBegin]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([&Test, Cesium, LoadStartsAtBegin]()
 	{
+		Test.FinishLostTiles();
 		if (Cesium.IsValid())
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 자리 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)"), Cesium->GetRequestStormBreaker().GetTotalLoadStarts(), LoadStartsAtBegin);
@@ -1845,7 +1851,7 @@ static bool RunSpotCapture(FAutomationTestBase& Test, ESpotCaptureMode Mode)
  * 화면(Google 타일) 위에 도로 데이터를 그리지 않는다. HUD 는 켠 채 찍는다 (출처 표시가 보이게).
  * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotCaptureTest, "WorldDrive.Capture.MapSpots",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveMapSpotCaptureTest, FMapCaptureTestBase, "WorldDrive.Capture.MapSpots",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
@@ -1859,7 +1865,7 @@ bool FWorldDriveMapSpotCaptureTest::RunTest(const FString& Parameters)
  * + 자리마다 d 뒤에 a 를 한 번 더(a2, 추적만 — 순서의 영향) = 78장. 추적 시점은 추적 카메라가 정착한 뒤에만 찍고, 판끼리 카메라가 다르면 실패로 끝낸다:
  * cesium_datum_<자리>_<판>_<시점>.png. 보정값(0.68 m)은 찍기 전에 정해져 있고 사진을 보고 바꾸지 않는다. 타일의 높이를 읽거나 재지 않는다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDatumCaptureTest, "WorldDrive.Capture.MapDatum",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDatumCaptureTest, FMapCaptureTestBase, "WorldDrive.Capture.MapDatum",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveMapDatumCaptureTest::RunTest(const FString& Parameters)
@@ -1874,7 +1880,7 @@ bool FWorldDriveMapDatumCaptureTest::RunTest(const FString& Parameters)
  * 옆 카메라와 차 사이를 타일(나무·주차된 차·보도)이 가릴 수 있다 — 타일을 재거나 광선으로 검사하지 않으므로 그림에서만 안다.
  * 한 장을 찍을 때마다 "[캡처] 접지 NN …" 한 줄이 바로 남아, 도중에 멈춰도 앞의 기록이 남는다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapContactCaptureTest, "WorldDrive.Capture.MapContact",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveMapContactCaptureTest, FMapCaptureTestBase, "WorldDrive.Capture.MapContact",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveMapContactCaptureTest::RunTest(const FString& Parameters)
@@ -1890,7 +1896,7 @@ bool FWorldDriveMapContactCaptureTest::RunTest(const FString& Parameters)
  * 한 장·한 번마다 "[캡처] 세밀도 …" 한 줄에 로드 시간 · 프레임 시간 · 타일 수 · 메모리가 남는다. 화면 오차를 바꿔도 타일셋을 다시 만들지 않으므로 Google 루트 요청은 1회이고, 늘면 멈춘다.
  * 자리 하나·주행 하나의 실패로는 멈추지 않는다. 세밀도는 출력 해상도에 달렸다 — 2560x1440 이 아니면 맵을 열기 전에 끝낸다 (CheckDetailArgs). 끝나면 값을 되돌린다. 게임의 기본값은 바꾸지 않는다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDetailCaptureTest, "WorldDrive.Capture.MapDetail",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDetailCaptureTest, FMapCaptureTestBase, "WorldDrive.Capture.MapDetail",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveMapDetailCaptureTest::RunTest(const FString& Parameters)

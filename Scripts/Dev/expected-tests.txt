@@ -109,6 +109,7 @@ WorldDrive.Graphics.QualityParse
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
+WorldDrive.MapCapture.LostTiles
 WorldDrive.MapDetail.Plan
 WorldDrive.MapDrive.FrameStats
 WorldDrive.Road.Drill.Catalog
