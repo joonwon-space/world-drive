@@ -98,6 +98,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "WorldDrive|Camera")
 	EWorldDriveCameraMode GetCameraMode() const { return CameraMode; }
 
+	/**
+	 * 처음 시점 (사용자 설정, WD-072). 이 차에 처음 한 번만 듣는다: BeginPlay 앞이면 BeginPlay 가 이 시점으로 시작하고, 뒤면 바로 바꾼다.
+	 * 다시 빙의해도 달리던 시점을 바꾸지 않는다. 부르지 않으면 추적이다.
+	 */
+	void SetStartCameraMode(EWorldDriveCameraMode NewMode);
+
 	/** 차량을 현재 위치 위로 들어 올리고 똑바로 세운다(전복 복구). */
 	UFUNCTION(BlueprintCallable, Category = "WorldDrive|Vehicle")
 	void ResetVehicle();
@@ -179,6 +185,8 @@ private:
 	TObjectPtr<UChaosWheeledVehicleMovementComponent> ChaosMovement;
 
 	EWorldDriveCameraMode CameraMode = EWorldDriveCameraMode::Chase;
+	EWorldDriveCameraMode StartCameraMode = EWorldDriveCameraMode::Chase;
+	bool bStartCameraModeSet = false;
 
 	/**
 	 * 겉모습 손질 (WD-036, BeginPlay): 엔진 템플릿 머티리얼은 고칠 수 없어, 그 머티리얼이 가진 파라미터만 동적 인스턴스로 바꾼다.

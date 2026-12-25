@@ -11,6 +11,8 @@ struct FWorldDriveVehicleAudioShared
 	std::atomic<float> WindVolume{ 0.0f };
 	std::atomic<float> WindCutoffHz{ 300.0f };
 	std::atomic<float> SkidVolume{ 0.0f };
+	/** 합성이 끝난 출력에 곱하는 배율 (사용자의 소리 크기, WD-072). */
+	std::atomic<float> OutputGain{ 1.0f };
 	/** 오디오 렌더 스레드가 지금까지 만든 프레임 수 (재생 경로가 실제로 도는지 확인용). */
 	std::atomic<int64> FramesGenerated{ 0 };
 };
@@ -25,6 +27,7 @@ namespace
 			, NumChannels(FMath::Max(InNumChannels, 1))
 		{
 			Synth.Reset(SampleRate);
+			OutputGain.Reset(SampleRate, Shared->OutputGain.load(std::memory_order_relaxed));
 		}
 
 		virtual int32 GetNumChannels() const override { return NumChannels; }
@@ -41,14 +44,12 @@ namespace
 
 			const int32 NumFrames = NumSamples / NumChannels;
 			Shared->FramesGenerated.fetch_add(NumFrames, std::memory_order_relaxed);
-			if (NumChannels == 1)
+			// 모노로 앞쪽에 만들고 배율을 곱한다.
+			Synth.Render(OutAudio, NumFrames, Params);
+			OutputGain.Apply(OutAudio, NumFrames, Shared->OutputGain.load(std::memory_order_relaxed));
+			if (NumChannels > 1)
 			{
-				Synth.Render(OutAudio, NumFrames, Params);
-			}
-			else
-			{
-				// 모노로 앞쪽에 만든 뒤 뒤에서부터 채널로 펼친다 (추가 버퍼 없음).
-				Synth.Render(OutAudio, NumFrames, Params);
+				// 뒤에서부터 채널로 펼친다 (추가 버퍼 없음).
 				for (int32 Frame = NumFrames - 1; Frame >= 0; --Frame)
 				{
 					const float Sample = OutAudio[Frame];
@@ -64,6 +65,7 @@ namespace
 	private:
 		TSharedRef<FWorldDriveVehicleAudioShared, ESPMode::ThreadSafe> Shared;
 		FVehicleAudioSynth Synth;
+		FVehicleAudioOutputGain OutputGain;
 		int32 NumChannels;
 	};
 }
@@ -89,6 +91,27 @@ void UWorldDriveVehicleAudioComponent::UpdateFromVehicle(const FVehicleAudioInpu
 		Shared->WindCutoffHz.store(LastParams.WindCutoffHz, std::memory_order_relaxed);
 		Shared->SkidVolume.store(LastParams.SkidVolume, std::memory_order_relaxed);
 	}
+}
+
+void UWorldDriveVehicleAudioComponent::SetOutputGain(float NewGain)
+{
+	if (Shared.IsValid())
+	{
+		Shared->OutputGain.store(NewGain, std::memory_order_relaxed);
+	}
+}
+
+float UWorldDriveVehicleAudioComponent::GetOutputGain() const
+{
+	return Shared.IsValid() ? Shared->OutputGain.load(std::memory_order_relaxed) : 1.0f;
+}
+
+ISoundGeneratorPtr UWorldDriveVehicleAudioComponent::CreateGeneratorForTest(float InSampleRate, int32 InNumChannels)
+{
+	FSoundGeneratorInitParams InitParams;
+	InitParams.SampleRate = InSampleRate;
+	InitParams.NumChannels = InNumChannels;
+	return CreateSoundGenerator(InitParams);
 }
 
 ISoundGeneratorPtr UWorldDriveVehicleAudioComponent::CreateSoundGenerator(const FSoundGeneratorInitParams& InParams)

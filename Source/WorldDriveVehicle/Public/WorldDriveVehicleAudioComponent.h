@@ -29,6 +29,15 @@ public:
 	/** 마지막으로 계산한 파라미터 (테스트·디버그 표시용). */
 	const FVehicleAudioParams& GetLastParams() const { return LastParams; }
 
+	/**
+	 * 출력에 곱할 배율 0~1 (사용자의 소리 크기, WD-072). 게임 스레드에서 원자 변수에만 쓴다 — 오디오 렌더 스레드가 읽어 짧게 따라간다.
+	 * 합성 파라미터(GetLastParams)는 바뀌지 않는다.
+	 */
+	void SetOutputGain(float NewGain);
+	float GetOutputGain() const;
+	/** 시험용: 오디오 장치 없이 이 컴포넌트의 합성기를 만들어 직접 돌린다 (재생에 쓰는 것과 같은 CreateSoundGenerator). */
+	ISoundGeneratorPtr CreateGeneratorForTest(float InSampleRate, int32 InNumChannels);
+
 	/** 오디오 렌더 스레드가 만든 누적 프레임 수. 오디오 장치가 없으면(-nosound) 계속 0. */
 	int64 GetGeneratedFrameCount() const;
 

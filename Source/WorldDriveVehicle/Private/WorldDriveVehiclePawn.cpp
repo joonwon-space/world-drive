@@ -262,7 +262,7 @@ void AWorldDriveVehiclePawn::BeginPlay()
 			TEXT("차량 메시가 없습니다(%s). Scripts/import-engine-vehicle.sh(.bat) 를 실행해 엔진 템플릿 에셋을 복사하세요. 차량은 주행할 수 없습니다."),
 			SportsCarMeshPath);
 	}
-	SetCameraMode(EWorldDriveCameraMode::Chase);
+	SetCameraMode(StartCameraMode);
 
 	// 어떤 값으로 달렸는지 로그만 보고 알 수 있게, 프로세스에서 한 번 적는다.
 	static bool bTuningLogged = false;
@@ -764,6 +764,20 @@ bool AWorldDriveVehiclePawn::HasValidVehicleMesh() const
 void AWorldDriveVehiclePawn::ToggleCamera()
 {
 	SetCameraMode(CameraMode == EWorldDriveCameraMode::Chase ? EWorldDriveCameraMode::Driver : EWorldDriveCameraMode::Chase);
+}
+
+void AWorldDriveVehiclePawn::SetStartCameraMode(EWorldDriveCameraMode NewMode)
+{
+	if (bStartCameraModeSet)
+	{
+		return;
+	}
+	bStartCameraModeSet = true;
+	StartCameraMode = NewMode;
+	if (HasActorBegunPlay() && CameraMode != NewMode)
+	{
+		SetCameraMode(NewMode);
+	}
 }
 
 void AWorldDriveVehiclePawn::SetCameraMode(EWorldDriveCameraMode NewMode)
