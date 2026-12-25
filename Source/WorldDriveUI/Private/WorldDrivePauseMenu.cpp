@@ -220,7 +220,7 @@ FString FWorldDrivePauseMenu::SettingValue(EWorldDriveSettingItem Item, const FW
 
 namespace
 {
-	/** 이 항목의 값이 다음에 켤 때까지 남는가. 저장하지 못한 항목은 "다시 켜면 적용" 이라고 말하지 않는다 — 아래 저장 줄이 이번에만 쓰인다고 말한다. */
+	/** 이 항목의 값이 다음에 켤 때까지 남는가. 저장하지 못한 항목은 "다시 켜면 적용" 이라고 말하지 않는다 — 아래 저장 줄이 남지 않는다고 말한다. */
 	bool KeepsAfterRestart(EWorldDriveSettingItem Item, const FWorldDriveSettingsView& View)
 	{
 		return View.Save != EWorldDriveSettingsSave::NotPersisted && !View.bUnsaved[static_cast<int32>(Item)];
@@ -288,7 +288,7 @@ const TCHAR* FWorldDrivePauseMenu::SettingsSaveLine(EWorldDriveSettingsSave Save
 	switch (Save)
 	{
 	case EWorldDriveSettingsSave::Saved: return TEXT("저장했습니다");
-	case EWorldDriveSettingsSave::Failed: return TEXT("방금 바꾼 값은 저장하지 못했습니다 — 이번에만 쓰입니다");
+	case EWorldDriveSettingsSave::Failed: return TEXT("방금 바꾼 값은 저장하지 못했습니다. 다시 켜면 남지 않습니다");
 	case EWorldDriveSettingsSave::NotPersisted: return TEXT("이 실행에서는 설정을 저장하지 않습니다");
 	default: return TEXT("");
 	}

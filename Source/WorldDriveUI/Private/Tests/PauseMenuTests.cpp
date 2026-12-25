@@ -224,7 +224,7 @@ bool FWorldDrivePauseMenuSettingsTest::RunTest(const FString& Parameters)
 				View.Quality = Quality;
 				for (const ESet Item : { ESet::Volume, ESet::Quality, ESet::StartView })
 				{
-					const FString Said = Describe(Item) + Note(Item);
+					const FString Said = Describe(Item) + Note(Item) + TEXT("\n") + Line;
 					TestFalse(*FString::Printf(TEXT("저장되지 않았으면 다시 켤 때 적용된다고 하지 않음: %s"), *Said), Said.Contains(TEXT("적용")) || Said.Contains(TEXT("다음에 게임을 켤 때")));
 				}
 				TestTrue(TEXT("그래도 지금 품질은 말함"), Describe(ESet::Quality).StartsWith(TEXT("지금")));
@@ -241,6 +241,9 @@ bool FWorldDrivePauseMenuSettingsTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("소리만 저장 실패: 저장된 품질의 값 옆"), Note(ESet::Quality), FString(TEXT("다시 켜면 적용")));
 	TestTrue(TEXT("소리만 저장 실패: 품질·시점의 설명도 그대로"), Describe(ESet::Quality).Contains(TEXT("다시 켜면 적용됩니다")) && Describe(ESet::StartView).Contains(TEXT("다음에 게임을 켤 때")));
 	TestTrue(TEXT("저장 줄은 방금 바꾼 값만 말함"), FString(FWorldDrivePauseMenu::SettingsSaveLine(ESave::Failed)).StartsWith(TEXT("방금 바꾼 값은")));
+	// 소리는 지금 들리지만 품질·시점은 이번에도 쓰이지 않는다: 세 항목에 모두 맞는 말은 "남지 않는다" 뿐이다 (CONSULT-068)
+	TestTrue(TEXT("저장 줄: 다시 켜면 남지 않는다고 말하고, 이번에 쓰인다고 하지 않음"), FString(FWorldDrivePauseMenu::SettingsSaveLine(ESave::Failed)).Contains(TEXT("남지 않습니다"))
+		&& !FString(FWorldDrivePauseMenu::SettingsSaveLine(ESave::Failed)).Contains(TEXT("이번")));
 	View.bUnsaved[static_cast<int32>(ESet::Volume)] = false;
 	View.bUnsaved[static_cast<int32>(ESet::Quality)] = true;
 	TestTrue(TEXT("품질의 저장 실패: 적용된다고 하지 않음"), Note(ESet::Quality).IsEmpty() && !Describe(ESet::Quality).Contains(TEXT("적용")));
