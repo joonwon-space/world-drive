@@ -3,7 +3,7 @@ REM Map detail comparison on Windows (WD-069, WD-071): three screen-space errors
 REM The values are chosen by the NAME of a set only (no other values are accepted):
 REM   fine   = 16 (now) / 8 / 11    finer candidates, WD-069 (default)
 REM   coarse = 16 (now) / 24 / 32   coarser candidates, WD-071
-REM The set "fine" was run on the real map once (2026-12-25, WD-069). The set "coarse" HAS NOT BEEN RUN ON WINDOWS YET.
+REM The set "fine" was run on the real map once (2026-12-25, WD-069). The set "coarse" once too (2026-12-25, WD-071).
 REM   Scripts\win-capture-detail.bat                    REHEARSAL (default) of "fine": no network, the same 42 shots and six drives on the test track
 REM   Scripts\win-capture-detail.bat rehearsal coarse   the same for "coarse"
 REM   set WD_ALLOW_MAP_CAPTURE=1
