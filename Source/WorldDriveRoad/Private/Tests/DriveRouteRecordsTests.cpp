@@ -4,6 +4,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 #include <limits>
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -78,6 +79,7 @@ bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 
 	// 파일 왕복 (임시 폴더). 없는 파일은 빈 책으로 성공.
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("Records-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString Path = Dir / TEXT("route-best.tsv");
 	FDriveRouteRecordBook FromDisk;
 	TestTrue(TEXT("없는 파일은 빈 책"), FromDisk.Load(Path) && FromDisk.Num() == 0);
@@ -143,6 +145,73 @@ bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("주입 뒤: 정상 저장 성공"), C2.Save(P2) && BestOnDisk(OnDisk) && FMath::IsNearlyEqual(OnDisk, 15.0, 0.001));
 	}
 	IFileManager::Get().DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+/**
+ * 시험이 남기는 잠금 파일 치우기 (WD-074, TD-35): 자기 GUID 폴더 아래에서 자기가 만든 잠금만, 놓은 뒤에.
+ * 잠금 파일은 Mac 에만 있다. Windows 에서는 맡는 것과 오류를 남기는 것만 본다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FRecordLockCleanupTest, "WorldDrive.Road.RecordLockCleanup",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FRecordLockCleanupTest::RunTest(const FString& Parameters)
+{
+	IFileManager& Fm = IFileManager::Get();
+	const FString Root = FPaths::ProjectSavedDir() / TEXT("Automation");
+	auto NewDir = [&Root]() { return Root / TEXT("LockCleanup-") + FGuid::NewGuid().ToString(EGuidFormats::Digits); };
+	const FDriveRouteRecordFileOps Ops = FDriveRouteRecordFileOps::Real();
+	auto LockOnce = [&Ops](const FString& Path) { const TFunction<void()> Unlock = Ops.TryLock(Path); if (Unlock) { Unlock(); } return static_cast<bool>(Unlock); };
+	auto Exists = [&Fm](const FString& Path) { return Fm.FileExists(*FRecordLockCleanup::LockFilePath(Path)); };
+	const bool bFiles = !FRecordLockCleanup::LockFilePath(Root / TEXT("a")).IsEmpty();
+#if PLATFORM_MAC
+	TestTrue(TEXT("Mac 에는 잠금 파일이 있다"), bFiles);
+#endif
+
+	// 자기 폴더의 잠금은 치우고, 그 전부터 있던 것과 다른 시험의 것은 남긴다
+	const FString Dir = NewDir();
+	const FString OtherDir = NewDir();
+	const FString Mine = Dir / TEXT("sub") / TEXT("mine.tsv"), Before = Dir / TEXT("before.tsv"), Others = OtherDir / TEXT("others.tsv");
+	{
+		const FRecordLockCleanup OtherLocks(OtherDir);
+		{
+			// 이미 있던 파일의 흉내: 엔진과 같은 자리에 빈 파일을 먼저 둔다
+			if (bFiles) { FFileHelper::SaveStringToFile(FString(), *FRecordLockCleanup::LockFilePath(Before)); }
+			const FRecordLockCleanup Locks(Dir);
+			TestTrue(TEXT("잠금 셋"), LockOnce(Mine) && LockOnce(Mine) && LockOnce(Before) && LockOnce(Others));
+			TestTrue(TEXT("잠근 파일이 엔진과 같은 자리에 생김"), !bFiles || (Exists(Mine) && Exists(Before) && Exists(Others)));
+		}
+		TestFalse(TEXT("자기가 만든 것은 치움"), bFiles && Exists(Mine));
+		TestTrue(TEXT("전부터 있던 것과 다른 폴더의 것은 남김"), !bFiles || (Exists(Before) && Exists(Others)));
+		if (bFiles) { TestTrue(TEXT("흉내 낸 파일 정리"), Fm.Delete(*FRecordLockCleanup::LockFilePath(Before))); }
+	}
+	TestFalse(TEXT("다른 폴더의 것은 그 주인이 치움"), bFiles && Exists(Others));
+
+	// 쥐고 있는 동안은 지우지 않는다
+	if (bFiles)
+	{
+		const FString HeldDir = NewDir();
+		const FString Held = HeldDir / TEXT("held.tsv");
+		AddExpectedMessage(TEXT("아직 쥐고 있어 지우지 않습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		TFunction<void()> Unlock;
+		{
+			const FRecordLockCleanup Locks(HeldDir);
+			Unlock = Ops.TryLock(Held);
+		}
+		TestTrue(TEXT("쥔 채로는 남김"), static_cast<bool>(Unlock) && Exists(Held));
+		if (Unlock) { Unlock(); }
+		TestTrue(TEXT("남긴 파일 정리"), Fm.Delete(*FRecordLockCleanup::LockFilePath(Held)));
+	}
+
+	// 맡은 이가 없는 경로와 GUID 가 아닌 폴더는 오류로 알린다 (빠뜨린 시험이 실패하게)
+	AddExpectedError(TEXT("FRecordLockCleanup 필요"), EAutomationExpectedErrorFlags::Contains, 2);
+	AddExpectedError(TEXT("GUID 로 끝나는 시험 폴더가 아니라"), EAutomationExpectedErrorFlags::Contains, 1);
+	{
+		const FRecordLockCleanup NotMine(Root);
+		FRecordLockCleanup::NoteLock(Root / TEXT("a.tsv"));
+		const FRecordLockCleanup Locks(Dir);
+		FRecordLockCleanup::NoteLock((Dir + TEXT("x")) / TEXT("a.tsv")); // 이름만 앞이 같은 폴더
+	}
 	return true;
 }
 

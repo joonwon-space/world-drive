@@ -7,6 +7,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 #include "WorldDriveGraphicsSettings.h"
 #include "WorldDriveUserSettingsStore.h"
 #include "WorldDriveVehicleAudioComponent.h"
@@ -17,6 +18,7 @@ namespace
 	struct FSettingsTempDir
 	{
 		FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("UserSettings-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		const FRecordLockCleanup Locks{ Dir };
 		FString Path() const { return Dir / TEXT("user-settings.txt"); }
 		~FSettingsTempDir() { IFileManager::Get().DeleteDirectory(*Dir, false, true); }
 	};

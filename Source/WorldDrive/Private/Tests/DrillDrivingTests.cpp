@@ -18,6 +18,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 
 using namespace WorldDriveTest;
 
@@ -38,6 +39,7 @@ namespace
 		double FrontAtStop = 0.0;
 		// 기록 저장소 격리 (CR-032-05): 시험만의 임시 파일, 끝나면 이전 경로와 메모리 기록을 그대로 되돌린다.
 		FString RecordsDir, RecordsPath;
+		TUniquePtr<FRecordLockCleanup> Locks;
 		AWorldDriveGameMode::FRouteRecordsState PrevRecords;
 		bool bRecordsCaptured = false;
 		/** 주행 기록기: 이 시험이 직접 시작한 것만 끈다 (재심 6절 — 사람이 켜 둔 기록기를 끄지 않게). */
@@ -110,6 +112,7 @@ namespace
 		C->PrevRecords = C->Gm->CaptureRouteRecordsStateForTest();
 		C->bRecordsCaptured = true;
 		C->RecordsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		C->Locks = MakeUnique<FRecordLockCleanup>(C->RecordsDir);
 		C->RecordsPath = C->RecordsDir / TEXT("drill-best-v2.tsv");
 		C->Gm->SetRouteRecordsPath(C->RecordsPath);
 		Test.TestEqual(TEXT("기록: 시험만의 빈 책"), C->Gm->GetRouteRecords().Num(), 0);
@@ -763,6 +766,7 @@ bool FWorldDriveDrillRecordMigrationTest::RunTest(const FString& Parameters)
 	}
 	const AWorldDriveGameMode::FRouteRecordsState Prev = Gm->CaptureRouteRecordsStateForTest();
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillMigration-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString NewPath = Dir / TEXT("drill-best-v2.tsv");
 	const FString Legacy = Dir / TEXT("route-best.tsv");
 	const FString V1Header = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n");
@@ -827,6 +831,7 @@ bool FWorldDriveDrillRecordRelocationTest::RunTest(const FString& Parameters)
 
 	const AWorldDriveGameMode::FRouteRecordsState Prev = Gm->CaptureRouteRecordsStateForTest();
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRelocation-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString NewPath = Dir / TEXT("new") / TEXT("drill-best-v2.tsv");
 	const FString Previous = Dir / TEXT("old") / TEXT("drill-best-v2.tsv");
 	const FString First = Dir / TEXT("old") / TEXT("route-best.tsv");

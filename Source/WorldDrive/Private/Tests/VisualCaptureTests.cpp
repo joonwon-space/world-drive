@@ -12,6 +12,7 @@
 #include "Misc/DateTime.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
 #include "WorldDrivePlayerController.h"
@@ -607,7 +608,9 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
-	// 설정 화면 (WD-072): 멈춘 채로 메뉴 → 설정. 39 = 처음, 40 = 품질을 높음으로 바꾼 뒤, 41 = 소리 0, 42 = 시작 시점을 고름, 43 = 저장 실패. 설정 파일은 이 캡처의 폴더에 둔다 (사용자의 파일이 아니다).
+	// 설정 화면 (WD-072): 멈춘 채로 메뉴 → 설정. 39 = 처음, 40 = 품질을 높음으로 바꾼 뒤, 41 = 소리 0, 42 = 시작 시점을 고름, 43 = 저장 실패. 설정 파일은 임시 폴더에 둔다 (사용자의 파일이 아니다).
+	const FString SettingsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("CaptureSettings-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const TSharedRef<FRecordLockCleanup> SettingsLocks = MakeShared<FRecordLockCleanup>(SettingsDir); // 마지막 되돌리기 단계가 놓는다
 	TSharedRef<FWorldDriveUserSettingsStore> PreviousSettings = MakeShared<FWorldDriveUserSettingsStore>(FWorldDriveUserSettingsStore::Get());
 	auto PressMenuKey = [C, bFailed](TObjectPtr<UInputAction> UWorldDriveInputActions::*Action)
 	{
@@ -639,9 +642,9 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
 	};
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Dir, bFailed]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([SettingsDir, bFailed]()
 	{
-		if (!*bFailed) { FWorldDriveUserSettingsStore::Get().Open(Dir / TEXT("user-settings.txt")); }
+		if (!*bFailed) { FWorldDriveUserSettingsStore::Get().Open(SettingsDir / TEXT("user-settings.txt")); }
 		return true;
 	}));
 	PressMenuKey(&UWorldDriveInputActions::MenuUp);
@@ -723,9 +726,10 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
 	// 다음 시험이 일시정지·도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, PreviousSettings]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, PreviousSettings, SettingsDir, SettingsLocks]()
 	{
 		FWorldDriveUserSettingsStore::Get() = *PreviousSettings;
+		IFileManager::Get().DeleteDirectory(*SettingsDir, false, true);
 		if (UWorldDriveVehicleAudioComponent* Audio = C->Vehicle.IsValid() ? C->Vehicle->GetVehicleAudio() : nullptr)
 		{
 			Audio->SetOutputGain(VehicleAudioModel::VolumePercentToGain(PreviousSettings->GetCurrent().VolumePercent));
@@ -1654,6 +1658,7 @@ namespace
 	{
 		AWorldDriveGameMode::FRouteRecordsState Prev;
 		FString Dir;
+		TUniquePtr<FRecordLockCleanup> Locks;
 		bool bCaptured = false;
 	};
 
@@ -1662,6 +1667,7 @@ namespace
 		Out.Prev = Gm->CaptureRouteRecordsStateForTest();
 		Out.bCaptured = true;
 		Out.Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("CaptureDrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		Out.Locks = MakeUnique<FRecordLockCleanup>(Out.Dir);
 		Gm->SetRouteRecordsPath(Out.Dir / TEXT("drill-best-v2.tsv"));
 	}
 

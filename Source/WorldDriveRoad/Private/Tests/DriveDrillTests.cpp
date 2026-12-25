@@ -7,6 +7,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -832,6 +833,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 
 	// WD-026(v1) 형식 파일: 읽고, 알려진 루트는 과제 ID 키로 옮기고, 옛 줄은 그대로 둔다.
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString Path = Dir / TEXT("route-best.tsv");
 	const FString V1 = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n")
 		TEXT("테스트 트랙 직선 끝|180m|abcd1234|r1\t13.700\tbuild-x\n")

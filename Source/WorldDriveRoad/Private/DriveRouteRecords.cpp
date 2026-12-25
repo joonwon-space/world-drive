@@ -10,6 +10,7 @@
 #include "Misc/SecureHash.h"
 #include "Misc/Paths.h"
 #include "Misc/ScopeExit.h"
+#include "RecordLockCleanup.h"
 #include "WorldDriveCore.h"
 
 namespace
@@ -316,6 +317,9 @@ FDriveRouteRecordFileOps FDriveRouteRecordFileOps::Real()
 	};
 	Ops.TryLock = [](const FString& RecordPath) -> TFunction<void()>
 	{
+#if WITH_DEV_AUTOMATION_TESTS
+		FRecordLockCleanup::NoteLock(RecordPath); // 자동화 시험 중에만 일한다: 시험이 끝날 때 자기 잠금 파일을 치우게
+#endif
 		// 운영체제의 시스템 전체 뮤텍스 (재심 2: UE::FPlatformSystemWideMutex). Windows 는 이름 있는 뮤텍스, Mac 은 잠금 파일의 flock —
 		// 실행이 죽으면 운영체제가 풀어 준다. 시간으로 강제로 회수하지 않고, 잠금 파일을 지우지도 않는다(지우면 살아 있는 잠금이 깨진다).
 		// 대기 0: 다른 실행이 잡고 있으면 바로 실패.

@@ -12,6 +12,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 #include "WorldDriveGraphicsSettings.h"
 #include "WorldDriveUserSettingsStore.h"
 #include "WorldDriveVehicleAudioComponent.h"
@@ -675,6 +676,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 	{
 		FWorldDriveUserSettingsStore Previous;
 		FString Dir;
+		TUniquePtr<FRecordLockCleanup> Locks;
 		FString Path;
 		TArray<FDateTime> RealStamps;
 		int32 SamplesAtPause = 0;
@@ -685,6 +687,7 @@ bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
 	TSharedRef<FSettingsState> S = MakeShared<FSettingsState>();
 	S->Previous = FWorldDriveUserSettingsStore::Get();
 	S->Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("PauseSettings-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	S->Locks = MakeUnique<FRecordLockCleanup>(S->Dir);
 	S->Path = S->Dir / TEXT("Settings") / TEXT("user-settings.txt");
 	for (const FString& Real : WorldDriveUserData::RealSettingsFiles()) { S->RealStamps.Add(IFileManager::Get().GetTimeStamp(*Real)); }
 	FWorldDriveUserSettingsStore::Get().Open(S->Path);
@@ -909,6 +912,7 @@ bool FWorldDrivePauseHeldSteeringTest::RunTest(const FString& Parameters)
 	{
 		FWorldDriveUserSettingsStore Previous;
 		FString Dir;
+		TUniquePtr<FRecordLockCleanup> Locks;
 		float SteeringAtPause = 0.0f;
 		float MaxSteering = 0.0f;
 		int32 Frames = 0;
@@ -916,6 +920,7 @@ bool FWorldDrivePauseHeldSteeringTest::RunTest(const FString& Parameters)
 	TSharedRef<FHeldState> S = MakeShared<FHeldState>();
 	S->Previous = FWorldDriveUserSettingsStore::Get();
 	S->Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("HeldSteering-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	S->Locks = MakeUnique<FRecordLockCleanup>(S->Dir);
 	FWorldDriveUserSettingsStore::Get().Open(S->Dir / TEXT("user-settings.txt"));
 
 	auto Check = [this, C](TFunction<void()> Body)

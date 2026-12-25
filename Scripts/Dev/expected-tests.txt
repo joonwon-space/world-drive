@@ -139,6 +139,7 @@ WorldDrive.Road.LaneModel.RecoveryUsesReceivingEdge
 WorldDrive.Road.LaneModel.Rules
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
+WorldDrive.Road.RecordLockCleanup
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
 WorldDrive.Road.Route.ExplicitCheckpoints
