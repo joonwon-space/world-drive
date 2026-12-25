@@ -16,6 +16,9 @@
 #include "UnrealClient.h"
 #include "WorldDrivePlayerController.h"
 #include "WorldDriveVehiclePawn.h"
+#include "WorldDriveVehicleAudioComponent.h"
+#include "WorldDriveInputActions.h"
+#include "WorldDriveUserSettingsStore.h"
 #include "WorldDriveCore.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
@@ -438,7 +441,8 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	}
 	const FString Dir = ResolveCaptureDir();
 	const TArray<FString> Files = { Dir / TEXT("03_route_checkpoint.png"), Dir / TEXT("04_route_arrived.png"), Dir / TEXT("05_pause.png"),
-		Dir / TEXT("06_notice.png"), Dir / TEXT("25_attribution_layout.png") };
+		Dir / TEXT("06_notice.png"), Dir / TEXT("25_attribution_layout.png"),
+		Dir / TEXT("39_settings_default.png"), Dir / TEXT("40_settings_changed.png"), Dir / TEXT("41_settings_volume_zero.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -602,6 +606,58 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
+	// 설정 화면 (WD-072): 멈춘 채로 메뉴 → 설정. 39 = 처음, 40 = 품질을 높음으로 바꾼 뒤, 41 = 소리 0. 설정 파일은 이 캡처의 폴더에 둔다 (사용자의 파일이 아니다).
+	TSharedRef<FWorldDriveUserSettingsStore> PreviousSettings = MakeShared<FWorldDriveUserSettingsStore>(FWorldDriveUserSettingsStore::Get());
+	auto PressMenuKey = [C, bFailed](TObjectPtr<UInputAction> UWorldDriveInputActions::*Action)
+	{
+		for (const bool bDown : { true, false })
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Action, bDown]()
+			{
+				UWorldDriveInputActions* Actions = C->Keys.Actions();
+				if (!*bFailed && Actions) { C->Keys.Set(Actions->*Action, bDown); }
+				return true;
+			}));
+			ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+		}
+	};
+	auto ShootSettings = [C, Dir, bFailed, Fail](const TCHAR* Name, const TCHAR* Expected)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Dir, bFailed, Fail, Name = FString(Name), Expected = FString(Expected)]()
+		{
+			if (*bFailed) { return true; }
+			const UWorldDriveHUDWidget* Hud = C->Controller.IsValid() ? C->Controller->GetHUDWidget() : nullptr;
+			if (!Hud || !Hud->IsPauseMenuVisible() || !Hud->GetPauseText().Contains(Expected))
+			{
+				return Fail(*FString::Printf(TEXT("%s: 설정 화면이 기대와 다릅니다 (기대 \"%s\")."), *Name, *Expected));
+			}
+			FScreenshotRequest::RequestScreenshot(Dir / (Name + TEXT(".png")), true, false);
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 설정 화면 %s"), *Name);
+			return true;
+		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Dir, bFailed]()
+	{
+		if (!*bFailed) { FWorldDriveUserSettingsStore::Get().Open(Dir / TEXT("user-settings.txt")); }
+		return true;
+	}));
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	PressMenuKey(&UWorldDriveInputActions::MenuConfirm);
+	ShootSettings(TEXT("39_settings_default"), TEXT("설정\n▶ 소리 크기 100\n화면 품질 보통\n시작 시점 추적"));
+	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
+	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
+	PressMenuKey(&UWorldDriveInputActions::MenuLeft);
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	PressMenuKey(&UWorldDriveInputActions::MenuRight);
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	PressMenuKey(&UWorldDriveInputActions::MenuRight);
+	ShootSettings(TEXT("40_settings_changed"), TEXT("설정\n소리 크기 70\n▶ 화면 품질 높음\n시작 시점 운전석"));
+	PressMenuKey(&UWorldDriveInputActions::MenuUp);
+	for (int32 Press = 0; Press < 7; ++Press) { PressMenuKey(&UWorldDriveInputActions::MenuLeft); }
+	ShootSettings(TEXT("41_settings_volume_zero"), TEXT("설정\n▶ 소리 크기 0\n화면 품질 높음\n시작 시점 운전석"));
 	// 풀면 도착 화면이 돌아온다
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]()
 	{
@@ -649,8 +705,13 @@ bool FWorldDriveRouteCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(30));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
 	// 다음 시험이 일시정지·도착 상태·직선 끝에서 시작하지 않게 되돌린다 (성공·실패 모두).
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, Gm, PreviousSettings]()
 	{
+		FWorldDriveUserSettingsStore::Get() = *PreviousSettings;
+		if (UWorldDriveVehicleAudioComponent* Audio = C->Vehicle.IsValid() ? C->Vehicle->GetVehicleAudio() : nullptr)
+		{
+			Audio->SetOutputGain(VehicleAudioModel::VolumePercentToGain(PreviousSettings->GetCurrent().VolumePercent));
+		}
 		if (C->Controller.IsValid())
 		{
 			C->Controller->SetGamePaused(false);

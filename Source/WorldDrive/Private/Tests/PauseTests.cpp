@@ -8,6 +8,13 @@
 #include "WorldDriveGameMode.h"
 #include "WorldDriveHUDWidget.h"
 #include "InputKeyEventArgs.h"
+#include "HAL/FileManager.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
+#include "WorldDriveGraphicsSettings.h"
+#include "WorldDriveUserSettingsStore.h"
+#include "WorldDriveVehicleAudioComponent.h"
 
 using namespace WorldDriveTest;
 
@@ -396,7 +403,7 @@ bool FWorldDrivePauseMenuFlowTest::RunTest(const FString& Parameters)
 			&& C->Pc()->GetPauseMenu().IsEnabled(EWorldDrivePauseItem::NextDrill));
 		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
 		{
-			TestTrue(TEXT("화면 글자: 다섯 항목과 고른 표시"), Hud->GetPauseText().StartsWith(TEXT("일시정지\n▶ 계속하기\n과제 다시 시작\n다음 과제\n조작 방법\n게임 끝내기\n")));
+			TestTrue(TEXT("화면 글자: 여섯 항목과 고른 표시"), Hud->GetPauseText().StartsWith(TEXT("일시정지\n▶ 계속하기\n과제 다시 시작\n다음 과제\n조작 방법\n설정\n게임 끝내기\n")));
 		}
 		C->LocationBefore = C->Car()->GetActorLocation();
 	});
@@ -473,7 +480,8 @@ bool FWorldDrivePauseMenuFlowTest::RunTest(const FString& Parameters)
 	});
 
 	// ── 4. 조작 방법: 열고 Esc 로 돌아온다 (풀리지 않는다)
-	Click(EKeys::Up);   // 게임 끝내기 → 조작 방법
+	Click(EKeys::Up);   // 게임 끝내기 → 설정
+	Click(EKeys::Up);   // 설정 → 조작 방법
 	Click(EKeys::Enter);
 	Check([this, C]()
 	{
@@ -630,6 +638,234 @@ bool FWorldDrivePauseMenuFlowTest::RunTest(const FString& Parameters)
 			C->Gm->ShowScreenNotice(FString());
 			PlaceVehicle(C->Car(), C->StartTransform.GetLocation(), C->StartTransform.Rotator());
 		}
+		return true;
+	}));
+	return true;
+}
+
+/**
+ * 설정 화면 (WD-072): 실제 키로 메뉴 → 설정에서 값을 바꾸고, 적용·저장·다시 읽기를 본다. 설정 파일은 이 시험의 임시 폴더에 있다.
+ *  - 들어가기만 해서는 파일이 생기지 않는다. 소리 크기는 바로 차의 소리 배율에 들어간다. 품질·시작 시점은 지금을 바꾸지 않는다.
+ *  - 저장에 실패하면 화면이 그렇게 말한다.
+ *  - 값을 바꾼 A·D·←·→ 는 멈춘 동안에도 푼 뒤에도 조향과 주행 기록으로 새지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDrivePauseSettingsFlowTest, "WorldDrive.Functional.Pause.Settings",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDrivePauseSettingsFlowTest::RunTest(const FString& Parameters)
+{
+	TSharedPtr<FPauseMenuCtx> C = MakeShared<FPauseMenuCtx>();
+	C->Drive = Setup(*this);
+	if (!C->Drive)
+	{
+		return false;
+	}
+	UWorld* World = C->Car()->GetWorld();
+	TWeakObjectPtr<UWorld> WeakWorld = World;
+	C->Gm = World->GetAuthGameMode<AWorldDriveGameMode>();
+	TActorIterator<ATestTrackActor> Track(World);
+	if (!TestTrue(TEXT("게임모드·테스트 트랙"), C->Gm.IsValid() && Track))
+	{
+		return false;
+	}
+	C->StartTransform = Track->GetStartTransform();
+	PlaceVehicle(C->Car(), C->StartTransform.GetLocation(), C->StartTransform.Rotator());
+
+	struct FSettingsState
+	{
+		FWorldDriveUserSettingsStore Previous;
+		FString Dir;
+		FString Path;
+		FDateTime RealStamp;
+		int32 SamplesAtPause = 0;
+		float YawAtPause = 0.0f;
+		float MaxSteering = 0.0f;
+		int32 FramesAfter = 0;
+	};
+	TSharedRef<FSettingsState> S = MakeShared<FSettingsState>();
+	S->Previous = FWorldDriveUserSettingsStore::Get();
+	S->Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("PauseSettings-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	S->Path = S->Dir / TEXT("Settings") / TEXT("user-settings.txt");
+	S->RealStamp = IFileManager::Get().GetTimeStamp(*FWorldDriveUserSettingsStore::RealPath());
+	FWorldDriveUserSettingsStore::Get().Open(S->Path);
+
+	auto Step = [this, C](TFunction<void()> Body)
+	{
+		return TFunction<bool()>([this, C, Body]() { if (C->Alive(*this)) { Body(); } return true; });
+	};
+	auto Check = [Step](TFunction<void()> Body) { ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Step(MoveTemp(Body)))); };
+	auto Click = [C, Check](const FKey& K)
+	{
+		Check([C, K]() { C->Key(K, true); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+		Check([C, K]() { C->Key(K, false); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	};
+	auto OnDisk = [S]() { FWorldDriveUserSettingsStore Fresh; Fresh.Open(S->Path); return Fresh.GetCurrent(); };
+	auto GainOf = [C]() { return C->Car()->GetVehicleAudio()->GetOutputGain(); };
+	auto View = [C]() -> const FWorldDriveSettingsView& { return C->Pc()->GetPauseMenu().GetSettings(); };
+
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
+	Check([this, C, S]() { TestTrue(TEXT("전제: 주행 기록 시작"), C->Pc()->StartDriveLog(S->Dir / TEXT("DriveLog"))); });
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+
+	// ── 1. 달리는 중(메뉴 밖)의 D 는 설정을 바꾸지 않는다. 메뉴 → 설정
+	Click(EKeys::D);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	Click(EKeys::Escape);
+	Check([this, C, S]()
+	{
+		TestTrue(TEXT("전제: 멈춤"), C->Pc()->IsGamePaused());
+		S->SamplesAtPause = C->Pc()->GetDriveLog().GetSampleCount();
+		S->YawAtPause = C->Car()->GetActorRotation().Yaw;
+		TestTrue(TEXT("전제: 기록에 프레임이 쌓이고 있었음"), S->SamplesAtPause > 0);
+	});
+	Click(EKeys::Up);
+	Click(EKeys::Up);
+	Click(EKeys::Enter);
+	Check([this, C, S, View]()
+	{
+		TestTrue(TEXT("설정 화면, 소리 크기부터"), C->Page() == EWorldDrivePausePage::Settings && C->Pc()->GetPauseMenu().GetSelectedSetting() == EWorldDriveSettingItem::Volume);
+		TestTrue(TEXT("기본값이 보임"), View().VolumePercent == 100 && View().Quality == WorldDriveGraphics::GetConfigQuality() && View().StartView == EWorldDriveStartView::Chase);
+		TestFalse(TEXT("들어가기만 해서는 파일이 생기지 않음"), IFileManager::Get().FileExists(*S->Path));
+		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
+		{
+			TestTrue(TEXT("화면 글자: 세 항목"), Hud->GetPauseText().StartsWith(TEXT("설정\n▶ 소리 크기 100\n화면 품질 ")) && Hud->GetPauseText().Contains(TEXT("\n시작 시점 추적\n")));
+			TestFalse(TEXT("화면 글자: 바꾸기 전에는 저장했다고 하지 않음"), Hud->GetPauseText().Contains(TEXT("저장했습니다")));
+		}
+	});
+	Click(EKeys::D);
+	Check([this, S, View]()
+	{
+		TestEqual(TEXT("100 에서 D: 그대로"), View().VolumePercent, 100);
+		TestFalse(TEXT("바뀐 것이 없으면 파일도 없음"), IFileManager::Get().FileExists(*S->Path));
+	});
+
+	// ── 2. 소리 크기: 바로 적용되고 저장된다
+	Click(EKeys::A);
+	Check([this, C, View, OnDisk, GainOf]()
+	{
+		TestEqual(TEXT("A: 90"), View().VolumePercent, 90);
+		TestEqual(TEXT("차의 소리 배율 0.9"), GainOf(), 0.9f, 0.0001f);
+		TestEqual(TEXT("파일에 90"), OnDisk().VolumePercent, 90);
+		TestFalse(TEXT("품질은 고르지 않은 채"), OnDisk().Quality.IsSet());
+		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
+		{
+			TestTrue(TEXT("화면 글자: 90, 저장했습니다"), Hud->GetPauseText().Contains(TEXT("▶ 소리 크기 90\n")) && Hud->GetPauseText().Contains(TEXT("저장했습니다")));
+		}
+	});
+	for (int32 i = 0; i < 9; ++i) { Click(EKeys::Left); }
+	Check([this, OnDisk, GainOf]()
+	{
+		TestEqual(TEXT("←: 0 까지, 배율 0"), GainOf(), 0.0f);
+		TestEqual(TEXT("파일에 0"), OnDisk().VolumePercent, 0);
+	});
+
+	// ── 3. 화면 품질: 저장만 되고 지금은 그대로
+	Click(EKeys::S);
+	Click(EKeys::Right);
+	Click(EKeys::Right);
+	Check([this, C, View, OnDisk]()
+	{
+		TestTrue(TEXT("→: 높음"), View().Quality == EWorldDriveGraphicsQuality::High && OnDisk().Quality == EWorldDriveGraphicsQuality::High);
+		TestTrue(TEXT("이번 실행의 품질은 그대로"), View().ActiveQuality == WorldDriveGraphics::GetStartupChoice().Quality && WorldDriveGraphics::GetStartupChoice().Source != TEXT("사용자 설정"));
+		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
+		{
+			TestTrue(TEXT("화면 글자: 다시 켜면 적용, 느려질 수 있음"), Hud->GetPauseText().Contains(TEXT("다시 켜")) && Hud->GetPauseText().Contains(TEXT("느려질")));
+		}
+	});
+
+	// ── 4. 시작 시점: 저장만 되고 지금 시점은 그대로
+	Click(EKeys::Down);
+	Check([C]() { C->CameraAtPause = C->Car()->GetCameraMode(); });
+	Click(EKeys::D);
+	Check([this, C, OnDisk]()
+	{
+		TestTrue(TEXT("D: 운전석이 저장됨"), OnDisk().StartView == EWorldDriveStartView::Driver);
+		TestTrue(TEXT("지금 시점은 그대로"), C->Car()->GetCameraMode() == C->CameraAtPause);
+	});
+
+	// ── 5. 저장 실패를 화면이 말하고, 다시 되면 저장된다
+	Check([this]()
+	{
+		AddExpectedMessage(TEXT("사용자 설정을 저장하지 못했습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+		FDriveRouteRecordFileOps Broken = FDriveRouteRecordFileOps::Real();
+		Broken.Write = [](const FString&, const FString&) { return false; };
+		FWorldDriveUserSettingsStore::Get().SetFileOpsForTest(Broken);
+	});
+	Click(EKeys::A);
+	Check([this, C, View, OnDisk]()
+	{
+		TestTrue(TEXT("실패: 화면의 값은 추적, 상태는 실패"), View().StartView == EWorldDriveStartView::Chase && View().Save == EWorldDriveSettingsSave::Failed);
+		TestTrue(TEXT("실패: 파일은 운전석 그대로"), OnDisk().StartView == EWorldDriveStartView::Driver);
+		if (const UWorldDriveHUDWidget* Hud = C->BuiltHud())
+		{
+			TestTrue(TEXT("화면 글자: 저장하지 못했습니다"), Hud->GetPauseText().Contains(TEXT("저장하지 못했습니다")) && !Hud->GetPauseText().Contains(TEXT("저장했습니다")));
+		}
+		FWorldDriveUserSettingsStore::Get().SetFileOpsForTest(FDriveRouteRecordFileOps::Real());
+	});
+	Click(EKeys::Right);
+	Check([this, View, OnDisk]() { TestTrue(TEXT("다시 되면 저장됨"), View().Save == EWorldDriveSettingsSave::Saved && OnDisk().StartView == EWorldDriveStartView::Driver); });
+
+	// ── 6. 뒤로: 목록 (멈춘 채). 목록에서 A·D 는 아무것도 바꾸지 않는다
+	Click(EKeys::Escape);
+	Click(EKeys::A);
+	Click(EKeys::D);
+	Click(EKeys::Left);
+	Check([this, C, S, OnDisk]()
+	{
+		TestTrue(TEXT("Esc: 목록의 설정에, 멈춘 채"), C->Page() == EWorldDrivePausePage::Main && C->Selected() == EWorldDrivePauseItem::Settings && C->Pc()->IsGamePaused());
+		FWorldDriveUserSettings Expected;
+		Expected.VolumePercent = 0;
+		Expected.Quality = EWorldDriveGraphicsQuality::High;
+		Expected.StartView = EWorldDriveStartView::Driver;
+		TestTrue(TEXT("파일을 다시 읽으면 바꾼 세 값"), OnDisk() == Expected);
+		TestEqual(TEXT("멈춘 동안 기록에 프레임이 쌓이지 않음"), C->Pc()->GetDriveLog().GetSampleCount(), S->SamplesAtPause);
+		TestEqual(TEXT("멈춘 동안 조향 입력 0"), C->Car()->GetLastAppliedInput().Steering, 0.0f);
+	});
+
+	// ── 7. 풀고 0.5초: 조향이 0 이고 방향도 그대로다
+	Click(EKeys::Escape);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, S]()
+	{
+		if (C->Drive->Vehicle.IsValid()) { S->MaxSteering = FMath::Max(S->MaxSteering, FMath::Abs(C->Car()->GetLastAppliedInput().Steering)); }
+		return ++S->FramesAfter >= 30;
+	}));
+	Check([this, C, S, GainOf]()
+	{
+		TestFalse(TEXT("풀림"), C->Pc()->IsGamePaused());
+		TestTrue(TEXT("푼 뒤 기록이 이어짐"), C->Pc()->GetDriveLog().GetSampleCount() > S->SamplesAtPause);
+		TestEqual(TEXT("설정에서 누른 좌우 키가 푼 뒤 조향으로 새지 않음"), S->MaxSteering, 0.0f);
+		TestTrue(TEXT("차의 방향 그대로"), FMath::Abs(FRotator::NormalizeAxis(C->Car()->GetActorRotation().Yaw - S->YawAtPause)) < 0.5);
+		TestEqual(TEXT("푼 뒤에도 소리 배율 0"), GainOf(), 0.0f);
+		TestTrue(TEXT("사용자의 실제 설정 파일은 그대로"), IFileManager::Get().GetTimeStamp(*FWorldDriveUserSettingsStore::RealPath()) == S->RealStamp);
+	});
+
+	// 정리: 눌린 키·일시정지·기록·저장소·소리 배율을 되돌리고 자기 폴더만 지운다.
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, S, WeakWorld]()
+	{
+		for (const FKey& K : C->HeldKeys.Array())
+		{
+			C->Key(K, false);
+		}
+		FWorldDriveUserSettingsStore::Get() = S->Previous;
+		if (C->Drive->Controller.IsValid())
+		{
+			C->Pc()->StopDriveLog();
+		}
+		if (UWorld* W = WeakWorld.Get())
+		{
+			if (APlayerController* AnyPc = W->GetFirstPlayerController())
+			{
+				AnyPc->SetPause(false);
+			}
+		}
+		if (C->Drive->Vehicle.IsValid())
+		{
+			C->Car()->GetVehicleAudio()->SetOutputGain(VehicleAudioModel::VolumePercentToGain(S->Previous.GetCurrent().VolumePercent));
+			PlaceVehicle(C->Car(), C->StartTransform.GetLocation(), C->StartTransform.Rotator());
+		}
+		IFileManager::Get().DeleteDirectory(*S->Dir, false, true);
 		return true;
 	}));
 	return true;
