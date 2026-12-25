@@ -61,6 +61,71 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual(spots[0]["chase"], "cesium_spot_01_fork1_p05_chase.png")
         self.assertEqual(csc.main([run]), 0)
 
+    def lost_run(self, statuses=(), summary=True, limit=5, in_test=None, verdict=None, table=None, extra=(), encoding="utf-8"):
+        """받지 못한 타일이 있는 자리 캡처 (WD-074). 주소와 키는 가짜다."""
+        url = "https://tiles.invalid/v1/3dtiles/datasets/x/files/y.glb?session=fake&key=FAKEKEY"
+        raw = "[2026.12.25-05.30.01:123][100]LogCesium: Error: [2026-12-25 05:30:01.123] [error] [TilesetJsonLoader.cpp:877] Received status code %d for tile content " + url
+        lines = [raw % s for s in statuses]
+        lines += ["LogAutomationController: Warning: 타일을 받지 못했습니다: HTTP %d, 1번째 (상한 5건)" % s for s in statuses]
+        number = len(statuses) if in_test is None else in_test
+        if summary:
+            lines.append("[2026.12.25-05.40.01:123][100]LogWorldDrive: Display: [캡처] 받지 못한 타일 %d건%s · 상한 %d건 · 판정 %s"
+                         % (number, " (HTTP 503 %d건)" % number if number else "", limit, verdict or ("통과" if number <= limit else "실패")))
+        run, log = self.make(extra_lines=lines + list(extra), encoding=encoding)
+        if table != "":
+            with open(os.path.join(run, "lost-tiles.csv"), "w", encoding="utf-8", newline="\r\n") as f:
+                f.write(table or "http_status,tiles\n%stotal,%d\n" % ("503,%d\n" % number if number else "", number))
+        return run, log
+
+    def main_text(self, args):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = csc.main(args)
+        return code, out.getvalue()
+
+    def test_lost_tiles(self):
+        for encoding in ("utf-8", "utf-16"):
+            run, _ = self.lost_run((503,), encoding=encoding)
+            code, text = self.main_text([run])
+            self.assertEqual(code, 0)
+            self.assertIn("lost tiles (받지 못한 타일): 1 (HTTP 503 x1), limit 5", text)
+            self.assertNotIn("FAKEKEY", text)
+        self.assertEqual(self.main_text([self.lost_run()[0]])[0], 0)
+        self.assertEqual(self.main_text([self.lost_run((503,) * 5)[0]])[0], 0)
+        code, text = self.main_text([self.lost_run((503,) * 6, in_test=5)[0]])   # 하나는 시험이 시작되기 전
+        self.assertEqual(code, 1)
+        self.assertIn("more than the limit of 5", text)
+        self.assertIn("NOTE: 1 of the lost tiles came before or after", text)
+        code, text = self.main_text([self.lost_run((503, 500), limit=1, in_test=1)[0]])   # 상한은 로그에서 읽는다
+        self.assertEqual(code, 1)
+        self.assertIn("(HTTP 500 x1, HTTP 503 x1), more than the limit of 1", text)
+
+    def test_lost_tiles_refused(self):
+        for status in (400, 401, 403, 429):
+            code, text = self.main_text([self.lost_run((status,), in_test=0)[0]])
+            self.assertEqual(code, 1)
+            self.assertIn("refused tiles (key or quota): HTTP %d x1" % status, text)
+
+    def test_lost_tiles_root_and_mismatch(self):
+        root = "LogCesium: Error: [2026-12-25 05:30:01.123] [error] [ErrorList.h:89] Errors when loading tileset:"
+        single = "LogCesium: Error: [2026-12-25 05:30:01.123] [error] [TilesetJsonLoader.cpp:877] Received status code 503 for tile content https://tiles.invalid/v1/3dtiles/root.json?key=FAKEKEY"
+        for line in (root, single):
+            code, text = self.main_text([self.lost_run(extra=(line,))[0]])
+            self.assertEqual(code, 1)
+            self.assertIn("the root request of the map failed", text)
+            self.assertNotIn("FAKEKEY", text)
+        cases = (({"statuses": (503,), "summary": False}, "no '받지 못한 타일' summary line"), ({"in_test": 1}, "only 0 such error lines"), ({"statuses": (503,), "table": ""}, "missing: lost-tiles.csv"),
+                 ({"statuses": (503,), "table": "http_status,tiles\ntotal,0\n"}, "does not match the summary line"), ({"statuses": (503,), "verdict": "실패"}, "judged its lost tiles as failed"))
+        for kwargs, wanted in cases:
+            code, text = self.main_text([self.lost_run(**kwargs)[0]])
+            self.assertEqual(code, 1, wanted)
+            self.assertIn(wanted, text)
+        code, text = self.main_text([self.lost_run(summary=False, table="")[0]])   # 옛 판의 로그, 받지 못한 타일 없음
+        self.assertEqual(code, 0)
+        self.assertIn("NOTE: no '받지 못한 타일' summary line", text)
+
     def test_windows_log_encodings(self):
         for encoding in ("utf-8-sig", "utf-16"):
             run, log = self.make(encoding=encoding)

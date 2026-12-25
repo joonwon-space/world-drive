@@ -12,6 +12,8 @@
   - "자리 캡처 파일 N개 저장 확인" 줄이 있고, "자리 캡처를 멈춥니다" 줄이 없다.
   - "자리 캡처 끝: 타일셋 로드 시작 A회 (시작 때 B회)" 에서 A = B 다 (차를 옮기는 것만으로 타일셋을 다시 만들지 않았다).
 첫 줄이 판정(OK: … / FAILED: …), 종료 코드 0 / 1. 그 아래에 자리마다 한 줄 요약(가장자리 거리 · 타일 대기 · 붙들어 둔 자리)을 적는다.
+받지 못한 타일 (WD-074, 모든 캡처와 check_drive_capture.py 공통): 플러그인의 오류 줄을 HTTP 상태별로 세어 "lost tiles" 줄에 적는다. 요약 줄의 상한을 넘거나,
+    인증·한도 오류(400·401·403·429)나 루트 요청의 실패가 하나라도 있거나, 요약 줄·lost-tiles.csv 와 맞지 않으면 FAILED 다. 오류 줄이 없는 옛 로그는 NOTE 만 적는다.
 수직 기준 비교 캡처 (WD-066, WorldDrive.Capture.MapDatum) 는 --datum 으로 본다 (다른 줄·다른 파일이다. --min-spots 등은 쓰지 않는다):
     python3 -I Scripts/Dev/check_spot_capture.py <결과 폴더> --datum [--log <로그 파일>]
   - "[캡처] 기준 판 NN <이름> <판> | 보정 … | 데칼 … | 타일 대기 … | 카메라 … | 파일 …" 줄이 여섯 자리(01·13·15·18·20·24) × 네 판(a·b·c·d, 시점 셋) + a2(a 를 d 뒤에
@@ -93,6 +95,11 @@ REPEAT_MEDIAN_MS, REPEAT_P95_MS, REPEAT_WORSE_MS, REPEAT_OVER_WORSE = 18.0, 22.0
 FIRST_OVER, FIRST_OVER_WORSE, FIRST_P95_MS = 50.0, 10.0, 25.0
 STILL_LOAD_S, TILE_DATA_MB = 20.0, 1536.0   # 1.5 GB
 BLIND_SPOTS = 5   # 눈가림에 쓸 수 있어야 하는 자리 수
+# 받지 못한 타일 (WD-074): 플러그인의 오류 줄(MapCaptureTestBase.h 의 ParseLostTile 과 같은 꼴), 게임의 요약 줄, 표, 하나라도 있으면 실패인 상태
+LOST_TILE_RE = re.compile(r"LogCesium: Error: \[[^\]]*\] \[error\] \[\w+\.cpp:\d+\] Received status code ([1-5]\d\d) for tile content (\S+)\s*$")
+LOST_SUMMARY_RE = re.compile(r"LogWorldDrive: Display: \[캡처\] 받지 못한 타일 (\d+)건(?: \([^)]*\))? · 상한 (\d+)건 · 판정 (통과|실패)")
+LOST_CSV = "lost-tiles.csv"
+LOST_REFUSED = (400, 401, 403, 429)
 PASS, FAIL, HOLD, HUMAN = "PASS(통과)", "FAIL(실패)", "HOLD(보류)", "HUMAN(사람 판정 필요)"
 SKIP = "NOT MEASURED(재지 않음)"   # coarse 의 참고 값 c 의 기준 2
 CONTACT_SPOTS = 25
@@ -163,6 +170,62 @@ def read_log(path):
     if data[:2] in (b"\xff\xfe", b"\xfe\xff") or b"\x00" in data[:200]:
         return data.decode("utf-16", errors="replace")
     return data.decode("utf-8-sig", errors="replace")
+
+
+def lost_tiles(run_dir, log_path):
+    """받지 못한 타일 (WD-074, KI-56): (문제 목록, 적을 줄들). 게임의 요약 줄을 믿지 않고 플러그인의 오류 줄을 로그 전체에서 따로 센다 — 시험이 시작되기 전의 것도 들어간다.
+    상한은 요약 줄에서 읽는다 (MapCaptureTestBase.h 의 MaxLostTiles 한 곳에만 있다). 주소에는 키가 있을 수 있어 옮겨 적지 않는다."""
+    problems, report = [], []
+    if not os.path.isfile(log_path):
+        return problems, report   # 로그가 없다는 것은 다른 판정이 적는다
+    counts, root_failures, summaries, on_map = {}, 0, [], False
+    for line in read_log(log_path).splitlines():
+        if "LogAutomationController" in line:
+            continue
+        on_map |= "[캡처] 월드 소스 " in line and "OfflineTestTrack" not in line
+        root_failures += "LogCesium: Error: " in line and "Errors when loading tileset" in line
+        m = LOST_TILE_RE.search(line)
+        if m and "/root.json" in m.group(2):
+            root_failures += 1
+        elif m:
+            counts[int(m.group(1))] = counts.get(int(m.group(1)), 0) + 1
+        m = LOST_SUMMARY_RE.search(line)
+        if m:
+            summaries.append((int(m.group(1)), int(m.group(2)), m.group(3)))
+    total = sum(counts.values())
+    by_status = " (%s)" % ", ".join("HTTP %d x%d" % (s, counts[s]) for s in sorted(counts)) if counts else ""
+    if root_failures:
+        problems.append("the root request of the map failed (%d log lines)" % root_failures)
+    refused = [s for s in sorted(counts) if s in LOST_REFUSED]
+    if refused:
+        problems.append("the map service refused tiles (key or quota): %s" % ", ".join("HTTP %d x%d" % (s, counts[s]) for s in refused))
+    if not summaries:
+        if total:
+            problems.append("%d tiles were not received%s, but the log has no '받지 못한 타일' summary line (an older build, or the run did not reach the end)" % (total, by_status))
+        elif on_map:
+            report.append("NOTE: no '받지 못한 타일' summary line in this map log (an older build, or the run did not reach the end)")
+        return problems, report
+    if len(summaries) > 1:
+        problems.append("%d '받지 못한 타일' summary lines (one capture per log)" % len(summaries))
+    in_test, limit, verdict = summaries[-1]
+    report.append("lost tiles (받지 못한 타일): %d%s, limit %d" % (total, by_status, limit))
+    if total > limit:
+        problems.append("%d tiles were not received%s, more than the limit of %d" % (total, by_status, limit))
+    elif verdict != "통과" and not refused:
+        problems.append("the capture judged its lost tiles as failed (%d)" % in_test)
+    if total < in_test:
+        problems.append("the summary line says %d lost tiles, but the log has only %d such error lines" % (in_test, total))
+    elif total > in_test:
+        report.append("NOTE: %d of the lost tiles came before or after the counting of the test" % (total - in_test))
+    try:
+        with open(os.path.join(run_dir, LOST_CSV), encoding="utf-8-sig") as f:
+            rows = f.read().split()
+    except OSError:
+        problems.append("missing: %s" % LOST_CSV)
+    else:
+        if not rows or rows[0] != "http_status,tiles" or rows[-1] != "total,%d" % in_test:
+            problems.append("%s does not match the summary line (%d lost tiles)" % (LOST_CSV, in_test))
+    return problems, report
 
 
 def check(run_dir, log_path, min_spots=20, required=(), lane_width_shots=0, lane_out=None):
@@ -941,6 +1004,8 @@ def main(argv=None):
         detail = detail_report(details, laps, info) + detail_decision(details, laps, info) if details or info["map"] else []
     else:
         problems, spots = check(args.run_dir, log_path, args.min_spots, tuple(args.require), args.lane_width_shots, lanes)
+    lost_problems, lost_report = lost_tiles(args.run_dir, log_path)
+    problems += lost_problems
     out = sys.stdout
     try:
         out.reconfigure(encoding="utf-8", errors="replace")   # Windows 콘솔 코드 페이지에서도 한글 줄이 죽지 않게
@@ -958,7 +1023,7 @@ def main(argv=None):
     else:
         out.write("OK: %d spots, %d PNG files%s%s, tileset load starts unchanged\n" % (len(spots), len(spots) * 2, " + %d lane-width shots" % len(lanes) if lanes else "",
                                                                                      " + %d extra" % len(args.require) if args.require else ""))
-    for line in detail:
+    for line in lost_report + detail:
         out.write(line + "\n")
     for spot in spots:
         out.write(summarize(spot) + "\n")

@@ -116,6 +116,15 @@ class DriveCaptureTest(unittest.TestCase):
         self.assertEqual(info["csv_rows"], 44)
         self.assertEqual(cdc.main([run]), 0)
 
+    def test_lost_tiles(self):
+        """받지 못한 타일 (WD-074): 판정의 본문은 test_check_spot_capture.py 가 보고, 여기서는 주행 판정에 이어져 있는지만 본다."""
+        raw = "LogCesium: Error: [2026-12-25 05:30:01.123] [error] [TilesetJsonLoader.cpp:877] Received status code %d for tile content https://tiles.invalid/a.glb?key=FAKEKEY"
+        for status, wanted in ((503, 0), (429, 1)):
+            run, _ = self.make(extra_lines=(raw % status, P + "[캡처] 받지 못한 타일 1건 (HTTP %d 1건) · 상한 5건 · 판정 통과" % status))
+            with open(os.path.join(run, "lost-tiles.csv"), "w") as f:
+                f.write("http_status,tiles\n%d,1\ntotal,1\n" % status)
+            self.assertEqual(cdc.main([run]), wanted)
+
     def make_open(self, scenes=12, plan_scenes=12, lanes=("ocean_ave_1",), turn_line=False):
         """열린 과제 (WD-062): 회전 줄이 없고 고르게 나눈 장면만 있다."""
         extra = [P + "[캡처] 주행 계획: 과제 ocean.northbound (Ocean Ave 끝까지) 2734 m, 운전자의 기준 경로 2760 m (기본, 목표 40 km/h, 회전 0번, 가장자리 여유 최소 100 cm), 예상 250초 · 상한 400초(월드), 주행 장면 %d장 + 복귀 자리 1곳 × 2장" % plan_scenes]
