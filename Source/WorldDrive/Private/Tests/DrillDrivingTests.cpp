@@ -941,7 +941,7 @@ bool FWorldDriveDrillRecordRelocationTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("10) 두 실행의 기록이 키마다 좋은 쪽으로"), Both.Load(Shared) && Is(Both, Lap, 77.0) && Is(Both, Stop, 0.5) && Is(Both, Theirs, 9.0));
 
 	// 11) 새 위치의 본 파일이 쓰다 끊겼다: .bak 이 있으면 그것으로, 없으면 옛 위치에서 이어 가고 저장도 된다
-	AddExpectedMessage(TEXT("본 파일이 비어 있습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2);
+	AddExpectedMessage(TEXT("본 파일이 비어 있습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
 	for (const bool bBak : { true, false })
 	{
 		const FString Torn = Dir / (bBak ? TEXT("torn-bak") : TEXT("torn")) / TEXT("drill-best-v2.tsv");
@@ -954,6 +954,15 @@ bool FWorldDriveDrillRecordRelocationTest::RunTest(const FString& Parameters)
 		FDriveRouteRecordBook Healed;
 		TestTrue(TEXT("11) 이어 감"), Gm->GetRouteRecordsPath() == Torn && !Gm->HasUnsavedRouteRecords());
 		TestTrue(TEXT("11) 본 파일이 다시 온전함"), Healed.Load(Torn) && !Healed.WasTorn() && Is(Healed, Lap, bBak ? 72.0 : 80.0) && Is(Healed, Stop, 0.5));
+	}
+	// 가져올 것이 하나도 없어도 켤 때 바로 고친다 — 멀쩡한 사본이 .bak 하나뿐인 채로 두지 않는다
+	{
+		const FString Torn = Dir / TEXT("torn-alone") / TEXT("drill-best-v2.tsv");
+		FFileHelper::SaveStringToFile(FString(), *Torn);
+		FFileHelper::SaveStringToFile(Header + Lap + TEXT("\t72.000\tbak\ts\n"), *(Torn + TEXT(".bak")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		Gm->SetRouteRecordsPath(Torn);
+		FDriveRouteRecordBook Healed;
+		TestTrue(TEXT("11) 옛 위치 없이도 본 파일이 온전함"), Healed.Load(Torn) && !Healed.WasTorn() && Is(Healed, Lap, 72.0));
 	}
 
 	// 12) 새 위치가 다른 판의 파일: 건드리지 않고 저장하지 않지만, 옛 위치의 기록과는 견준다
