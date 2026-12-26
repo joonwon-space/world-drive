@@ -1,0 +1,103 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "CityShellRecord.h"
+#include "GameFramework/Actor.h"
+#include "CityDistrictActor.generated.h"
+
+class ARoadNetworkSurfaceActor;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UStaticMesh;
+class UStaticMeshComponent;
+class UTexture2D;
+
+/** 구역 도시에 쓴 값 가운데 시험·로그가 보는 것. */
+struct FCityDistrictStats
+{
+	int32 BuildingsInFile = 0;
+	int32 Buildings = 0;
+	/** 세우지 못한 건물과 그 까닭 ("번호: 까닭"). 로그에도 하나씩 적는다. */
+	TArray<FString> Skipped;
+	int32 AssumedHeights = 0;
+	int32 RoadOverlapBuildings = 0;
+	/** 층수 태그가 높이와 맞지 않아 무시한 건물 */
+	int32 LevelTagsIgnored = 0;
+	int32 StreetTiles = 0;
+	int32 ShellTiles = 0;
+	int32 GroundTriangles = 0;
+	int32 RoadTriangles = 0;
+	int32 MarkingTriangles = 0;
+	int32 CurbTriangles = 0;
+	int32 ShellTriangles = 0;
+	int32 Vertices = 0;
+	/** 섹션의 수 = 다 보일 때의 드로우 */
+	int32 Sections = 0;
+	/** 정점·인덱스 버퍼와 거리 텍스처의 크기 (셈한 값, MB) */
+	double MeshMegabytes = 0.0;
+	double TextureMegabytes = 0.0;
+	double ReadSeconds = 0.0;
+	double GeometrySeconds = 0.0;
+	double MeshSeconds = 0.0;
+	double TotalSeconds = 0.0;
+};
+
+/**
+ * 직접 만든 다운타운 전체 (WD-078 2단계): 땅 · 길 · 건물 2,739채의 껍데기를 200 m 구역의 StaticMesh 로.
+ *
+ * 켜는 방법: 맵 옵션 `?CityDistrict=1` (기본 꺼짐). 켜면 오프라인이 강제된다 — 자격을 읽지 않고 지도 서비스에 닿지 않으며 타일을 만들지 않는다.
+ *
+ * 실제 데이터: 도로의 자리·폭·높이·차로 수·신호 교차로(OSM + USGS 3DEP), 건물의 자리·외곽선·높이(OSM), 땅의 높이(Content/WorldData/Ground/README.md 가 무엇이 어림인지 적는다).
+ * 지어낸 것: 건물의 겉모습 전부(색·창·층의 자리·지붕의 꼴·설비), 마당과 포장의 구분, 보도의 폭, 횡단보도·정지선의 자리, 자료 밖의 땅, 물가, 먼 산.
+ *   Google 화면이나 사진을 보고 만들지 않았다.
+ *
+ * 전부 충돌이 없다. 보이는 땅은 밟는 땅보다 연석 높이(15 cm)만큼 높다 — 밟는 땅은 4단계에서 맞춘다.
+ */
+UCLASS(NotPlaceable, Transient)
+class WORLDDRIVE_API ACityDistrictActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr const TCHAR* OptionName = TEXT("CityDistrict");
+	/** Content/WorldData/Buildings/<이름>.json */
+	static constexpr const TCHAR* BuildingFile = TEXT("santa_monica_downtown");
+	/** 맵 옵션 문자열이 구역 도시를 켜라고 하는지 (1 · true · on). 순수 함수. */
+	static bool IsRequested(const FString& Options);
+
+	ACityDistrictActor();
+
+	/** 한 번만. 실패하면 false 와 이유 (만든 것은 액터와 함께 지운다). GroundPath 는 시험이 다른 파일을 줄 때만. */
+	bool Build(const ARoadNetworkSurfaceActor& Surface, FString& OutError, const FString& GroundPath = FString());
+	bool IsBuilt() const { return bBuilt; }
+	const FCityDistrictStats& GetStats() const { return Stats; }
+
+	/** 자료 밖의 땅 (지어낸 것) */
+	const TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>>& GetFarTiles() const { return FarTiles; }
+	/** 껍데기만 켜고 끈다 (비용 비교용). */
+	void SetShellsVisible(bool bVisible);
+	const TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>>& GetStreetTiles() const { return StreetTiles; }
+	const TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>>& GetShellTiles() const { return ShellTiles; }
+	const TArray<TObjectPtr<UStaticMeshComponent>>& GetBackdrop() const { return Backdrop; }
+	const TArray<FCityShellRecord>& GetRecords() const { return Records; }
+
+private:
+	struct FBuildContext;
+	void AppendGround(FBuildContext& C);
+	void AppendFarGround(FBuildContext& C);
+	void BuildBackdrop(FBuildContext& C);
+	UTexture2D* MakeRoadDistanceTexture(const FBuildContext& C, FVector4& OutTransform);
+	UStaticMeshComponent* AddMesh(const FString& Name, UStaticMesh* Mesh, const FVector& At, bool bShadow);
+
+	UPROPERTY(Transient) TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>> StreetTiles;
+	UPROPERTY(Transient) TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>> ShellTiles;
+	UPROPERTY(Transient) TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>> FarTiles;
+	UPROPERTY(Transient) TArray<TObjectPtr<UStaticMeshComponent>> Backdrop;
+	UPROPERTY(Transient) TArray<TObjectPtr<UMaterialInterface>> KeptMaterials;
+	UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> GroundMaterial;
+	UPROPERTY(Transient) TObjectPtr<UTexture2D> RoadDistance;
+
+	TArray<FCityShellRecord> Records;
+	FCityDistrictStats Stats;
+	bool bBuilt = false;
+};

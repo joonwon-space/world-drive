@@ -1,5 +1,6 @@
 #include "WorldDriveGameMode.h"
 #include "StreetSampleActor.h"
+#include "CityDistrictActor.h"
 #include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
 #include "StopLineMarkerActor.h"
@@ -46,7 +47,10 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 
 	// 직접 만든 거리 견본 (WD-076, 기본 꺼짐): 켜면 오프라인을 강제한다 — 자격을 읽지 않고 타일을 만들지 않는다.
 	bStreetSampleRequested = AStreetSampleActor::IsRequested(Options);
-	const bool bForceOffline = bStreetSampleRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	// 구역 도시 (WD-078, 기본 꺼짐)도 같다. 둘 다 켜면 구역 도시만 만든다.
+	bCityDistrictRequested = ACityDistrictActor::IsRequested(Options);
+	bStreetSampleRequested = bStreetSampleRequested && !bCityDistrictRequested;
+	const bool bForceOffline = bStreetSampleRequested || bCityDistrictRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
 	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
 	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumAvailable,
@@ -63,6 +67,17 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	if (bStreetSampleRequested)
 	{
 		MapFallback = EWorldDriveMapFallback::StreetSample;
+	}
+	if (bCityDistrictRequested)
+	{
+		MapFallback = EWorldDriveMapFallback::CityDistrict;
+	}
+	else if (bForceOffline && Fallback.bCityFailed)
+	{
+		// 지도 서버나 주행면 탓이 아니다 — 구역 도시의 자료·재질을 준비하지 못했다 (WD-078)
+		MapFallback = EWorldDriveMapFallback::CityDistrictFailed;
+		Decision.Reason = TEXT("직접 만든 다운타운을 준비하지 못해 오프라인 테스트 트랙으로 다시 열었습니다. 원인은 로그를 확인하세요.");
+		StartupFallbackReason = Decision.Reason;
 	}
 
 	// 주행면 선택 (WD-046 · WD-052): 기본은 설정의 값(다운타운 블록 도로망). URL 옵션이 설정보다 먼저다.
@@ -193,6 +208,14 @@ void AWorldDriveGameMode::BeginPlay()
 			}
 		}
 	}
+	else if (bCityDistrictRequested)
+	{
+		FString Error;
+		if (!StartCityDistrict(Error))
+		{
+			ReopenOffline(TEXT("구역 도시를 만들지 못했습니다: ") + Error, ComposeFallbackOptions(0, false, false) + TEXT("?WorldSourceFallbackCity=1"));
+		}
+	}
 	else if (bStreetSampleRequested)
 	{
 		FString Error;
@@ -230,6 +253,30 @@ bool AWorldDriveGameMode::StartStreetSample(FString& OutError)
 	FString LookLog;
 	WorldDriveMapLook::Apply(GetWorld(), AStreetSampleActor::LookSettings(), MapLookSnapshot, LookLog);
 	UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 직접 만든 거리 견본 · Ocean Ave (Broadway ~ Santa Monica Blvd). 건물의 자리·높이는 OSM, 겉모습은 지어낸 것. 빛: %s"), *LookLog);
+	return true;
+}
+
+bool AWorldDriveGameMode::StartCityDistrict(FString& OutError)
+{
+	if (!SurfaceSelection.bNetworkSurface)
+	{
+		OutError = TEXT("도로망 주행면(santa_monica_surface)이 필요합니다.");
+		return false;
+	}
+	if (!PrepareRealMapGround(OutError) || !IsValid(NetworkSurface))
+	{
+		return false;
+	}
+	CityDistrict = GetWorld()->SpawnActor<ACityDistrictActor>();
+	if (!CityDistrict || !CityDistrict->Build(*NetworkSurface, OutError))
+	{
+		return false;
+	}
+	PlaceVehiclesOnRealMapStart();
+	// 빛은 거리 견본과 같다
+	FString LookLog;
+	WorldDriveMapLook::Apply(GetWorld(), AStreetSampleActor::LookSettings(), MapLookSnapshot, LookLog);
+	UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 직접 만든 다운타운 (산타모니카). 도로와 건물의 자리·높이는 OSM + USGS, 겉모습은 지어낸 것. 빛: %s"), *LookLog);
 	return true;
 }
 
@@ -1771,7 +1818,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 {
 	const FString Text = (RoadSurface || NetworkSurface) ? FRoadNetwork::ShortAttribution() : FString();
 	// 거리 견본은 건물의 자리·높이도 OSM 에서 온다 (WD-076)
-	return StreetSample ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
+	return StreetSample || CityDistrict ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
@@ -1855,6 +1902,7 @@ FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FStri
 	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
 	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
 	Out.bSurfaceFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackSurface")) == TEXT("1");
+	Out.bCityFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackCity")) == TEXT("1");
 	return Out;
 }
 

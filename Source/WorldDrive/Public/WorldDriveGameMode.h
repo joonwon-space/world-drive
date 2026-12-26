@@ -19,6 +19,7 @@
 
 class AWorldDriveCesiumWorld;
 class AStreetSampleActor;
+class ACityDistrictActor;
 enum class EWorldDriveLoadFailureKind : uint8;
 
 /** 실제 지도 실패로 다시 열 때 맵 URL 옵션에 싣는 사실들 (WD-038 에서 묶음). */
@@ -36,6 +37,8 @@ struct FWorldDriveFallbackOptions
 	bool bPrepareFailed = false;
 	/** ?WorldSourceFallbackSurface=1 — 고른 새 주행면 데이터를 준비하지 못함 (WD-046) */
 	bool bSurfaceFailed = false;
+	/** 구역 도시(WD-078)를 만들지 못해 다시 연 것 */
+	bool bCityFailed = false;
 };
 class ARoadSurfaceActor;
 class ARoadNetworkSurfaceActor;
@@ -64,6 +67,8 @@ public:
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
 	/** 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1). 켜지 않았으면 nullptr. */
 	AStreetSampleActor* GetStreetSample() const { return StreetSample; }
+	/** 직접 만든 다운타운 전체 (WD-078, 맵 옵션 ?CityDistrict=1). 켜지 않았으면 nullptr. */
+	ACityDistrictActor* GetCityDistrict() const { return CityDistrict; }
 
 	/**
 	 * 실제 지도 화면 프리셋 (WD-049, WorldDriveMapLook.h). 실제 지도 시작이 성공하면 BeginPlay 가 켜고,
@@ -395,6 +400,8 @@ private:
 	bool StartCesiumWorld(FString& OutError);
 	/** 직접 만든 거리 견본 (WD-076): 주행면을 깔고 그 위에 보이는 거리를 짓는다. 타일을 만들지 않는다. */
 	bool StartStreetSample(FString& OutError);
+	/** 구역 도시: 거리 견본과 같은 땅 준비 뒤에 전체를 세운다 (WD-078). */
+	bool StartCityDistrict(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false, bool bRequestStorm = false, bool bSurfaceFailed = false);
 	void SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurface);
@@ -501,6 +508,8 @@ private:
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<AStreetSampleActor> StreetSample;
 	bool bStreetSampleRequested = false;
+	UPROPERTY() TObjectPtr<ACityDistrictActor> CityDistrict;
+	bool bCityDistrictRequested = false;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
 	UPROPERTY() TObjectPtr<ARoadNetworkSurfaceActor> NetworkSurface;
 	FRoadSurfaceSelection SurfaceSelection;

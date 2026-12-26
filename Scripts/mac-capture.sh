@@ -60,6 +60,8 @@
 #     전체 주행면을 연습 코스 위 500 m 에 띄우고 운전자가 한 바퀴를 달린다: 고정 스텝이 아닌 프레임에서 완주하는지, 달리는 중의 스크린샷이 써지는지,
 #     판정 도구가 진짜 결과 폴더를 읽는지 본다. 약 5분. 화면에는 볼 것이 없고(차가 허공을 달린다) 프레임 시간은 실제 지도의 성능과 무관하다.
 #   ./Scripts/mac-capture.sh street   # 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1): Ocean Ave 약 200 m 를 열 시점에서. 오프라인 — 자격을 읽지 않고 타일을 만들지 않는다. 1920x1080
+#   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열 장, 위에서 두 장, 껍데기를 켠 것과 끈 것의 프레임 시간. 오프라인. 1920x1080
+#     WD_CAPTURE_SIZE=2560x1440 으로 크기를 바꾼다. 시간만 재려면 'city-cost' (사진을 찍지 않는다)
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -77,6 +79,10 @@ case "${1:-offline}" in
            FILTER="WorldDrive.Functional.MapSpots.DetailDryRun"; SPOTS_ARG="-WDCaptureDetailRehearsal" ;;
   street) MODE=street; MAP_URL="/Game/Maps/TestTrack?StreetSample=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
            FILTER="WorldDrive.Capture.StreetSample"; SPOTS_ARG="-WDCaptureStreet"; SIZE=1920x1080; FORCE_RES="-ForceRes" ;;
+  city|city-cost) MODE="$1"; MAP_URL="/Game/Maps/TestTrack?CityDistrict=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
+           FILTER="WorldDrive.Capture.CityDistrict"; SPOTS_ARG="-WDCaptureCity"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
+           [ "$MODE" != "city-cost" ] || SPOTS_ARG="-WDCaptureCity -WDCityCostOnly"
+           [[ "$SIZE" =~ ^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$ ]] || { echo "거부: WD_CAPTURE_SIZE 는 2560x1440 꼴입니다: $SIZE"; exit 2; } ;;
   cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive)
            MODE="$1"; MAP_URL="/Game/Maps/TestTrack"; EXPECT=Map; ACCESS_ARG=""
            [ "$MODE" != "cesium-v1" ] || MAP_URL="/Game/Maps/TestTrack?RoadSurface=v1"
@@ -91,7 +97,7 @@ case "${1:-offline}" in
            # 주행 캡처도 그 시험 하나만, 켜는 인자와 함께 (WD-055)
            [ "$MODE" != "cesium-drive" ] || { FILTER="WorldDrive.Capture.MapDrive"; SPOTS_ARG="-WDCaptureDrive"; }
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
-  *) echo "사용법: $0 [street|drive-rehearsal [과제 id]|datum-rehearsal|contact-rehearsal|detail-rehearsal|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive [과제 id]]"; exit 2 ;;
+  *) echo "사용법: $0 [street|city|city-cost|drive-rehearsal [과제 id]|datum-rehearsal|contact-rehearsal|detail-rehearsal|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive [과제 id]]"; exit 2 ;;
 esac
 [ $# -lt 2 ] || [ -n "$DRILL" ] || { echo "거부: 과제 id 가 비어 있습니다."; exit 2; }
 if [ -n "$DRILL" ]; then
@@ -129,7 +135,7 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
 ENGINE_EXIT=$?
 # 새 실행이므로 실제 지도 캡처에는 "[캡처] 받지 못한 타일" 요약 줄이 있어야 한다 (WD-074). 지도가 없는 연습에는 그 줄이 없다.
 LOST_ARG=""; case "$MODE" in cesium-*) LOST_ARG="--require-lost-summary" ;; esac
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|견본 장면|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|견본 장면|구역 도시|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 # 세밀도 비교는 자리 하나·주행 하나가 실패해도 나머지로 기준을 판정한다 — 시험이 실패한 실행에서도 판정 줄을 먼저 보인다 (실행은 그대로 실패로 끝난다).
 case "$MODE" in cesium-detail|detail-rehearsal)
   if ! grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"; then
@@ -142,7 +148,7 @@ grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
 # 머티리얼 컴파일 실패는 화면 없는 자동화(-nullrhi)에 잡히지 않고, 기본 머티리얼로 그린 PNG 도 파일로는 멀쩡하다 (WD-040).
 if grep -a -q "Failed to compile Material" "$LOG"; then grep -a -A1 "Failed to compile Material" "$LOG" | cut -c1-300 | head -12; fail "머티리얼 컴파일 실패가 기록됐습니다 (기본 머티리얼로 그려졌습니다)."; fi
-if [ "$MODE" = "offline" ] || [ "$MODE" = "street" ] || [ "$MODE" = "drive-rehearsal" ] || [ "$MODE" = "datum-rehearsal" ] || [ "$MODE" = "contact-rehearsal" ] || [ "$MODE" = "detail-rehearsal" ]; then
+if [ "$MODE" = "offline" ] || [ "$MODE" = "street" ] || [ "$MODE" = "city" ] || [ "$MODE" = "city-cost" ] || [ "$MODE" = "drive-rehearsal" ] || [ "$MODE" = "datum-rehearsal" ] || [ "$MODE" = "contact-rehearsal" ] || [ "$MODE" = "detail-rehearsal" ]; then
   grep -a -q "\[캡처\] 월드 소스 OfflineTestTrack" "$LOG" || fail "오프라인을 요청했는데 월드 소스가 다릅니다."
 else
   grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
@@ -203,6 +209,8 @@ if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 0
 # cesium_03~05 (WD-051): 같은 자리에서 실제 지도 화면 프리셋 off·v1·v2 를 차례로 찍은 것 (capture.log 의 "[캡처] 프리셋 판" 줄)
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
 [ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset"
+[ "$MODE" != "city" ] || NAMES="city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes"
+[ "$MODE" != "city-cost" ] || NAMES=""
 COUNT=0
 for N in $NAMES; do
   [ -s "$RUN/$N.png" ] || fail "스크린샷이 없습니다: $N.png"
