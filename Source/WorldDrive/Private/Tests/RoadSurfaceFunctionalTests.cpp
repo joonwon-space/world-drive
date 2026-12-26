@@ -1185,6 +1185,8 @@ namespace WorldDriveSurfaceTest
 		int32 Junctions = 0;
 		FRoadSurfaceRecoveryOptions SavedOptions;
 		bool bOptionsSaved = false;
+		/** 표본의 끝 밖으로 나가 떨어져 복귀하는 것을 보는 동안 바깥 땅(WD-075)을 깔지 않는다 */
+		TUniquePtr<FNoOuterGround> NoGround;
 
 		void Enter(EDrivePhase Next)
 		{
@@ -1304,6 +1306,7 @@ namespace WorldDriveSurfaceTest
 			}
 			case EDrivePhase::SurfaceStart:
 			{
+				if (!C->bFullNetwork) { C->NoGround = MakeUnique<FNoOuterGround>(Gm); }
 				FString StartError;
 				const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
 				if (!Test.TestTrue(FString::Printf(TEXT("%s: 주행면 시작 (%s)"), *C->Name, *StartError), Gm->StartNetworkRoadSurface(C->SamplePath, Lift, StartError, SpawnForward))

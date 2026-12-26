@@ -14,6 +14,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WrapBox.h"
 #include "Components/WrapBoxSlot.h"
+#include "DriveMapWidget.h"
 #include "Modules/ModuleManager.h"
 #include "WorldDriveHUDTestHooks.h"
 
@@ -195,26 +196,45 @@ FString UWorldDriveHUDWidget::FormatDirection(EVehicleDriveDirection Direction, 
 	return Out;
 }
 
-TArray<FWorldDriveKeyHint> UWorldDriveHUDWidget::GetControlsHintItems(EVehicleDriveDirection Direction)
+TArray<FWorldDriveKeyHint> UWorldDriveHUDWidget::GetControlsHintItems(EVehicleDriveDirection Direction, bool bFullMap)
 {
 	// 키보드(Arcade)는 S 를 계속 누르면 후진, 휠(D/R)은 F 로 방향을 바꾼다 — 쓰는 장치에 맞는 안내만 보인다.
+	TArray<FWorldDriveKeyHint> Items;
 	if (Direction == EVehicleDriveDirection::Arcade)
 	{
-		return {
+		Items = {
 			{ TEXT("W"), TEXT("액셀") },
 			{ TEXT("S"), TEXT("브레이크·후진") },
 			{ TEXT("A D"), TEXT("조향") },
 			{ TEXT("Space"), TEXT("핸드브레이크") },
 			{ TEXT("C"), TEXT("카메라") },
-			{ TEXT("Esc"), TEXT("일시정지·조작법") },
 		};
 	}
+	else
+	{
+		Items = {
+			{ TEXT("페달"), TEXT("액셀·브레이크") },
+			{ TEXT("F"), TEXT("주행 방향 D/R (멈추면 전환)") },
+			{ TEXT("C"), TEXT("카메라") },
+			{ TEXT("R"), TEXT("세우기") },
+		};
+	}
+	if (bFullMap)
+	{
+		Items.Add({ TEXT("Tab"), TEXT("전체 지도") });
+	}
+	Items.Add({ TEXT("Esc"), TEXT("일시정지·조작법") });
+	return Items;
+}
+
+TArray<FWorldDriveKeyHint> UWorldDriveHUDWidget::FullMapHintItems()
+{
 	return {
-		{ TEXT("페달"), TEXT("액셀·브레이크") },
-		{ TEXT("F"), TEXT("주행 방향 D/R (멈추면 전환)") },
-		{ TEXT("C"), TEXT("카메라") },
-		{ TEXT("R"), TEXT("세우기") },
-		{ TEXT("Esc"), TEXT("일시정지·조작법") },
+		{ TEXT("Tab · Esc"), TEXT("닫고 이어서 달리기") },
+		{ TEXT("W A S D"), TEXT("이동") },
+		{ TEXT("Q E"), TEXT("축소·확대 (마우스 휠)") },
+		{ TEXT("C"), TEXT("내 위치") },
+		{ TEXT("F"), TEXT("경로·전체 전환") },
 	};
 }
 
@@ -249,6 +269,7 @@ void UWorldDriveHUDWidget::FormatPauseHelp(FString& OutKeys, FString& OutDescrip
 		{ TEXT("Space"), TEXT("핸드브레이크") },
 		{ TEXT(""), TEXT("") },
 		{ TEXT("C"), TEXT("카메라 (추적 ↔ 운전석)") },
+		{ TEXT("Tab"), TEXT("전체 지도 (미니맵이 있는 화면에서)") },
 		{ TEXT("R"), TEXT("차량 세우기 (실제 지도에서는 도로로 복귀)") },
 		// Backspace·Enter 는 멈춘 동안에는 듣지 않는다(WD-011, WD-035) — 일시정지 중 Enter 는 메뉴 결정이다(WD-037).
 		{ TEXT("Backspace"), TEXT("달리는 중: 과제 다시 시작") },
@@ -590,7 +611,7 @@ void UWorldDriveHUDWidget::BuildTree()
 		HintSlot->SetAlignment(FVector2D(0.0f, 1.0f));
 		HintSlot->SetOffsets(FMargin(BottomSideReserve, -M, BottomSideReserve, 0.0f));
 		HintSlot->SetAutoSize(true);
-		RebuildControlsHint(false);
+		RebuildControlsHint(false, false);
 	}
 
 	// ── 화면 가운데: 도착 화면 (도착했을 때만) ─────────────────────────────
@@ -786,21 +807,23 @@ void UWorldDriveHUDWidget::BuildTree()
 		PauseSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 		PauseSlot->SetAutoSize(true);
 	}
+	SyncMapWidgets();
 	// 메뉴 상태도 트리가 만들어지기 전에 받은 것을 반영한다
 	SetPauseMenuState(ShownPauseMenu);
 	// 트리가 만들어지기 전에 받은 상태를 반영한다
 	SetPauseMenuVisible(bPauseMenuVisible);
 }
 
-void UWorldDriveHUDWidget::RebuildControlsHint(bool bWheelHints)
+void UWorldDriveHUDWidget::RebuildControlsHint(bool bWheelHints, bool bFullMap)
 {
-	if (!ControlsHintRow || ControlsHintBuiltForWheel == (bWheelHints ? 1 : 0))
+	const int32 BuildFor = (bWheelHints ? 1 : 0) | (bFullMap ? 2 : 0);
+	if (!ControlsHintRow || ControlsHintBuiltFor == BuildFor)
 	{
 		return;
 	}
-	ControlsHintBuiltForWheel = bWheelHints ? 1 : 0;
+	ControlsHintBuiltFor = BuildFor;
 	ControlsHintRow->ClearChildren();
-	const TArray<FWorldDriveKeyHint> Items = GetControlsHintItems(bWheelHints ? EVehicleDriveDirection::Forward : EVehicleDriveDirection::Arcade);
+	const TArray<FWorldDriveKeyHint> Items = GetControlsHintItems(bWheelHints ? EVehicleDriveDirection::Forward : EVehicleDriveDirection::Arcade, bFullMap);
 	for (const FWorldDriveKeyHint& Item : Items)
 	{
 		ControlsHintRow->AddChildToWrapBox(MakeKeyHint(WidgetTree, Item, ESize::Label, ETone::Text))->SetVerticalAlignment(VAlign_Center);
@@ -882,13 +905,14 @@ FWorldDriveHUDLayout UWorldDriveHUDWidget::ComputeLayout(const FWorldDriveHUDLay
 	//    (CR-043, 보수적 정책) 키캡과 계기 묶음 모두 화면 아래 크레딧 줄 높이 위로 올린다 — 어떤 화면 폭에서도 크레딧 줄과 겹치지 않는다.
 	const float CreditsClear = In.bMapCredits ? FMath::Max(M, MapCreditsHeight + LayoutGap) : M;
 	Out.GaugeBottomOffset = CreditsClear;
-	// 키캡: 계기 묶음 옆을 비우고, 모자라면 계기 묶음 위로.
+	Out.MinimapBottomOffset = CreditsClear;
+	// 키캡: 계기 묶음과 미니맵 옆을 비우고, 모자라면 둘 가운데 높은 것의 위로.
 	Out.HintBottomOffset = CreditsClear;
-	const float GaugeReserve = FMath::Max(BottomSideReserve, M + static_cast<float>(In.GaugeSize.X) + LayoutGap);
+	const float GaugeReserve = FMath::Max3(BottomSideReserve, M + static_cast<float>(In.GaugeSize.X) + LayoutGap, M + static_cast<float>(In.MinimapSize.X) + LayoutGap);
 	Out.HintColumnWidth = ViewW - 2.0f * GaugeReserve;
 	if (Out.HintColumnWidth < 360.0f)
 	{
-		Out.HintBottomOffset = FMath::Max(Out.HintBottomOffset, Out.GaugeBottomOffset + static_cast<float>(In.GaugeSize.Y) + LayoutGap);
+		Out.HintBottomOffset = FMath::Max(Out.HintBottomOffset, CreditsClear + static_cast<float>(FMath::Max(In.GaugeSize.Y, In.MinimapSize.Y)) + LayoutGap);
 		Out.HintColumnWidth = ViewW - 2.0f * M;
 	}
 	Out.HintColumnWidth = FMath::Max(Out.HintColumnWidth, 2.0f * HintPanelPadX + 1.0f);
@@ -912,6 +936,10 @@ FWorldDriveHUDLayoutInput UWorldDriveHUDWidget::GatherLayoutInput() const
 	const FVector2D Gauge = GaugePanel ? GaugePanel->GetDesiredSize() : FVector2D::ZeroVector;
 	In.GaugeSize = Gauge.X > 0.0 ? Gauge : FVector2D(GaugeWidth + 44.0f, 260.0);
 	In.bMapCredits = bShowingMapCredits;
+	if (HasMap())
+	{
+		In.MinimapSize = FVector2D(MinimapWidth, MinimapHeight);
+	}
 	return In;
 }
 
@@ -944,6 +972,190 @@ void UWorldDriveHUDWidget::ApplyLayout(const FWorldDriveHUDLayoutInput& Input)
 	HintSlot->SetOffsets(FMargin(HintSide, -AppliedLayout.HintBottomOffset, HintSide, 0.0f));
 	ControlsHintRow->SetWrapSize(FMath::Max(1.0f, AppliedLayout.HintColumnWidth - 2.0f * HintPanelPadX));
 	GaugeSlot->SetPosition(FVector2D(-FWorldDriveHUDStyle::ScreenMargin, -AppliedLayout.GaugeBottomOffset));
+	if (MinimapSlot)
+	{
+		MinimapSlot->SetPosition(FVector2D(FWorldDriveHUDStyle::ScreenMargin, -AppliedLayout.MinimapBottomOffset));
+	}
+	if (FullMapSlot)
+	{
+		// 출처 표시 줄 아래부터 화면 끝 여백까지.
+		const float Side = FWorldDriveHUDStyle::ScreenMargin;
+		FullMapSlot->SetOffsets(FMargin(Side, AppliedLayout.TopColumnTop, Side, Side));
+	}
+}
+
+// ---------------------------------------------------------------------------------------------
+// 미니맵과 전체 지도 (WD-077)
+// ---------------------------------------------------------------------------------------------
+
+void UWorldDriveHUDWidget::SyncMapWidgets()
+{
+	UCanvasPanel* Root = WidgetTree ? Cast<UCanvasPanel>(WidgetTree->RootWidget) : nullptr;
+	if (!Root || HasMap() == (MinimapPanel != nullptr))
+	{
+		return;
+	}
+	if (!HasMap())
+	{
+		MinimapPanel->RemoveFromParent();
+		FullMapPanel->RemoveFromParent();
+		MinimapPanel = nullptr;
+		MinimapView = nullptr;
+		MinimapSlot = nullptr;
+		FullMapPanel = nullptr;
+		FullMapView = nullptr;
+		FullMapDrillText = nullptr;
+		FullMapSlot = nullptr;
+		bLayoutApplied = false;
+		return;
+	}
+
+	auto MakeSource = [this]()
+	{
+		UTextBlock* Source = MakeText(WidgetTree, ESize::Caption, ETone::Text);
+		Source->SetText(FText::FromString(MapAttribution()));
+		return Source;
+	};
+	// ── 왼쪽 아래 미니맵: 지도 + 그 아래 출처 한 줄 ──
+	{
+		MinimapView = WidgetTree->ConstructWidget<UDriveMapWidget>();
+		UVerticalBox* Box = WidgetTree->ConstructWidget<UVerticalBox>();
+		UVerticalBoxSlot* ViewSlot = Box->AddChildToVerticalBox(MinimapView);
+		ViewSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		AddCentered(Box, MakeSource(), FMargin(0, 3.0f, 0, 0));
+		// 판의 안쪽 여백까지 합쳐 정한 크기가 되게.
+		MinimapPanel = Sized(WidgetTree, MakePanel(WidgetTree, Box, FMargin(6.0f, 6.0f, 6.0f, 5.0f)), MinimapWidth, MinimapHeight);
+		MinimapSlot = Root->AddChildToCanvas(MinimapPanel);
+		MinimapSlot->SetAnchors(FAnchors(0.0f, 1.0f));
+		MinimapSlot->SetAlignment(FVector2D(0.0f, 1.0f));
+		MinimapSlot->SetPosition(FVector2D(FWorldDriveHUDStyle::ScreenMargin, -FWorldDriveHUDStyle::ScreenMargin));
+		MinimapSlot->SetAutoSize(true);
+	}
+	// ── 전체 지도: 제목 · 지도 · 키 안내와 출처 ──
+	{
+		UVerticalBox* Box = WidgetTree->ConstructWidget<UVerticalBox>();
+		UHorizontalBox* Head = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UTextBlock* Title = MakeText(WidgetTree, ESize::Body, ETone::Text, true);
+		Title->SetText(LOCTEXT("FullMap", "전체 지도"));
+		Head->AddChildToHorizontalBox(Title)->SetVerticalAlignment(VAlign_Center);
+		FullMapDrillText = MakeText(WidgetTree, ESize::Body, ETone::Accent, true);
+		UHorizontalBoxSlot* DrillSlot = Head->AddChildToHorizontalBox(FullMapDrillText);
+		DrillSlot->SetVerticalAlignment(VAlign_Center);
+		DrillSlot->SetPadding(FMargin(16.0f, 0, 0, 0));
+		Box->AddChildToVerticalBox(Head)->SetPadding(FMargin(8.0f, 0, 8.0f, 8.0f));
+		FullMapView = WidgetTree->ConstructWidget<UDriveMapWidget>();
+		FullMapView->SetFullMap(true);
+		Box->AddChildToVerticalBox(FullMapView)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		// 키 안내는 좁은 화면에서 두 줄로 접힌다. 출처는 마지막 줄 오른쪽.
+		UWrapBox* Keys = WidgetTree->ConstructWidget<UWrapBox>();
+		Keys->SetInnerSlotPadding(FVector2D(20.0f, 6.0f));
+		for (const FWorldDriveKeyHint& Hint : FullMapHintItems())
+		{
+			Keys->AddChildToWrapBox(MakeKeyHint(WidgetTree, Hint, ESize::Label, ETone::Text))->SetVerticalAlignment(VAlign_Center);
+		}
+		UHorizontalBox* Foot = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UHorizontalBoxSlot* KeysSlot = Foot->AddChildToHorizontalBox(Keys);
+		KeysSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		KeysSlot->SetVerticalAlignment(VAlign_Center);
+		Foot->AddChildToHorizontalBox(MakeSource())->SetVerticalAlignment(VAlign_Center);
+		Box->AddChildToVerticalBox(Foot)->SetPadding(FMargin(8.0f, 8.0f, 8.0f, 0));
+		FullMapPanel = MakePanel(WidgetTree, Box, FMargin(10.0f, 10.0f, 10.0f, 12.0f));
+		FullMapSlot = Root->AddChildToCanvas(FullMapPanel);
+		FullMapSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+	}
+	// 새 자리는 이번 프레임의 배치 계산이 정한다.
+	bLayoutApplied = false;
+	ApplyFullMapVisibility();
+}
+
+void UWorldDriveHUDWidget::ApplyFullMapVisibility()
+{
+	SetShown(FullMapPanel, bFullMapVisible);
+	SetShown(MinimapPanel, !bFullMapVisible);
+	SetShown(GaugePanel, !bFullMapVisible);
+	SetShown(MapPanel, !bFullMapVisible);
+	if (bFullMapVisible)
+	{
+		for (UWidget* Part : { RoutePanel.Get(), WarningBox.Get(), SystemNoticeBox.Get(), ArrivalPanel.Get(), ControlsHintRow ? static_cast<UWidget*>(ControlsHintRow->GetParent()) : nullptr })
+		{
+			SetShown(Part, false);
+		}
+	}
+}
+
+FVector2D UWorldDriveHUDWidget::FullMapSize() const
+{
+	const FVector2D Drawn = FullMapView ? FullMapView->GetMapSize() : FVector2D::ZeroVector;
+	return Drawn.X > 1.0 && Drawn.Y > 1.0 ? Drawn : FVector2D(1840.0, 880.0);
+}
+
+void UWorldDriveHUDWidget::SetFullMapVisible(bool bVisible)
+{
+	bVisible = bVisible && HasMap();
+	if (bVisible == bFullMapVisible)
+	{
+		return;
+	}
+	bFullMapVisible = bVisible;
+	FullMapCamera = FDriveMapCamera::Open(MapRoute.Get(), MapCar);
+	if (FullMapView)
+	{
+		FullMapView->SetMap(MapRoads, MapRoute, MapCar);
+		FullMapView->SetCamera(FullMapCamera);
+		FullMapDrillText->SetText(FText::FromString(MapRoute ? MapRoute->Name : FString(TEXT("자유 주행"))));
+	}
+	ApplyFullMapVisibility();
+}
+
+void UWorldDriveHUDWidget::MoveFullMap(const FVector2D& PanUnits, double Zoom)
+{
+	if (!bFullMapVisible || !HasMap())
+	{
+		return;
+	}
+	const FVector2D Size = FullMapSize();
+	FullMapCamera.Zoom(Zoom, MapRoads->Bounds, Size);
+	FullMapCamera.Pan(PanUnits, MapRoads->Bounds, Size);
+	if (FullMapView)
+	{
+		FullMapView->SetCamera(FullMapCamera);
+	}
+}
+
+void UWorldDriveHUDWidget::CenterFullMapOnCar()
+{
+	if (!bFullMapVisible || !HasMap() || !MapCar.bValid)
+	{
+		return;
+	}
+	FullMapCamera.CenterOn(MapCar.At, MapRoads->Bounds, FullMapSize());
+	if (FullMapView)
+	{
+		FullMapView->SetCamera(FullMapCamera);
+	}
+}
+
+void UWorldDriveHUDWidget::ToggleFullMapFit()
+{
+	if (!bFullMapVisible || !HasMap())
+	{
+		return;
+	}
+	FullMapCamera.ToggleFit();
+	if (FullMapView)
+	{
+		FullMapView->SetCamera(FullMapCamera);
+	}
+}
+
+FDriveMapView UWorldDriveHUDWidget::GetFullMapView() const
+{
+	return HasMap() ? FullMapCamera.Resolve(MapRoads->Bounds, FullMapSize()) : FDriveMapView();
+}
+
+bool UWorldDriveHUDWidget::IsMinimapVisible() const
+{
+	return MinimapPanel && MinimapPanel->GetVisibility() != ESlateVisibility::Collapsed;
 }
 
 bool UWorldDriveHUDWidget::RefreshLayout()
@@ -995,6 +1207,8 @@ UWidget* UWorldDriveHUDWidget::GetPartWidget(EWorldDriveHUDPart Part) const
 	case EWorldDriveHUDPart::Gauge: return GaugePanel;
 	case EWorldDriveHUDPart::Arrival: return ArrivalPanel;
 	case EWorldDriveHUDPart::PauseMenu: return PausePanel;
+	case EWorldDriveHUDPart::Minimap: return MinimapPanel;
+	case EWorldDriveHUDPart::FullMap: return FullMapPanel;
 	}
 	return nullptr;
 }
@@ -1180,6 +1394,14 @@ void UWorldDriveHUDWidget::SetPauseMenuVisible(bool bVisible)
 
 void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 {
+	// 지도 (WD-077): 자료가 없어지면 전체 지도도 닫힌다. 위젯 트리가 없는 실행에서도 상태는 같다.
+	MapRoads = InData.MapRoads;
+	MapRoute = InData.MapRoute;
+	MapCar = InData.MapCar;
+	if (!HasMap())
+	{
+		SetFullMapVisible(false);
+	}
 	if (!SpeedText)
 	{
 		return;
@@ -1212,6 +1434,11 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 	// 출처 유무는 이번 값에서 바로 정한다 (CR-043-01: 지난 프레임의 가시성·크기에 기대지 않는다).
 	bAttributionShown = !Data.DataAttribution.IsEmpty();
 
+	SyncMapWidgets();
+	if (MinimapView)
+	{
+		MinimapView->SetMap(MapRoads, MapRoute, MapCar);
+	}
 	RefreshLayout();
 
 	// 계기
@@ -1286,7 +1513,7 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 	{
 		FirstMoveSeconds = Data.WorldSeconds;
 	}
-	RebuildControlsHint(In.Direction != EVehicleDriveDirection::Arcade);
+	RebuildControlsHint(In.Direction != EVehicleDriveDirection::Arcade, HasMap());
 	if (UWidget* HintPanel = ControlsHintRow ? ControlsHintRow->GetParent() : nullptr)
 	{
 		const float Opacity = bForceControlsHint ? 1.0f : ControlsHintOpacity(Data.WorldSeconds, FirstMoveSeconds);
@@ -1301,6 +1528,11 @@ void UWorldDriveHUDWidget::SetHUDData(const FWorldDriveHUDData& InData)
 	{
 		ShownBuildLabel = Data.BuildLabel;
 		BuildLabelText->SetText(FText::FromString(Data.BuildLabel.IsEmpty() ? FString() : FString::Printf(TEXT("빌드 %s"), *Data.BuildLabel)));
+	}
+	if (bFullMapVisible)
+	{
+		// 전체 지도를 연 바로 그 프레임에도 이 함수가 불린다 — 위에서 다시 편 묶음을 접는다.
+		ApplyFullMapVisibility();
 	}
 }
 

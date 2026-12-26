@@ -62,6 +62,7 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Enter = 다음 과제, 달리는 중에 듣는다 (WD-035, 멈춘 동안은 메뉴 결정 WD-037)"), DescOf(TEXT("Enter")).Contains(TEXT("다음 과제")) && DescOf(TEXT("Enter")).Contains(TEXT("달리는 중")));
 	TestTrue(TEXT("R = 세우기·복귀"), DescOf(TEXT("R")).Contains(TEXT("세우기")) && DescOf(TEXT("R")).Contains(TEXT("복귀")));
 	TestTrue(TEXT("F = 휠 주행 방향"), DescOf(TEXT("F")).Contains(TEXT("휠")) && DescOf(TEXT("F")).Contains(TEXT("D ↔ R")));
+	TestTrue(TEXT("Tab = 전체 지도 (WD-077)"), DescOf(TEXT("Tab")).StartsWith(TEXT("전체 지도")));
 	TestTrue(TEXT("C = 카메라"), DescOf(TEXT("C")).StartsWith(TEXT("카메라")));
 	TestTrue(TEXT("M = 표시"), DescOf(TEXT("M")).Contains(TEXT("표시")) && DescOf(TEXT("M")).Contains(TEXT("주행 기록")));
 	TestTrue(TEXT("S = 브레이크·후진"), DescOf(TEXT("S · ↓")).Contains(TEXT("후진")));
@@ -104,6 +105,13 @@ bool FWorldDriveHUDControlsHintTest::RunTest(const FString& Parameters)
 	// 키보드: W·S·A D·Space·C·Esc. S 는 후진도 한다. F 는 없다.
 	TestEqual(TEXT("키보드 키캡"), FString::Join(Keys(EVehicleDriveDirection::Arcade), TEXT(",")), FString(TEXT("W,S,A D,Space,C,Esc")));
 	TestTrue(TEXT("키보드 S = 후진"), DescOf(EVehicleDriveDirection::Arcade, TEXT("S")).Contains(TEXT("후진")));
+	// 지도가 있는 실행에서만 Tab (WD-077): Esc 는 그대로 마지막이다.
+	for (EVehicleDriveDirection D : { EVehicleDriveDirection::Arcade, EVehicleDriveDirection::Forward })
+	{
+		const TArray<FWorldDriveKeyHint> WithMap = UWorldDriveHUDWidget::GetControlsHintItems(D, true);
+		TestTrue(TEXT("지도가 있으면 Esc 앞에 Tab"), WithMap.Num() == Keys(D).Num() + 1 && WithMap[WithMap.Num() - 2].Key == TEXT("Tab") && WithMap.Last().Key == TEXT("Esc"));
+		TestFalse(TEXT("지도가 없으면 Tab 없음"), Keys(D).Contains(TEXT("Tab")));
+	}
 	// 휠: F 로 주행 방향 전환
 	for (EVehicleDriveDirection D : { EVehicleDriveDirection::Forward, EVehicleDriveDirection::Reverse })
 	{

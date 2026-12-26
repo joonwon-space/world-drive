@@ -174,4 +174,9 @@ namespace WorldSourceSelection
 	WORLDDRIVEWORLD_API bool IsCesiumPluginAvailable();
 
 	WORLDDRIVEWORLD_API const TCHAR* ToString(EWorldSource Source);
+	/**
+	 * 이 소스가 Google 타일을 화면에 쓰는가 (WD-077, D-27). 도로 데이터를 지도로 그려도 되는지는 이것으로만 정한다. 순수 함수.
+	 * 새 소스를 더하면 여기서 정해야 한다 — 정하지 않은 소스는 Google 로 본다(지도를 그리지 않는 쪽).
+	 */
+	WORLDDRIVEWORLD_API bool UsesGoogleTiles(EWorldSource Source);
 }

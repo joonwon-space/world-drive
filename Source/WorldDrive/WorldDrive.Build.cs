@@ -21,5 +21,7 @@ public class WorldDrive : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription", "GeometryCore" });
 		// Json: 자동화 시험이 시험용 경로 목록(Data/Roads/SurfaceCases/Routes)을 읽는다 (WD-047). 거리 견본(WD-076)이 신호 교차로를 읽을 때도 쓴다 — 엔진 모듈이고 WorldDriveRoad 가 이미 쓴다.
 		PrivateDependencyModuleNames.Add("Json");
+		// 캡처 시험이 창의 키 이벤트를 그대로 넣는다 (FSlateApplication, WD-077)
+		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 	}
 }

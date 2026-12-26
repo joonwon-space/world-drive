@@ -127,6 +127,7 @@ bool FRoadGuideConfig::Sanitize()
 	Fix(CheckpointMinGapCm, Defaults.CheckpointMinGapCm, 500.0, 100000.0);
 	Fix(StartMaxShiftCm, Defaults.StartMaxShiftCm, 0.0, 10000.0);
 	Fix(OffRouteSeconds, Defaults.OffRouteSeconds, 0.0, 60.0);
+	Fix(OffRoadNoticeSeconds, Defaults.OffRoadNoticeSeconds, 0.0, 60.0);
 	Fix(LengthTolerance, Defaults.LengthTolerance, 0.0, 1.0);
 	Fix(FinishRunOutCm, Defaults.FinishRunOutCm, 0.0, 100000.0);
 	Fix(OpenFinishGapCm, Defaults.OpenFinishGapCm, 0.0, 100000.0);
@@ -219,6 +220,11 @@ FString RoadGuideText::StopAfterFinish(double DistanceCm)
 FString RoadGuideText::RecoveryNotice(const FString& RoadName)
 {
 	return RoadName.TrimStartAndEnd().IsEmpty() ? FString(TEXT("도로로 복귀했습니다")) : FString::Printf(TEXT("%s 로 복귀했습니다"), *ShortRoadName(RoadName));
+}
+
+FString RoadGuideText::OffRoadNotice(bool bWheel, bool bVoidsLap)
+{
+	return FString::Printf(TEXT("도로 밖입니다 · %sR 을 누르면 도로로 돌아갑니다%s"), bWheel ? TEXT("키보드 ") : TEXT(""), bVoidsLap ? TEXT(" (이번 바퀴는 무효)") : TEXT(""));
 }
 
 FString RoadGuideText::OffRouteNotice(const FString& RoadName)

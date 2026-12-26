@@ -88,9 +88,12 @@ graph TD
 | `ARoadSurfaceActor` | `WorldDriveRoad/` | 보이지 않는 충돌면, 가장 가까운 도로·오른쪽 차로 찾기 |
 | `FRoadSurfaceData`, `FRoadGraphInfo`, `FRoadSurfaceBundle` | `WorldDriveRoad/` | 새 주행면 파일(`worlddrive-road-surface-v1`)과 그래프의 로더·검증 (WD-046). v1 과 별개 경로 |
 | `FRoadSurfaceIndex` | `WorldDriveRoad/` | 새 주행면의 위치 검색(삼각형 → 영역 → 엣지·진행거리 / 군집)과 복귀 지점 선택. 순수 기하 |
+| `FRoadOuterGround` | `WorldDriveRoad/` | 도로 밖의 보이지 않는 땅 (WD-075). 주행면 경계의 정점을 이음으로 쓰는 제약 들로네(엔진 `GeometryCore`) + 가장자리 높이를 고정한 라플라스 보간, 가장자리에서 12% 보다 가파르게 벗어나는 정점은 눕힌다. 점 간격은 도로에서 멀수록 8 → 16 → 32 m. 순수 기하. `ARoadNetworkSurfaceActor` 가 도로면과 **다른 컴포넌트**로 등록하고, 시작할 때 `AWorldDriveGameMode::StartNetworkRoadSurface` 가 만든다 (폭 `[WorldDrive.World] OuterGroundWidthM`). 이탈 판정(`FOffRoadRecovery`)은 땅 위를 "받쳐짐" 으로 보고, 네 바퀴가 도로 밖인 거리는 `FDriveRoute` 가 센다 |
 | `RoadLaneModel` | `WorldDriveRoad/` | 차로 모델 (WD-054, D-20): 새 주행면에서 차를 놓는 차로의 자리 — 방향별 차로 수(`lanes:forward/backward`)·회전 전용 차로(`turn:lanes`)·차로 폭(설정 `[WorldDrive.Guidance] LaneWidthM`). **충돌면의 폭과 별개**다. 시작·복귀 자리(`FRoadSurfaceIndex::FindRecoveryPoint`)와 시험 운전자·자리 캡처가 쓴다. v1 은 `RoadLane::ResetLaneOffsetCm` 그대로. 순수 함수 (docs/ROAD_NETWORK_PLAN.md 15장) |
 | `ARoadNetworkSurfaceActor` | `WorldDriveRoad/` | 새 주행면의 보이지 않는 충돌 (메시 섹션 1개, 받은 삼각망 그대로) |
 | `UWorldDriveHUDWidget` | `WorldDriveUI/` | 속도·기어·입력 표시 |
+| `FDriveMapSource` | `WorldDrive/` (Private) | 미니맵·전체 지도의 자료를 만드는 유일한 곳 (WD-077). `AWorldDriveGameMode::UsesGoogleTiles()` 가 참이면 만들지 않는다. 주행면·과제가 바뀔 때만 다시 만든다 |
+| `UDriveMapWidget`, `DriveMap.h` | `WorldDriveUI/` | 지도 한 장 그리기, 시점·글자 배치의 순수 계산. 도로 모듈을 모른다 |
 
 ### 입력 → 물리 연산
 
