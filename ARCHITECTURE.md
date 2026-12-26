@@ -81,6 +81,7 @@ graph TD
 | `UWorldDriveVehicleTuning` / `FWorldDriveVehicleTuningValues` | `WorldDriveVehicle/` | 차량 물리·변속 값: 코드 기본값 + `DefaultGame.ini` 덮어쓰기, 검증(틀리면 전체 기본값). Pawn·휠 생성자가 읽는다 |
 | `AWorldDrivePlayerController` | `WorldDrive/` | 매 프레임 장치 Poll → 활성 소스 선택 → 차량 적용 → HUD |
 | `AWorldDriveGameMode` | `WorldDrive/` | 월드 소스 결정, Cesium·도로 스폰, 실패 시 오프라인 재시작 |
+| `ACityDistrictActor` | `WorldDrive/` | `?CityDistrict=1` 일 때만(WD-078). 땅·주행면·건물 자료를 읽어 200 m 구역마다 StaticMesh 를 실행 중에 만든다. 땅·도로(`CityGround`, `CityStreets`)와 건물 껍데기(`CityMeshes`)를 따로 만들어 껍데기만 끌 수 있다. 충돌 없음 |
 | `ATestTrackActor` | `WorldDrive/` | 테스트 트랙 절차 생성. 실제 지도 모드에서는 안전 바닥으로 재사용 |
 | `FMapServiceCredentials`, `WorldSourceSelection` | `WorldDriveWorld/` | 토큰 로드·가림, 어느 월드로 뜰지 결정(순수 함수) |
 | `AWorldDriveCesiumWorld` | `WorldDriveWorld/` | 지오레퍼런스·Google 타일셋 스폰, 로드 실패 감지, 좌표 변환 |
