@@ -163,15 +163,19 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 			TestTrue(Label + TEXT(": Medium 과 같은 변수 목록"), Names == MediumNames);
 		}
 	}
-	// TSR (WD-079, D-28): 낮음·중간은 엔진 단계 0, 높음은 3. 단계 0 이 TSR 을 정말 싸게 하는 값인지도 엔진의 설정에서 본다 — 엔진을 올릴 때 바뀌면 여기서 안다.
-	TestEqual(TEXT("Low: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::Low), FString(TEXT("0")));
-	TestEqual(TEXT("Medium: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::Medium), FString(TEXT("0")));
-	TestEqual(TEXT("High: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::High), FString(TEXT("3")));
-	for (const TCHAR* Name : { TEXT("r.TSR.History.UpdateQuality"), TEXT("r.TSR.ShadingRejection.Flickering"), TEXT("r.TSR.ReprojectionField"), TEXT("r.TSR.Resurrection") })
+	// TSR (WD-079, D-29): 낮음 1, 중간 2, 높음 3. 중간·높음은 엔진의 깜박임 억제가 켜져 있어야 한다 — 꺼지면 멈춘 화면의 먼 횡단보도가 흰 덩어리가 된다 (KI-64).
+	// 엔진 단계의 값도 본다: 엔진을 올릴 때 바뀌면 여기서 안다. 단계 1 은 억제가 꺼져 있다(낮음에 남아 있는 결함) — 엔진이 켜게 되면 KI-64 를 다시 본다.
+	const struct { EWorldDriveGraphicsQuality Quality; const TCHAR* Level; const TCHAR* Flickering; } TsrRows[] = {
+		{ EWorldDriveGraphicsQuality::Low, TEXT("1"), TEXT("0") },
+		{ EWorldDriveGraphicsQuality::Medium, TEXT("2"), TEXT("1") },
+		{ EWorldDriveGraphicsQuality::High, TEXT("3"), TEXT("1") } };
+	for (const auto& Row : TsrRows)
 	{
+		const FString Label = WorldDriveGraphics::QualityName(Row.Quality);
+		TestEqual(Label + TEXT(": TSR 단계"), TsrLevels.FindRef(Row.Quality), FString(Row.Level));
 		FString Value;
-		TestTrue(FString(TEXT("엔진 단계 0 에 있다: ")) + Name, GConfig->GetString(TEXT("AntiAliasingQuality@0"), Name, Value, GScalabilityIni));
-		TestEqual(FString(TEXT("엔진 단계 0 의 값: ")) + Name, Value, FString(TEXT("0")));
+		TestTrue(Label + TEXT(": 엔진 단계에 깜박임 억제가 적혀 있다"), GConfig->GetString(*(FString(TEXT("AntiAliasingQuality@")) + Row.Level), TEXT("r.TSR.ShadingRejection.Flickering"), Value, GScalabilityIni));
+		TestEqual(Label + TEXT(": 엔진 단계의 깜박임 억제"), Value, FString(Row.Flickering));
 	}
 	// 단계가 실제로 다르다: 낮음 < 중간 < 높음
 	if (TestEqual(TEXT("세 단계 모두 구름 샘플 상한을 정한다"), CloudSamples.Num(), 3))
