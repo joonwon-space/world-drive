@@ -37,7 +37,7 @@
 
 처음 운전해 볼 때는 [docs/FIRST_DRIVE.md](docs/FIRST_DRIVE.md) — 무엇을 보면 되는지, 느낀 점을 적는 양식, 재컴파일 없이 차량 값을 바꿔 보는 법.
 에디터에서 `WorldDrive.uproject` 를 열고 Play 해도 됩니다. `Config/Secrets.ini` 에 Cesium ion 토큰이 있으면 산타모니카 Ocean Avenue, 없으면 테스트 트랙에서 시작합니다.
-조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋, Backspace 드라이브 루트 다시 시작, Esc 또는 P 일시정지(조작 안내 표시), M "여기 이상함" 표시(주행 기록에 남김). 휠 사용 시에는 브레이크로 후진하지 않고 F 로 주행 방향 D↔R 전환(멈춘 뒤 반영).
+조작: W/S 액셀·브레이크(정지 상태에서 S = 후진), A/D 조향, Space 핸드브레이크, C 카메라, R 차량 리셋, Backspace 드라이브 루트 다시 시작, Esc 또는 P 일시정지(조작 안내 표시), Tab 전체 지도(Google 타일을 쓰지 않는 도로망 실행에서만), M "여기 이상함" 표시(주행 기록에 남김). 휠 사용 시에는 브레이크로 후진하지 않고 F 로 주행 방향 D↔R 전환(멈춘 뒤 반영).
 
 Windows 는 [BUILD_WINDOWS.md](BUILD_WINDOWS.md) 참고.
 

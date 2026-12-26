@@ -183,17 +183,24 @@ float2 e = min(abs(f - lo), abs(f - hi));
 float seam = inside * (1.0 - smoothstep(0.02, 0.06, min(e.x, e.y)));
 col = lerp(col, col * lerp(0.62, 0.80, r2), inside);
 col = lerp(col, float3(0.022, 0.022, 0.023), seam * 0.85);
-rough = lerp(rough, 0.74, seam);
-// 메운 균열 (타르 줄): 낮은 주파수 잡음의 등고선
-float n0 = H.Noise(st * float2(0.16, 0.30) + 3.0) + 0.30 * H.Noise(st * 1.3 + 9.0) + 0.10 * H.Noise(st * 5.0);
-float g0 = abs(n0 - 0.70);
-float crack = (1.0 - smoothstep(0.004, 0.012 + 0.010 * foot / 4.0, g0)) * smoothstep(0.45, 0.62, mac.b + 0.25 * mac2.r) * nearK * 0.7;
-col = lerp(col, float3(0.030, 0.030, 0.031), crack * 0.80);
-rough = lerp(rough, 0.76, crack * 0.8);
-// 가는 균열
-float n1 = H.Noise(st * 1.1 + 31.0) + 0.45 * H.Noise(st * 4.1 + 7.0);
-float hair = (1.0 - smoothstep(0.004, 0.016, abs(n1 - 0.72))) * smoothstep(0.35, 0.7, mac2.b) * nearK;
-col *= 1.0 - 0.45 * hair;
+// 균열: 도로를 가로지르는 것과 차로 가장자리를 따라가는 것. 잔 떨림이 있는 곧은 줄이다 — 잡음의 등고선으로 그리면 물결 얼룩처럼 보였다 (WD-076 수정 1차).
+// 거칠기는 바꾸지 않는다: 매끈하면 낮은 해에 밝게 번쩍여 물 자국으로 읽힌다.
+float ck = floor(st.x / 11.0);
+float c0 = H.H1(float2(ck, 3.0)); float c1 = H.H1(float2(ck, 19.0)); float c2 = H.H1(float2(ck, 37.0)); float c3 = H.H1(float2(ck, 53.0));
+float jy = (H.Noise(float2(st.y * 0.8, ck * 5.3)) - 0.5) * 0.50 + (H.Noise(float2(st.y * 5.1, ck * 9.7 + 3.0)) - 0.5) * 0.13 + (H.Noise(float2(st.y * 23.0, ck * 3.1)) - 0.5) * 0.030;
+float dT = abs(st.x - ck * 11.0 - (1.5 + 8.0 * c0) - jy);
+float yc = (c2 - 0.5) * 4.0 * lw;
+float onT = step(0.30, c1) * (1.0 - smoothstep(0.35, 0.60, abs(st.y - yc) / (lw * (0.6 + 1.6 * c3))));
+float side = floor(st.y / lw + 0.5);
+float jx = (H.Noise(float2(st.x * 0.7, side * 7.1 + 1.0)) - 0.5) * 0.22 + (H.Noise(float2(st.x * 4.7, side * 3.3)) - 0.5) * 0.09 + (H.Noise(float2(st.x * 21.0, side * 5.9)) - 0.5) * 0.025;
+float dL = abs(st.y - side * lw - 0.24 - jx);
+float onL = smoothstep(0.56, 0.66, H.Noise(float2(st.x * 0.075, side * 11.0 + 5.0)));
+float pix = max(foot, 0.3) / 100.0;
+float hwT = lerp(0.006, 0.022, step(0.72, c3)); float hwL = 0.006;   // 셋에 하나꼴은 타르로 메운 넓은 줄
+float lineT = (1.0 - smoothstep(hwT, hwT + pix, dT)) * saturate(2.0 * hwT / pix);
+float lineL = (1.0 - smoothstep(hwL, hwL + pix, dL)) * saturate(2.0 * hwL / pix);
+float crack = max(lineT * onT, lineL * onL) * lane * nearK;
+col *= 1.0 - 0.62 * crack;
 float2 nxy = (Texture2DSample(TN, TNSampler, w / 210.0).rg * 2.0 - 1.0) * lerp(0.15, 0.75, nearK);
 // w 의 축은 월드 XY. 접선 공간의 X 는 면의 T 다.
 float2 T2 = Parameters.TangentToWorld[0].xy; float2 B2 = Parameters.TangentToWorld[1].xy;

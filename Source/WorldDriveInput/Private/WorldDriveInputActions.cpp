@@ -57,6 +57,25 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	A->MenuConfirm = MakePressAction(A, TEXT("IA_MenuConfirm"));
 	A->MenuConfirm->bTriggerWhenPaused = true;
 
+	// 전체 지도 (WD-077): 모두 멈춘 동안에 쓴다.
+	auto MakeMapAction = [A](const TCHAR* Name, bool bPress)
+	{
+		UInputAction* Action = bPress ? MakePressAction(A, Name) : MakeBoolAction(A, Name);
+		Action->bTriggerWhenPaused = true;
+		return Action;
+	};
+	A->ToggleMap = MakeMapAction(TEXT("IA_ToggleMap"), true);
+	A->MapUp = MakeMapAction(TEXT("IA_MapUp"), false);
+	A->MapDown = MakeMapAction(TEXT("IA_MapDown"), false);
+	A->MapLeft = MakeMapAction(TEXT("IA_MapLeft"), false);
+	A->MapRight = MakeMapAction(TEXT("IA_MapRight"), false);
+	A->MapZoomIn = MakeMapAction(TEXT("IA_MapZoomIn"), false);
+	A->MapZoomOut = MakeMapAction(TEXT("IA_MapZoomOut"), false);
+	A->MapWheelIn = MakeMapAction(TEXT("IA_MapWheelIn"), true);
+	A->MapWheelOut = MakeMapAction(TEXT("IA_MapWheelOut"), true);
+	A->MapCenter = MakeMapAction(TEXT("IA_MapCenter"), true);
+	A->MapFit = MakeMapAction(TEXT("IA_MapFit"), true);
+
 	UInputMappingContext* Ctx = NewObject<UInputMappingContext>(A, TEXT("IMC_Keyboard"));
 	Ctx->MapKey(A->Throttle, EKeys::W);
 	Ctx->MapKey(A->Throttle, EKeys::Up);
@@ -85,6 +104,21 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->MenuRight, EKeys::Right);
 	// 결정은 Enter 하나 (CONSULT-036 P1-01): Space 를 함께 묶으면 Space 로 푼 직후 누르고 있던 Space 가 핸드브레이크로 이어진다.
 	Ctx->MapKey(A->MenuConfirm, EKeys::Enter);
+	Ctx->MapKey(A->ToggleMap, EKeys::Tab);
+	Ctx->MapKey(A->MapUp, EKeys::W);
+	Ctx->MapKey(A->MapUp, EKeys::Up);
+	Ctx->MapKey(A->MapDown, EKeys::S);
+	Ctx->MapKey(A->MapDown, EKeys::Down);
+	Ctx->MapKey(A->MapLeft, EKeys::A);
+	Ctx->MapKey(A->MapLeft, EKeys::Left);
+	Ctx->MapKey(A->MapRight, EKeys::D);
+	Ctx->MapKey(A->MapRight, EKeys::Right);
+	Ctx->MapKey(A->MapZoomIn, EKeys::E);
+	Ctx->MapKey(A->MapZoomOut, EKeys::Q);
+	Ctx->MapKey(A->MapWheelIn, EKeys::MouseScrollUp);
+	Ctx->MapKey(A->MapWheelOut, EKeys::MouseScrollDown);
+	Ctx->MapKey(A->MapCenter, EKeys::C);
+	Ctx->MapKey(A->MapFit, EKeys::F);
 	A->KeyboardContext = Ctx;
 	return A;
 }

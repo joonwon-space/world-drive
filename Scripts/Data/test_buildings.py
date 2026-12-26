@@ -69,6 +69,11 @@ class Sample(unittest.TestCase):
         self.assertLess(small["stats"]["buildings"], 100)
         self.assertGreater(box["stats"]["buildings"], 2500)
         self.assertEqual(box["stats"]["roof_triangulation_failed"], 0)
+        # 높이 태그에 값이 여럿이면 가장 큰 값을 쓰고, 그랬다는 것을 건물마다 남긴다
+        multi = [b for b in box["buildings"] if "height_values" in b]
+        self.assertEqual(len(multi), box["stats"]["height_multi_value_max"])
+        self.assertIn("4.6;7.6;6.8", [b["height_values"] for b in multi])
+        self.assertTrue(all(b["height_mm"] == round(max(float(v) for v in b["height_values"].split(";")) * 1000) for b in multi))
         # 도로 위로 나온 건물은 빼지 않고 파일에도 보고에도 남는다
         over = [b["id"] for b in box["buildings"] if b["road_overlap_m2"] > 0.04]
         self.assertEqual(len(over), box["stats"]["road_overlap_buildings"])

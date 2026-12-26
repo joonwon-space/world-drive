@@ -208,6 +208,17 @@ const TCHAR* WorldSourceSelection::ToString(EWorldSource Source)
 	}
 }
 
+bool WorldSourceSelection::UsesGoogleTiles(EWorldSource Source)
+{
+	switch (Source)
+	{
+	case EWorldSource::OfflineTestTrack: return false;
+	case EWorldSource::CesiumIonGoogleTiles: return true;
+	case EWorldSource::GoogleTilesDirect: return true;
+	}
+	return true;
+}
+
 bool WorldSourceSelection::IsCesiumPluginAvailable()
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("CesiumForUnreal"));
@@ -280,8 +291,12 @@ FString WorldSourceSelection::DescribeForLog(const FWorldSourceStartup& Startup)
 		*FMapServiceCredentials::Mask(Startup.Credentials.CesiumIonToken), *FMapServiceCredentials::Mask(Startup.Credentials.GoogleMapsApiKey));
 }
 
-FString WorldSourceSelection::DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
+FString WorldSourceSelection::DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed, bool bStreetFailed)
 {
+	if (bStreetFailed)
+	{
+		return TEXT("직접 만든 거리 견본을 만들지 못해 연습 코스로 다시 열었습니다. 원인은 로그를 확인하세요.");
+	}
 	if (bSurfaceFailed)
 	{
 		// 지도 서버 탓이 아니다: 우리 주행면 파일을 읽거나 검증하지 못했다. 자세한 이유(어느 검사)는 로그에 있다.

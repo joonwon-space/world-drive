@@ -1,4 +1,5 @@
 #include "WorldDrivePlayerController.h"
+#include "DriveMapSource.h"
 #include "WorldDriveBuildInfo.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
@@ -22,7 +23,7 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 
-AWorldDrivePlayerController::AWorldDrivePlayerController() = default;
+AWorldDrivePlayerController::AWorldDrivePlayerController() : MapSource(MakeShared<FDriveMapSource>()) {}
 AWorldDrivePlayerController::~AWorldDrivePlayerController() = default;
 
 void AWorldDrivePlayerController::BeginPlay()
@@ -413,6 +414,18 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindAction(InputActions->MenuLeft, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuLeft);
 	Eic->BindAction(InputActions->MenuRight, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuRight);
 	Eic->BindAction(InputActions->MenuConfirm, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuConfirm);
+	// 전체 지도 (WD-077): 같은 프레임의 Enter·Backspace 등은 이 줄보다 나중에 실행되어 멈춘 것을 보고 물러나고, Esc 는 먼저 실행된다.
+	UInputAction* const HoldActions[] = { InputActions->MapUp, InputActions->MapDown, InputActions->MapLeft, InputActions->MapRight, InputActions->MapZoomIn, InputActions->MapZoomOut };
+	for (int32 i = 0; i < UE_ARRAY_COUNT(HoldActions); ++i)
+	{
+		Eic->BindActionValueLambda(HoldActions[i], ETriggerEvent::Started, [this, i](const FInputActionValue&) { MapKeys[i] = true; });
+		Eic->BindActionValueLambda(HoldActions[i], ETriggerEvent::Completed, [this, i](const FInputActionValue&) { MapKeys[i] = false; });
+	}
+	Eic->BindActionValueLambda(InputActions->MapWheelIn, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->MoveFullMap(FVector2D::ZeroVector, MapZoomPerNotch); } });
+	Eic->BindActionValueLambda(InputActions->MapWheelOut, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->MoveFullMap(FVector2D::ZeroVector, 1.0 / MapZoomPerNotch); } });
+	Eic->BindActionValueLambda(InputActions->MapCenter, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->CenterFullMapOnCar(); } });
+	Eic->BindActionValueLambda(InputActions->MapFit, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->ToggleFullMapFit(); } });
+	Eic->BindAction(InputActions->ToggleMap, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleMap);
 	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
 	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
 	Eic->BindAction(InputActions->TogglePause, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnTogglePause);
@@ -480,6 +493,10 @@ void AWorldDrivePlayerController::UpdateHUD()
 			Data.ArrivalStats = View.ResultStats;
 			Data.bArrivalHasNextDrill = View.bHasNextDrill;
 		}
+	}
+	if (const AWorldDriveGameMode* MapGm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
+	{
+		MapSource->Fill(*MapGm, GetPawn(), Data);
 	}
 	Data.WorldSeconds = static_cast<float>(GetWorld()->GetTimeSeconds());
 	if (const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(GetPawn()))
@@ -556,14 +573,97 @@ bool AWorldDrivePlayerController::SetGamePaused(bool bPaused)
 
 void AWorldDrivePlayerController::SyncPauseScreen()
 {
-	if (HUDWidget && HUDWidget->IsPauseMenuVisible() != IsGamePaused())
+	// 전체 지도를 여는 동안에는 메뉴 대신 지도가 떠 있다. 다른 경로(콘솔 등)로 일시정지가 풀리면 지도도 닫힌다.
+	if (bFullMapOpen && !IsGamePaused())
+	{
+		HideFullMap();
+	}
+	const bool bMenu = IsGamePaused() && !bFullMapOpen;
+	if (HUDWidget && HUDWidget->IsPauseMenuVisible() != bMenu)
 	{
 		// 새로 멈췄으면(원인과 무관하게) 메뉴를 첫 항목으로 새로 연다.
-		if (IsGamePaused())
+		if (bMenu)
 		{
 			OpenPauseMenu();
 		}
-		HUDWidget->SetPauseMenuVisible(IsGamePaused());
+		HUDWidget->SetPauseMenuVisible(bMenu);
+	}
+}
+
+void AWorldDrivePlayerController::HideFullMap()
+{
+	bFullMapOpen = false;
+	FullMapClosedFrame = GFrameCounter;
+	if (HUDWidget)
+	{
+		HUDWidget->SetFullMapVisible(false);
+	}
+}
+
+bool AWorldDrivePlayerController::OpenFullMap()
+{
+	if (bFullMapOpen || IsGamePaused() || !HUDWidget)
+	{
+		return false;
+	}
+	// 지도 자료는 HUD 값과 함께 매 프레임 채워진다 — 지금 다시 채워 이 프레임의 자리로 연다.
+	UpdateHUD();
+	HUDWidget->SetFullMapVisible(true);
+	if (!HUDWidget->IsFullMapVisible())
+	{
+		return false;
+	}
+	bFullMapOpen = true;
+	FMemory::Memzero(MapKeys);
+	if (!SetGamePaused(true))
+	{
+		HideFullMap();
+		return false;
+	}
+	return true;
+}
+
+void AWorldDrivePlayerController::CloseFullMap()
+{
+	if (bFullMapOpen)
+	{
+		HideFullMap();
+		SetGamePaused(false);
+	}
+}
+
+void AWorldDrivePlayerController::OnToggleMap()
+{
+	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_ToggleMap"));
+	if (bFullMapOpen)
+	{
+		CloseFullMap();
+		return;
+	}
+	// 메뉴가 떠 있거나, 같은 프레임의 Esc 가 방금 지도를 닫았으면 열지 않는다.
+	if (IsGamePaused() || FullMapClosedFrame == GFrameCounter || OpenFullMap())
+	{
+		return;
+	}
+	if (AWorldDriveGameMode* Gm = GetWorld()->GetAuthGameMode<AWorldDriveGameMode>())
+	{
+		// 더 중요한 안내가 떠 있으면 덮지 않는다.
+		if (Gm->GetScreenNotice().IsEmpty() || Gm->GetScreenNotice().StartsWith(CameraNoticePrefix))
+		{
+			Gm->ShowScreenNotice(NoMapNotice, MarkNoticeSeconds);
+		}
+	}
+}
+
+void AWorldDrivePlayerController::UpdateFullMap(float DeltaSeconds)
+{
+	const FVector2D Pan(static_cast<double>(MapKeys[3]) - static_cast<double>(MapKeys[2]), static_cast<double>(MapKeys[1]) - static_cast<double>(MapKeys[0]));
+	const double Zoom = static_cast<double>(MapKeys[4]) - static_cast<double>(MapKeys[5]);
+	if (HUDWidget && (!Pan.IsZero() || Zoom != 0.0))
+	{
+		// 긴 프레임 하나로 멀리 튀지 않게.
+		const double Dt = FMath::Clamp(static_cast<double>(DeltaSeconds), 0.0, 0.1);
+		HUDWidget->MoveFullMap(Pan * MapPanPerSecond * Dt, FMath::Pow(MapZoomPerSecond, Zoom * Dt));
 	}
 }
 
@@ -588,7 +688,7 @@ void AWorldDrivePlayerController::RefreshPauseMenu()
 
 bool AWorldDrivePlayerController::AcceptsPauseMenuInput() const
 {
-	return IsGamePaused() && GFrameCounter != PauseMenuOpenedFrame;
+	return IsGamePaused() && !bFullMapOpen && GFrameCounter != PauseMenuOpenedFrame;
 }
 
 void AWorldDrivePlayerController::OnMenuUp()
@@ -723,17 +823,28 @@ void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const 
 {
 	Super::PostProcessInput(DeltaTime, bGamePaused);
 	SyncPauseScreen();
+	if (bFullMapOpen)
+	{
+		// 멈춘 동안의 DeltaTime 은 0 일 수 있다 — 화면 조작이므로 앱의 프레임 시간을 쓴다.
+		UpdateFullMap(static_cast<float>(FApp::GetDeltaTime()));
+	}
 	// 일시정지·재개는 원인(키, 콘솔 등)과 무관하게 월드 상태로 본다. 멈춘 동안에는 프레임 줄이 쌓이지 않는다(PlayerTick 이 돌지 않는다).
 	if (DriveLog.IsRecording() && bDriveLogPaused != IsGamePaused())
 	{
 		bDriveLogPaused = IsGamePaused();
-		LogDriveEvent(bDriveLogPaused ? TEXT("PAUSE") : TEXT("RESUME"));
+		// 전체 지도로 멈춘 것은 "map" 을 적어 메뉴와 나눈다 (지도를 얼마나 썼는지 요약이 센다).
+		LogDriveEvent(bDriveLogPaused ? TEXT("PAUSE") : TEXT("RESUME"), bDriveLogPaused && bFullMapOpen ? FString(TEXT("map")) : FString());
 	}
 }
 
 void AWorldDrivePlayerController::OnTogglePause()
 {
 	UE_LOG(LogWorldDrive, Verbose, TEXT("입력 IA_TogglePause"));
+	if (bFullMapOpen)
+	{
+		CloseFullMap();
+		return;
+	}
 	// 메뉴의 하위 화면(조작 방법·종료 확인)에서는 뒤로 — 목록으로 돌아간다. 목록에서는 계속하기.
 	if (IsGamePaused() && HUDWidget && HUDWidget->IsPauseMenuVisible())
 	{

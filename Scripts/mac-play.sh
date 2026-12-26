@@ -6,8 +6,8 @@
 #   ./Scripts/mac-play.sh network         # map 과 같다 (예전 이름)
 #   ./Scripts/mac-play.sh v1              # 실제 지도 + 예전 한 길: Ocean Ave 띠와 드라이브 루트 (?RoadSurface=v1). oceanave 도 같다
 #       인자 뜻은 Scripts/win-play-map.bat 과 같다. 다만 여기서는 인자가 없으면 연습 코스다 (지도 요청을 내지 않는 쪽이 기본).
-#   ./Scripts/mac-play.sh street          # 직접 만든 거리 견본 (WD-076, ?StreetSample=1): Ocean Ave 다운타운. 오프라인 — 토큰을 읽지 않는다. 보도 위에는 충돌이 없다
-#   ./Scripts/mac-play.sh city            # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 땅·길·건물 껍데기. 오프라인 — 토큰을 읽지 않는다. 길 밖에는 충돌이 없다
+#   ./Scripts/mac-play.sh street          # 직접 만든 거리 견본 (WD-076, ?StreetSample=1): Ocean Ave 다운타운. 오프라인 — 토큰을 읽지 않는다. 건물은 통과하고, 보도에서는 바퀴가 약 15 cm 잠긴다 (KI-58)
+#   ./Scripts/mac-play.sh city            # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 땅·길·건물 껍데기. 오프라인 — 토큰을 읽지 않는다. 건물은 통과하고, 길 밖의 밟는 땅은 보이는 땅과 높이가 다르다 (KI-60)
 #   ./Scripts/mac-play.sh --tune MaxTorque=280 --tune EngineBrakeEffect=0.04
 #       차량 값을 이번 실행에만 바꿔 본다 (재컴파일 없음). 항목 이름: Source/WorldDriveVehicle/Public/WorldDriveVehicleTuning.h
 #       계속 쓸 값은 Config/DefaultGame.ini 의 [/Script/WorldDriveVehicle.WorldDriveVehicleTuning] 에 적는다.
@@ -25,7 +25,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd -P)" || { echo "실패: 저장소 경로�
 EDITOR="$UE_ROOT/Engine/Binaries/Mac/UnrealEditor.app/Contents/MacOS/UnrealEditor"
 TUNING_HEADER="$ROOT/Source/WorldDriveVehicle/Public/WorldDriveVehicleTuning.h"
 TUNE_SECTION="/Script/WorldDriveVehicle.WorldDriveVehicleTuning"
-usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 
 MODE=offline; SURFACE=""; BUILD=1; WINDOW="-windowed"; RESX=1600; RESY=900
 TUNE_ARGS=(); TUNE_TEXT=""; TUNE_KEYS=""

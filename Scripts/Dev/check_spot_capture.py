@@ -53,6 +53,11 @@ import re
 import struct
 import sys
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True   # 저장소에 __pycache__ 를 남기지 않는다
+import check_no_map_on_google  # noqa: E402
+
 SPOT_RE = re.compile(r"\[캡처\] 자리 (\d+) (\S+) \| (.*?) \| 파일 (\S+\.png), (\S+\.png)")
 LANEW_RE = re.compile(r"\[캡처\] 차로 폭 (\d+) (\S+) (\d\.\d) m \| (.*?) \| 파일 (\S+\.png)")
 DATUM_RE = re.compile(r"\[캡처\] 기준 판 (\d+) (\S+) (\S+) \| (보정 [^|]*? \| 데칼 [^|]*?) \| 타일 대기 (.*?) \| 카메라 (.*?) \| 파일 (\S+\.png(?:, \S+\.png)*)")
@@ -186,6 +191,11 @@ def progress_label(line):
         return None
     m2 = ARRIVAL_LABEL_RE.match(m.group(1))
     return " ".join(m2.groups()) if m2 else re.split(r" \| | — | \(", m.group(1))[0].strip()[:60]
+
+
+def drive_map_on_google(log_path):
+    """Google 타일 실행인데 미니맵·전체 지도의 자료가 만들어졌으면 문제 한 줄 (WD-077, D-27). 연습(오프라인)의 로그에는 있어도 된다."""
+    return check_no_map_on_google.problems(read_log(log_path)) if os.path.isfile(log_path) else []
 
 
 def lost_tiles(run_dir, log_path, need_summary=False):
@@ -1054,7 +1064,7 @@ def main(argv=None):
     else:
         problems, spots = check(args.run_dir, log_path, args.min_spots, tuple(args.require), args.lane_width_shots, lanes)
     lost_problems, lost_report, lost_last = lost_tiles(args.run_dir, log_path, args.require_lost_summary)
-    problems += lost_problems
+    problems += lost_problems + drive_map_on_google(log_path)
     out = sys.stdout
     try:
         out.reconfigure(encoding="utf-8", errors="replace")   # Windows 콘솔 코드 페이지에서도 한글 줄이 죽지 않게

@@ -91,6 +91,15 @@ namespace StreetBuildings
 
 	bool Load(const FString& Name, const FVector& ExpectedOriginLlh, FSet& Out, FString& OutError)
 	{
+		// 이름은 맵 옵션에서도 온다: 폴더를 벗어나는 글자를 받지 않는다
+		for (const TCHAR Ch : Name)
+		{
+			if (!((Ch >= TEXT('a') && Ch <= TEXT('z')) || (Ch >= TEXT('A') && Ch <= TEXT('Z')) || (Ch >= TEXT('0') && Ch <= TEXT('9')) || Ch == TEXT('_') || Ch == TEXT('-')))
+			{
+				OutError = TEXT("건물 파일의 이름은 영문·숫자·_·- 만 됩니다.");
+				return false;
+			}
+		}
 		const FString Path = FPaths::ProjectContentDir() / TEXT("WorldData/Buildings") / Name + TEXT(".json");
 		FString Text;
 		if (!FFileHelper::LoadFileToString(Text, *Path))
@@ -262,9 +271,29 @@ namespace StreetBuildings
 		return S;
 	}
 
-	void DivideFloors(double WallCm, double GroundFloorCm, int32 LevelsTag, int32& OutFloors, double& OutScale)
+	FFloors DivideFloors(double WallCm, double GroundFloorCm, int32 LevelsTag)
 	{
-		OutFloors = LevelsTag > 0 ? LevelsTag : 1 + FMath::Max(0, FMath::RoundToInt32((WallCm - GroundFloorCm) / StreetMesh::FloorH));
-		OutScale = WallCm / (GroundFloorCm + (OutFloors - 1) * StreetMesh::FloorH);
+		auto Whole = [&](int32 Count) { return GroundFloorCm + (Count - 1) * StreetMesh::FloorH; };
+		auto Fits = [](double Scale) { return Scale >= MinFloorScale && Scale <= MaxFloorScale; };
+		FFloors F;
+		if (LevelsTag > 0 && Fits(WallCm / Whole(LevelsTag)))
+		{
+			F.Count = LevelsTag;
+			F.Scale = WallCm / Whole(LevelsTag);
+			return F;
+		}
+		F.bTagIgnored = LevelsTag > 0;
+		// 배율이 1 에 가장 가까운 층수. 두 층으로는 너무 낮고 한 층으로는 조금 높은 벽(약 4.5~5 m)은 한 층으로 두고 위를 민벽으로 남긴다.
+		for (int32 Count = 2; WallCm / Whole(Count) >= MinFloorScale; ++Count)
+		{
+			if (FMath::Abs(FMath::Loge(WallCm / Whole(Count))) < FMath::Abs(FMath::Loge(WallCm / Whole(F.Count))))
+			{
+				F.Count = Count;
+			}
+		}
+		F.Scale = FMath::Min(WallCm / Whole(F.Count), MaxFloorScale);
+		F.FillCm = WallCm - Whole(F.Count) * F.Scale;
+		F.bPlain = F.Scale < MinFloorScale;
+		return F;
 	}
 }

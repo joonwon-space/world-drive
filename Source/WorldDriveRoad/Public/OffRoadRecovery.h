@@ -56,6 +56,18 @@ struct WORLDDRIVEROAD_API FOffRoadSample
 	float SurfaceEdgeInsetCm = 0.0f;
 	/** 차의 속력 (cm/s, 수직 성분 포함 — 떨어지는 중은 "멈춤" 이 아니다). 가장자리 걸림 판정에만 쓴다 (bSurfaceQuery). */
 	float SpeedCmPerSec = 0.0f;
+
+	/**
+	 * 바깥 땅(FRoadOuterGround, WD-075)이 깔려 있는지. false 면 아래 값은 쓰지 않고 예전 그대로다.
+	 * true 면 도로 밖이라도 땅 위에서는 복귀하지 않는다. 낙하의 기준은 도로가 아니라 지금(또는 마지막으로) 아래에 있던 면의 높이다 —
+	 * 땅은 가장 가까운 도로보다 3 m 넘게 낮을 수 있다 (높이가 다른 두 길 사이).
+	 */
+	bool bHasGround = false;
+	/** 수평으로 땅 안인지 (도로 위에서는 false) 와 그 자리의 땅 높이 */
+	bool bInsideGround = false;
+	double GroundZ = 0.0;
+	/** 땅의 바깥 끝까지의 수평 거리 (cm, 멀면 자른 값). 땅·도로 밖이면 음수. */
+	float GroundRimInsetCm = 0.0f;
 };
 
 /**
@@ -65,6 +77,7 @@ struct WORLDDRIVEROAD_API FOffRoadSample
  * 발동: 차가 주행면 위쪽(수평으로 면 안, 노면보다 OnRoadMaxHeightCm 넘게 아래가 아님)에 있지 않고,
  *       가장 가까운 노면 또는 마지막으로 기억한 노면 높이보다 DropTriggerCm 넘게 아래일 때.
  *       접지 여부는 보지 않는다 (안전 바닥에 내려앉은 차도 복귀시켜야 한다).
+ *       바깥 땅이 있으면(WD-075) 땅 위쪽도 도로 위쪽처럼 본다. 땅의 끝을 넘어 떨어지면 마지막으로 아래에 있던 면에서 DropTriggerCm 넘게 내려갔을 때 발동한다.
  *       새 주행면에서는 하나 더: 가장자리에 걸쳐 멈춘 채 StuckSeconds 가 지났을 때 (IsStuckOnEdge).
  */
 class WORLDDRIVEROAD_API FOffRoadRecovery
@@ -80,12 +93,17 @@ public:
 
 	/** 차가 주행면 위쪽에 있는지: 수평으로 면 안이고 노면보다 많이 아래가 아니다 (공중에 떠 있어도 true). */
 	static bool IsOverRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
+	/** 차가 바깥 땅 위쪽에 있는지 (IsOverRoad 와 같은 기준). 땅이 없으면 false. */
+	static bool IsOverGround(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
 	/** 기억해도 되는 안정된 도로 위 자세인지. */
 	static bool IsStableOnRoad(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
 	/** 가장 가까운 노면보다 아래로 내려간 깊이 (cm, 위에 있으면 음수). 도로가 없으면 0. */
 	static float DropBelowRoadCm(const FOffRoadSample& Sample);
 	/** 가장자리에 걸쳐 멈춘 자세인지 (한 틱의 판정 — 시간은 Update 가 센다). 새 주행면의 표본에서만 참이 될 수 있다. */
 	static bool IsStuckOnEdge(const FOffRoadSample& Sample, const FOffRoadRecoveryConfig& Config);
+
+	/** 낙하 판정이 보는 깊이 (cm): 바깥 땅이 없으면 DropBelowRoadCm. */
+	float DropCm(const FOffRoadSample& Sample) const;
 
 	bool HasLastOnRoad() const { return bHasLastOnRoad; }
 	const FVector& GetLastOnRoadLocation() const { return LastOnRoadLocation; }
@@ -101,6 +119,9 @@ private:
 	FVector LastOnRoadLocation = FVector::ZeroVector;
 	FVector LastOnRoadForward = FVector::ForwardVector;
 	bool bLastOnRoadReversing = false;
+	/** 마지막으로 차 아래에 있던 면(도로·땅)의 높이. 바깥 땅이 있을 때만 쓴다. */
+	bool bHasLastSupport = false;
+	double LastSupportZ = 0.0;
 	double OnRoadSince = -1.0;
 	double StuckSince = -1.0;
 	int32 OnRoadIndex = INDEX_NONE;
