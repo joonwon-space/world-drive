@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""패키지 게임을 사람이 운전하도록 띄운다 — 실제 지도(다운타운 블록 도로망) / 예전 한 길 / 연습 코스 / 직접 만든 거리 견본 (WD-049 · WD-052 · WD-076, CONSULT-043).
+"""패키지 게임을 사람이 운전하도록 띄운다 — 실제 지도(다운타운 블록 도로망) / 예전 한 길 / 연습 코스 / 직접 만든 거리 견본 / 직접 만든 다운타운 (WD-049 · WD-052 · WD-076 · WD-078, CONSULT-043).
 
 Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로 이 파일을 부른다 (-I). 표준 라이브러리만 쓴다.
 
-    play_map.py run --root <저장소> [map|v1|offline|street] [<패키지 폴더>]
+    play_map.py run --root <저장소> [map|v1|offline|street|city] [<패키지 폴더>]
     play_map.py mark-package --package <패키지 폴더>     (win-package.bat 이 모든 검사를 통과한 뒤 부른다)
-    play_map.py check-package --package <폴더> --mode map|v1|street
-    play_map.py classify-log <play.log> --mode map|v1|offline|street
+    play_map.py check-package --package <폴더> --mode map|v1|street|city
+    play_map.py classify-log <play.log> --mode map|v1|offline|street|city
     play_map.py check-staged --staged <패키지 안의 WorldDrive 폴더> --source <저장소>
         (패키징 스크립트가 부른다 — 주행면·그래프·과제 정의·고지·시험 표본이 스테이징됐고 원본과 같은 바이트인지. WD-052, TD-40)
 
@@ -16,6 +16,7 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
     offline  연습 코스 (토큰을 읽지 않는다).
     street   직접 만든 거리 견본 (WD-076, ?StreetSample=1) — 오프라인. offline 처럼 토큰을 읽지 않고, 묻지 않고, 지도 서비스에 닿지 않는다.
              견본의 자료(건물 파일·도로망 주행면)가 없는 옛 패키지는 거부한다. 견본이 실제로 지어졌는지는 로그로 확인한다.
+    city     직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1) — 오프라인. street 와 같은 규칙이고, 필요한 자료는 건물 파일·땅 파일·도로망 주행면이다.
   주행면을 게임의 기본값에 맡기지 않고 늘 명시한다: 패키지의 설정([WorldDrive.World] RoadSurface=)이 무엇이든 요청한 면으로 열리고,
   로그로 그 면이 실제로 깔렸는지 확인한다 (아니면 종료 코드 5). 패키지의 기본값 자체는 패키지 자동화 시험(WorldDrive.World.DefaultRoadSurface)이 본다.
   도로망 주행면이 없거나 예전 것(차로 이음 이전 — NETWORK_SURFACE_LEVEL 미만)인 패키지로 map 을 켜면 **거부한다** — v1 로 몰래 바꾸지 않는다.
@@ -38,7 +39,7 @@ Windows 에서는 Scripts\\win-play-map.bat 이 엔진에 딸린 파이썬으로
   3  실제 지도(또는 거리 견본)를 열었지만 연습 코스로 대체됐다
   4  실제 지도로 시작하지 않았다 / 어느 월드로 시작했는지 로그로 알 수 없다
   5  실제 지도는 열렸지만 요청한 주행면이 아니다 (map 인데 도로망이 깔리지 않음 / v1 인데 도로망이 깔림).
-     street 인데 견본이 지어졌다는 줄이 없다 (견본을 모르는 옛 게임)
+     street·city 인데 거리(도시)가 지어졌다는 줄이 없다 (견본을 모르는 옛 게임)
   그 밖   게임이 비정상 종료했다 — 게임의 종료 코드를 그대로 돌려준다
 메시지는 ASCII 로만 쓴다 (Windows 콘솔 코드 페이지, win-test.bat 과 같은 이유). 예외 하나: 사람이 보는 콘솔(stdout 이 tty)이면
 마지막 영어 줄 바로 아래에 같은 뜻의 한국어 한 줄을 더한다 (Windows 의 파이썬은 콘솔에 유니코드로 쓴다). 파이프·파일이면 영어 줄까지만.
@@ -77,11 +78,13 @@ GAME_REL = os.path.join("WorldDrive", "Binaries", "Win64", "WorldDrive.exe")
 BUILD_LABEL_REL = os.path.join("WorldDrive", "Content", "WorldData", "BuildInfo", "build.txt")
 SURFACE_REL = os.path.join("WorldDrive", "Content", "WorldData", "Roads", NETWORK_SURFACE_NAME + ".json")
 STREET_DATA_REL = os.path.join("WorldDrive", "Content", "WorldData", "Buildings", "ocean_ave_sample.json")
+CITY_DATA_REL = (os.path.join("WorldDrive", "Content", "WorldData", "Buildings", "santa_monica_downtown.json"),
+                 os.path.join("WorldDrive", "Content", "WorldData", "Ground", "santa_monica_ground.json"))
 PACKAGED_SECRETS_REL = os.path.join("WorldDrive", "Config", "Secrets.ini")
 
 # 내부 모드. 인자는 별칭도 받는다 (ALIASES): network = map (WD-052 전의 이름), oceanave = v1.
-MODES = ("map", "v1", "offline", "street")
-NO_MAP_SERVICE = ("offline", "street")   # 토큰을 읽지 않고, 묻지 않고, 지도 서비스를 쓰지 않는 모드
+MODES = ("map", "v1", "offline", "street", "city")
+NO_MAP_SERVICE = ("offline", "street", "city")   # 토큰을 읽지 않고, 묻지 않고, 지도 서비스를 쓰지 않는 모드
 ALIASES = {"network": "map", "oceanave": "v1"}
 MODE_ARGS = MODES + tuple(ALIASES)
 
@@ -163,7 +166,7 @@ def _level(values, key):
 
 
 def check_package(package, mode):
-    """(허용 여부, 이유). 토큰을 읽기 전에 부른다. offline·street 는 (지도 서비스를 쓰지 않으므로) 기능 표식을 요구하지 않는다."""
+    """(허용 여부, 이유). 토큰을 읽기 전에 부른다. offline·street·city 는 (지도 서비스를 쓰지 않으므로) 기능 표식을 요구하지 않는다."""
     if not os.path.isdir(package):
         return False, "package folder not found"
     if not os.path.isfile(os.path.join(package, PACKAGE_OK_NAME)):
@@ -180,6 +183,12 @@ def check_package(package, mode):
             return False, "the package is older than the sample street (WD-076: %s and the current road surface are needed). Package again with Scripts\\win-package.bat" % (
                 STREET_DATA_REL.replace(os.sep, "/"))
         return True, "sample street"
+    if mode == "city":
+        missing = [r for r in CITY_DATA_REL if not _nonempty_file(os.path.join(package, r))]
+        if missing or surface_level(os.path.join(package, SURFACE_REL)) < NETWORK_SURFACE_LEVEL:
+            return False, "the package is older than the self-made downtown (WD-078: %s and the current road surface are needed). Package again with Scripts\\win-package.bat" % (
+                ", ".join(r.replace(os.sep, "/") for r in CITY_DATA_REL))
+        return True, "self-made downtown"
     values = read_marker(package)
     if values is None:
         return False, ("no %s - the package is older than the request storm breaker check (WD-038/WD-049). "
@@ -355,6 +364,13 @@ STREET_SURFACE_FAILED = "거리 견본의 주행면을 준비하지 못했습니
 STREET_BUILDINGS_FAILED = ("건물 파일", "건물 항목을 읽지 못했습니다", "의 외곽선이 잘못됐습니다", "의 지붕 번호가 잘못됐습니다")
 STREET_MATERIALS_FAILED = "거리 견본의 재질"
 STREET_NO_SCREEN = "화면 없는 패키지 실행에서는 거리의 메시를 만들 수 없습니다"
+# 구역 도시 (WD-078, CityDistrictActor.cpp · CityGround.cpp · StreetBuildings.cpp · WorldDriveGameMode.cpp 의 로그 줄)
+CITY_BUILT = "구역 도시 (WD-078): 건물"
+CITY_SHOWN = "맵 표시: 직접 만든 다운타운"
+CITY_FAILED = "구역 도시를 쓸 수 없어 " + FALLBACK
+CITY_DATA_FAILED = ("땅 파일",) + STREET_BUILDINGS_FAILED
+CITY_MATERIALS_FAILED = "구역 도시의 재질"
+CITY_NO_SCREEN = "화면 없는 패키지 실행에서는 구역 도시의 메시를 만들 수 없습니다"
 TIMEOUT = ("제한 시간 안에 실제 지도를",)
 # 지도 타일이 들어왔는지 (WD-070, WorldDriveGameMode.cpp 의 로그 줄). 이 줄이 하나도 없으면 WD-070 이전의 패키지다.
 TILES_NOTICE = "지도 불러오기 안내:"
@@ -370,6 +386,10 @@ WHY_STREET = "the sample street could not be built"
 WHY_STREET_BUILDINGS = "the building data of the sample street could not be read"
 WHY_STREET_MATERIALS = "materials of the sample street are missing from the package"
 WHY_STREET_NO_SCREEN = "the sample street cannot be built without a screen"
+WHY_CITY = "the self-made downtown could not be built"
+WHY_CITY_DATA = "the ground or building data of the self-made downtown could not be read"
+WHY_CITY_MATERIALS = "materials of the self-made downtown are missing from the package"
+WHY_CITY_NO_SCREEN = "the self-made downtown cannot be built without a screen"
 WHY_OTHER = "see play.log (do not share it)"
 WHY_HTTP = "the map service answered HTTP "
 WHY_KO = {
@@ -382,6 +402,10 @@ WHY_KO = {
     WHY_STREET_BUILDINGS: "거리 견본의 건물 데이터를 읽지 못함",
     WHY_STREET_MATERIALS: "거리 견본의 재질이 패키지에 없음",
     WHY_STREET_NO_SCREEN: "화면 없이 켜서 거리 견본을 만들 수 없음",
+    WHY_CITY: "직접 만든 다운타운을 만들지 못함",
+    WHY_CITY_DATA: "직접 만든 다운타운의 땅·건물 데이터를 읽지 못함",
+    WHY_CITY_MATERIALS: "직접 만든 다운타운의 재질이 패키지에 없음",
+    WHY_CITY_NO_SCREEN: "화면 없이 켜서 직접 만든 다운타운을 만들 수 없음",
     WHY_OTHER: "까닭은 play.log 에 있음 — 그 파일은 보내지 마세요",
 }
 
@@ -418,12 +442,23 @@ def street_why(line):
     return WHY_STREET
 
 
+def city_why(line):
+    """구역 도시가 연습 코스로 대체된 줄 → 고정 문구 (street_why 와 같은 규칙)."""
+    if CITY_MATERIALS_FAILED in line:
+        return WHY_CITY_MATERIALS
+    if CITY_NO_SCREEN in line:
+        return WHY_CITY_NO_SCREEN
+    if _any(line, CITY_DATA_FAILED):
+        return WHY_CITY_DATA
+    return WHY_CITY
+
+
 def classify_log(text, mode):
     """(결과 이름, 종료 코드, 사유 분류). 로그 줄은 돌려주지 않는다."""
     sources, fallback, net_selected, net_built, v1_selected = [], False, False, False, False
-    storm = prepare = surface = timeout = street_built = street_shown = False
+    storm = prepare = surface = timeout = street_built = street_shown = city_built = city_shown = False
     http = None
-    why_street = WHY_STREET
+    why_street, why_city = WHY_STREET, WHY_CITY
     for line in text.splitlines():
         if "LogAutomationController:" in line:
             continue
@@ -443,6 +478,10 @@ def classify_log(text, mode):
             why_street = street_why(line)
         street_built |= STREET_BUILT in line
         street_shown |= STREET_SHOWN in line
+        if CITY_FAILED in line:
+            why_city = city_why(line)
+        city_built |= CITY_BUILT in line
+        city_shown |= CITY_SHOWN in line
         m = RE_HTTP_FAIL.search(line)
         if m and http is None:
             http = m.group(1) or m.group(2)
@@ -451,11 +490,13 @@ def classify_log(text, mode):
     first = sources[0]
     if mode == "offline":
         return ("offline", 0, "") if first == "OfflineTestTrack" else ("not_offline", 4, "started as %s" % _known_source(first))
-    if mode == "street":
+    if mode in ("street", "city"):
         if any(s != "OfflineTestTrack" for s in sources):
             return "not_offline", 4, "opened %s" % _known_source(next(s for s in sources if s != "OfflineTestTrack"))
         if fallback:
-            return "street_fell_back", 3, why_street
+            return mode + "_fell_back", 3, why_street if mode == "street" else why_city
+        if mode == "city":
+            return ("city", 0, "") if city_built and city_shown else ("city_not_built", 5, "the game did not report that the self-made downtown was built")
         return ("street", 0, "") if street_built and street_shown else ("street_not_built", 5, "the game did not report that the sample street was built")
     if first != "CesiumIonGoogleTiles":
         return "not_map", 4, "started as %s (token or plugin not usable)" % _known_source(first)
@@ -502,6 +543,8 @@ def game_command(game, mode, run_dir):
         url += "?WorldSource=Offline"
     elif mode == "street":
         url += "?StreetSample=1"   # 이 옵션이 게임을 오프라인으로 못 박는다 (자격을 읽지 않는다 — WorldDrive.Street.OfflineWorld)
+    elif mode == "city":
+        url += "?CityDistrict=1"   # 위와 같다 (WorldDrive.City.OfflineWorld)
     log = os.path.join(run_dir, "play.log")
     # 한 문자열로 만든다 (Windows CreateProcess). 경로는 따옴표로 감싼다 — Windows 경로에는 따옴표가 올 수 없다.
     # cmd 를 거치지 않으므로 &·%·! 가 명령으로 해석되지 않는다.
@@ -596,13 +639,19 @@ def closing_for_result(outcome, why, game_exit, share, drives, tiles=""):
         if outcome not in NO_MAP_SERVICE and tiles == "never":
             return closing("The real map was opened, but the game ENDED BEFORE THE MAP HAD COME IN", "if you waited for it, check the internet connection before you start again, and " + send,
                            "실제 지도를 열었지만 지도가 다 들어오기 전에 끝났습니다", "기다려도 나오지 않았다면 다시 켜기 전에 인터넷 연결을 확인하세요. 그리고 " + send_ko)
-        where, where_ko = {"offline": ("test track", "연습 코스를"), "street": ("sample street", "직접 만든 거리 견본을")}.get(outcome, ("real map", "실제 지도를"))
+        where, where_ko = {"offline": ("test track", "연습 코스를"), "street": ("sample street", "직접 만든 거리 견본을"),
+                           "city": ("self-made downtown", "직접 만든 다운타운을")}.get(outcome, ("real map", "실제 지도를"))
         return closing("Finished - you were on the %s" % where, send, "끝났습니다 — %s 달렸습니다" % where_ko, send_ko)
     if outcome == "street_fell_back":
         return closing("The sample street did not open, so you were on the TEST TRACK (%s)" % why, "do not start again yet - " + send,
                        "거리 견본이 열리지 않아 연습 코스로 바뀌었습니다 (%s)" % WHY_KO.get(why, WHY_KO[WHY_OTHER]), "다시 켜도 같습니다. " + send_ko)
     if outcome == "street_not_built":
         return closing("The game did not show the sample street", PACKAGE_AGAIN[0], "거리 견본이 나오지 않았습니다", PACKAGE_AGAIN[1])
+    if outcome == "city_fell_back":
+        return closing("The self-made downtown did not open, so you were on the TEST TRACK (%s)" % why, "do not start again yet - " + send,
+                       "직접 만든 다운타운이 열리지 않아 연습 코스로 바뀌었습니다 (%s)" % WHY_KO.get(why, WHY_KO[WHY_OTHER]), "다시 켜도 같습니다. " + send_ko)
+    if outcome == "city_not_built":
+        return closing("The game did not show the self-made downtown", PACKAGE_AGAIN[0], "직접 만든 다운타운이 나오지 않았습니다", PACKAGE_AGAIN[1])
     if outcome == "fell_back":
         if why in (WHY_HTTP + "401", WHY_HTTP + "403"):
             todo, todo_ko = "check the line CesiumIonToken= in Config\\Secrets.ini, then start again", "Config\\Secrets.ini 의 CesiumIonToken= 줄을 확인하고 다시 켜세요"
@@ -644,9 +693,9 @@ def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
     environ = dict(os.environ if environ is None else environ)
     mode = normalize_mode(mode)
     if not mode:
-        out("FAILED: unknown mode. Use map (downtown block network), v1 (old single road), offline (test track) or street (sample street).")
+        out("FAILED: unknown mode. Use map (downtown block network), v1 (old single road), offline (test track), street (sample street) or city (self-made downtown).")
         finish(out, korean, closing("Nothing was started", "use one of the words above, or no word at all for the real map",
-                                    "모르는 말이라 아무것도 켜지 않았습니다", "map, v1, offline, street 중 하나를 쓰거나, 실제 지도면 아무 말도 붙이지 마세요"))
+                                    "모르는 말이라 아무것도 켜지 않았습니다", "map, v1, offline, street, city 중 하나를 쓰거나, 실제 지도면 아무 말도 붙이지 마세요"))
         return 1
     package = os.path.abspath(package_arg) if package_arg else newest_package(root)
     if not package:
@@ -718,9 +767,10 @@ def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
     out("Package: \"%s\"" % package)
     out("Mode: %s" % {"map": "map - real map, downtown block network (the default driving surface)",
                       "v1": "v1 - real map, old single road (Ocean Ave strip and its route)", "offline": "offline - test track",
-                      "street": "street - sample street built by us (WD-076), no map service is used"}[mode])
+                      "street": "street - sample street built by us (WD-076), no map service is used",
+                      "city": "city - the whole downtown built by us (WD-078), no map service is used"}[mode])
     out("Logs: \"%s\"" % run_dir)
-    out("Close the game window to end. W/S throttle-brake, A/D steer, Space handbrake, C camera, R reset, Esc/P pause, M mark%s." % (", Tab full map" if mode == "street" else ""))
+    out("Close the game window to end. W/S throttle-brake, A/D steer, Space handbrake, C camera, R reset, Esc/P pause, M mark%s." % (", Tab full map" if mode in ("street", "city") else ""))
     try:
         game_exit = (launcher or launch)(game_command(os.path.join(package, GAME_REL), mode, run_dir), env)
     except OSError as e:
@@ -760,7 +810,7 @@ def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
     elif outcome in MODES:
         out("RESULT: started on %s and did not fall back%s." % (
             {"map": "the real map with the downtown block network", "v1": "the real map with the old single road (Ocean Ave)",
-             "offline": "the test track", "street": "the sample street"}[outcome],
+             "offline": "the test track", "street": "the sample street", "city": "the self-made downtown"}[outcome],
             "" if outcome in NO_MAP_SERVICE else {
                 "arrived": " (the game reported that the map tiles arrived)",
                 "never": ", but the game never reported that the map tiles arrived",
@@ -771,6 +821,10 @@ def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
         out("RESULT: the sample street was asked for but the game fell back to the test track: %s." % why)
     elif outcome == "street_not_built":
         out("RESULT: the game did not show the sample street: %s." % why)
+    elif outcome == "city_fell_back":
+        out("RESULT: the self-made downtown was asked for but the game fell back to the test track: %s." % why)
+    elif outcome == "city_not_built":
+        out("RESULT: the game did not show the self-made downtown: %s." % why)
     elif outcome in ("map_without_network", "v1_not_selected"):
         out("RESULT: the real map was opened but NOT on the requested driving surface: %s." % why)
     else:
@@ -785,7 +839,7 @@ def _run(root, mode, package_arg, environ, ask, out, launcher, korean):
     return code
 
 
-RUN_USAGE = "Usage: win-play-map.bat [map, v1, offline or street] [<package folder>] [--pause or --no-pause]"
+RUN_USAGE = "Usage: win-play-map.bat [map, v1, offline, street or city] [<package folder>] [--pause or --no-pause]"
 
 
 def main(argv=None):
@@ -797,7 +851,7 @@ def main(argv=None):
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("run")
     r.add_argument("--root", required=True)
-    r.add_argument("rest", nargs="*", help="[map|v1|offline|street] [<package folder>]  (network = map, oceanave = v1)")
+    r.add_argument("rest", nargs="*", help="[map|v1|offline|street|city] [<package folder>]  (network = map, oceanave = v1)")
     m = sub.add_parser("mark-package")
     m.add_argument("--package", required=True)
     c = sub.add_parser("check-package")
