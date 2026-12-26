@@ -104,6 +104,57 @@ namespace WorldDriveStreet
 		return Best;
 	}
 
+	/** 장면마다 마지막 2초의 프레임 시간. 엔진의 이동 평균(GAverageMS)은 앞 장면과 스크린샷 프레임의 영향을 받는다 (CONSULT-074 5절). */
+	struct FFrameSampler
+	{
+		static constexpr double WindowSeconds = 2.0;
+		TArray<double> At;
+		uint64 LastFrame = 0;
+		/** 프레임마다 한 번 부른다. */
+		void Tick()
+		{
+			if (LastFrame != GFrameCounter)
+			{
+				LastFrame = GFrameCounter;
+				At.Add(FPlatformTime::Seconds());
+			}
+		}
+		void Report(const TCHAR* Scene, const TCHAR* Kind)
+		{
+			int32 First = At.Num() - 1;
+			while (First > 0 && At.Last() - At[First] < WindowSeconds) { --First; }
+			TArray<double> Ms;
+			for (int32 i = First + 1; i < At.Num(); ++i) { Ms.Add((At[i] - At[i - 1]) * 1000.0); }
+			if (Ms.IsEmpty()) { return; }
+			const double Span = At.Last() - At[First];
+			Ms.Sort();
+			const FIntPoint Size = GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 견본 장면 %s: 평균 %.1f ms, 95%% %.1f ms, 최대 %.1f ms (마지막 %.2f초의 %d프레임, %s, %dx%d, %s)"), Scene, Span * 1000.0 / Ms.Num(),
+				Ms[FMath::Clamp(FMath::CeilToInt32(Ms.Num() * 0.95 - 1.0e-6) - 1, 0, Ms.Num() - 1)], Ms.Last(), Span, Ms.Num(), *GRHIAdapterName, Size.X, Size.Y, Kind);
+			At.Reset();
+			LastFrame = 0;
+		}
+	};
+
+	/** Seconds 초(실제 시간)를 기다리며 프레임을 재고, 끝에 마지막 2초를 적는다. */
+	class FWaitAndMeasure : public IAutomationLatentCommand
+	{
+	public:
+		FWaitAndMeasure(const FString& InScene, double InSeconds, const TCHAR* InKind = TEXT("정지 장면")) : Scene(InScene), Seconds(InSeconds), Kind(InKind) {}
+		virtual bool Update() override
+		{
+			Sampler.Tick();
+			if (Sampler.At.Last() - Sampler.At[0] < Seconds) { return false; }
+			Sampler.Report(*Scene, Kind);
+			return true;
+		}
+	private:
+		FString Scene;
+		double Seconds;
+		const TCHAR* Kind;
+		FFrameSampler Sampler;
+	};
+
 	AWorldDriveGameMode* GameMode()
 	{
 		UWorld* World = FindGameWorld();
@@ -427,6 +478,7 @@ bool FWorldDriveStreetWorldTest::RunTest(const FString& Parameters)
 		AStreetSampleActor* Again = Gm->GetWorld()->SpawnActor<AStreetSampleActor>();
 		FString AgainError;
 		TestTrue(TEXT("한 번 더 짓는다"), Again->Build(*Surface, FStreetSampleScope(), AgainError));
+		TestTrue(TEXT("종류별 해시와 도색도 같다"), S.KindHash.Num() > 20 && Again->GetStats().KindHash.OrderIndependentCompareEqual(S.KindHash) && S.MarkingHash != 0 && Again->GetStats().MarkingHash == S.MarkingHash);
 		TestTrue(TEXT("배치·부품의 해시가 같다"), S.LayoutHash != 0 && S.MeshHash != 0 && Again->GetStats().LayoutHash == S.LayoutHash && Again->GetStats().MeshHash == S.MeshHash);
 		Again->Destroy();
 
@@ -518,6 +570,29 @@ bool FWorldDriveStreetStartMapTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("다시 Tab: 닫히고 이어진다"), !Pc.IsFullMapOpen() && !Hud.IsFullMapVisible() && !Pc.IsGamePaused() && Hud.IsMinimapVisible());
 		Pc.CloseFullMap();
 	});
+	// 견본에서 Enter 로 고를 수 있는 다른 과제들 (배포 안내가 말하는 순서). 출발선이 자세한 거리 안인지는 과제마다 다르다 — 어디에서 출발하는지를 고정한다.
+	struct FOther { const TCHAR* Id; bool bInside; };
+	static const FOther Others[] = { { TEXT("downtown.loop.b"), true }, { TEXT("ocean.northbound"), false }, { TEXT("network.free"), false }, { TEXT("downtown.loop.a"), true } };   // 자유 주행은 차를 옮기지 않는다
+	for (const FOther& Other : Others)
+	{
+		With([this](AWorldDriveGameMode& Gm, AWorldDrivePlayerController&, AWorldDriveVehiclePawn& Car, UWorldDriveHUDWidget&) { TestTrue(TEXT("다음 과제로 바꾼다"), Gm.NextDrill(&Car)); });
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(2.0f));
+		With([this, Other](AWorldDriveGameMode& Gm, AWorldDrivePlayerController&, AWorldDriveVehiclePawn& Car, UWorldDriveHUDWidget& Hud)
+		{
+			const FOnHero At(*Gm.GetStreetSample(), Car);
+			const bool bFree = FCString::Strcmp(Other.Id, TEXT("network.free")) == 0;
+			const FString Name = Other.Id;
+			const bool bInside = At.AlongM > 0.0 && At.AlongM < At.LengthM && FMath::Abs(At.RightM) < 15.0;
+			Log(*this, FString::Printf(TEXT("견본의 다른 과제 %s: 구간 %.0f m 가운데 %.1f m, 축에서 오른쪽 %.1f m, 축과의 각 %.1f도, 자세한 거리 %s, 길 \"%s\""), *Name, At.LengthM, At.AlongM, At.RightM, At.YawOffDeg,
+				bInside ? TEXT("안") : TEXT("밖"), *Hud.GetRoadLineText()));
+			TestEqual(Name + TEXT(": 걸린 과제"), Gm.GetCurrentDrill().Id, FString(Other.Id));
+			TestEqual(Name + TEXT(": 출발선이 자세한 거리 안인가"), bInside, Other.bInside);
+			TestTrue(Name + TEXT(": 네 바퀴로 서 있고 길 이름이 나온다"), Car.AreAllWheelsInContact() && !Hud.GetRoadLineText().IsEmpty());
+			TestTrue(Name + TEXT(": 미니맵이 보이고 차가 진짜 자리에 있다"), Hud.IsMinimapVisible() && Hud.GetMapCar().bValid && Hud.GetMapCar().At.Equals(FVector2D(Car.GetActorLocation()), 50.0));
+			TestEqual(Name + TEXT(": 과제가 있으면 경로가 지도에 있다"), Hud.GetMapRoute().IsValid(), !bFree);
+			TestTrue(Name + TEXT(": 견본이 그대로 있고 타일은 없다"), Gm.GetStreetSample()->IsBuilt() && !Gm.UsesGoogleTiles());
+		});
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FOpenWith(*this, TEXT("WorldSource=Offline")));
 	return true;
 }
@@ -609,7 +684,7 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 		};
 	};
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(20.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitAndMeasure(TEXT("street_01_chase"), 20.0));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Shoot(Files[0], true)));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([]()
@@ -617,7 +692,7 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 		Cast<AWorldDriveVehiclePawn>(FindGameWorld()->GetFirstPlayerController()->GetPawn())->ToggleCamera();
 		return true;
 	}));
-	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitAndMeasure(TEXT("street_02_driver"), 3.0));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Shoot(Files[1], true)));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Views); ++i)
@@ -639,14 +714,7 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 			World->GetFirstPlayerController()->SetViewTarget(Camera->Get());
 			return true;
 		}));
-		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([V]()
-		{
-			extern ENGINE_API float GAverageMS;
-			const FIntPoint Size = GEngine && GEngine->GameViewport && GEngine->GameViewport->Viewport ? GEngine->GameViewport->Viewport->GetSizeXY() : FIntPoint::ZeroValue;
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 견본 장면 %s: 평균 %.1f ms (%s, %dx%d, 정지 장면)"), V.Name, GAverageMS, *GRHIAdapterName, Size.X, Size.Y);
-			return true;
-		}));
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndMeasure(V.Name, 3.0));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Shoot(Files[2 + i], false)));
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
 	}
@@ -666,6 +734,7 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 	};
 	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
 	TSharedRef<double> Right = MakeShared<double>(0.0);
+	TSharedRef<FFrameSampler> Moving = MakeShared<FFrameSampler>();
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Alive, Right]()
 	{
 		if (TestTrue(TEXT("11: 차·HUD·견본이 있다"), Alive()))
@@ -677,14 +746,16 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Alive, Deadline, Right, LogDrive, File = Files[FirstDrive]]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Alive, Deadline, Right, Moving, LogDrive, File = Files[FirstDrive]]()
 	{
 		if (!Alive()) { return true; }
+		Moving->Tick();
 		const AStreetSampleActor& Street = *GameMode()->GetStreetSample();
 		const FOnHero At(Street, *C->Vehicle);
 		if (At.AlongM > At.LengthM * 0.55)
 		{
 			LogDrive(TEXT("street_11_minimap"));
+			Moving->Report(TEXT("street_11_minimap"), TEXT("주행 장면"));
 			TestTrue(TEXT("11: 미니맵이 보이고 달리는 중이다"), C->Controller->GetHUDWidget()->IsMinimapVisible() && C->Vehicle->GetForwardSpeedKmh() > 20.0f);
 			FScreenshotRequest::RequestScreenshot(File, true, false);
 			C->Keys.ReleaseAll();
@@ -738,19 +809,30 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 			const FRoadLoopPlan* Plan = Gm->GetNetworkLoopPlan();
 			FVector Point, Direction;
 			float HalfWidth = 0.0f;
-			if (!TestTrue(Scene + TEXT(": 과제의 모퉁이"), Plan && Plan->Turns.Num() >= 2 && Gm->GetDriveRoute().PointAtS(Plan->Turns[i].S - 4500.0, Point, Direction, HalfWidth))) { return true; }
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s: 출발선에서 %.0f m, 다음 길 %s"), *Scene, Plan->Turns[i].S / 100.0 - 45.0, *Plan->Turns[i].ToName);
+			if (!TestTrue(Scene + TEXT(": 과제의 모퉁이"), Plan && Plan->Turns.Num() >= 2)) { return true; }
+			// 45 m 앞. 그 자리가 교차로 면 안이면 길 이름은 앞의 것을 지킨다(달려서 들어온 차에는 맞지만 옮겨 놓은 차에는 틀린 이름이 남는다) — 길 위가 나올 때까지 뒤로 물린다
+			double Back = 4500.0;
+			bool bOnRoad = false;
+			for (; !bOnRoad && Back <= 9000.0; Back += bOnRoad ? 0.0 : 250.0)
+			{
+				FRoadSurfaceLocation Where;
+				bOnRoad = Gm->GetDriveRoute().PointAtS(Plan->Turns[i].S - Back, Point, Direction, HalfWidth) && Gm->GetNetworkRoadSurface()->Locate(Point, Where) && Where.bOnSurface && Where.EdgeIndex != INDEX_NONE;
+			}
+			if (!TestTrue(Scene + TEXT(": 교차로 밖의 자리"), bOnRoad)) { return true; }
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s: 출발선에서 %.0f m, 모퉁이까지 %.1f m, 다음 길 %s"), *Scene, (Plan->Turns[i].S - Back) / 100.0, Back / 100.0, *Plan->Turns[i].ToName);
 			const FVector RightDir(-Direction.Y, Direction.X, 0.0);   // 경로는 길의 가운데 선이다 — 오른쪽 차로에 놓는다
 			PlaceVehicle(C->Vehicle.Get(), Point + RightDir * (HalfWidth * 0.4) + FVector(0.0, 0.0, AWorldDriveGameMode::ResetHeightCm), Direction.Rotation());
 			return true;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(4.0f));
-		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Alive, LogDrive, Scene, File = Files[FirstDrive + 2 + i]]()
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Alive, LogDrive, Scene, i, File = Files[FirstDrive + 2 + i]]()
 		{
 			if (Alive())
 			{
 				LogDrive(*Scene);
 				TestTrue(Scene + TEXT(": 차가 길 위에 서 있다"), C->Vehicle->AreAllWheelsInContact());
+				const FString Road = C->Controller->GetHUDWidget()->GetRoadLineText();
+				TestTrue(FString::Printf(TEXT("%s: 화면의 길 이름이 서 있는 길이다 (%s)"), *Scene, *Road), Road.StartsWith(i == 0 ? TEXT("Ocean Ave") : TEXT("Wilshire Blvd")));
 				FScreenshotRequest::RequestScreenshot(File, true, false);
 			}
 			return true;

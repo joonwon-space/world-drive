@@ -898,6 +898,19 @@ class RunTest(unittest.TestCase):
         self.assertEqual(self.go(["street"], scenario="map"), 4)
         self.assertEqual(self.go(["street"], scenario="street", game_exit="7"), 7)
 
+    def test_street_failure_reasons(self):
+        """대체된 까닭을 가른다: 길 데이터 / 건물 데이터 / 재질 / 화면 없음 / 그 밖. 로그의 글은 옮기지 않는다."""
+        head = "LogWorldDrive: Display: 월드 소스=OfflineTestTrack (강제)\nLogWorldDrive: Warning: 거리 견본을 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: "
+        built = "거리 견본을 만들지 못했습니다: "
+        for tail, want in ((play_map.STREET_SURFACE_FAILED + ": 요청한 주행면 파일을 찾지 못했습니다", play_map.WHY_SURFACE),
+                           (built + "건물 파일을 읽지 못했습니다: /secret/path.json", play_map.WHY_STREET_BUILDINGS),
+                           (built + "건물 w1 의 외곽선이 잘못됐습니다.", play_map.WHY_STREET_BUILDINGS),
+                           (built + "거리 견본의 재질 2개가 없습니다.", play_map.WHY_STREET_MATERIALS),
+                           (built + "화면 없는 패키지 실행에서는 거리의 메시를 만들 수 없습니다.", play_map.WHY_STREET_NO_SCREEN),
+                           (built + "거리 견본 구간의 블록 둘레를 주행면에서 찾지 못했습니다.", play_map.WHY_STREET)):
+            self.assertEqual(play_map.classify_log(head + tail, "street"), ("street_fell_back", 3, want), tail)
+            self.assertIn(want, play_map.WHY_KO)
+
     def test_street_needs_a_package_that_has_it(self):
         for kwargs in ({"street": False}, {"network": False}, {"surface_gen": 2}):
             pkg = make_package(self.root, **kwargs)
@@ -913,6 +926,11 @@ class RunTest(unittest.TestCase):
         mode = get(os.path.join(src, "WorldDriveGameMode.cpp"))
         self.assertIn('TEXT("' + play_map.STREET_SHOWN, mode)
         self.assertIn(play_map.FALLBACK, mode)
+        self.assertIn('TEXT("' + play_map.STREET_SURFACE_FAILED, mode)
+        self.assertIn('TEXT("거리 견본을")', mode)
+        reasons = get(os.path.join(src, "StreetSampleActor.cpp")) + get(os.path.join(src, "StreetBuildings.cpp"))
+        for words in play_map.STREET_BUILDINGS_FAILED + (play_map.STREET_MATERIALS_FAILED, play_map.STREET_NO_SCREEN):
+            self.assertIn(words, reasons)
 
     def test_path_with_spaces_and_specials(self):
         sub = os.path.join(self.root, "dir with space & 100%!")
