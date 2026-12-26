@@ -75,7 +75,7 @@
 - [x] **WD-078 2단계** 다운타운 전체의 건물 껍데기 2,739채와 땅(`?CityDistrict=1`, `./Scripts/mac-play.sh city`, **기본 꺼짐**) — 병합. Mac·Windows 에디터와 패키지의 자동화 시험·사진, RX 590 실측으로 확인(CONSULT-075, 숫자는 PROJECT_STATUS.md). **사람 주행, 달리는 동안의 프레임은 미확인**
 - [ ] **WD-078 다음** 새 땅·길을 화면에 읽히기 → 절벽 복귀·밟는 땅·건물 충돌 → 길가 부품(WD-079 뒤) → 기본 화면 전환(CEO 주행 뒤)
 - [ ] **WD-079** 화면 고정 비용을 재고 줄이기, `PLAY_CITY.bat` — 진행 중(`review/WD-079`)
-- [ ] **WD-080** 달릴 수 있는 길 확장, 첫 묶음 Ocean·Wilshire·Lincoln·Santa Monica Blvd — 실제 주행면·땅·길·경로에 넣음(파이썬 검증까지, REVIEW_REQUIRED). 새 과제 "링컨 한 바퀴". 기존 세 과제의 기록 열쇠는 그대로. 남음: 언리얼 시험 전부, 우회전 전용 차로 다섯 방향의 판단, 화면, 패키지, Windows
+- [ ] **WD-080** 달릴 수 있는 길 확장, 첫 묶음 Ocean·Wilshire·Lincoln·Santa Monica Blvd — 실제 주행면·땅·길·경로에 넣음(Mac 언리얼 시험까지, REVIEW_REQUIRED). 새 과제 "링컨 한 바퀴". 기존 세 과제의 기록 열쇠는 그대로. 남음: Windows 재시험, 패키지, 사람 주행. 뒤에 더할 후보(새 id): 한 바퀴 B 의 금지된 좌회전(Broadway → 4th St)을 피하는 고리 — Ocean Ave → Santa Monica Blvd → 6th St → Wilshire Blvd(약 2,070 m) 또는 5th St(약 1,820 m). B 는 기록을 지키려고 그대로 둔다
 - [ ] **WD-078 1단계** 다운타운 전체의 땅·길 자료(`Scripts/Data/build_ground.py`, `build_streets.py`) — 실제 높이(USGS 격자)로 다시 만듦, 파이썬 시험·독립 검토(CONSULT-076, 2회) 끝. 남음: 새 땅을 게임이 읽는 것 확인 뒤 병합. 길 자료를 게임이 읽는 것은 "WD-078 다음". 그 밖: I-10 의 파인 길과 두 다리, 북서쪽 끝(격자 밖)
 - [x] **WD-075** 도로 밖에도 땅이 있게 — 독립 검토 2회(CONSULT-070), Mac·Windows 자동 시험. 사람 주행은 미확인
 - [x] **WD-076** 직접 만든 거리 견본 Ocean Ave 약 208 m, 미니맵·전체 지도 포함. Mac·Windows 에디터와 패키지의 자동화 시험·사진으로 확인(CONSULT-071·074). 켜는 법: Windows `Scripts\PLAY_STREET.bat`. **사람 주행과 모니터에서의 더블클릭은 미확인**. 견본 밖은 건물이 없고, 건물은 통과한다(WD-078)
