@@ -6,6 +6,7 @@
 #include "Camera/CameraComponent.h"
 #include "CityDistrictActor.h"
 #include "CityGround.h"
+#include "CityLandChecks.h"
 #include "CityMeshes.h"
 #include "CityStreets.h"
 #include "Components/StaticMeshComponent.h"
@@ -264,6 +265,7 @@ bool FWorldDriveCityWorldTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("자료를 다시 읽는다"), FFileHelper::LoadFileToString(Text, *FCityGround::DefaultPath()) && FCityGround::Parse(Text, Origin, Ground, Error)
 			&& StreetBuildings::Load(ACityDistrictActor::BuildingFile, Origin, Set, Error));
 		CheckShells(*this, *City, Set, Ground);
+		WorldDriveCityLand::Check(*this, *City, *Gm->GetNetworkRoadSurface(), Set, Ground);
 
 		// 알려진 건물의 자리: 원본(OSM)의 첫 점, 동·북 mm. 동서나 남북이 뒤집히면 그 자리에 벽이 없다
 		struct FKnown { const TCHAR* Id; double EastMm; double NorthMm; double HeightM; };
@@ -286,8 +288,8 @@ bool FWorldDriveCityWorldTest::RunTest(const FString& Parameters)
 			TestTrue(FString::Printf(TEXT("%s 의 높이가 %.1f m 다 (%.2f)"), K.Id, K.HeightM, High / 100.0), FMath::Abs(High - K.HeightM * 100.0) <= 1.0);
 		}
 
-		TestTrue(FString::Printf(TEXT("폭이 직각으로 바뀌는 곳의 연석을 비스듬히 이었다 (%d곳)"), S.CurbSteps), S.CurbSteps > 40);
-		TestTrue(TEXT("껍데기와 도색의 해시가 있다"), S.ShellHash != 0 && S.PaintHash != 0);
+		TestTrue(FString::Printf(TEXT("폭이 직각으로 바뀌는 곳의 연석을 비스듬히 이었다 (%d곳)"), S.CurbSteps), S.CurbSteps > 0);   // WD-081 전에는 57곳. 나머지는 보이는 차도와 맞닿아 연석을 세우지 않는다
+		TestTrue(TEXT("껍데기 · 도색 · 땅의 해시가 있다"), S.ShellHash != 0 && S.PaintHash != 0 && S.LandHash != 0);
 		int32 Colliding = 0, HasField = 0, Pieces = 0, BadDensity = 0;
 		TArray<UStaticMeshComponent*> All;
 		for (const auto* Map : { &City->GetStreetTiles(), &City->GetShellTiles(), &City->GetFarTiles() })
@@ -305,6 +307,7 @@ bool FWorldDriveCityWorldTest::RunTest(const FString& Parameters)
 		}
 		TestEqual(TEXT("텍스처 스트리밍 값이 재질의 타일과 다른 칸"), BadDensity, 0);
 		for (UStaticMeshComponent* P : City->GetBackdrop()) { All.Add(P); }
+		All.Add(const_cast<UStaticMeshComponent*>(City->GetPier()));
 		for (const UStaticMeshComponent* P : All)
 		{
 			++Pieces;
@@ -359,6 +362,11 @@ bool FWorldDriveCityWorldTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("만들다 만 것이 없다"), Bad->GetStreetTiles().Num() + Bad->GetShellTiles().Num(), 0);
 		Bad->Destroy();
 		IFileManager::Get().Delete(*Stale);
+		// 길 파일이 없으면 땅만 그리고 넘어가지 않는다
+		Bad = Gm->GetWorld()->SpawnActor<ACityDistrictActor>();
+		TestFalse(TEXT("길 파일이 없으면 짓지 않는다"), Bad->Build(*Surface, Again, FString(), Stale));
+		TestTrue(TEXT("까닭을 말한다"), Again.Contains(TEXT("길 파일이 없습니다")));
+		Bad->Destroy();
 
 		Log(*this, FString::Printf(TEXT("구역 도시: 조각 %d(거리장이 있는 것 %d), 섹션 %d, 정점 %d, 메시 %.1f MB, 만드는 데 %.2f초 (읽기 %.2f · 도형 %.2f · 메시 %.2f)"),
 			Pieces, HasField, S.Sections, S.Vertices, S.MeshMegabytes, S.TotalSeconds, S.ReadSeconds, S.GeometrySeconds, S.MeshSeconds));
@@ -601,6 +609,16 @@ bool FWorldDriveCityCaptureTest::RunTest(const FString& Parameters)
 			}));
 			ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
 			Shoot(V.Name, false);
+		}
+		for (const WorldDriveCityLand::FSpot& Spot : WorldDriveCityLand::Spots)
+		{
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Spot, Camera]()
+			{
+				TestTrue(FString::Printf(TEXT("카메라 자리 %s"), Spot.Name), WorldDriveCityLand::PlaceSpot(Spot, *GameMode(), *Camera));
+				return true;
+			}));
+			ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
+			Shoot(Spot.Name, false);
 		}
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Files]()

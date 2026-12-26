@@ -126,7 +126,7 @@ echo RESULT: PASS
 exit /b 0
 
 :city_names
-for %%N in (city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes) do call :need %%N
+for %%N in (city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes city_14_pch city_15_incline_top city_16_alley city_17_parking city_18_pier city_19_park_edge city_20_top_coast city_21_bridge_entry city_22_pier_entry) do call :need %%N
 if defined MISSING goto :missing
 echo Screenshots: "%RUN%"
 :cost_lines

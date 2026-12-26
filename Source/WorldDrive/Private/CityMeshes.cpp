@@ -52,7 +52,7 @@ namespace CityMesh
 	{
 		switch (Slot)
 		{
-		case ECitySlot::Ground: return 240.0;     // create_city_materials.py GROUND: 풀 240, 콘크리트 300
+		case ECitySlot::Ground: return 210.0;     // create_city_materials.py GROUND: 아스팔트 210, 풀 240, 콘크리트 300
 		case ECitySlot::Asphalt:
 		case ECitySlot::Paint: return 210.0;      // create_street_materials.py ASPHALT · PAINT
 		case ECitySlot::Concrete: return 300.0;   // 같은 파일의 CONCRETE
