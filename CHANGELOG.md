@@ -6,6 +6,10 @@
 
 > 2026-12-23 저녁 복구: `96f51e3`(WD-030 문서 커밋)의 스크립트 오류로 이 파일이 비워진 채 하루가 지났다. `7c7577a` 판에서 되살리고, 그 사이 병합된 WD-029~044 를 아래에 한꺼번에 적었다(상세는 `docs/management/DEVELOPMENT_RESULTS.md`).
 
+### 추가 — WD-078 1단계: 다운타운 전체의 땅 자료 (2026-12-26)
+- 도로 가장자리, 건물의 땅 높이, USGS 점으로 만든 하나의 삼각망 `Content/WorldData/Ground/santa_monica_ground.json` 과 오프라인 생성기 `Scripts/Data/build_ground.py`. **아직 게임이 읽지 않는다.**
+- Ocean Ave 서쪽 절벽의 모양과 해변은 자료가 없어 지어냈거나 어림했다(같은 폴더의 README). 주행면·도로망·게임 코드는 바꾸지 않았다.
+
 ### 추가 — WD-076 직접 만든 거리 견본 (2026-12-26)
 - 맵 옵션 `?StreetSample=1`(기본 꺼짐)로 Google 타일 없이 직접 만든 Ocean Ave 를 연다. 오프라인이 강제되고 지도 자격을 읽지 않는다. `./Scripts/mac-play.sh street`, `./Scripts/mac-capture.sh street`.
 - 도로는 기존 주행면, 건물의 자리·외곽선·높이는 OSM(`Scripts/Data/build_buildings.py`, 범위는 인자). **건물의 겉모습, 나무·시설물, 공원·해변의 모양은 지어낸 것이다.** 주행면·차량은 바꾸지 않았고 견본에는 충돌이 없다.
