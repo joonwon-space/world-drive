@@ -399,7 +399,7 @@ bool FWorldDriveCityLeftArrowsTest::RunTest(const FString& Parameters)
 	const CityStreets::FContext Streets(Bundle);
 	TMap<FIntPoint, CityMesh::FCityTileMesh> Tiles;
 	CityStreets::FCounts Counts;
-	CityStreets::Append(Streets, Tiles, Counts);
+	CityStreets::Append(Streets, {}, Tiles, Counts);
 	// 생성기의 쌍: 들어오는 (엣지, 노드) → (나가는 엣지, 노드, 꺾임 오른쪽 +). 일방통행을 거스르는 쪽은 뺀다
 	struct FExit { FString Edge, Node; double Turn; };
 	TMap<FString, TArray<FExit>> Exits;

@@ -353,6 +353,8 @@ class StagedDataTest(unittest.TestCase):
             "Content/WorldData/Buildings/santa_monica_downtown.json": '{"format": "worlddrive-buildings-v1"}',
             "Content/WorldData/Ground/santa_monica_ground.json": '{"format": "worlddrive-ground-v1"}',
             "Content/WorldData/Ground/README.md": "땅: © OpenStreetMap contributors, ODbL 1.0\n",
+            "Content/WorldData/Streets/santa_monica_streets.json": '{"format": "worlddrive-streets-v1"}',
+            "Content/WorldData/Streets/README.md": "길: © OpenStreetMap contributors, ODbL 1.0\n",
             "Content/WorldData/Buildings/README.md": "건물: © OpenStreetMap contributors, ODbL 1.0\n",
             "Data/Roads/SurfaceCases/case1.json": '{"generator_version": 3}',
             "Data/Roads/SurfaceCases/case2.json": '{"generator_version": 3}',
@@ -383,7 +385,7 @@ class StagedDataTest(unittest.TestCase):
         problems, notes = self.check()
         self.assertEqual(problems, [])
         self.assertIn("default driving surface (source config): santa_monica_surface", notes)
-        self.assertIn("road data files identical to the source: 13 of 13", notes)
+        self.assertIn("road data files identical to the source: 15 of 15", notes)
 
     def test_default_read_from_the_right_section(self):
         self.assertEqual(play_map.read_default_surface(self.src), "santa_monica_surface")

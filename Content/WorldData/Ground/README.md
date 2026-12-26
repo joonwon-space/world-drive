@@ -1,6 +1,6 @@
 # 땅 (다운타운 산타모니카)
 
-`santa_monica_ground.json` (형식 `worlddrive-ground-v1`, WD-078 1단계. 1c 에서 높이를 USGS 격자로 바꿈). 보이는 땅과 밟는 땅이 함께 쓸 하나의 지형이다. 게임은 보이는 땅만 읽는다(`?CityDistrict=1`, 2단계). **밟는 땅은 아직 이 파일이 아니다**(WD-075 의 땅, KI-60).
+`santa_monica_ground.json` (형식 `worlddrive-ground-v1`, WD-078 1단계. 1c 에서 높이를 USGS 격자로 바꿈). 보이는 땅과 밟는 땅이 함께 쓸 하나의 지형이다. 게임은 높이와 건물의 바닥, 부두, 물의 높이를 읽고(`?CityDistrict=1`), 보이는 면은 `Content/WorldData/Streets` 로 그린다(WD-081). **밟는 땅은 아직 이 파일이 아니다**(WD-075 의 땅, KI-60).
 
 - **출처·라이선스**: 도로의 모양·건물의 외곽선과 높이는 © OpenStreetMap contributors, **ODbL 1.0**. 고도는 U.S. Geological Survey 3DEP(USGS, 미국 퍼블릭 도메인. 격자 `Data/Elevation`, 주행면은 점 조회). 이 파일은 OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공한다. 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았다.
 - **만들기** (네트워크 없음, 표준 라이브러리만):
@@ -75,5 +75,5 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 주행면과 같다(원점 
 7. 땅은 육지 쪽으로는 200 m 칸의 직선에서, 바다 쪽으로는 `sea_edge` 에서 끝난다. 길에서 250 m 안에는 끝이 없다. 물은 `sea` 의 높이로 따로 그린다.
 8. 연석이 없다. 길과 땅은 같은 높이로 만난다. 보이는 연석을 얹으면 그 뒤의 보이는 땅과 이 땅의 높이가 달라진다.
 9. 패키지에 넣으려면 스테이징 목록(`Config/DefaultGame.ini`)과 패키지 점검의 필수 목록에 이 폴더를 더해야 한다.
-10. **1단계의 파일과 달라진 것** (`generator_version` 4): 형식 이름은 같아서 1단계의 읽는 코드로 **읽히지만, 그대로 그리면 부두 건물 38채가 공중에 뜬다. 읽는 쪽을 고쳐야 한다.** `deck` 인 건물은 바닥·최저·최고가 모두 부두 바닥판의 높이라, 바닥판과 기둥을 함께 그리거나 건물을 빼야 한다(CONSULT-076: 아래 땅에서 3.5~9.0 m 위, 7채는 아래에 땅이 없다). 껍데기의 지금 시험은 이것을 잡지 못한다. `sources` 의 `Data/Roads/santa_monica_downtown_osm.json` 이 `Data/City/santa_monica_city_osm.json` 으로 바뀌었고, `Data/Elevation` 의 격자가 더해졌다. `buildings` 의 근거는 `grid`, `outside_grid`, `deck` 이다(1단계의 `data`, `terrain`, `rejected` 는 없다). **1b 의 `bluff_assumed_vertices`, `ramps_assumed_up_m`, `pinned_up_mm`, `pin_slip_limit_mm`, `pin_edges_skipped` 는 없어졌고 `support_m` 의 뜻이 바뀌었다.** 점과 구역의 수가 다르므로 수를 박아 두지 않는다. 바다 쪽 구역은 칸이 다 차 있지 않다.
+10. **1단계의 파일과 달라진 것** (`generator_version` 4): 형식 이름은 같아서 1단계의 읽는 코드로 **읽히지만, 그대로 그리면 부두 건물 38채가 공중에 뜬다. 읽는 쪽을 고쳐야 한다.** (WD-081 에서 고쳤다: 바닥판·다리·기둥을 그린다.) `deck` 인 건물은 바닥·최저·최고가 모두 부두 바닥판의 높이라, 바닥판과 기둥을 함께 그리거나 건물을 빼야 한다(CONSULT-076: 아래 땅에서 3.5~9.0 m 위, 7채는 아래에 땅이 없다). 껍데기의 지금 시험은 이것을 잡지 못한다. `sources` 의 `Data/Roads/santa_monica_downtown_osm.json` 이 `Data/City/santa_monica_city_osm.json` 으로 바뀌었고, `Data/Elevation` 의 격자가 더해졌다. `buildings` 의 근거는 `grid`, `outside_grid`, `deck` 이다(1단계의 `data`, `terrain`, `rejected` 는 없다). **1b 의 `bluff_assumed_vertices`, `ramps_assumed_up_m`, `pinned_up_mm`, `pin_slip_limit_mm`, `pin_edges_skipped` 는 없어졌고 `support_m` 의 뜻이 바뀌었다.** 점과 구역의 수가 다르므로 수를 박아 두지 않는다. 바다 쪽 구역은 칸이 다 차 있지 않다.
 11. 보이는 땅은 이 삼각망 대신 `Content/WorldData/Streets` 의 면을 그린다. 같은 높이의 면을 종류별로 나눈 것이라 둘을 함께 그리면 깜빡인다. 밟는 땅은 이 파일을 쓴다.
