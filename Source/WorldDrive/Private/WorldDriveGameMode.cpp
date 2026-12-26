@@ -1,4 +1,5 @@
 #include "WorldDriveGameMode.h"
+#include "StreetSampleActor.h"
 #include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
 #include "StopLineMarkerActor.h"
@@ -43,7 +44,9 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 {
 	Super::InitGame(MapName, Options, ErrorMessage);
 
-	const bool bForceOffline = UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	// 직접 만든 거리 견본 (WD-076, 기본 꺼짐): 켜면 오프라인을 강제한다 — 자격을 읽지 않고 타일을 만들지 않는다.
+	bStreetSampleRequested = AStreetSampleActor::IsRequested(Options);
+	const bool bForceOffline = bStreetSampleRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
 	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
 	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumAvailable,
@@ -57,6 +60,10 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 		StartupFallbackReason = Decision.Reason;
 	}
 	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
+	if (bStreetSampleRequested)
+	{
+		MapFallback = EWorldDriveMapFallback::StreetSample;
+	}
 
 	// 주행면 선택 (WD-046 · WD-052): 기본은 설정의 값(다운타운 블록 도로망). URL 옵션이 설정보다 먼저다.
 	SurfaceSelection = SelectRoadSurface(Options);
@@ -186,10 +193,44 @@ void AWorldDriveGameMode::BeginPlay()
 			}
 		}
 	}
+	else if (bStreetSampleRequested)
+	{
+		FString Error;
+		if (!StartStreetSample(Error))
+		{
+			// 연습 코스로 다시 연다 (옵션 없이) — 견본이 뜬 척하지 않는다.
+			FallBackToOffline(TEXT("거리 견본을 만들지 못했습니다: ") + Error, 0, false, false, true);
+		}
+	}
 	else
 	{
 		StartDriveRouteOnTestTrack();
 	}
+}
+
+bool AWorldDriveGameMode::StartStreetSample(FString& OutError)
+{
+	// 실제 지도와 같은 땅 준비(주행면·과제·안전 바닥)만 하고, Cesium 은 만들지 않는다.
+	if (!SurfaceSelection.bNetworkSurface)
+	{
+		OutError = TEXT("도로망 주행면(santa_monica_surface)이 필요합니다.");
+		return false;
+	}
+	if (!PrepareRealMapGround(OutError) || !IsValid(NetworkSurface))
+	{
+		return false;
+	}
+	StreetSample = GetWorld()->SpawnActor<AStreetSampleActor>();
+	if (!StreetSample || !StreetSample->Build(*NetworkSurface, FStreetSampleScope(), OutError))
+	{
+		return false;
+	}
+	PlaceVehiclesOnRealMapStart();
+	// 맵의 빛을 오후 햇빛으로. 실제 지도 프리셋과 같은 도구, 견본만의 값.
+	FString LookLog;
+	WorldDriveMapLook::Apply(GetWorld(), AStreetSampleActor::LookSettings(), MapLookSnapshot, LookLog);
+	UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 직접 만든 거리 견본 · Ocean Ave (Broadway ~ Santa Monica Blvd). 건물의 자리·높이는 OSM, 겉모습은 지어낸 것. 빛: %s"), *LookLog);
+	return true;
 }
 
 bool AWorldDriveGameMode::PrepareRealMapGround(FString& OutError)
@@ -1728,7 +1769,9 @@ void AWorldDriveGameMode::ShowStopLineMarkers()
 
 FString AWorldDriveGameMode::GetDataAttribution() const
 {
-	return (RoadSurface || NetworkSurface) ? FRoadNetwork::ShortAttribution() : FString();
+	const FString Text = (RoadSurface || NetworkSurface) ? FRoadNetwork::ShortAttribution() : FString();
+	// 거리 견본은 건물의 자리·높이도 OSM 에서 온다 (WD-076)
+	return StreetSample ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,

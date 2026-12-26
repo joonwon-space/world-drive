@@ -18,6 +18,7 @@
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
+class AStreetSampleActor;
 enum class EWorldDriveLoadFailureKind : uint8;
 
 /** 실제 지도 실패로 다시 열 때 맵 URL 옵션에 싣는 사실들 (WD-038 에서 묶음). */
@@ -61,6 +62,8 @@ public:
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+	/** 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1). 켜지 않았으면 nullptr. */
+	AStreetSampleActor* GetStreetSample() const { return StreetSample; }
 
 	/**
 	 * 실제 지도 화면 프리셋 (WD-049, WorldDriveMapLook.h). 실제 지도 시작이 성공하면 BeginPlay 가 켜고,
@@ -390,6 +393,8 @@ protected:
 
 private:
 	bool StartCesiumWorld(FString& OutError);
+	/** 직접 만든 거리 견본 (WD-076): 주행면을 깔고 그 위에 보이는 거리를 짓는다. 타일을 만들지 않는다. */
+	bool StartStreetSample(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false, bool bRequestStorm = false, bool bSurfaceFailed = false);
 	void SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurface);
@@ -494,6 +499,8 @@ private:
 	int32 SeenAttemptResets = 0;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
+	UPROPERTY() TObjectPtr<AStreetSampleActor> StreetSample;
+	bool bStreetSampleRequested = false;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
 	UPROPERTY() TObjectPtr<ARoadNetworkSurfaceActor> NetworkSurface;
 	FRoadSurfaceSelection SurfaceSelection;

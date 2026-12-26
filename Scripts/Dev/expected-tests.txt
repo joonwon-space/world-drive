@@ -9,6 +9,7 @@ WorldDrive.Capture.MapDriveRehearsal
 WorldDrive.Capture.MapLookVariants
 WorldDrive.Capture.MapSpots
 WorldDrive.Capture.NetworkGuide
+WorldDrive.Capture.StreetSample
 WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
 WorldDrive.Capture.TestTrackDrills
@@ -171,6 +172,10 @@ WorldDrive.SteeringWheel.Calibration.Invalid
 WorldDrive.SteeringWheel.DirectionSelect
 WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
+WorldDrive.Street.BuildingData
+WorldDrive.Street.OfflineWorld
+WorldDrive.Street.OptionDefaultOff
+WorldDrive.Street.Parts
 WorldDrive.Track.BarrierSkinMatchesCollision
 WorldDrive.Track.MaterialAssets
 WorldDrive.Track.SceneryDetails
