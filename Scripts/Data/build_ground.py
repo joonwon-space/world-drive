@@ -13,7 +13,8 @@
   1) 주행면의 경계 변을 그대로 고정선으로 넣은 제약 들로네 삼각망. 길 안의 삼각형은 버린다 — 주행면을 덮는 면이 생길 수 없다.
   2) 높이는 "막"(라플라스) 하나다. 도로 가장자리는 고정, 건물은 바닥 전체의 평균이 그 건물의 땅 높이에 가까워지게 당긴다.
   3) 길 가까이에는 기울기 원뿔(SEAM_*), 건물 둘레에는 땅 높이 ± PAD_M 의 상자를 씌운다. 부딪히면 길이 이긴다. 진 건물은 예외 목록에 남는다.
-  4) Ocean Ave 서쪽의 절벽은 자료가 없어 아래쪽 선(PCH 의 자리)과 위쪽 선을 지어 넣는다 (bluff()).
+  4) Ocean Ave 서쪽의 절벽과 그 둘레의 길(PCH, California Incline, Moomat Ahiko Way)은 자리만 OSM 에 있고 높이가 없다. 양 끝의 아는 높이를 이은 띠로 넣는다 (shore()).
+  5) 해안선(OSM)은 정표고 0 m 다. 그 바깥 SEA_OUT_M 에서 땅이 끝난다. 부두와 그 다리는 땅이 아니라 따로 적는다.
 """
 import argparse
 import hashlib
@@ -26,17 +27,18 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import build_buildings as bb  # noqa: E402
+import city_osm  # noqa: E402
 import ground_mesh as gm  # noqa: E402
 import road_surface as rs  # noqa: E402
 
 FORMAT = "worlddrive-ground-v1"
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 OUT = os.path.join(rs.ROOT, "Content", "WorldData", "Ground", "santa_monica_ground.json")
 CACHES = [os.path.join(rs.ROOT, "Data", "Roads", n) for n in ("usgs_3dep_elevation_cache.json", "usgs_3dep_elevation_cache_downtown.json")]
-ROADS_OSM = os.path.join(rs.ROOT, "Data", "Roads", "santa_monica_downtown_osm.json")
 BBOX = [34.0034, -118.5152, 34.0284, -118.4871]   # 건물 원본의 범위
 ORTHO_TO_UP_M = -35.756 - rs.ORIGIN_LLH[2]        # 정표고(NAVD88) → 원점의 up. build_roads.py 의 지오이드고와 같은 값
 EARTH_R_M = 6371000.0
+R2 = math.sqrt(0.5)
 TILE_M = 200
 ROAD_REACH_M = 250.0       # 길 가장자리에서 이만큼은 반드시 땅이 있다 (WD-075: 185 km/h 로 벗어난 차가 끝에 닿지 않는 폭)
 BUILDING_REACH_M = 50.0
@@ -50,12 +52,30 @@ LIMIT_M = 3.0              # 통과 기준: 기단이 드러나거나 묻히는 
 BUILDING_PULL = 10.0       # 건물 한 채가 막을 당기는 세기 (막의 변 무게는 약 1.2). 교차 검증에서 1·3·10 가운데 10 이 가장 나았다
 DEM_PULL = 10.0
 SUSPECT_M = 3.0            # screen() 1)
+TOWER_M2, TOWER_COAST_M = 60.0, 60.0   # screen() 3)
 CLIFF_SLOPE = 0.7          # screen() 2)
-BLUFF_SLOPE = 1.0          # 지어낸 값: 절벽 면의 기울기 (45°)
-# 절벽 아래 도로(PCH, 바다에서 먼 쪽 길)의 OSM way. 고도 자료는 없고 자리만 쓴다
-PCH_WAYS = [1033721000, 716996402, 72951356, 72951379, 707863879, 37044302]
-PCH_HALF_M = 7.0           # 중심선에서 절벽 아래까지: 차로 3개의 절반 + 갓길 (어림)
-PCH_TO_HOUSE_M = 11.0      # PCH 원본이 끊긴 북서쪽: 집의 육지 쪽 끝에서 PCH 중심선까지. 원본이 있는 구간에서 잰 가장 가까운 거리(10.2~12.6 m)
+# 절벽 둘레의 길 (OSM way, 음수는 거꾸로). 자리만 쓴다 — 높이는 OSM 에 없다
+PCH = [1033720993, 1033720994, 1033720995, 1033720996, 1033720997, 1033720998, 148252636, -1025128677, -1033721001, -406492669, -1033721002, -72951366, -13359975]   # 북서 → 남동, 육지 쪽 차도
+PCH_SEA = [1033721000, 716996402, 72951356, 72951379, 707863879, 37044302]   # 바다 쪽 차도
+PCH_SPLIT = 1025128677     # 여기부터 두 차도로 갈라진다
+INCLINE = [1290364467, 1317546300, 23008980]                    # California Incline, 아래 → 위
+INCLINE_PATH = [1303375811, 721068248]                          # 그 옆의 자전거·보행 길
+MOOMAT = [[-709496375, -1272526723, -13374902], [13276697, 709496376]]   # Moomat Ahiko Way 의 두 차도, 아래 → 위
+TOP_PATH = 32920934        # Palisades Park 의 절벽 끝을 따라가는 길 (Incline 남쪽)
+PARK = "r6649262"
+PIER = "w22728853"
+PIER_BRIDGE = [-443668574, -196182506]     # Ocean Ave → 부두, 위 → 아래
+CREST_BACK_M = 3.0         # 절벽 끝은 그 길에서 이만큼 바다 쪽 (어림)
+PARK_IS_CREST_M = 40.0     # 공원 경계가 PCH 에서 이보다 멀면 절벽 끝으로 본다. 가까운 곳(Incline 남쪽)의 경계는 절벽 아래의 땅 경계다
+CREST_SLOPE = 2.0          # 절벽 면의 가장 가파른 기울기 (63°)
+RAMP_HALF_M = 4.5          # Moomat 한 쪽 차도의 절반 (2차로 + 갓길)
+WALL_FROM_M = 9.0          # 두 중심선이 이만큼 벌어지면 PCH 와 Moomat 이 옹벽으로 갈라져 높이가 달라진다 (잰 간격 9.0~9.2 m 가 80 m 이어진다)
+MOUTH_CLEAR_M = 5.5        # McClure 터널 입구 위를 지나는 Moomat 의 노면과 PCH 노면의 차이 (어림: 통과 높이 4.5 m + 바닥판)
+BRIDGE_CLEAR_M = 5.0       # 부두 다리의 노면에서 아래 Moomat 노면까지 (어림: 통과 높이 4.5 m + 바닥판)
+BRIDGE_TOP_GRADE = 0.04    # 부두 다리가 Moomat 을 건널 때까지의 경사 (어림)
+SEA_OUT_M = 30.0           # 해안선에서 이만큼 바깥까지 땅이 있다 (물 아래)
+SEA_DEPTH_M = 1.5          # 그 끝의 깊이 (어림)
+COAST_REACH_M = 450.0      # 해안선에서 육지 쪽으로 이만큼은 빈 칸을 두지 않는다
 PLATEAU_M = 0.2            # 절벽 위 공원이 길 가장자리보다 높은 만큼 (길가 건물의 중앙값 0.23 m)
 
 
@@ -100,14 +120,27 @@ class Inputs:
                     x, y, up = rs.enu(lon, lat, h + ORTHO_TO_UP_M + rs.ORIGIN_LLH[2])
                     self.dem.append((round(x, 3), round(y, 3), round(up, 4)))
         self.dem.sort()
-        with open(ROADS_OSM, encoding="utf-8") as f:
-            ways = {e["id"]: [tuple(round(c, 3) for c in rs.enu(g["lon"], g["lat"], rs.ORIGIN_LLH[2])[:2]) for g in e["geometry"]] for e in json.load(f)["elements"] if e["type"] == "way"}
-        self.pch = []
-        for w in PCH_WAYS:
-            self.pch += ways[w] if not self.pch else ways[w][1:]
-        del self.pch[:2]       # 맨 앞의 짧은 두 변은 차로가 갈라지는 자리라 길의 방향이 아니다
+        self.city = city_osm.City()
+        self.pier = self.city.area(PIER)[2][0]
+        coast = {}
+        for t, p, _ in self.city.ways.values():
+            if t.get("natural") == "coastline":
+                for q in p:
+                    coast[(q[1] - q[0]) * R2] = (q[0] + q[1]) * R2
+        self.coast = sorted(coast.items())
+        for b in self.buildings:
+            b["deck"] = bb.inside(b["c"], self.pier)
         self.seam_xyz = [tuple(tuple(c / 1000.0 for c in self.road_mm[i]) for i in e) for e in self.seam_edges]
         self.seam = gm.Segments([(a[:2], b[:2]) for a, b in self.seam_xyz])
+
+    def inland_of_coast(self, p):
+        """해안선에서 육지 쪽으로의 거리 (북동 방향, m). 바다면 음수."""
+        u, w, c = (p[1] - p[0]) * R2, (p[0] + p[1]) * R2, self.coast
+        k = 1
+        while k < len(c) - 1 and c[k][0] < u:
+            k += 1
+        (u0, w0), (u1, w1) = c[k - 1], c[k]
+        return w - (w0 + (w1 - w0) * (u - u0) / (u1 - u0))
 
     def road_edge(self, p, limit=1e5):
         """가장 가까운 길 가장자리의 (거리, 높이)."""
@@ -139,12 +172,17 @@ def screen(inp):
     1) 손으로 적은 ele: 이 원본의 ele 는 LA 카운티 자료를 옮긴 것이라 모두 소수점이 있다(2,681개). 소수점이 없는 셋은 사람이 이름과 함께 적은 것이고,
        이웃 8채로 어림한 땅과 SUSPECT_M 넘게 다르면 "지붕의 표고" 가 아니라고 본다.
     2) 절벽 위 길가에 붙어 있는데 땅은 절벽 아래인 것: 길 가장자리와 10 m 넘게 다르고, 맞으려면 CLIFF_SLOPE 를 넘는 비탈이 길 바로 옆에 있어야 한다.
+    3) 물가의 작은 건물(인명구조 망루): 다리 위에 선 것이라 ele - height 가 모래의 높이가 아니다.
     """
     with open(bb.RAW, encoding="utf-8") as f:
         tags = {("w" if e["type"] == "way" else "r") + str(e["id"]): e.get("tags", {}) for e in json.load(f)["elements"]}
-    have = [b for b in inp.buildings if b["g"] is not None]
+    have = [b for b in inp.buildings if b["g"] is not None and not b["deck"]]
     out = {}
     for b in have:
+        d, a2 = inp.inland_of_coast(b["c"]), abs(bb.area2(b["rings"][0]))
+        if d < TOWER_COAST_M and a2 < 2 * TOWER_M2:
+            out[b["id"]] = "해안선에서 %.0f m 의 %.0f m² 짜리 건물(인명구조 망루로 보임): 다리 위에 선 것이라 자료의 땅 높이(%.1f m)가 모래의 높이가 아니다" % (d, a2 / 2, b["g"])
+            continue
         ele = tags[b["id"].split(".")[0]]["ele"]
         if "." not in ele:
             near = sorted((o for o in have if o is not b and "." in tags[o["id"].split(".")[0]]["ele"]), key=lambda o: (dist(o["c"], b["c"]), o["id"]))[:8]
@@ -161,55 +199,230 @@ def screen(inp):
     return out
 
 
-def bluff(inp, bad):
-    """Ocean Ave 서쪽 절벽의 아래 선과 위 선 위의 점 [(x, y, z)] (지어낸 것).
-
-    실제인 것: PCH 의 자리(OSM), 절벽 아래 집들의 땅 높이, 위쪽 길 가장자리의 높이. 지어낸 것: 절벽 면의 기울기, 위쪽 공원이 평평하다는 것, PCH 가 끊긴 북서쪽 구간의 자리.
-    """
-    low = [b for b in inp.buildings if b["g"] is not None and b["g"] < -10.0 and b["id"] not in bad]
-    r2 = math.sqrt(0.5)
-    along, inland = lambda p: (p[1] - p[0]) * r2, lambda p: (p[0] + p[1]) * r2      # Ocean Ave 는 거의 북서-남동
-    start = along(inp.pch[0])
-    bins = {}
-    for b in low:
-        for p in b["rings"][0]:
-            if along(p) > start + 20.0 and inp.road_edge(p)[0] < 200.0:
-                k = int((along(p) - start) // 60.0)
-                bins[k] = max(bins.get(k, (-1e9,)), (inland(p), along(p)))
-    # 집의 줄이 바다 쪽으로 물러난 칸은 이웃 칸의 선을 따른다
-    line = []
-    for k in sorted(bins):
-        w, u = bins[k]
-        if w >= max(bins.get(k - 1, (w,))[0], bins.get(k + 1, (w,))[0]) - 25.0:
-            line.append((u, w + PCH_TO_HOUSE_M))
-    far = [((w - u) * r2, (w + u) * r2) for u, w in reversed(line)]
-    path = far + inp.pch
-    # 10 m 간격, 육지 쪽(진행 방향의 왼쪽)으로 옮긴다. 방향은 앞뒤 40 m 로 고르게 해서 꺾인 곳에서 위 선이 벌어지지 않게 한다
-    dots, carry = [], 0.0
+def steps(path, gap):
+    """선을 따라 gap 마다의 (거리, 점). 양 끝을 포함한다."""
+    total = sum(dist(a, b) for a, b in zip(path, path[1:]))
+    n = max(1, round(total / gap))
+    want, out, s, k = [total * i / n for i in range(n + 1)], [], 0.0, 0
     for a, b in zip(path, path[1:]):
-        n = dist(a, b)
-        while carry < n:
-            dots.append((a[0] + (b[0] - a[0]) * carry / n, a[1] + (b[1] - a[1]) * carry / n))
-            carry += 10.0
-        carry -= n
-    out = []
-    for i, c in enumerate(dots):
-        a, b = dots[max(0, i - 4)], dots[min(len(dots) - 1, i + 4)]
-        n = dist(a, b)
-        nx, ny = -(b[1] - a[1]) / n, (b[0] - a[0]) / n
-        toe = (c[0] + nx * PCH_HALF_M, c[1] + ny * PCH_HALF_M)
-        d, top = inp.road_edge(toe)
-        near = sorted((dist(o["c"], toe), o["id"], o["g"]) for o in low)[:6]
-        bottom = sum(g / (q + 5.0) for q, _, g in near) / sum(1.0 / (q + 5.0) for q, _, g in near)
-        rise = min((top + PLATEAU_M - bottom) / BLUFF_SLOPE, d - SEAM_FLAT_M)
-        if d < 40.0 or rise < 5.0:      # Moomat Ahiko Way 가 내려오는 곳부터는 길이 땅의 높이를 준다
-            continue
-        crest = (toe[0] + nx * rise, toe[1] + ny * rise)
-        out.append((toe + (bottom,), crest + (inp.road_edge(crest)[1] + PLATEAU_M,)))
-    # 선이 꺾이는 자리에서 겹쳐 비탈 가운데로 들어간 점은 버린다 (뾰족한 돌기가 된다)
-    center = gm.Segments(list(zip(path, path[1:])))
-    foot = gm.Segments([(a[:2], b[:2]) for (a, _), (b, _) in zip(out, out[1:]) if dist(a, b) < 40.0])
-    return [a for a, _ in out if center.nearest(a, 200.0)[0] > PCH_HALF_M - 0.2] + [b for a, b in out if foot.nearest(b, 200.0)[0] > dist(a, b) - 1.5]
+        d = dist(a, b)
+        while k <= n and (want[k] <= s + d or k == n and b is path[-1]):
+            t = min(1.0, (want[k] - s) / d) if d else 0.0
+            out.append((want[k], (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)))
+            k += 1
+        s += d
+    return out
+
+
+def side(dots, i, reach=2):
+    """i 번째 점에서 진행 방향의 왼쪽 단위 벡터. 앞뒤 reach 개로 고르게."""
+    a, b = dots[max(0, i - reach)][1], dots[min(len(dots) - 1, i + reach)][1]
+    n = dist(a, b)
+    return -(b[1] - a[1]) / n, (b[0] - a[0]) / n
+
+
+def orthometric(p, h):
+    return h + ORTHO_TO_UP_M - (p[0] * p[0] + p[1] * p[1]) / (2 * EARTH_R_M)
+
+
+class Shore:
+    """절벽·절벽 둘레의 길·물가. lines = [(종류, [(x, y, z) 또는 None(끊김)])] 가 높이를 정해 두는 점이다.
+
+    실제인 것: 길·공원·해안선의 자리(OSM), 절벽 아래 집들의 땅 높이, 위쪽 길 가장자리의 높이, 해안선이 정표고 0 m 라는 것.
+    어림: 길이 양 끝의 아는 높이 사이를 고르게 오르내린다는 것(부두 다리를 지나는 Moomat 은 통과 높이로 한 점 더), 절벽 면이 아래·위 선 사이의 평면이라는 것, 물 아래의 깊이.
+    """
+
+    def __init__(self, inp, bad):
+        self.inp, city = inp, inp.city
+        self.low = [b for b in inp.buildings if b["g"] is not None and b["g"] < -10.0 and not b["deck"] and b["id"] not in bad]
+        self.strips = []        # (종류, 중심선 Segments, [(x, y, z)], 왼쪽 폭, 오른쪽 폭)
+        self.lines = []
+        self._pier()
+        self._pch()
+        self._ramps()
+        self._crest()
+
+    def _pier(self):
+        inp = self.inp
+        g = sorted(b["g"] for b in inp.buildings if b["deck"] and b["g"] is not None and b["g"] > -20.0)
+        self.deck = g[len(g) // 2]
+        self.deck_from = g
+        path = inp.city.path(PIER_BRIDGE)
+        a, b = min(((a, b) for a, b in inp.seam_xyz), key=lambda e: dist(((e[0][0] + e[1][0]) / 2, (e[0][1] + e[1][1]) / 2), path[0]))
+        self.bridge_seam = (a, b)
+        path = [((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)] + path[1:]
+        dots = steps(path, 5.0)
+        # Moomat 을 건너는 자리
+        over = gm.Segments([s for ids in MOOMAT for s in zip(inp.city.path(ids), inp.city.path(ids)[1:])])
+        cross = [s for s, p in dots if over.nearest(p, 6.0)]
+        self.bridge_cross = (min(cross), max(cross))
+        top, end = (a[2] + b[2]) / 2, dots[-1][0]
+        flat = max(cross) + 5.0
+        z = lambda s: top - BRIDGE_TOP_GRADE * s if s <= flat else top - BRIDGE_TOP_GRADE * flat + (self.deck - top + BRIDGE_TOP_GRADE * flat) * (s - flat) / (end - flat)
+        self.bridge = [(p[0], p[1], z(s)) for s, p in dots]
+        self.bridge_line = gm.Segments([(p[:2], q[:2]) for p, q in zip(self.bridge, self.bridge[1:])])
+
+    def bridge_z(self, p, reach):
+        got = self.bridge_line.nearest(p, reach)
+        if not got:
+            return None
+        a, b = self.bridge[got[1]], self.bridge[got[1] + 1]
+        return a[2] + (b[2] - a[2]) * got[2]
+
+    def under_bridge(self, p):
+        z = self.bridge_z(p, 9.0)
+        return None if z is None or dist(p, self.bridge[0]) < 10.0 else z - 1.0
+
+    def _strip(self, kind, dots, z, left, right, avoid=lambda q: False):
+        """길을 가로질러 평평한 띠. 먼저 놓은 띠와 겹치는 점, 주행면에 너무 가까운 점은 놓지 않는다."""
+        ends = ([], [])
+        rows = [ends[0], [], [], ends[1]]
+        for i, (s, p) in enumerate(dots):
+            nx, ny = side(dots, i)
+            for row, o in zip(rows, (left(i), 0.0, -right(i) / 2.0 if right(i) > 10.0 else None, -right(i))):
+                q = None if o is None else (p[0] + nx * o, p[1] + ny * o, z[i])
+                if q and (avoid(q) or self.on_strip(q, 0.4) or self.inp.seam.nearest(q[:2], SEAM_GAP_M)):
+                    q = None
+                row.append(q)
+        for k, row in enumerate(rows):
+            if k in (0, 3):
+                self.lines.append((kind, row))
+            else:
+                for q in row:
+                    self.lines.append((kind, [q]))
+        self.strips.append((kind, gm.Segments([(a[1], b[1]) for a, b in zip(dots, dots[1:])]), z, max(left(i) for i in range(len(dots))), max(right(i) for i in range(len(dots))), left, right, dots))
+
+    def on_strip(self, p, more):
+        for _, line, _, l, r, left, right, dots in self.strips:
+            got = line.nearest(p[:2], max(l, r) + more)
+            if got:
+                if (got[1] == 0 and got[2] == 0.0 or got[1] == len(line.segs) - 1 and got[2] == 1.0) and got[0] > more:
+                    continue                # 띠의 끝 너머
+                a, b = line.segs[got[1]]
+                over = gm.orient(a, b, p) > 0
+                half = left if over else right
+                if got[0] < min(half(got[1]), half(got[1] + 1)) + more:
+                    return True
+        return False
+
+    def _pch(self):
+        city = self.inp.city
+        path = city.path(PCH)
+        n, m = dist(path[-2], path[-1]), dist(path[0], path[1])     # 터널 입구에서 바다 쪽 차도가 조금 더 가므로, 자료의 북서쪽 끝에서는 길의 끝까지 평평하게 띠를 10 m 늘린다
+        dots = steps([tuple(path[0][c] + (path[0][c] - path[1][c]) * 10.0 / m for c in (0, 1))] + path + [tuple(path[-1][c] + (path[-1][c] - path[-2][c]) * 10.0 / n for c in (0, 1))], 10.0)
+        sea = city.path(PCH_SEA)
+        sea = gm.Segments(list(zip(sea, sea[1:])))
+        apart = [min(13.0, sea.nearest(p, 60.0)[0]) if sea.nearest(p, 60.0) else 13.0 for _, p in dots]
+        split = city.ways[PCH_SPLIT][1][-1]
+        k = min(range(len(dots)), key=lambda i: dist(dots[i][1], split))
+        # 높이: 가까운 절벽 아래 집 6채의 거리 무게 평균을 앞뒤 100 m 로 고르게
+        raw = []
+        for _, p in dots:
+            near = sorted((dist(b["c"], p), b["id"], b["g"]) for b in self.low)[:6]
+            raw.append(sum(g / (d + 5.0) for d, _, g in near) / sum(1.0 / (d + 5.0) for d, _, g in near))
+        z = [sum(raw[max(0, i - 10):i + 11]) / len(raw[max(0, i - 10):i + 11]) for i in range(len(raw))]
+        self.pch, self.pch_z = dots, z
+        # 차도의 절반 + 보도. 육지 쪽 보도의 자리(중심선에서 5~6 m)에서. Moomat 이 나란히 붙어 오르는 곳은 그 사이에 옹벽이 선다
+        up = city.path(MOOMAT[0])
+        up = gm.Segments(list(zip(up, up[1:])))
+        beside = [(lambda g: g[0] if g else 1e9)(up.nearest(p, 60.0)) for _, p in dots]
+        self.pch_left = lambda i: 13.0 if i < k else min(7.5, max(0.5, beside[i] - RAMP_HALF_M - 0.6)) if beside[i] >= WALL_FROM_M or i > len(dots) - 8 else 7.5
+        self._strip("pch", dots, z, self.pch_left, lambda i: 13.0 if i < k else apart[i] + 5.5,
+                    avoid=lambda q: beside[-1] < 60.0 and dist(q, path[-1]) < 25.0 and (up.nearest(q[:2], 60.0) or (1e9,))[0] < RAMP_HALF_M + 0.4)     # 터널 입구 앞을 가로지르는 Moomat 의 자리는 비운다
+
+    def pch_height(self, p):
+        i = min(range(len(self.pch)), key=lambda i: dist(self.pch[i][1], p))
+        return self.pch_z[i]
+
+    def _ramps(self):
+        inp, city = self.inp, self.inp.city
+        self.profile = {}
+        for name, ids in (("moomat_out", MOOMAT[0]), ("moomat_in", MOOMAT[1]), ("incline", INCLINE)):
+            path = city.path(ids)
+            dots = steps(path, 10.0)
+            total = dots[-1][0]
+            low, high = self.pch_height(path[0]), inp.road_edge(path[-1])[1]
+            line = self.strips[0][1]
+            free = next(s for s, p in steps(path, 1.0) if (not self.on_strip(p, 6.0) if name != "moomat_out" else line.nearest(p, 99.0)[0] >= WALL_FROM_M))      # PCH 에서 갈라진 뒤부터 오른다
+            low = self.pch_height(next(p for s, p in steps(path, 1.0) if s >= free))
+            knots = [(0.0, low), (free, low), (total, high)]
+            if name != "incline":
+                under = [(s, self.bridge_z(p, 6.0)) for s, p in steps(path, 1.0) if self.bridge_z(p, 6.0) is not None]
+                mouth = min((dist(p, city.path(PCH)[-1]), s) for s, p in steps(path, 1.0))
+                if mouth[0] < 18.0:     # 터널 입구 바로 위를 지난다
+                    knots.insert(2, (mouth[1], low + MOUTH_CLEAR_M))
+                if under:
+                    s = max(u[0] for u in under)
+                    knots.insert(-1, (s, min(u[1] for u in under) - BRIDGE_CLEAR_M))
+            z = []
+            for s, _ in dots:
+                (a, za), (b, zb) = next(((p, q) for p, q in zip(knots, knots[1:]) if s <= q[0] + 1e-6))
+                z.append(za + (zb - za) * (s - a) / (b - a))
+            self.profile[name] = [[round(a, 1), round(b, 2)] for a, b in knots]
+            half = 5.5 if name == "incline" else RAMP_HALF_M
+            self._strip(name, dots, z, lambda i, h=half: h, lambda i, h=half: h)
+        _, line, z, *_ = self.strips[-1]
+        dots = steps(city.path(INCLINE_PATH), 10.0)
+        self._strip("incline", dots, [(lambda g: z[g[1]] + (z[g[1] + 1] - z[g[1]]) * g[2])(line.nearest(p, 1e4)) for _, p in dots], lambda i: 2.0, lambda i: 2.0)
+
+    def _crest(self):
+        """절벽 끝. Incline 북쪽은 공원의 경계, 남쪽은 절벽을 따라가는 공원 길에서 CREST_BACK_M 바다 쪽."""
+        inp, city = self.inp, self.inp.city
+        rings = [(r[i - 1], r[i]) for r in city.area(PARK)[2] for i in range(len(r))]
+        top = city.ways[TOP_PATH][1]
+        top = list(zip(top, top[1:]))
+        far = []
+        for i, (_, p) in enumerate(self.pch):
+            n = side(self.pch, i, 4)
+            hit = lambda segs: [k for k in (ray(p, n, a, b) for a, b in segs) if k is not None]
+            park = [k for k in hit(rings) if PARK_IS_CREST_M < k < 150.0]
+            path = [k - CREST_BACK_M for k in hit(top) if 15.0 < k < 150.0]
+            far.append(min(path) if path else min(park) if park else None)
+        row, self.crest_from = [], {"park": 0, "path": 0}
+        for i, (_, p) in enumerate(self.pch):
+            if far[i] is None:
+                row.append(None)
+                continue
+            n, toe = side(self.pch, i, 4), self.pch_left(i)
+            q = (p[0] + n[0] * far[i], p[1] + n[1] * far[i])
+            z = inp.road_edge(q)[1] + PLATEAU_M
+            reach = max(far[i], toe + (z - self.pch_z[i]) / CREST_SLOPE)
+            q = (p[0] + n[0] * reach, p[1] + n[1] * reach)
+            d, edge = inp.road_edge(q)
+            row.append(None if d < SEAM_FLAT_M or self.on_strip(q, 2.0) else (q[0], q[1], edge + PLATEAU_M))
+        self.lines.append(("crest", row))
+
+    def finish(self, x0, y0):
+        """물가: 해안선(정표고 0)과 땅의 끝. 구역의 서쪽 끝 x0 와 남쪽 끝 y0 의 칸 선까지."""
+        for kind, out, h in (("coast", 0.0, 0.0), ("sea_edge", SEA_OUT_M, -SEA_DEPTH_M)):
+            line = [((w - out - u) * R2, (w - out + u) * R2) for u, w in self.inp.coast][::-1]    # 북서 → 남동으로
+            line = line[::-1] if line[0][0] > line[-1][0] else line
+            line = cut(line, 0, x0 * float(TILE_M))
+            line = cut(line[::-1], 1, y0 * float(TILE_M))[::-1]
+            self.lines.append((kind, [(p[0], p[1], orthometric(p, h)) for _, p in steps(line, 20.0)]))
+
+
+def cut(line, k, at):
+    """축 k 의 값이 at 보다 작은 앞부분을 잘라 낸다."""
+    i = next(i for i, p in enumerate(line) if p[k] > at)
+    if i == 0:
+        return line
+    a, b = line[i - 1], line[i]
+    t = (at - a[k]) / (b[k] - a[k])
+    p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+    p[k] = at
+    return [tuple(p)] + line[i:]
+
+
+def ray(p, n, a, b):
+    """p 에서 방향 n 으로 선분 ab 까지의 거리."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    den = n[0] * dy - n[1] * dx
+    if abs(den) < 1e-9:
+        return None
+    k = ((a[0] - p[0]) * dy - (a[1] - p[1]) * dx) / den
+    m = ((a[0] - p[0]) * n[1] - (a[1] - p[1]) * n[0]) / den
+    return k if 0.0 <= m < 1.0 and k > 0.0 else None
 
 
 class Ground:
@@ -218,14 +431,15 @@ class Ground:
     def __init__(self, inp=None):
         self.inp = inp = inp or Inputs()
         self.bad = screen(inp)
-        self.cliff = bluff(inp, self.bad)
+        self.shore = Shore(inp, self.bad)
         self._points()
         self._mesh()
         self._constraints()
 
     def _points(self):
         inp = self.inp
-        outline = [(p, r[i - 1]) for b in inp.buildings for r in b["rings"] for i, p in enumerate(r)]
+        shore = self.shore
+        outline = [(p, r[i - 1]) for b in inp.buildings if not b["deck"] for r in b["rings"] for i, p in enumerate(r)]
         built = gm.Segments(outline)
         # 구역: 길에서 ROAD_REACH_M, 건물에서 BUILDING_REACH_M 안이 조금이라도 걸치는 칸. 둘러싸인 빈 칸도 채운다
         tiles = set()
@@ -234,6 +448,12 @@ class Ground:
                 for x in range(math.floor((min(a[0], b[0]) - reach) / TILE_M), math.floor((max(a[0], b[0]) + reach) / TILE_M) + 1):
                     for y in range(math.floor((min(a[1], b[1]) - reach) / TILE_M), math.floor((max(a[1], b[1]) + reach) / TILE_M) + 1):
                         tiles.add((x, y))
+        # 해안선까지의 빈 칸
+        for x in range(min(t[0] for t in tiles), max(t[0] for t in tiles) + 1):
+            for y in range(min(t[1] for t in tiles), max(t[1] for t in tiles) + 1):
+                gap = [inp.inland_of_coast(((x + i / 4.0) * TILE_M, (y + j / 4.0) * TILE_M)) for i in range(5) for j in range(5)]
+                if max(gap) > -SEA_OUT_M and min(gap) < COAST_REACH_M:
+                    tiles.add((x, y))
         x0, x1 = min(t[0] for t in tiles) - 1, max(t[0] for t in tiles) + 1
         y0, y1 = min(t[1] for t in tiles) - 1, max(t[1] for t in tiles) + 1
         sea, stack = {(x0, y0)}, [(x0, y0)]
@@ -249,12 +469,24 @@ class Ground:
         self.seam_road = sorted({i for e in inp.seam_edges for i in e})
         self.seam_of = {r: i for i, r in enumerate(self.seam_road)}
         pts = [inp.road_mm[i][:2] for i in self.seam_road]
-        self.pins = {}
-        for x, y, z in self.cliff:
-            self.pins[len(pts)] = z
-            pts.append((round(x * 1000), round(y * 1000)))
+        self.pins, self.kinds, self.pin_edges, at = {}, {}, [], {}
+        shore.finish(x0 + 1, y0 + 1)
+        for kind, line in shore.lines:
+            last = None
+            for p in line:
+                if p is None:
+                    last = None
+                    continue
+                key = (round(p[0] * 1000), round(p[1] * 1000))
+                if key not in at:
+                    at[key] = len(pts)
+                    self.pins[len(pts)], self.kinds[len(pts)] = p[2], kind
+                    pts.append(key)
+                if last is not None and last != at[key]:
+                    self.pin_edges.append((last, at[key]))
+                last = at[key]
         pinned = gm.Segments([(((pts[i][0]) / 1000.0, pts[i][1] / 1000.0),) * 2 for i in self.pins])
-        good = [b for b in inp.buildings if b["g"] is not None and b["id"] not in self.bad]
+        good = [b for b in inp.buildings if b["g"] is not None and not b["deck"] and b["id"] not in self.bad]
         idx = gm.Boxes([b["c"] + b["c"] for b in good], 60.0)
         steep = [b["c"] for b in good if any(abs(good[i]["g"] - b["g"]) > 3.0 for i in idx.near(b["c"][0] - 40, b["c"][1] - 40, b["c"][0] + 40, b["c"][1] + 40))]
         rough = gm.Segments([(c, c) for c in steep])
@@ -268,7 +500,7 @@ class Ground:
                     p = (float(i * step), float(j * step))
                     d = inp.seam.nearest(p, 260.0)
                     d = d[0] if d else 1e9
-                    if d < SEAM_GAP_M or pinned.nearest(p, 5.0):
+                    if d < SEAM_GAP_M or pinned.nearest(p, 5.0) or inp.inland_of_coast(p) < 4.0 - SEA_OUT_M or pinned.nearest(p, 12.0) and shore.on_strip(p, 1.0):
                         continue
                     if d < 40.0 or pinned.nearest(p, 50.0) or rough.nearest(p, 50.0):
                         level = 1
@@ -285,9 +517,22 @@ class Ground:
         edges = [(self.seam_of[a], self.seam_of[b]) for a, b in self.inp.seam_edges]
         for a, b in edges:
             d.constrain(a, b)
+        # 띠의 옆 변과 물가의 변. 서로 엇갈리거나 점에 바싹 붙는 변은 넣지 않는다 (땅의 끝은 반드시 넣는다)
+        placed = gm.Segments([((self.pts[a][0] / 1e3, self.pts[a][1] / 1e3), (self.pts[b][0] / 1e3, self.pts[b][1] / 1e3)) for a, b in edges])
+        self.skipped_edges = 0
+        for a, b in self.pin_edges:
+            p, q = ((self.pts[i][0] / 1e3, self.pts[i][1] / 1e3) for i in (a, b))
+            if d.crosses_fixed(a, b) or placed.nearest(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), dist(p, q) / 2 + 1.0):
+                if "sea_edge" in (self.kinds[a], self.kinds[b]):
+                    raise ValueError("땅의 끝을 넣지 못했다")
+                self.skipped_edges += 1
+                continue
+            d.constrain(a, b)
         size = TILE_M * 1000 * 3
         tris = []
-        for t in d.outside(edges):
+        for t in d.outside(edges, through=True):
+            if self.inp.inland_of_coast(tuple(sum(self.pts[i][k] for i in t) / 3000.0 for k in (0, 1))) < -SEA_OUT_M:
+                continue
             c = tuple(sum(self.pts[i][k] for i in t) // size for k in (0, 1))
             if c in self.tiles:
                 tris.append((c, t))
@@ -298,6 +543,7 @@ class Ground:
         new = {o: n for n, o in enumerate(used)}
         self.pts = [self.pts[i] for i in used]
         self.pins = {new[i]: z for i, z in self.pins.items() if i in new}
+        self.kinds = {new[i]: k for i, k in self.kinds.items() if i in new}
         tris = sorted((c, tuple(new[i] for i in t)) for c, t in tris)
         self.tri_tile, self.tris = [c for c, _ in tris], [t for _, t in tris]
         self.xy = [(x / 1000.0, y / 1000.0) for x, y in self.pts]
@@ -315,7 +561,7 @@ class Ground:
             for k in inp.seam.idx.near(p[0] - SEAM_END_M, p[1] - SEAM_END_M, p[0] + SEAM_END_M, p[1] + SEAM_END_M):
                 a, b = inp.seam_xyz[k]
                 d, q = bb.seg_dist(p, a[:2], b[:2])
-                if d <= SEAM_END_M:
+                if d <= (SEAM_FLAT_M if i in self.pins else SEAM_END_M):     # 절벽 아래 길의 정해 둔 높이를 위쪽 길의 먼 원뿔이 끌어올리지 않는다
                     ab = dist(a, b)
                     z = a[2] + (b[2] - a[2]) * (dist(a, q) / ab)
                     rise = SEAM_SLOPE * min(d, SEAM_FLAT_M) + SEAM_SLOPE_FAR * max(0.0, d - SEAM_FLAT_M)
@@ -324,6 +570,11 @@ class Ground:
                 self.torn.append((round(lo - hi, 2), i))
                 lo = hi = (lo + hi) / 2.0
             self.lo[i], self.hi[i] = lo, hi
+        # 부두 다리 아래의 땅은 다리보다 낮다
+        for i in range(ns, n):
+            z = self.shore.under_bridge(self.xy[i])
+            if z is not None and i not in self.pins:
+                self.hi[i] = min(self.hi[i], max(z, self.lo[i]))
         self.cone = (list(self.lo), list(self.hi))
         for b in inp.buildings:
             b["walk"] = [(r[i - 1], p, self.tin.along(r[i - 1], p)) for r in b["rings"] for i, p in enumerate(r)]
@@ -367,13 +618,13 @@ class Ground:
     def solve(self, leave_out=frozenset(), z=None, pads=True, tol=0.002):
         """leave_out 의 건물은 자료로도 상자로도 쓰지 않는다 (교차 검증)."""
         ns, n = len(self.seam_road), len(self.pts)
-        use = [b for b in self.inp.buildings if b["g"] is not None and b["id"] not in self.bad and b["id"] not in leave_out]
+        use = [b for b in self.inp.buildings if b["g"] is not None and not b["deck"] and b["id"] not in self.bad and not b["deck"] and b["id"] not in leave_out]
         lo, hi = list(self.cone[0]), list(self.cone[1])
         if pads:
             wants = {}
             for b in use:
                 for v in b["ring"]:
-                    if v >= ns:
+                    if v >= ns and v not in self.pins:
                         q = wants.setdefault(v, [-1e9, 1e9])
                         q[0], q[1] = max(q[0], b["g"] - PAD_M), min(q[1], b["g"] + PAD_M)
             for v, (a, b) in wants.items():
@@ -402,6 +653,9 @@ class Ground:
             z[i] = v
         for i in range(ns, n):
             z[i] = min(max(z[i], lo[i]), hi[i])
+        moved = [(self.kinds[i], self.xy[i], round(z[i] - v, 2)) for i, v in self.pins.items() if abs(z[i] - v) > 0.3]      # 이음 12 m 안에서는 길이 이긴다 (지금은 Moomat 의 점 하나가 0.15 m)
+        if moved:
+            raise ValueError("정해 둔 높이가 제한에 밀렸다: %s" % moved[:5])
         free = [i for i in range(ns, n) if i not in self.pins]
         rows = [(b["g"], BUILDING_PULL, b["row"]) for b in use] + self.dem_rows
         self.iterations, self.change = gm.relax(z, free, self.links, rows, lo, hi, tol)
@@ -433,13 +687,18 @@ def document(g, z):
     up = [inp.road_mm[r][2] for r in g.seam_road] + [round(h * 1000) for h in z[ns:]]
     zq = [h / 1000.0 for h in up]
     # 높이 자료(길 가장자리, 쓴 건물의 외곽선, USGS 점)에서 떨어진 거리. 클수록 어림이다
-    data = list(inp.seam.segs) + [(p, r[i - 1]) for b in inp.buildings if b["g"] is not None and b["id"] not in g.bad for r in b["rings"] for i, p in enumerate(r)]
-    data = gm.Segments(data + [(p[:2], p[:2]) for p in g.dem_used])
+    data = list(inp.seam.segs) + [(p, r[i - 1]) for b in inp.buildings if b["g"] is not None and not b["deck"] and b["id"] not in g.bad for r in b["rings"] for i, p in enumerate(r)]
+    sh = g.shore
+    coast = next(line for kind, line in sh.lines if kind == "coast")
+    data = gm.Segments(data + [(p[:2], p[:2]) for p in g.dem_used] + [(p[:2], q[:2]) for p, q in zip(coast, coast[1:])])
     support = [0] * ns + [min(999, int(data.nearest(p, 1e5)[0])) for p in g.xy[ns:]]
     rows, over = [], []
     for b in inp.buildings:
+        if b["deck"]:
+            rows.append([b["id"]] + [round(sh.deck * 1000)] * 3 + ["deck"])
+            continue
         lo, hi = outline_range(g, b, zq)
-        known = b["g"] is not None and b["id"] not in g.bad
+        known = b["g"] is not None and not b["deck"] and b["id"] not in g.bad
         base = b["g"] if known else (lo + hi) / 2.0
         source = "data" if known else ("rejected" if b["id"] in g.bad else "terrain")
         row = [b["id"], round(base * 1000), round(lo * 1000), round(hi * 1000), source]
@@ -466,11 +725,18 @@ def document(g, z):
         "attribution": ["Road geometry, building footprints and building elevations © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
                         "Elevation: U.S. Geological Survey 3D Elevation Program (3DEP), public domain"],
         "license": "ODbL-1.0 (OpenStreetMap 파생 데이터베이스). 고도는 USGS 3DEP (퍼블릭 도메인).",
-        "sources": [{"file": os.path.relpath(p, rs.ROOT).replace(os.sep, "/"), "sha256": sha(p)} for p in [rs.SURFACE_OUT, bb.RAW, ROADS_OSM] + CACHES],
+        "sources": [{"file": os.path.relpath(p, rs.ROOT).replace(os.sep, "/"), "sha256": sha(p)} for p in [rs.SURFACE_OUT, bb.RAW, city_osm.RAW] + CACHES],
         "coordinate_system": {"frame": "local_enu", "units": "mm", "origin_llh": list(rs.ORIGIN_LLH), "to_unreal_cm": "X = east/10, Y = -north/10, Z = up/10 (+ 주행면 액터 위치)", "winding": "ENU 를 위에서 볼 때 반시계 (주행면과 같다)"},
-        "parameters": {"seam_slope": SEAM_SLOPE, "seam_flat_m": SEAM_FLAT_M, "seam_slope_far": SEAM_SLOPE_FAR, "seam_end_m": SEAM_END_M, "pad_m": PAD_M, "bluff_slope_assumed": BLUFF_SLOPE, "road_reach_m": ROAD_REACH_M},
+        "parameters": {"seam_slope": SEAM_SLOPE, "seam_flat_m": SEAM_FLAT_M, "seam_slope_far": SEAM_SLOPE_FAR, "seam_end_m": SEAM_END_M, "pad_m": PAD_M, "crest_slope_limit": CREST_SLOPE, "sea_out_m": SEA_OUT_M, "sea_depth_m_assumed": SEA_DEPTH_M, "road_reach_m": ROAD_REACH_M},
         "tile_size_mm": TILE_M * 1000, "vertex_count": len(up), "triangle_count": len(g.tris), "seam_vertex_count": ns,
-        "bluff_assumed_vertices": sorted(g.pins), "exceptions": exceptions}
+        "bluff_assumed_vertices": sorted(i for i, k in g.kinds.items() if k not in ("coast", "sea_edge")),
+        "assumed_vertices": {k: sorted(i for i, v in g.kinds.items() if v == k) for k in ("crest", "pch", "incline", "moomat_out", "moomat_in", "coast")},
+        "sea_edge": [i for i in sorted(g.kinds) if g.kinds[i] == "sea_edge"],
+        "sea": {"orthometric_m": 0.0, "up_mm_at_origin": round(ORTHO_TO_UP_M * 1000), "earth_radius_m": EARTH_R_M, "note": "물의 높이(up) = up_mm_at_origin - (x² + y²) / (2 × 지구 반지름). 원점에서 2 km 떨어지면 0.31 m 낮다"},
+        "ramps_assumed_up_m": sh.profile,
+        "pier": {"osm_id": PIER, "deck_mm": round(sh.deck * 1000), "outline_mm": [round(c * 1000) for p in inp.pier for c in p], "bridge_seam_surface_vertices": [r for e, x in zip(inp.seam_edges, inp.seam_xyz) if x == sh.bridge_seam for r in e],
+                 "bridge_mm": [round(c * 1000) for p in sh.bridge for c in p], "note": "땅이 아니다. 자리는 OSM, 바닥판의 높이는 부두 위 건물 %d채의 땅 높이(%.1f ~ %.1f m)의 가운데 값, 다리의 높이는 양 끝 사이의 어림" % (len(sh.deck_from), sh.deck_from[0], sh.deck_from[-1])},
+        "exceptions": exceptions}
     compact = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
     tiles = {}
     for c, t in zip(g.tri_tile, g.tris):
@@ -484,6 +750,35 @@ def document(g, z):
 def generate():
     g = Ground()
     return document(g, g.solve()), g
+
+
+def sea_area2(sea, owned, size):
+    """땅의 끝 선과, 칸들의 바깥 둘레 가운데 바다 쪽이 둘러싼 넓이의 두 배. 정수라 정확하다. 칸의 둘레를 선의 한 끝에서 다른 끝까지 걷는다."""
+    go = {}
+    for x, y in owned:
+        for a, b, n in (((0, 0), (1, 0), (0, -1)), ((1, 0), (1, 1), (1, 0)), ((1, 1), (0, 1), (0, 1)), ((0, 1), (0, 0), (-1, 0))):
+            if (x + n[0], y + n[1]) not in owned:
+                go.setdefault(((x + a[0]) * size, (y + a[1]) * size), []).append(((x + b[0]) * size, (y + b[1]) * size))
+    on = lambda p, a, b: gm.orient(a, b, p) == 0 and min(a[0], b[0]) <= p[0] <= max(a[0], b[0]) and min(a[1], b[1]) <= p[1] <= max(a[1], b[1])
+    edges = [(a, b) for a, ends in go.items() for b in ends]
+    for start, end, line in ((sea[0], sea[-1], sea), (sea[-1], sea[0], sea[::-1])):      # 둘레는 칸을 왼쪽에 두고 돈다. 바다 쪽을 도는 방향은 하나뿐이다
+        at = next((e for e in edges if on(start, *e)), None)
+        stop = next((e for e in edges if on(end, *e)), None)
+        if at is None or stop is None:
+            raise ValueError("땅의 끝이 칸의 둘레에 닿지 않는다")
+        ring, b = [start], at[1]
+        while not (at == stop):
+            ring.append(b)
+            if len(go[b]) != 1 or len(ring) > len(edges) + 1:
+                break
+            at = (b, go[b][0])
+            b = at[1]
+        else:
+            ring += line[::-1]          # end → start
+            a2 = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(ring, ring[1:]))
+            if 0 < a2 < len(owned) * size * size:
+                return a2
+    raise ValueError("바다 쪽 둘레를 찾지 못했다")
 
 
 def slope_of(p, q, r):
@@ -517,6 +812,9 @@ def measure(doc, inp):
     # 2) 나머지 열린 변은 모두 바깥 끝(구역 칸의 변) 위에 있어야 한다 = 구역 사이·안쪽에 틈이 없다
     owned = {tuple(t["tile"]) for t in doc["tiles"]}
     known, holes, rim = set(seam_edges), 0, 0.0
+    sea = doc["sea_edge"]
+    shoreline = {(a, b) for a, b in zip(sea, sea[1:])} | {(b, a) for a, b in zip(sea, sea[1:])}
+    m["sea_edge_missing"] = sum((a, b) not in use and (b, a) not in use for a, b in zip(sea, sea[1:]))
     for a, b in use:
         if (b, a) in use or (a, b) in known:
             continue
@@ -529,7 +827,7 @@ def measure(doc, inp):
             c = p[k] // size
             pair = [(c - 1, mid), (c, mid)] if k == 0 else [(mid, c - 1), (mid, c)]
             ok = (pair[0] in owned) != (pair[1] in owned)
-        if ok:
+        if ok or (a, b) in shoreline:
             rim += dist(p, q) / 1000.0
         else:
             holes += 1
@@ -541,7 +839,9 @@ def measure(doc, inp):
     road2 = sum(inp.road_mm[a][0] * inp.road_mm[b][1] - inp.road_mm[b][0] * inp.road_mm[a][1] for a, b in inp.seam_edges)
     m["area_ground_m2"] = round(sum(twice) / 2e6, 1)
     m["area_road_m2"] = round(road2 / 2e6, 1)
-    m["area_balance_mm2"] = sum(twice) + road2 - 2 * len(owned) * size * size
+    sea2 = sea_area2([pts[i][:2] for i in sea], owned, size)
+    m["area_sea_side_m2"] = round(sea2 / 2e6, 1)
+    m["area_balance_mm2"] = sum(twice) + road2 + sea2 - 2 * len(owned) * size * size
     xy = [(p[0] / 1000.0, p[1] / 1000.0) for p in pts]
     tin = gm.Tin(xy, tris)
     over = 0.0
@@ -561,15 +861,18 @@ def measure(doc, inp):
     base = {b[0]: b for b in doc["buildings"]}
     listed = {e["id"] for e in doc["exceptions"]["over_limit"]}
     worst, bad, off = [], [], 0
+    m["buildings_on_pier"] = sum(b[4] == "deck" for b in doc["buildings"])
     holder = argparse.Namespace(tris=tris)
     for b in inp.buildings:
+        row = base[b["id"]]
+        if row[4] == "deck":
+            continue
         b["walk"] = [(r[i - 1], p, tin.along(r[i - 1], p)) for r in b["rings"] for i, p in enumerate(r)]
         lo, hi = outline_range(holder, b, z)
-        row = base[b["id"]]
         off = max(off, abs(lo * 1000 - row[2]), abs(hi * 1000 - row[3]))
         show, bury = row[1] / 1000.0 - lo, hi - row[1] / 1000.0
         worst.append((max(show, bury), b["id"], round(show, 2), round(bury, 2), row[4]))
-        if max(show, bury) > LIMIT_M and b["id"] not in listed:
+        if max(show, bury) > LIMIT_M and not b["deck"] and b["id"] not in listed:
             bad.append(b["id"])
     worst.sort(reverse=True)
     m["buildings"] = len(worst)
@@ -628,7 +931,7 @@ def measure(doc, inp):
 
 def failures(m):
     """통과 기준 (지시서 WD-078 1단계). 빈 목록이면 통과."""
-    zero = ("seam_height_mismatch", "edges_used_twice_same_way", "seam_edges_without_ground", "open_edges_inside", "flipped_or_flat_triangles", "area_balance_mm2")
+    zero = ("seam_height_mismatch", "edges_used_twice_same_way", "seam_edges_without_ground", "open_edges_inside", "sea_edge_missing", "flipped_or_flat_triangles", "area_balance_mm2")
     out = ["%s = %s" % (k, m[k]) for k in zero if m[k]]
     if m["road_covered_m2"] > 1e-3:
         out.append("노면을 덮는 땅 %.4f m²" % m["road_covered_m2"])
@@ -639,7 +942,7 @@ def failures(m):
 
 def cross_validate(g):
     """건물을 묶음으로 빼고 풀어, 뺀 건물의 바닥 평균을 예측한다."""
-    use = [b for b in g.inp.buildings if b["g"] is not None and b["id"] not in g.bad]
+    use = [b for b in g.inp.buildings if b["g"] is not None and not b["deck"] and b["id"] not in g.bad]
     full = g.solve()
     kinds = {"scattered (10묶음, 흩어서)": [{b["id"] for i, b in enumerate(use) if i % 10 == k} for k in range(10)],
              "blocks (100 m 칸을 통째로)": [{b["id"] for b in use if int(b["c"][0] // 100) % 3 + 3 * (int(b["c"][1] // 100) % 3) == k} for k in range(9)]}

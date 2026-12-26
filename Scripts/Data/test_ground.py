@@ -96,6 +96,41 @@ class Mesh(unittest.TestCase):
         self.assertIsNone(find.nearest((5000.0, 5000.0), 100.0))
 
 
+class Lines(unittest.TestCase):
+    def test_overlay_keeps_old_edges_and_never_overlaps(self):
+        rng = random.Random(1)
+        pts = [(x, y) for x in range(0, 100001, 10000) for y in range(0, 100001, 10000)]
+        d = gm.Delaunay(pts)
+        edges = {tuple(sorted((t[k] - 3, t[(k + 1) % 3] - 3))) for t in d.tri if min(t) >= 3 for k in range(3)}
+        o = gm.Overlay(pts, sorted(edges), [])
+        for _ in range(150):
+            o.line(*[(rng.randrange(100001), rng.randrange(100001)) for _ in (0, 1)])
+        self.assertEqual(o.dropped, 0)
+        area = 0
+        for t, v in enumerate(o.tri):
+            a = gm.orient(*(o.p[i] for i in v))
+            self.assertGreater(a, 0)
+            area += a if min(v) >= 3 else 0
+            for n in o.nb[t]:
+                self.assertTrue(n < 0 or t in o.nb[n])
+        self.assertEqual(area, 2 * 100000 ** 2)
+        self.assertTrue(all(o.edge(a, b) for a, b in o.fixed))
+
+    def test_overlay_does_not_split_walls(self):
+        pts = [(0, 0), (10000, 0), (10000, 10000), (0, 10000)]
+        o = gm.Overlay(pts, [(0, 1), (1, 2), (2, 3), (3, 0), (0, 2)], [(0, 2)])
+        o.line((1000, 5000), (9000, 5000))
+        self.assertEqual(o.dropped, 1)
+        self.assertIsNotNone(o.edge(3, 5))
+
+    def test_sea_area(self):
+        owned = {(0, 0), (1, 0), (0, 1), (1, 1)}
+        line = [(0, 500), (700, 600), (1200, 0)]            # 칸들의 서쪽 변에서 남쪽 변까지
+        want = abs(sum(p[0] * q[1] - q[0] * p[1] for p, q in zip([(0, 0)] + line, line + [(0, 0)])))
+        self.assertEqual(bg.sea_area2(line, owned, 1000), want)
+        self.assertEqual(bg.sea_area2(line[::-1], owned, 1000), want)
+
+
 class Downtown(unittest.TestCase):
     """커밋된 파일. 만들 때의 값이 아니라 파일에서 다시 잰다."""
 
@@ -109,7 +144,7 @@ class Downtown(unittest.TestCase):
     def test_passes(self):
         m = bg.measure(self.doc, self.inp)
         self.assertEqual(bg.failures(m), [])
-        self.assertEqual(m["buildings"], 2739)
+        self.assertEqual((m["buildings"], m["buildings_on_pier"]), (2701, 38))
         self.assertLessEqual(m["file_outline_error_mm"], 1.0)
         # WD-075 의 실제 차량이 지나간 꺾임(13.2°)을 넘지 않는다
         self.assertEqual(m["seam_kink_deg"]["over_13.2"], 0)
@@ -119,6 +154,47 @@ class Downtown(unittest.TestCase):
             for dx in (-249, 0, 249):
                 for dy in (-249, 0, 249):
                     self.assertIn((int((a[0] + dx) // 200), int((a[1] + dy) // 200)), owned)
+        v = self.doc["vertices_mm"]
+        rim = [(v[3 * i] / 1000.0, v[3 * i + 1] / 1000.0) for i in self.doc["sea_edge"]]
+        self.assertGreater(min(self.inp.seam.nearest(p, 5000.0)[0] for p in rim), 250.0)
+
+    def test_beach_goes_down_to_the_sea(self):
+        v, up = self.doc["vertices_mm"], self.doc["sea"]["up_mm_at_origin"]
+        level = lambda i: up - (v[3 * i] ** 2 + v[3 * i + 1] ** 2) / (2 * bg.EARTH_R_M * 1000)
+        for i in self.doc["assumed_vertices"]["coast"]:
+            self.assertAlmostEqual(v[3 * i + 2], level(i), delta=1.0)
+        for i in self.doc["sea_edge"]:
+            self.assertAlmostEqual(v[3 * i + 2], level(i) - 1500, delta=1.0)
+        # 물가에서 육지로 60 m 안쪽은 어디나 물보다 높다
+        for i in range(len(v) // 3):
+            d = self.inp.inland_of_coast((v[3 * i] / 1000.0, v[3 * i + 1] / 1000.0))
+            if d > 60.0:
+                self.assertGreater(v[3 * i + 2], level(i))
+
+    def test_ramps_are_level_across_and_clear_each_other(self):
+        """PCH·Incline·Moomat 의 띠는 가로로 평평하고, 부두 다리와 터널 입구 위에는 통과 높이가 있다."""
+        v = self.doc["vertices_mm"]
+        tin = gm.Tin([(v[i] / 1000.0, v[i + 1] / 1000.0) for i in range(0, len(v), 3)], [tuple(t["triangles"][i:i + 3]) for t in self.doc["tiles"] for i in range(0, len(t["triangles"]), 3)])
+
+        def z(p):
+            at = tin.find(p)
+            return at and sum(v[3 * i + 2] * w for i, w in zip(tin.tris[at[0]], at[1])) / 1000.0
+        for ids in (bg.INCLINE, bg.MOOMAT[0], bg.MOOMAT[1], bg.PCH):
+            dots = bg.steps(self.inp.city.path(ids), 7.0)       # 생성기의 간격(10 m)과 달라 고정점 사이도 잰다
+            heights = []
+            for i, (s, p) in enumerate(dots):
+                if self.inp.seam.nearest(p, 15.0) or z(p) is None:
+                    continue
+                n = bg.side(dots, i, 1)
+                heights.append(z(p))
+                self.assertLess(abs(z((p[0] + 3 * n[0], p[1] + 3 * n[1])) - z((p[0] - 3 * n[0], p[1] - 3 * n[1]))), 0.6, (ids, p))
+            if ids is not bg.PCH:
+                self.assertLess(max(a - b for a, b in zip(heights, heights[1:])), 0.15, "10 m 에 1.5 % 넘게 도로 내려가는 곳이 없다 (PCH 와 붙은 곳은 PCH 의 높이를 따라 조금 내려간다)")
+        b = self.doc["pier"]["bridge_mm"]
+        over = gm.Segments([s for ids in bg.MOOMAT for s in zip(self.inp.city.path(ids), self.inp.city.path(ids)[1:])])
+        crossed = [b[i + 2] / 1000.0 - z((b[i] / 1000.0, b[i + 1] / 1000.0)) for i in range(0, len(b), 3) if over.nearest((b[i] / 1000.0, b[i + 1] / 1000.0), 3.0)]
+        self.assertGreater(len(crossed), 2)
+        self.assertGreater(min(crossed), 4.5)
 
     def test_broken_files_are_caught(self):
         def broken(change):
@@ -146,7 +222,8 @@ class Downtown(unittest.TestCase):
 
     def test_exceptions_are_explained(self):
         e = self.doc["exceptions"]
-        self.assertEqual({x["id"] for x in e["rejected_ground"]}, {"r20416817", "w336889636", "w422268412", "w440292199", "w440292216"})
+        self.assertEqual({x["id"] for x in e["rejected_ground"]}, {"r20416817", "w422268412", "w440292199", "w440292216",
+                                                                      "w422268427", "w440858122", "w440858126", "w742697981"})
         self.assertLessEqual(len(e["over_limit"]), 8)
         for x in e["rejected_ground"] + e["over_limit"]:
             self.assertGreater(len(x["why"]), 20)
