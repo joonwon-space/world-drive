@@ -6,6 +6,10 @@
 
 > 2026-12-23 저녁 복구: `96f51e3`(WD-030 문서 커밋)의 스크립트 오류로 이 파일이 비워진 채 하루가 지났다. `7c7577a` 판에서 되살리고, 그 사이 병합된 WD-029~044 를 아래에 한꺼번에 적었다(상세는 `docs/management/DEVELOPMENT_RESULTS.md`).
 
+### 변경 — WD-079 2단계: 낮음·중간의 TSR 을 싸게 (2026-12-26)
+- 그래픽 품질 낮음·중간의 `sg.AntiAliasingQuality` 를 0 으로 (낮음 1, 중간 2 였다). RX 590 에서 약 4 ms 를 줄이는 값이다. 높음은 그대로. 저장한 사용자 설정은 단계 이름만 담고 있어 그대로 쓴다.
+- `win-capture.bat gpu-motion` · `mac-capture.sh gpu-motion`: 옛 값과 새 값을 이어진 64프레임으로(달리는 차의 추적 카메라 포함) 찍고 프레임 사이의 밝기 변화를 CSV 로 남긴다. **이 모드와 새 기본값은 Windows 미검증.**
+
 ### 추가 — WD-079 1단계: 화면 고정 비용을 재는 도구 (2026-12-26)
 - `win-capture.bat gpu-cost` · `mac-capture.sh gpu-cost`: 도시와 견본의 거리 자리에서 GPU 구간별 시간과, 효과를 하나씩 바꿨을 때의 차를 CSV 로 남긴다(`WorldDrive.Capture.GpuCost`). 화면 값은 바꾸지 않았다. 첫 판은 RX 590 에서 돌았다.
 - 수정 1차(CONSULT-077): 잡음과 "구분 안 됨" 표시, 하늘빛 캡처 주기에 맞춘 표본, 여러 값을 함께 거는 판, TSR·TAA 중심의 기본 범위. `gpu-quality` 는 같은 판들의 멈춘 화면과 움직이는 화면을 사진으로 남긴다. **수정 1차는 Windows 미검증.**
