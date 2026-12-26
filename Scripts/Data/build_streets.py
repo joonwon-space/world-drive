@@ -52,7 +52,8 @@ CROSS_STEP_M = 2.0
 CROSS_LIMIT = 0.12         # 차도의 가로 기울기가 이보다 크면 예외 목록에 까닭이 있어야 한다
 CROSS_EXCEPTIONS = [       # (이름, way, 까닭). 자료 없이 다듬지 않는다 (CONSULT-076)
     ("북서쪽 끝", [13338768, 397470299, 1053897875, 122732991], "높이 격자의 서쪽·북쪽 끝에 걸친 곳. 나란한 세 길이 실제로 층이 져 있는데 어림한 폭이 서로 맞닿아 그 사이의 턱이 차도에 들어온다. 격자 밖의 부분은 높이 자료가 없다"),
-    ("턱 옆의 좁은 길", [23113706, 742373726, 194210111, 1504318070, 742373266, 1272526718, 151174046], "옆에 벽이나 비탈이 바로 붙은 길. 어림한 폭이 실제 노면보다 넓은 곳에서 격자에 있는 턱의 시작이 차도의 끝에 걸린다"),
+    ("땅의 동쪽 끝", [30603728, 508828383, 1051461978], "높이 격자와 땅이 함께 끝나는 둘레. 밖은 지어낸 높이이고, 둘레에는 점을 더 놓지 않아 노면이 조금 비틀린다"),
+    ("턱 옆의 좁은 길", [23113706, 742373726, 1504318070, 742373266, 1272526718, 151174046], "옆에 벽이나 비탈이 바로 붙은 길. 어림한 폭이 실제 노면보다 넓은 곳에서 격자에 있는 턱의 시작이 차도의 끝에 걸린다"),
     ("주행면과 만나는 자리", [43973986, 953420142], "주행면의 높이와 격자의 높이가 0.1 ~ 0.2 m 다른 자리에서 맞닿은 길. 주행면을 그대로 두기로 해서 그 차이가 남는다"),
 ]
 KIND_BASIS = {             # 면의 종류가 무엇에 근거하는가
@@ -785,14 +786,20 @@ def measure(doc, ground, inp):
     m["edges_used_twice_same_way"] = sum(n > 1 for n in use.values())
     m["seam_edges_without_face"] = sum(e not in use for e in seam)
     outer = gm.Segments([(gpts[a][:2], gpts[b][:2]) for a, b in rim if (a, b) not in seam], 50000.0)
-    m["open_edges_inside"] = 0
+    m["open_edges_inside"], on_rim = 0, 0
+    cross = lambda x, a, b: x[a][0] * x[b][1] - x[b][0] * x[a][1]
     for a, b in use:
         if (b, a) not in use and (a, b) not in seam:
             q = ((pts[a][0] + pts[b][0]) / 2, (pts[a][1] + pts[b][1]) / 2)
-            m["open_edges_inside"] += outer.nearest(q, 2.0) is None
+            if outer.nearest(q, 2.0):       # mm
+                on_rim += cross(pts, a, b)
+            else:
+                m["open_edges_inside"] += 1
     twice = [gm.orient(*(pts[i] for i in t)) for _, t in faces]
     m["flipped_or_flat"] = sum(a <= 0 for a in twice)
     m["area_m2"] = round(sum(twice) / 2e6, 2)
+    # 비스듬한 바깥 둘레(바다 끝)를 나누는 점은 mm 로 반올림되어 선에서 1 mm 안쪽으로 벗어난다. 그 위의 변만으로 잰 넓이를 따로 내어 뺀다 (안쪽 구멍의 둘레는 넣지 않으므로 구멍은 그대로 남는다)
+    m["rim_rounding_m2"] = round((on_rim - sum(cross(gpts, a, b) for a, b in rim if (a, b) not in seam)) / 2e6, 4)
     m["area_minus_ground_m2"] = round((sum(twice) - sum(gm.orient(*(gpts[i] for i in t)) for t in gtris)) / 2e6, 4)
     xy = [(p[0] / 1000.0, p[1] / 1000.0) for p in pts]
     tin = gm.Tin(xy, [t for _, t in faces], 10.0)
@@ -952,7 +959,7 @@ def cross_sections(doc, pts, faces, tin, inp):
 
 def failures(m):
     out = ["%s = %s" % (k, m[k]) for k in ("stale_sources", "edges_used_twice_same_way", "seam_edges_without_face", "open_edges_inside", "flipped_or_flat", "centers_in_two_faces", "samples_without_ground") if m[k]]
-    if abs(m["area_minus_ground_m2"]) > 0.05:     # 비스듬한 바깥 둘레(바다 끝)를 나누는 점이 mm 로 반올림되어 선에서 1 mm 안쪽으로 벗어난다. 안의 구멍은 open_edges_inside 가 본다
+    if abs(m["area_minus_ground_m2"] - m["rim_rounding_m2"]) > 0.01:
         out.append("넓이의 합이 땅과 %.4f m² 다르다" % m["area_minus_ground_m2"])
     if m["road_covered_m2"] > 1e-3:
         out.append("주행면을 덮는 면 %.4f m²" % m["road_covered_m2"])
@@ -967,10 +974,11 @@ def failures(m):
     return out
 
 
-LOOPS = [       # 첫 묶음의 후보: (이름, 차례로 지나는 거리). 네거리는 두 거리가 함께 쓰는 점이다
-    ("A 다운타운 한 바퀴", ["Ocean Avenue", "Wilshire Boulevard", "Lincoln Boulevard", "Colorado Avenue"]),
-    ("B 북쪽까지 한 바퀴", ["Ocean Avenue", "Montana Avenue", "Lincoln Boulevard", "Colorado Avenue"]),
-    ("C 남쪽 한 바퀴", ["Ocean Avenue", "Colorado Avenue", "4th Street", "Pico Boulevard"]),
+LOOPS = [       # 후보: (이름, 차례로 지나는 거리)
+    ("1 다운타운 한 바퀴", ["Ocean Avenue", "Wilshire Boulevard", "Lincoln Boulevard", "Santa Monica Boulevard"]),
+    ("2 Colorado 까지", ["Ocean Avenue", "Wilshire Boulevard", "Lincoln Boulevard", "Colorado Avenue"]),
+    ("북쪽까지", ["Ocean Avenue", "Montana Avenue", "Lincoln Boulevard", "Santa Monica Boulevard"]),
+    ("남쪽", ["Ocean Avenue", "Colorado Avenue", "4th Street", "Pico Boulevard"]),
 ]
 
 
@@ -1031,46 +1039,57 @@ def survey(inp=None):
                     stack.append(n)
         out["km_connected_to_present_network " + label] = round(sum(e[2] for e in edges if e[6] in gs and e[0] in got) / 1000, 1)
     out["km_present_network"] = round(sum(e["length_m"] for e in have) / 1000, 1)
-    # 첫 묶음의 후보
-    streets, node_at, link = {}, {}, {}
+    # 한 바퀴의 후보. 일방통행을 지키며 두 방향을 따로 본다 (회전 금지는 보지 않는다)
+    link, at = {}, {}
     for w, (t, p, ids) in ways.items():
-        streets.setdefault(t.get("name", ""), set()).update(ids)
-        node_at.update(zip(ids, p))
+        at.update(zip(ids, p))
     for e in edges:
-        link.setdefault(e[0], []).append((e[1], e))
-        link.setdefault(e[1], []).append((e[0], e))
+        t = ways[e[4]][0]
+        if t.get("oneway") != "-1":
+            link.setdefault(e[0], []).append((e[1], e))
+        if not net.is_oneway(t) or t.get("oneway") == "-1":
+            link.setdefault(e[1], []).append((e[0], e))
+    names_at = {}
+    for a, row in link.items():
+        for b, e in row:
+            names_at.setdefault(a, set()).add(e[5])
+            names_at.setdefault(b, set()).add(e[5])
+    road = gm.Tin([(q[0] / 1000.0, q[1] / 1000.0) for q in inp.road_mm], inp.road_tris)
 
-    def route(a, b, name):
-        heap, seen = [(0.0, a, ())], set()
-        while heap:
-            d, n, path = heapq.heappop(heap)
-            if n == b:
-                return path
-            if n in seen:
-                continue
-            seen.add(n)
-            for m, e in link.get(n, ()):
-                if e[5] == name:
-                    heapq.heappush(heap, (d + e[2], m, path + (e,)))
-        return None
+    def on_road(e):
+        """이 구간에서 지금의 주행면 위에 있는 길이."""
+        t, p, ids = ways[e[4]]
+        a = ids.index(e[0])
+        dots = [q for _, q in bg.steps(p[a:ids.index(e[1], a + 1) + 1], 2.0)]
+        return e[2] * sum(road.find(q) is not None for q in dots) / len(dots)
+
+    def ring(names):
+        """거리를 차례로 지나 제자리로 오는 가장 짧은 길."""
+        best = None
+        for start in sorted(n for n, x in names_at.items() if {names[0], names[-1]} <= x):
+            heap, seen = [(0.0, start, 0, ())], set()
+            while heap:
+                d, n, stage, path = heapq.heappop(heap)
+                if (n, stage) in seen or best and d >= best[0]:
+                    continue
+                seen.add((n, stage))
+                if n == start and stage == len(names) - 1 and path:
+                    best = (d, path)
+                    break
+                if stage + 1 < len(names) and names[stage + 1] in names_at.get(n, ()):
+                    heapq.heappush(heap, (d, n, stage + 1, path))
+                for b, e in link.get(n, ()):
+                    if e[5] == names[stage]:
+                        heapq.heappush(heap, (d + e[2], b, stage, path + (e,)))
+        return best
     out["loops"] = []
     for label, names in LOOPS:
-        best = {}
-        corners = [sorted(streets.get(a, set()) & streets.get(b, set())) for a, b in zip(names, names[1:] + names[:1])]
-        parts, why = [], None
-        for i, name in enumerate(names):
-            tries = [r for a in corners[i - 1] for b in corners[i] for r in [route(a, b, name)] if r]
-            if not tries:
-                why = "%s 이(가) 이어지지 않는다 (네거리 %d, %d곳)" % (name, len(corners[i - 1]), len(corners[i]))
-                break
-            parts.append(min(tries, key=lambda r: sum(e[2] for e in r)))
-        if why:
-            out["loops"].append({"loop": label, "streets": names, "possible": False, "why": why})
-            continue
-        ring = {e[:5]: e for r in parts for e in r}.values()
-        old = {e["osm_way_id"] for e in have}
-        out["loops"].append({"loop": label, "streets": names, "possible": True, "km": round(sum(e[2] for e in ring) / 1000, 2), "km_on_ways_already_in_network": round(sum(e[2] for e in ring if e[4] in old and e[0] in have_nodes and e[1] in have_nodes) / 1000, 2),
-                             "max_grade": round(max(e[3] for e in ring), 3), "corners": [[round(c) for c in node_at[q[0]]] for q in corners]})
+        row = {"loop": label, "streets": names}
+        for way, order in (("as_listed", names), ("reversed", names[::-1])):
+            got = ring(order)
+            row[way] = got and {"km": round(got[0] / 1000, 2), "km_already_drivable": round(sum(on_road(e) for e in got[1]) / 1000, 2), "max_grade": round(max(e[3] for e in got[1]), 3),
+                                "km_on_oneway": round(sum(e[2] for e in got[1] if net.is_oneway(ways[e[4]][0])) / 1000, 2)}
+        out["loops"].append(row)
     for k, v in out.items():
         if isinstance(v, dict):
             out[k] = {a: round(x / 1000, 1) for a, x in v.items()}

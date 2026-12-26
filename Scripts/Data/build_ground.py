@@ -44,9 +44,10 @@ TILE_M = 200
 ROAD_REACH_M = 250.0       # 길 가장자리에서 이만큼은 반드시 땅이 있다 (WD-075: 185 km/h 로 벗어난 차가 끝에 닿지 않는 폭)
 BUILDING_REACH_M = 50.0
 SEAM_GAP_M = 4.0           # 길 가장자리에서 이보다 가까운 안쪽 점은 두지 않는다
-SEAM_SLOPE = 0.15          # 이음에서 SEAM_FLAT_M 까지 땅의 기울기 한도 (8.5°). WD-075 의 실제 차량: 꺾임 13.2° 는 통과, 16.0° 는 땅→도로 20 km/h 에서 기준을 넘음
+SEAM_SLOPE = 0.15          # 이음에서 SEAM_FLAT_M 까지 땅의 높이를 가두는 원뿔의 기울기 (8.5°). 땅의 기울기 한도가 아니다: 원뿔 안에서는 더 가파를 수 있다. WD-075 의 실제 차량: 꺾임 13.2° 는 통과, 16.0° 는 땅→도로 20 km/h 에서 기준을 넘음
 SEAM_FLAT_M = 12.0
 SEAM_FADE_M = 20.0         # 주행면과 격자의 높이 차(중앙 0.10 m)를 이 거리에 걸쳐 없앤다
+CENTER_M = 0.3             # 차도의 중심선과 격자의 차이의 한도
 SPIKE_M = 2.0              # 길 없는 곳의 땅이 한 자리라도 격자와 이보다 다르면 실패
 LIMIT_M = 3.0              # 통과 기준: 기단이 드러나거나 묻히는 한도
 DATA_DIFFERS_M = 1.0       # 건물 자료(ele - height)의 땅이 격자와 이보다 다르면 적어 둔다
@@ -54,6 +55,7 @@ DATA_DIFFERS_M = 1.0       # 건물 자료(ele - height)의 땅이 격자와 이
 ROAD_STEP_M = 5.0
 ROAD_SMOOTH_M = 10.0       # 종단과 가로 기울기를 앞뒤 이만큼으로 고르게
 ROAD_FALL_MAX = 0.05       # 가로 기울기의 한도
+FIT_M = 0.2                # 노면에 속하는 표본: 맞춘 선에서 이만큼 안
 SHOULDER_M = 3.0           # 차도 끝에서 격자로 돌아가는 폭
 ROW_M = 15.0               # 차도 가장자리에 놓는 점의 간격
 BRIDGE_GAP_M = 0.7         # 다리의 양 끝을 이은 선보다 격자가 이만큼 낮으면 다리가 자료에 없는 것이다
@@ -207,6 +209,30 @@ def between(knots, s):
     return knots[-1][1]
 
 
+def level(rows, center, reach=FIT_M):
+    """가로로 잰 (중심에서의 거리, 높이)에 맞는 노면: (중심의 높이, 가로 기울기).
+
+    어림한 폭이 벽 너머까지 나가면 벽 아래의 표본이 섞인다. 최소제곱은 그것에 끌려가므로, 중심을 지나며(reach) 가장 많은 표본이 붙는 선을 먼저 찾고 그 표본만으로 맞춘다.
+    """
+    best = (-1, 0.0, center, 0.0)
+    lines = [(center, 0.0)]
+    for i, (a, za) in enumerate(rows):
+        for b, zb in rows[i + 1:]:
+            f = (zb - za) / (b - a)
+            if abs(f) <= ROAD_FALL_MAX and abs(za - f * a - center) <= reach:
+                lines.append((za - f * a, f))
+    for z, f in lines:
+        gaps = [abs(h - z - f * o) for o, h in rows]
+        best = max(best, (sum(g <= reach for g in gaps), -round(sum(g for g in gaps if g <= reach), 6), z, f))
+    _, _, z, f = best
+    near = [(o, h) for o, h in rows if abs(h - z - f * o) <= reach] or [(0.0, center)]
+    mo, mz = sum(o for o, _ in near) / len(near), sum(h for _, h in near) / len(near)
+    spread = sum((o - mo) ** 2 for o, _ in near)
+    f = sum((o - mo) * (h - mz) for o, h in near) / spread if spread > 1.0 else 0.0
+    f = max(-ROAD_FALL_MAX, min(ROAD_FALL_MAX, f))
+    return mz - f * mo, f
+
+
 class Field:
     """땅의 높이 함수. at(p) = 동·북(m) → 위(m)."""
 
@@ -246,7 +272,7 @@ class Field:
                 p = (float(i * m), float(j * m))
                 h = inp.grid.ortho(p)
                 if inp.grid.beyond(p):
-                    h = 0.0 if inp.inland_of_coast(p) < 0.0 else inp.grid.ortho(last) if pch.nearest(p, 14.0) else None
+                    h = 0.0 if inp.inland_of_coast(p) < 0.0 else inp.grid.ortho(last) if pch.nearest(p, 26.0) else None
                     if h is None:
                         free.append((i, j))
                         h = inp.grid.ortho(p, True) or 0.0
@@ -295,12 +321,11 @@ class Field:
             mid, fall = [], []
             for i, (_, q) in enumerate(dots):
                 n = side(dots, i, 1)
-                rows = [(k * d, self.raw((q[0] + n[0] * k * d, q[1] + n[1] * k * d))) for k, d in ((1, left * 0.85), (1, left * 0.45), (0, 0), (-1, right * 0.45), (-1, right * 0.85))]
-                mo, mz = sum(r[0] for r in rows) / 5, sum(r[1] for r in rows) / 5
-                f = sum((o - mo) * (z - mz) for o, z in rows) / sum((o - mo) ** 2 for o, z in rows)
-                f = max(-ROAD_FALL_MAX, min(ROAD_FALL_MAX, f))
+                m = max(3, round(left + right))
+                rows = [-0.85 * right + 0.85 * (left + right) * k / m for k in range(m + 1)]
+                z, f = level([(o, self.raw((q[0] + n[0] * o, q[1] + n[1] * o))) for o in rows], self.raw(q), 1e9 if self.inp.grid.beyond(q) else FIT_M)      # 격자 밖의 막에는 벽이 없다
+                mid.append(z)
                 fall.append(f)
-                mid.append(mz - f * mo)
             bridge = False
             if t.get("bridge") == "yes":
                 a, b, total = mid[0], mid[-1], dots[-1][0]
@@ -309,7 +334,7 @@ class Field:
                     mid, fall, bridge = line, [fall[0] + (fall[-1] - fall[0]) * s / total for s, _ in dots], True
                     self.filled.append(w)
             if not bridge:
-                mid, fall = (self._smooth(dots, v) for v in (mid, fall))
+                mid, fall = self._smooth(dots, mid, [bool(self.inp.grid.beyond(q)) for _, q in dots]), self._smooth(dots, fall, [False] * len(dots))
             extra = BRIDGE_SIDE_M if bridge else 0.0
             self.lanes.append({"way": w, "dots": dots, "z": mid, "fall": fall, "left": left + extra, "right": right + extra, "bridge": bridge})
             self.pieces += [((a[1], b[1]), len(self.lanes) - 1, i) for i, (a, b) in enumerate(zip(dots, dots[1:]))]
@@ -317,11 +342,13 @@ class Field:
         self.reach = max(max(r["left"], r["right"]) for r in self.lanes) + SHOULDER_M
 
     @staticmethod
-    def _smooth(dots, v):
+    def _smooth(dots, v, out_of_grid):
         out = []
         for i, (s, _) in enumerate(dots):
             near = [(1.0 - abs(dots[j][0] - s) / (ROAD_SMOOTH_M + ROAD_STEP_M), j) for j in range(max(0, i - 3), min(len(dots), i + 4)) if abs(dots[j][0] - s) < ROAD_SMOOTH_M + ROAD_STEP_M]
             room = min(i, len(dots) - 1 - i)            # 끝에서는 앞뒤를 같은 수만 써서 종단이 눕지 않게
+            while any(out_of_grid[j] != out_of_grid[i] for j in range(i - room, i + room + 1) if abs(j - i) <= 3):
+                room = min(room, 3) - 1                 # 격자 안의 노면에 격자 밖의 지어낸 높이를 섞지 않는다
             near = [(k, j) for k, j in near if abs(j - i) <= room]
             out.append(sum(k * v[j] for k, j in near) / sum(k for k, _ in near))
         return out
@@ -379,7 +406,7 @@ class Field:
         return z
 
     def _seam(self, p, z):
-        """주행면 옆: 가장자리의 높이로 끌고, SEAM_FLAT_M 안에서는 기울기를 SEAM_SLOPE 로 막는다."""
+        """주행면 옆: 가장자리의 높이로 끌고, SEAM_FLAT_M 안에서는 높이를 기울기 SEAM_SLOPE 의 원뿔 안에 둔다 (그 안의 기울기는 막지 않는다)."""
         inp, near = self.inp, []
         for i in inp.seam.idx.near(p[0] - SEAM_FADE_M, p[1] - SEAM_FADE_M, p[0] + SEAM_FADE_M, p[1] + SEAM_FADE_M):
             a, b = inp.seam_xyz[i]
@@ -727,7 +754,17 @@ def document(g):
         row = [b["id"], round(mid * 1000), round(lo * 1000), round(hi * 1000), "grid" if not inp.grid.beyond(b["c"]) else "outside_grid"]
         rows.append(row)
         if max(row[1] - row[2], row[3] - row[1]) > LIMIT_M * 1000:
-            over.append({"id": b["id"], "exposed_mm": row[1] - row[2], "buried_mm": row[3] - row[1], "why": "비탈에 선 건물: 외곽선 아래 실제 땅의 높이가 %.1f m 다르다" % ((row[3] - row[2]) / 1000.0)})
+            raw = [inp.grid.ortho(p) for ring in b["rings"] for k in range(len(ring)) for _, p in steps([ring[k - 1], ring[k]], 1.0)]
+            raw = [h for h in raw if h is not None]
+            real = max(raw) - min(raw) if raw else None
+            near = min(inp.seam.nearest(p, 1e4)[0] for ring in b["rings"] for p in ring)
+            if real is None:
+                why, cause = "격자 밖이라 외곽선 아래 땅의 높이가 지어낸 것이다", "no_data"
+            elif real > LIMIT_M:
+                why, cause = "비탈에 선 건물: 원본 격자에서 잰 외곽선 아래의 높이 차가 %.1f m 다" % real, "slope"
+            else:
+                why, cause = "우리가 만든 비탈: 원본 격자의 높이 차는 %.1f m 뿐인데 여기서는 %.1f m 다. %.0f m 떨어진 주행면의 높이에 땅을 맞추느라 깎거나 돋웠다" % (real, (row[3] - row[2]) / 1000.0, near), "seam"
+            over.append({"id": b["id"], "exposed_mm": row[1] - row[2], "buried_mm": row[3] - row[1], "grid_relief_mm": None if real is None else round(real * 1000), "cause": cause, "why": why})
         if b["g"] is not None:
             off = max(lo - b["g"], b["g"] - hi, 0.0)
             if off > DATA_DIFFERS_M:
@@ -970,6 +1007,18 @@ def measure(doc, inp):
     both = sorted(gaps["open"] + gaps["seam"])
     m["ground_against_grid_m"]["open_and_seam"] = {"samples": len(both), "median": round(both[len(both) // 2][0], 3), "p95": round(both[int(len(both) * 0.95)][0], 3)}
     m["samples_outside_grid"] = beyond
+    # 8) 차도의 중심선과 격자. 가로 기울기 검사는 길 전체가 가라앉거나 들린 것을 못 본다 (CONSULT-076 재심 P2-1). 다리, 격자 밖, 높이를 주행면에 맞추는 SEAM_FADE_M 안은 뺀다
+    center = []
+    for w, (t, p) in cr.driven_ways(inp.city).items():
+        if w in doc["bridges_filled"]:
+            continue
+        for _, q in steps(p, 2.0):
+            h, at = inp.grid.ortho(q), tin.find(q)
+            if h is not None and at is not None and not inp.seam.nearest(q, SEAM_FADE_M) and not bridge.nearest(q, 12.0):
+                center.append((round(sum(z[i] * k for i, k in zip(tris[at[0]], at[1])) - orthometric(q, h), 3), w, t.get("name", ""), round(q[0]), round(q[1])))
+    d = sorted(abs(c[0]) for c in center)
+    m["road_center_against_grid_m"] = {"samples_every_2m": len(d), "median": d[len(d) // 2], "p95": d[int(len(d) * 0.95)], "max": d[-1]}
+    m["road_center_off"] = sorted((c for c in center if abs(c[0]) > CENTER_M), key=lambda c: -abs(c[0]))
     m["assumed_vertices"] = {k: len(v) for k, v in doc["assumed_vertices"].items()}
     return m
 
@@ -987,6 +1036,8 @@ def failures(m):
         out.append("길 없는 곳의 땅이 격자와 다르다: %s" % g)
     if m["ground_against_grid_m"]["open"]["max"][0] > SPIKE_M:
         out.append("땅에 혹이나 구덩이가 있다: 격자와 %s" % (m["ground_against_grid_m"]["open"]["max"],))
+    if m["road_center_off"]:
+        out.append("차도의 중심선이 격자와 %.1f m 넘게 다르다: %d곳, 가장 큰 것 %s" % (CENTER_M, len(m["road_center_off"]), m["road_center_off"][0]))
     if m["triangles"] > 1.5 * 48784:
         out.append("삼각형이 너무 많다: %d" % m["triangles"])
     if m["seam_kink_deg"]["over_13.2"]:

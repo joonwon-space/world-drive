@@ -199,6 +199,22 @@ class Grid(unittest.TestCase):
             fetch.urllib.request.urlopen, sys.argv = old, argv
 
 
+class Level(unittest.TestCase):
+    """차도의 가로 맞춤 (CONSULT-076 재심 P2-1: 벽 아래의 표본이 Olympic Blvd 를 0.7 m 끌어내렸다)."""
+
+    def test_samples_below_a_wall_do_not_pull_the_road_down(self):
+        rows = [(-2.3, 2.0), (-1.4, 5.98), (-0.5, 5.99), (0.4, 6.01), (1.3, 6.02), (2.3, 6.04)]
+        z, f = bg.level(rows, 6.0)
+        self.assertAlmostEqual(z, 6.0, delta=0.02)
+        self.assertAlmostEqual(f, 0.015, delta=0.01)
+        z, f = bg.level([(o, h if o < 0 else h - 3.0) for o, h in rows[1:]], 3.0)      # 벽 아래의 길: 중심이 있는 쪽을 따른다
+        self.assertAlmostEqual(z, 3.0, delta=0.05)
+
+    def test_a_plain_slope_is_kept_up_to_the_limit(self):
+        self.assertAlmostEqual(bg.level([(o, 1.0 + 0.03 * o) for o in range(-5, 6)], 1.0)[1], 0.03, delta=1e-6)
+        self.assertEqual(bg.level([(o, 1.0 + 0.2 * o) for o in range(-5, 6)], 1.0, 1e9)[1], bg.ROAD_FALL_MAX)
+
+
 class Downtown(unittest.TestCase):
     """커밋된 파일. 만들 때의 값이 아니라 파일에서 다시 잰다."""
 
@@ -251,6 +267,11 @@ class Downtown(unittest.TestCase):
         for i in range(doc["seam_vertex_count"], len(v) // 3):
             doc["vertices_mm"][3 * i + 2] += 150
         self.assertIn("격자와 다르다", " ".join(bg.failures(bg.measure(doc, self.inp))))
+        doc = copy.deepcopy(self.doc)           # Olympic Blvd 의 (694, 200) 둘레만 0.7 m 가라앉힌다
+        for i in range(doc["seam_vertex_count"], len(v) // 3):
+            if math.dist((v[3 * i], v[3 * i + 1]), (694000, 200000)) < 25000:
+                doc["vertices_mm"][3 * i + 2] -= 700
+        self.assertIn("중심선", " ".join(bg.failures(bg.measure(doc, self.inp))))
 
     def test_no_dent_in_the_inland_rim(self):
         owned = {tuple(t["tile"]) for t in self.doc["tiles"]}
@@ -330,6 +351,10 @@ class Downtown(unittest.TestCase):
         self.assertLessEqual(len(e["rejected_ground"]), 10)
         self.assertLessEqual(len(e["over_limit"]), 32)
         self.assertLess(len(e["data_differs"]), 90)
+        by = {x["id"]: x for x in e["over_limit"]}
+        self.assertEqual({k for k, x in by.items() if x["cause"] == "seam"}, {"w357144508"})       # Pacific Terrace 의 끝: 원본의 높이 차는 1.1 m 다
+        for x in by.values():
+            self.assertEqual(x["cause"] == "slope", x["grid_relief_mm"] > 3000)
         for x in e["rejected_ground"] + e["over_limit"]:
             self.assertGreater(len(x["why"]), 20)
 

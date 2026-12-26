@@ -85,7 +85,16 @@ class Downtown(unittest.TestCase):
 
         def hole(doc):
             del doc["tiles"][60]["faces"]["road"][:3]
-        self.assertIn("open_edges_inside", broken(hole))
+        text = broken(hole)
+        self.assertIn("open_edges_inside", text)
+        self.assertIn("넓이의 합", text)         # 둘레의 반올림을 빼도 안쪽 구멍은 남는다
+
+    def test_survey_respects_oneway(self):
+        by = {x["loop"][0]: x for x in bs.survey(self.inp)["loops"]}
+        self.assertTrue(by["1"]["as_listed"] and by["1"]["reversed"])
+        self.assertEqual(by["1"]["as_listed"]["km_on_oneway"], 0.0)
+        self.assertTrue(by["2"]["as_listed"])
+        self.assertIsNone(by["2"]["reversed"])          # Colorado Ave 의 서쪽은 서쪽행 일방통행뿐
 
     def test_report_sees_a_wedge_in_the_road(self):
         """땅과 길이 함께 솟으면 2 cm 기준은 통과한다. 가로 기울기가 잡아야 한다 (CONSULT-076)."""
