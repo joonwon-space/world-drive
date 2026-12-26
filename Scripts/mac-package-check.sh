@@ -17,6 +17,7 @@
 #   5. 차량 설정(WD-015)이 패키지에서도 읽히는지: 4의 실행이 설정을 거부하지 않아야 하고, 실행 인자(-ini:)로 토크를
 #      바꾼 실행은 그 값이 적용돼야 한다(양성 대조). 사용자 폴더의 Saved/Config 는 건드리지 않는다 — 그 경로의 확인은
 #      사람이 따로 한다 (docs/management/DEVELOPMENT_RESULTS.md WD-017).
+#   6. (선택) WD_PKG_STREET_CAPTURE=1 이면 거리 견본(WD-076) 15장, WD_PKG_CITY_CAPTURE=1 이면 구역 도시(WD-078) 13장을 같은 패키지에서 화면을 켜고 찍는다. 기본은 하지 않는다.
 # 검사 자체가 실패하면(파일을 못 읽음, 목록을 못 만듦 등) "없음" 으로 보지 않고 실패로 끝낸다.
 #
 # 사본: $TMPDIR/worlddrive-package (고정. 이 스크립트가 만들고 표식 파일로 자기 것임을 확인한 폴더만 쓴다 — 다른 폴더를
@@ -285,4 +286,37 @@ TUNE_EXIT=$?
 [ "$(count_lines "차량 설정: 설정 파일로 바뀐 값 있음" "$TUNELOG")" = "1" ] && [ "$(base_torque "$TUNELOG")" = "$PROBE_TORQUE" ] \
   || fail "실행 인자로 준 차량 값(MaxTorque=${PROBE_TORQUE})이 패키지된 게임에 적용되지 않았습니다 (로그: $TUNELOG)"
 echo "  차량 설정: 실행 인자로 바꾼 값(MaxTorque=${PROBE_TORQUE})이 패키지 게임에 적용됨"
+# ── 6. (선택, WD_PKG_STREET_CAPTURE=1) 직접 만든 거리 견본을 패키지에서 그려 본다 (WD-076). 쿡에서 빠진 재질·건물 파일은 화면 없는 시험이 못 본다.
+#    화면을 켜고 창을 띄운다. 네트워크 권한은 여전히 없고, 사진을 쓸 폴더 하나만 더 연다.
+#    $1 이름(폴더·파일 앞글자)  $2 말  $3 맵 옵션  $4 시험  $5 실행 인자  $6 사진 수  $7 시작 로그의 앞 글자
+capture_scene() {
+  local SHOTS ENT_SHOT SIGNED SHOT_EXIT SHOT_COUNT BAD ENSURES
+  SHOTS="$OUT/packaged-$1-$STAMP"; mkdir "$SHOTS" || fail "사진 폴더를 만들 수 없습니다: $SHOTS"
+  SHOTS="$(cd "$SHOTS" && pwd -P)"
+  ENT_SHOT="$OUT/no-network-$1-$STAMP.entitlements"
+  sed "s#<true/></dict>#<true/><key>com.apple.security.temporary-exception.files.absolute-path.read-write</key><array><string>$SHOTS/</string></array></dict>#" "$ENT" > "$ENT_SHOT"
+  codesign --force --sign - --entitlements "$ENT_SHOT" "$APP" >> "$OUT/codesign-$STAMP.log" 2>&1 || fail "사진용으로 다시 서명하지 못했습니다 (로그: $OUT/codesign-$STAMP.log)"
+  SIGNED="$(codesign -d --entitlements - "$APP" 2>/dev/null)" || fail "서명된 권한을 읽지 못했습니다"
+  echo "$SIGNED" | grep -q "com.apple.security.app-sandbox" || fail "사진용 서명에 앱 샌드박스 권한이 없습니다"
+  echo "$SIGNED" | grep -q "com.apple.security.network" && fail "사진용 서명에 네트워크 권한이 있습니다"
+  echo "패키지에서 $2 을(를) 찍는 중… ($SHOTS)"
+  # shellcheck disable=SC2086  # $5 는 여러 인자다
+  "$GAME" "/Game/Maps/TestTrack?$3" -ExecCmds="Automation RunTests $4; Quit" \
+    -unattended -nosplash -nosound -stdout -windowed -ResX=1920 -ResY=1080 -ForceRes -WDIsolatedAutomation \
+    $5 "-WDCaptureDir=$SHOTS" > "$SHOTS/capture.log" 2>&1
+  SHOT_EXIT=$?
+  "$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$SHOTS/capture.log" --filter "$4" --engine-exit "$SHOT_EXIT" > "$SHOTS/verdict.txt" 2>&1 \
+    || fail "패키지의 $2 캡처가 실패했습니다 (판정: $SHOTS/verdict.txt, 로그: $SHOTS/capture.log)"
+  SHOT_COUNT="$(find "$SHOTS" -name "$1_*.png" -size +0 | wc -l | tr -d ' ')"
+  [ "$SHOT_COUNT" = "$6" ] || fail "패키지의 $2 사진이 $6장이 아닙니다: $SHOT_COUNT ($SHOTS)"
+  BAD="$(grep -a -c -E "Failed to compile Material|Missing cached shader|거리 견본: 재질이 없습니다|구역 도시의 재질이 없습니다|배경의 재질이 없어" "$SHOTS/capture.log")"; [ "$BAD" = "0" ] || fail "패키지의 $2 에 재질 문제가 기록됐습니다: $SHOTS/capture.log"
+  # 엔진 ensure 는 시험이 시작되기 전(첫 프레임)에도 난다 — 시험의 판정이 보지 못한다 (CONSULT-071 N1)
+  ENSURES="$(grep -a -c -i "Handled ensure" "$SHOTS/capture.log")"; [ "$ENSURES" = "0" ] || fail "패키지의 $2 에서 엔진 ensure ${ENSURES}건: $SHOTS/capture.log"
+  grep -a -q "맵 표시: 실제 지도" "$SHOTS/capture.log" && fail "$2 의 로그가 실제 지도라고 말합니다: $SHOTS/capture.log"
+  grep -a -q "$7" "$SHOTS/capture.log" || fail "$2 을(를) 만들었다는 줄이 로그에 없습니다: $SHOTS/capture.log"
+  grep -a "$7" "$SHOTS/capture.log" | head -1 | cut -c1-600
+  echo "  $2: 패키지에서 사진 ${SHOT_COUNT}장, 엔진 ensure 0건 ($SHOTS)"
+}
+[ "${WD_PKG_STREET_CAPTURE:-0}" != "1" ] || capture_scene street "거리 견본" "StreetSample=1" WorldDrive.Capture.StreetSample "-WDCaptureStreet" 15 "거리 견본 (WD-076)"
+[ "${WD_PKG_CITY_CAPTURE:-0}" != "1" ] || capture_scene city "구역 도시" "CityDistrict=1" WorldDrive.Capture.CityDistrict "-WDCaptureCity -WDCityNoCost" 13 "구역 도시 (WD-078)"
 echo "RESULT: PASS"

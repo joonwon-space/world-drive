@@ -1,4 +1,5 @@
 #include "WorldDriveHUDWidget.h"
+#include "DriveMapWidget.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -172,6 +173,8 @@ namespace WorldDriveHUDLayoutTest
 		case EWorldDriveHUDPart::Gauge: return TEXT("계기");
 		case EWorldDriveHUDPart::Arrival: return TEXT("도착 패널");
 		case EWorldDriveHUDPart::PauseMenu: return TEXT("일시정지 메뉴");
+		case EWorldDriveHUDPart::Minimap: return TEXT("미니맵");
+		case EWorldDriveHUDPart::FullMap: return TEXT("전체 지도");
 		}
 		return TEXT("?");
 	}
@@ -185,7 +188,8 @@ namespace WorldDriveHUDLayoutTest
 		Collect(Under.Root.ToSharedRef(), FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
 		TArray<FNamedRect> Rects;
 		const EWorldDriveHUDPart Parts[] = { EWorldDriveHUDPart::MapLabel, EWorldDriveHUDPart::Attribution, EWorldDriveHUDPart::RoutePanel,
-			EWorldDriveHUDPart::Warning, EWorldDriveHUDPart::SystemNotice, EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge, EWorldDriveHUDPart::Arrival };
+			EWorldDriveHUDPart::Warning, EWorldDriveHUDPart::SystemNotice, EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge, EWorldDriveHUDPart::Arrival,
+			EWorldDriveHUDPart::Minimap };
 		for (const EWorldDriveHUDPart Part : Parts)
 		{
 			const UWidget* Widget = Hud->GetPartWidget(Part);
@@ -200,7 +204,8 @@ namespace WorldDriveHUDLayoutTest
 		const bool bRealMap = Data.MapFallback == EWorldDriveMapFallback::None;
 		Test.TestTrue(*FString::Printf(TEXT("%s: 맵 표시·루트 판·계기가 배치됨, 키캡은 도착 화면이 아닐 때만"), *Where),
 			Find(TEXT("맵 표시")) && Find(TEXT("루트 판")) && (Find(TEXT("키캡")) != nullptr) != Data.bRouteArrived && Find(TEXT("계기")));
-		Test.TestEqual(*FString::Printf(TEXT("%s: 출처 표시는 실제 지도에서만"), *Where), Find(TEXT("출처")) != nullptr, bRealMap && !Data.DataAttribution.IsEmpty());
+		Test.TestEqual(*FString::Printf(TEXT("%s: 출처 표시는 도로 데이터를 쓸 때만"), *Where), Find(TEXT("출처")) != nullptr, !Data.DataAttribution.IsEmpty());
+		Test.TestEqual(*FString::Printf(TEXT("%s: 미니맵은 지도 자료가 있을 때만 (WD-077)"), *Where), Find(TEXT("미니맵")) != nullptr, Data.MapRoads.IsValid());
 		Test.TestEqual(*FString::Printf(TEXT("%s: 시스템 안내"), *Where), Find(TEXT("시스템 안내")) != nullptr, !Data.SystemNotice.IsEmpty());
 		Test.TestEqual(*FString::Printf(TEXT("%s: 도착 패널"), *Where), Find(TEXT("도착 패널")) != nullptr, Data.bRouteArrived);
 		Test.TestEqual(*FString::Printf(TEXT("%s: 차량 없음 경고"), *Where), Find(TEXT("경고")) != nullptr, !Data.bVehicleReady);
@@ -293,6 +298,25 @@ namespace WorldDriveHUDLayoutTest
 			Test.AddInfo(Line);
 			UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] %s"), *Line);
 		}
+	}
+
+	/** 지도 자료 (WD-077): 모양은 중요하지 않다 — 1 km 정사각형 하나와 이름 하나. */
+	TSharedPtr<const FDriveMapRoads> SampleRoads()
+	{
+		const TSharedRef<FDriveMapRoads> Roads = MakeShared<FDriveMapRoads>();
+		Roads->SetMesh({ FVector2D(0, 0), FVector2D(100000, 0), FVector2D(100000, 100000), FVector2D(0, 100000) }, { 0, 1, 2, 0, 2, 3 }, { 0, 1, 1, 2, 2, 3, 3, 0 });
+		Roads->AddNameLine(TEXT("Santa Monica Blvd"), { FVector2D(0, 50000), FVector2D(100000, 50000) });
+		return Roads;
+	}
+
+	/** Google 타일을 쓰지 않는 실행의 HUD 값으로 바꾼다: 크레딧 줄이 없고 미니맵이 있다. */
+	FWorldDriveHUDData WithMap(FWorldDriveHUDData Data)
+	{
+		Data.MapFallback = EWorldDriveMapFallback::Requested;
+		Data.MapRoads = SampleRoads();
+		Data.MapCar.bValid = true;
+		Data.MapCar.At = FVector2D(50000, 50000);
+		return Data;
 	}
 
 	UWorld* FindWorld()
@@ -490,6 +514,11 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 		{ TEXT("새 주행면·지도 응답 없음+과제 바꿈 안내"), MapSilentSwitch },
 		{ TEXT("새 주행면·무효 줄+지도 응답 없음+복귀 안내"), MapSilentVoided },
 		{ TEXT("새 주행면·자유 주행+지도 응답 없음"), MapSilentFree },
+		// Google 타일을 쓰지 않는 실행 (WD-077): 왼쪽 아래에 미니맵, 키캡에 Tab.
+		{ TEXT("미니맵·한 바퀴 줄+회전 안내"), WithMap(NetworkLoop) },
+		{ TEXT("미니맵·놓침 줄+되돌아갈 거리+복귀 안내"), WithMap(NetworkMissed) },
+		{ TEXT("미니맵·도착 패널+막힘 안내"), WithMap(NetworkStuckArrived) },
+		{ TEXT("미니맵·휠 연결"), WithMap(Wheel) },
 	};
 	const FWorldDriveHUDData Offline = MakeData(EWorldDriveMapFallback::Requested, TEXT(""), WaitingLine, TEXT(""), TEXT(""));
 
@@ -622,6 +651,136 @@ bool FWorldDriveHUDLayoutNoOverlapTest::RunTest(const FString& Parameters)
 	AddInfo(FString::Printf(TEXT("실제 위젯 배치 검사 %d 건"), Checked));
 	UE_LOG(LogWorldDrive, Display, TEXT("[HUD 배치] 실제 위젯 배치 검사 %d 건 (장면 %d, 화면 크기 %d)"), Checked,
 		static_cast<int32>(UE_ARRAY_COUNT(Scenarios)), static_cast<int32>(UE_ARRAY_COUNT(Screens)));
+	return true;
+}
+
+/**
+ * 전체 지도의 배치 (WD-077): 여는 동안 화면에는 전체 지도와 오른쪽 위 출처 표시만 있고, 둘은 겹치지 않으며, 지도 안의 글자는 잘리지 않는다. 닫으면 다른 묶음이 돌아온다.
+ * 지도 자료가 없으면 (Google 타일을 쓰는 실행) 미니맵·전체 지도 위젯 자체가 없고 열리지도 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveHUDFullMapLayoutTest, "WorldDrive.UI.HUD.FullMapLayout",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveHUDFullMapLayoutTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveHUDLayoutTest;
+	if (!FSlateApplication::IsInitialized() || !FSlateApplication::Get().GetRenderer())
+	{
+		AddError(TEXT("Slate 렌더러가 없어 글자를 잴 수 없습니다."));
+		return false;
+	}
+	UWorld* World = FindWorld();
+	if (!TestNotNull(TEXT("게임 월드"), World))
+	{
+		return false;
+	}
+	FHud Hud;
+	Hud.Widget = CreateWidget<UWorldDriveHUDWidget>(World);
+	if (!TestNotNull(TEXT("HUD 위젯"), Hud.Widget))
+	{
+		return false;
+	}
+	Hud.Root = Hud.Widget->TakeWidget();
+	if (!TestTrue(TEXT("위젯 트리"), Hud.Widget->IsBuilt()))
+	{
+		return false;
+	}
+	FWorldDriveHUDData Google;
+	Google.bVehicleReady = true;
+	Google.InputSourceName = TEXT("Keyboard");
+	Google.CameraName = TEXT("추적");
+	Google.MapFallback = EWorldDriveMapFallback::None;
+	Google.MapPlaceName = NetworkPlace;
+	Google.DataAttribution = Attribution;
+	Google.RouteLine = NetworkMissedLine;
+	Google.RouteNotice = NetworkMissedNotice;
+	Google.SystemNotice = LongNotice;
+	Google.WorldSeconds = 1.0f;
+	auto NoMap = [this, &Hud](const TCHAR* Where)
+	{
+		TestNull(*FString::Printf(TEXT("%s: 미니맵 위젯이 없음"), Where), Hud.Widget->GetPartWidget(EWorldDriveHUDPart::Minimap));
+		TestNull(*FString::Printf(TEXT("%s: 전체 지도 위젯이 없음"), Where), Hud.Widget->GetPartWidget(EWorldDriveHUDPart::FullMap));
+		Hud.Widget->SetFullMapVisible(true);
+		TestFalse(*FString::Printf(TEXT("%s: 전체 지도가 열리지 않음"), Where), Hud.Widget->IsFullMapVisible() || Hud.Widget->HasMap() || Hud.Widget->IsMinimapVisible());
+	};
+	RunFrame(Hud, &Google, Screens[0]);
+	NoMap(TEXT("지도 자료 없음"));
+
+	const FWorldDriveHUDData Own = WithMap(Google);
+	const EWorldDriveHUDPart All[] = { EWorldDriveHUDPart::MapLabel, EWorldDriveHUDPart::Attribution, EWorldDriveHUDPart::RoutePanel, EWorldDriveHUDPart::Warning,
+		EWorldDriveHUDPart::SystemNotice, EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge, EWorldDriveHUDPart::Arrival, EWorldDriveHUDPart::Minimap, EWorldDriveHUDPart::FullMap };
+	for (const FScreen& S : Screens)
+	{
+		const FString Where = FString::Printf(TEXT("전체 지도 %dx%d"), S.Width, S.Height);
+		for (int32 Frame = 0; Frame < 3; ++Frame) { RunFrame(Hud, &Own, S); }
+		Hud.Widget->SetFullMapVisible(true);
+		// 여는 프레임에는 값이 한 번 더 들어오고, 그 뒤에는 일시정지라 들어오지 않는다.
+		RunFrame(Hud, &Own, S);
+		for (int32 Frame = 0; Frame < 3; ++Frame) { RunFrame(Hud, nullptr, S); }
+		const FVector2D View = ViewOf(S);
+		TMap<const SWidget*, FSlateRect> Arranged;
+		Collect(Hud.Root.ToSharedRef(), FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
+		auto RectOf = [&Arranged](const UWidget* Widget) -> const FSlateRect*
+		{
+			const TSharedPtr<SWidget> Slate = Widget ? Widget->GetCachedWidget() : nullptr;
+			const FSlateRect* Found = Slate ? Arranged.Find(Slate.Get()) : nullptr;
+			return Found && Found->GetArea() > 0.0f ? Found : nullptr;
+		};
+		TArray<FNamedRect> Rects;
+		for (const EWorldDriveHUDPart Part : All)
+		{
+			const FSlateRect* Rect = RectOf(Hud.Widget->GetPartWidget(Part));
+			TestEqual(*FString::Printf(TEXT("%s: %s"), *Where, PartName(Part)), Rect != nullptr, Part == EWorldDriveHUDPart::Attribution || Part == EWorldDriveHUDPart::FullMap);
+			if (Rect) { Rects.Add({ PartName(Part), *Rect }); }
+		}
+		CheckRects(*this, Where, View, Rects);
+		const FSlateRect* Panel = RectOf(Hud.Widget->GetPartWidget(EWorldDriveHUDPart::FullMap));
+		if (!TestNotNull(*FString::Printf(TEXT("%s: 판"), *Where), Panel)) { return false; }
+		TestTrue(*FString::Printf(TEXT("%s: 화면의 70%% 이상을 쓴다 %s"), *Where, *Describe(*Panel)), Panel->GetArea() >= 0.7 * View.X * View.Y);
+		// 길과 경로가 판 밖(출처 글자 위 등)으로 나가지 않게 두 지도 모두 자기 칸에서 잘린다.
+		for (const EWorldDriveHUDPart Part : { EWorldDriveHUDPart::Minimap, EWorldDriveHUDPart::FullMap })
+		{
+			int32 Maps = 0;
+			UWidgetTree::ForWidgetAndChildren(Hud.Widget->GetPartWidget(Part), [&](UWidget* Child)
+			{
+				if (Child->IsA<UDriveMapWidget>())
+				{
+					++Maps;
+					TestTrue(*FString::Printf(TEXT("%s: %s 의 그림이 칸에서 잘림"), *Where, PartName(Part)), Child->GetCachedWidget() && Child->GetCachedWidget()->GetClipping() == EWidgetClipping::ClipToBounds);
+				}
+			});
+			TestEqual(*FString::Printf(TEXT("%s: %s 의 지도 하나"), *Where, PartName(Part)), Maps, 1);
+		}
+		bool bSource = false;
+		int32 Texts = 0;
+		UWidgetTree::ForWidgetAndChildren(Hud.Widget->GetPartWidget(EWorldDriveHUDPart::FullMap), [&](UWidget* Child)
+		{
+			const FSlateRect* Rect = RectOf(Child);
+			const UTextBlock* Text = Cast<UTextBlock>(Child);
+			if (!Text || Text->GetText().IsEmpty()) { return; }
+			++Texts;
+			bSource |= Text->GetText().ToString().Contains(TEXT("OpenStreetMap"));
+			TestTrue(*FString::Printf(TEXT("%s: 글자 \"%s\" 가 판 안에서 잘리지 않음"), *Where, *Text->GetText().ToString()), Rect && Rect->GetSize().X >= Text->GetDesiredSize().X - 0.5
+				&& Rect->Left >= Panel->Left - 0.5f && Rect->Right <= Panel->Right + 0.5f && Rect->Top >= Panel->Top - 0.5f && Rect->Bottom <= Panel->Bottom + 0.5f);
+		});
+		TestTrue(*FString::Printf(TEXT("%s: 지도에도 출처, 키 안내 네 쌍"), *Where), bSource && Texts >= 2 + 2 * UWorldDriveHUDWidget::FullMapHintItems().Num());
+		Hud.Widget->SetFullMapVisible(false);
+		RunFrame(Hud, &Own, S);
+		RunFrame(Hud, &Own, S);
+		Arranged.Reset();
+		Collect(Hud.Root.ToSharedRef(), FGeometry::MakeRoot(View, FSlateLayoutTransform()), Arranged);
+		for (const EWorldDriveHUDPart Part : { EWorldDriveHUDPart::MapLabel, EWorldDriveHUDPart::Attribution, EWorldDriveHUDPart::RoutePanel, EWorldDriveHUDPart::SystemNotice,
+			EWorldDriveHUDPart::ControlsHint, EWorldDriveHUDPart::Gauge, EWorldDriveHUDPart::Minimap })
+		{
+			TestNotNull(*FString::Printf(TEXT("%s 닫은 뒤: %s 가 돌아옴"), *Where, PartName(Part)), RectOf(Hud.Widget->GetPartWidget(Part)));
+		}
+		TestNull(*FString::Printf(TEXT("%s 닫은 뒤: 전체 지도 없음"), *Where), RectOf(Hud.Widget->GetPartWidget(EWorldDriveHUDPart::FullMap)));
+	}
+	// 자료가 없어지면 열려 있던 지도도 사라진다.
+	Hud.Widget->SetFullMapVisible(true);
+	TestTrue(TEXT("전제: 전체 지도가 열림"), Hud.Widget->IsFullMapVisible());
+	RunFrame(Hud, &Google, Screens[0]);
+	NoMap(TEXT("지도 자료가 없어진 뒤"));
 	return true;
 }
 

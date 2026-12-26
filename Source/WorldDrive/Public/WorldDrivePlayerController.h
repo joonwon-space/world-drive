@@ -11,6 +11,7 @@
 
 class UWorldDriveInputActions;
 class UWorldDriveHUDWidget;
+class FDriveMapSource;
 
 /**
  * 입력 장치 → 차량 연결 담당.
@@ -55,6 +56,21 @@ public:
 	 * 멈춘 그 프레임에 함께 눌린 결정·이동은 듣지 않는다 (Esc 와 Enter 를 같이 눌러 바로 풀리지 않게).
 	 */
 	const FWorldDrivePauseMenu& GetPauseMenu() const { return PauseMenu; }
+
+	/**
+	 * 전체 지도 (WD-077): Tab 으로 열고 닫는다. 여는 동안 게임은 일시정지고 일시정지 메뉴는 뜨지 않는다. Esc·P 는 지도를 닫고 바로 이어서 달린다.
+	 * 지도를 쓸 수 없는 실행(Google 타일, 도로망이 없는 연습 코스)에서는 열리지 않고 짧은 안내만 뜬다. 메뉴가 떠 있는 동안에도 열리지 않는다.
+	 */
+	bool OpenFullMap();
+	void CloseFullMap();
+	bool IsFullMapOpen() const { return bFullMapOpen; }
+	/** 시험용: 지도 자료를 만든 횟수를 본다. */
+	const FDriveMapSource& GetMapSource() const { return *MapSource; }
+	/** 전체 지도의 이동 속도 (화면 단위/초)와 1초 누르고 있을 때의 배율, 휠 한 칸의 배율. */
+	static constexpr double MapPanPerSecond = 900.0;
+	static constexpr double MapZoomPerSecond = 3.0;
+	static constexpr double MapZoomPerNotch = 1.25;
+	static constexpr const TCHAR* NoMapNotice = TEXT("여기서는 전체 지도를 쓸 수 없습니다");
 	/**
 	 * 게임 끝내기를 실제로 실행하는 함수. 기본은 UKismetSystemLibrary::QuitGame (콘솔 "quit" → 엔진 종료 → 월드 EndPlay(Quit)).
 	 * 자동화 시험은 프로세스를 끝내면 안 되므로 깃발만 세우는 함수로 바꾼다. 빈 함수를 주면 기본으로 돌아간다.
@@ -106,6 +122,11 @@ private:
 	void OnMenuLeft();
 	void OnMenuRight();
 	void OnMenuConfirm();
+	void OnToggleMap();
+	/** 지도를 내린다 (일시정지는 건드리지 않는다). */
+	void HideFullMap();
+	/** 누르고 있는 이동·확대 키를 지도에 옮긴다 (지도를 연 동안 매 프레임). */
+	void UpdateFullMap(float DeltaSeconds);
 	/** 설정 화면에서 고른 항목의 값을 한 칸 바꾸고, 저장하고, 소리 크기는 바로 적용한다 (WD-072). */
 	void AdjustSetting(int32 Delta);
 	/** 저장소의 값을 설정 화면에 넣는다. bJustChanged 면 저장 결과도 말한다 (저장 실패는 늘 말한다). */
@@ -139,6 +160,12 @@ private:
 	FWorldDrivePauseMenu PauseMenu;
 	/** 메뉴가 열린 엔진 프레임 (같은 프레임의 결정·이동을 무시한다). */
 	uint64 PauseMenuOpenedFrame = 0;
+	TSharedPtr<FDriveMapSource> MapSource;
+	bool bFullMapOpen = false;
+	/** 지도를 닫은 엔진 프레임: 같은 프레임에 함께 눌린 Tab 이 다시 열지 않게. */
+	uint64 FullMapClosedFrame = 0;
+	/** 지도의 이동(위·아래·왼쪽·오른쪽)·확대·축소 키를 누르고 있는가. 지도를 열 때 지운다 — 그 전부터 누르고 있던 액셀은 이동이 아니다. */
+	bool MapKeys[6] = {};
 	FQuitHandler QuitHandler;
 
 	FDriveLogRecorder DriveLog;

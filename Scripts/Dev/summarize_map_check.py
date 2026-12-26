@@ -15,10 +15,17 @@
   - 주행면 (WD-052): --expect-surface network (기본 — 옵션 없이 띄운 패키지는 다운타운 블록 도로망으로 시작해야 한다) 면
     시작 로그의 "주행면=새 주행면 …" 줄과 "새 주행면 생성:" 줄이 있어야 하고, v1 이면 "주행면=v1 …" 줄이 있고 새 주행면이 없어야 한다.
     any 는 주행면을 판정하지 않는다. 누가 골랐는지(기본 — 설정 / URL 옵션)도 요약에 적는다.
+  - 미니맵·전체 지도의 자료가 만들어지지 않았다 (WD-077, D-27 — Google 타일 실행에는 없어야 한다)
 """
 import argparse
+import os
 import re
 import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.dont_write_bytecode = True   # 저장소에 __pycache__ 를 남기지 않는다
+import check_no_map_on_google  # noqa: E402
 
 RE_LOAD = re.compile(r"LogCesium: Loading tileset")
 RE_STATUS = re.compile(r"[Ss]tatus code (\d{3})")
@@ -158,7 +165,9 @@ def main():
     ap.add_argument("--expect-surface", choices=("network", "v1", "any"), default="network",
                     help="driving surface the run must start on (default network = the game default since WD-052)")
     a = ap.parse_args()
-    s = summarize(read_log(a.log))
+    lines = read_log(a.log)
+    s = summarize(lines)
+    drive_map = check_no_map_on_google.problems("\n".join(lines))
     print("world sources      : %s" % (" -> ".join(s["sources"]) or "(none)"))
     print("tileset load starts: %d" % s["load_starts"])
     print("HTTP status codes  : %s" % (", ".join("%s x%d" % (c, n) for c, n in sorted(s["statuses"].items())) or "(none logged)"))
@@ -167,9 +176,10 @@ def main():
     print("breaker signals    : %s" % ("log lines %d, tileset generations %d" % s["signals"] if s["signals"] else "not logged"))
     print("storm breaker      : %s" % ("TRIPPED" if s["storm"] else ("armed" if s["storm_armed"] else "not armed")))
     print("driving surface    : %s (expected: %s)" % (surface_text(s), a.expect_surface))
+    print("minimap / full map : %s" % ("BUILT (not allowed with Google tiles)" if drive_map else "none"))
     if a.engine_exit is not None:
         print("engine exit code   : %d%s" % (a.engine_exit, " (stopped by the time limit)" if a.timed_out else ""))
-    problems = verdict(s, a.engine_exit, a.expect_surface)
+    problems = verdict(s, a.engine_exit, a.expect_surface) + drive_map
     for p in problems:
         print("PROBLEM: " + p)
     print("RESULT: " + ("PASS" if not problems else "FAIL"))

@@ -157,9 +157,11 @@ namespace WorldSourceSelection
 	 * HttpStatus 는 맵 URL 옵션의 글자다: 세 자리 상태 코드(100~599)가 아니면 그 글자를 버리고 일반 문구를 쓴다
 	 * (임의 문자열이 화면·로그에 나가지 않게. 코드 0 = 서버 응답 없는 실패도 일반 문구).
 	 * bRequestStorm: 요청 폭주 차단(WD-038)으로 우리가 멈춘 것, bPrepareFailed: 지도 표시 준비 실패(WD-038) — 다른 사유보다 먼저 본다.
-	 * bSurfaceFailed: 고른 새 주행면 데이터를 준비하지 못함(WD-046) — 지도 서버와 무관하므로 가장 먼저 본다.
+	 * bSurfaceFailed: 고른 새 주행면 데이터를 준비하지 못함(WD-046) — 지도 서버와 무관하므로 먼저 본다.
+	 * bStreetFailed: 직접 만든 거리 견본을 만들지 못함(WD-076) — 실제 지도를 열려던 것이 아니므로 가장 먼저 본다.
 	 */
-	WORLDDRIVEWORLD_API FString DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm = false, bool bPrepareFailed = false, bool bSurfaceFailed = false);
+	WORLDDRIVEWORLD_API FString DescribeFallbackReason(const FString& HttpStatus, bool bStartupTimeout, bool bRequestStorm = false, bool bPrepareFailed = false, bool bSurfaceFailed = false,
+		bool bStreetFailed = false);
 
 	/**
 	 * 어떤 월드 소스를 쓸지 결정한다. 순수 함수 (테스트 가능).
@@ -172,4 +174,9 @@ namespace WorldSourceSelection
 	WORLDDRIVEWORLD_API bool IsCesiumPluginAvailable();
 
 	WORLDDRIVEWORLD_API const TCHAR* ToString(EWorldSource Source);
+	/**
+	 * 이 소스가 Google 타일을 화면에 쓰는가 (WD-077, D-27). 도로 데이터를 지도로 그려도 되는지는 이것으로만 정한다. 순수 함수.
+	 * 새 소스를 더하면 여기서 정해야 한다 — 정하지 않은 소스는 Google 로 본다(지도를 그리지 않는 쪽).
+	 */
+	WORLDDRIVEWORLD_API bool UsesGoogleTiles(EWorldSource Source);
 }

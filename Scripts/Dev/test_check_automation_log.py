@@ -42,7 +42,8 @@ class SkipTests(unittest.TestCase):
         return code, text.getvalue()
 
     def test_names(self):
-        """허용은 이 두 이름뿐이다."""
+        """허용은 타일의 두 이름, 거리 견본의 두 이름, 구역 도시의 한 이름뿐이다."""
+        self.assertEqual(sorted(cal.PACKAGED_HEADLESS_REASONS), sorted(cal.PACKAGED_HEADLESS_SKIPPED + ("WorldDrive.Street.OfflineWorld", "WorldDrive.Street.StartAndMap", "WorldDrive.City.OfflineWorld")))
         self.assertEqual(cal.PACKAGED_HEADLESS_SKIPPED, ("WorldDrive.Functional.MapSpots.DetailDryRun", "WorldDrive.World.Cesium.TileDetailKeepsTileset"))
 
     def test_without_the_argument(self):
@@ -72,6 +73,32 @@ class SkipTests(unittest.TestCase):
             code, text = self.judge([(DRY, warnings)], "--packaged-headless")
             self.assertEqual(code, 1, warnings)
             self.assertNotIn("패키지에서만 건너뜀", text)
+
+    def test_street(self):
+        """거리 견본은 자기 문구로만, 패키지에서만 허용한다 (WD-076)."""
+        mark = cal.PACKAGED_HEADLESS_STREET_REASON + ": 대조"
+        self.assertEqual(cal.PACKAGED_HEADLESS_STREET, ("WorldDrive.Street.OfflineWorld", "WorldDrive.Street.StartAndMap"))
+        for name in cal.PACKAGED_HEADLESS_STREET:
+            self.assertEqual(self.judge([(name, [mark])], "--packaged-headless")[0], 0)
+            self.assertEqual(self.judge([(name, [mark])])[0], 1)
+            self.assertEqual(self.judge([(name, [MARK])], "--packaged-headless")[0], 1)
+        self.assertEqual(self.judge([(DRY, [mark])], "--packaged-headless")[0], 1)
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with io.open(os.path.join(root, "Source", "WorldDrive", "Private", "Tests", "StreetSampleTests.cpp"), encoding="utf-8") as f:
+            self.assertEqual(f.read().count(cal.PACKAGED_HEADLESS_STREET_REASON), len(cal.PACKAGED_HEADLESS_STREET))
+
+    def test_city(self):
+        """구역 도시도 자기 문구로만, 패키지에서만 허용한다 (WD-078)."""
+        mark = cal.PACKAGED_HEADLESS_CITY_REASON + ": 대조"
+        self.assertEqual(cal.PACKAGED_HEADLESS_CITY, ("WorldDrive.City.OfflineWorld",))
+        name = cal.PACKAGED_HEADLESS_CITY[0]
+        self.assertEqual(self.judge([(name, [mark])], "--packaged-headless")[0], 0)
+        self.assertEqual(self.judge([(name, [mark])])[0], 1)
+        self.assertEqual(self.judge([(name, [cal.PACKAGED_HEADLESS_STREET_REASON])], "--packaged-headless")[0], 1)
+        self.assertEqual(self.judge([("WorldDrive.City.FailureReopensTrack", [mark])], "--packaged-headless")[0], 1)
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with io.open(os.path.join(root, "Source", "WorldDrive", "Private", "Tests", "CityDistrictTests.cpp"), encoding="utf-8") as f:
+            self.assertEqual(f.read().count(cal.PACKAGED_HEADLESS_CITY_REASON), len(cal.PACKAGED_HEADLESS_CITY))
 
     def test_capture_as_before(self):
         for args in ((), ("--packaged-headless",)):

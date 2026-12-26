@@ -44,6 +44,13 @@ struct WORLDDRIVEROAD_API FDriveRouteConfig
 	 */
 	double MissedCheckpointReleaseCm = 500.0;
 	double MissedTurnRoomCm = 3000.0;
+	/**
+	 * 한 번의 시도에서 네 바퀴가 모두 도로 밖인 채 달린 거리의 합이 이보다 길면 그 시도는 기록에 넣지 않는다 (cm, WD-075). 시계·통과는 그대로 이어진다.
+	 * 시간이 아니라 거리로 잰다: 질러서 **줄어드는 길**의 상한이 속도와 무관하게 정해진다 — 직각 모퉁이를 15 m 의 직선으로 자르면 많아야 약 6 m 다.
+	 * 시간의 이득은 이것으로 막지 못한다: 더 크게 돌아 모퉁이를 빨리 지나는 몫이 따로 있다 (한 모퉁이에 1초 안팎으로 어림, 재지 않음 — CONSULT-070 P3-1).
+	 * 가장자리를 잠깐 밟거나 넘었다 바로 돌아온 시도는 남긴다. 사람 주행 전의 제안값이다.
+	 */
+	double OffRoadLimitCm = 1500.0;
 	/** 놓친 체크포인트까지의 거리를 다시 말하려면 통과로 치는 횡거리보다 이만큼 더 안쪽이어야 한다 (cm, WD-068 — 경계에서 거리가 깜박이지 않게). */
 	double MissedDistanceHysteresisCm = 100.0;
 	/** 그 안쪽에 이만큼 이어서 있어야 다시 말한다 (월드 초 — 폭이 바뀌는 모퉁이의 가장자리에서 한두 틱 떴다 사라지지 않게). 놓친 순간의 첫 안내는 이미 1 m 안쪽에 있을 때만 기다리지 않는다. */
@@ -125,6 +132,8 @@ struct WORLDDRIVEROAD_API FDriveRouteSample
 	TArray<FVector2D, TInlineAllocator<2>> RoadRangesS;
 	/** 도로망의 과제인가 (지금 선 길을 RoadRangesS 로 알 수 있다). false(연습 코스)면 다시 올라선 자리를 루트 전체에서 찾는다. */
 	bool bOnRoadNetwork = false;
+	/** 네 바퀴가 모두 도로면 밖인가 (WD-075). 바깥 땅이 깔린 도로망에서만 참이 될 수 있다. */
+	bool bOffRoad = false;
 };
 
 /**
@@ -197,6 +206,10 @@ public:
 	int32 GetCrossedCount() const { return PassedCount - MissedCount; }
 	/** 이번 주행에서 경로의 일부를 달리지 않았다: 건너뛴 체크포인트가 있거나, 복귀·순간이동이 앞쪽으로 옮긴 거리가 한계를 넘었거나, 복귀 이동이 결승을 넘겼다. 기록에 넣지 않는다. */
 	bool HasSkippedAhead() const { return bTrackCrossings && (MissedCount > 0 || MovedAheadCm > Config.MovedAheadLimitCm || bMovedOverFinish); }
+	/** 이번 시도에서 네 바퀴가 모두 도로 밖인 채 달린 거리 (cm, WD-075). */
+	double GetOffRoadCm() const { return OffRoadCm; }
+	/** 도로 밖으로 너무 많이 달려 기록에 넣지 않는 시도인가 (FDriveRouteConfig::OffRoadLimitCm). 도착은 막지 않는다. */
+	bool HasCutOffRoad() const { return OffRoadCm > Config.OffRoadLimitCm; }
 	/** 달리는 동안 복귀·순간이동이 앞쪽으로 옮긴 거리의 합 (cm). */
 	double GetMovedAheadCm() const { return MovedAheadCm; }
 	/** 체크포인트 i 의 진행거리 (cm, 루트 시작점에서). */
@@ -260,6 +273,7 @@ private:
 	bool bTrackCrossings = false;
 	int32 MissedCount = 0;
 	double MovedAheadCm = 0.0;
+	double OffRoadCm = 0.0;
 	/** 복귀 이동이 결승을 넘겨 통과로 쳤다. */
 	bool bMovedOverFinish = false;
 	/** 가로지르지 않은 체크포인트 Index 를 놓친 것으로 보는 여유 (cm). */
@@ -335,7 +349,7 @@ namespace DriveRouteText
 	inline constexpr const TCHAR* StartInvitation = TEXT(" — 출발하면 시간이 시작됩니다");
 	/** 1 km 이상은 `1.8 km`, 그 아래는 10 m 단위 `640 m`. */
 	WORLDDRIVEROAD_API FString FormatDistance(double Meters);
-	/** 도착 화면의 보조 줄: "평균 속도 39 km/h · 도로 복귀 0회". 경로의 일부를 달리지 않은 주행(HasSkippedAhead)은 전체 길이로 낸 평균이 부풀려지므로 평균 속도를 뺀다. */
+	/** 도착 화면의 보조 줄: "평균 속도 39 km/h · 도로 복귀 0회". 경로의 일부를 달리지 않은 주행(HasSkippedAhead)과 도로 밖으로 질러간 주행(HasCutOffRoad)은 전체 길이로 낸 평균이 부풀려지므로 평균 속도를 뺀다. */
 	WORLDDRIVEROAD_API FString ArrivalStats(const FDriveRoute& Route);
 	/**
 	 * 달리는 중의 "남은 거리" (WD-057): FormatDistance 와 같되 **0 보다 크면 가장 작은 값이 10 m** 다 — 결승이 아직 앞에 있는데 "0 m" 로

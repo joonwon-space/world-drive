@@ -17,6 +17,7 @@ Data/Buildings/*.json text eol=lf
 Data/City/*.json text eol=lf
 # USGS 높이 격자 (WD-078 1c): 압축한 정수라 손대면 안 된다. 2.9 MB, 다시 바뀌지 않는다
 Data/Elevation/*.bin -text -diff
+Content/WorldData/Buildings/*.json text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 

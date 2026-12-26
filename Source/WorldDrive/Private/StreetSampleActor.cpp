@@ -28,6 +28,12 @@ namespace
 
 	FString StreetMat(const TCHAR* Name) { return FString::Printf(TEXT("/Game/Street/Materials/M_WD_Street_%s.M_WD_Street_%s"), Name, Name); }
 
+	/**
+	 * 정확히 비기는 판정의 여유 (단위는 그 자리의 것). 값이 문턱에 딱 놓이는 자리(3.0 m 횡단보도 ÷ 1.5 m 등)는 컴파일 설정(게임 타깃의 /fp:fast)에 따라
+	 * 마지막 자리가 달라 판정이 뒤집힌다 — Windows 패키지만 다른 거리를 지었다 (CONSULT-074 4절). 계산 오차(약 1e-10)보다 크고 뜻이 있는 차이보다 작다.
+	 */
+	constexpr double TieEps = 1.0e-6;
+
 	FVector Flat(const FVector2D& P, double Z) { return FVector(P.X, P.Y, Z); }
 	FVector2D Xy(const FVector& P) { return FVector2D(P.X, P.Y); }
 
@@ -230,6 +236,16 @@ bool AStreetSampleActor::IsRequested(const FString& Options)
 	return Value == TEXT("1") || Value.Equals(TEXT("true"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("on"), ESearchCase::IgnoreCase);
 }
 
+FStreetSampleScope AStreetSampleActor::ScopeFromOptions(const FString& Options)
+{
+	FStreetSampleScope Scope;
+	if (UGameplayStatics::HasOption(Options, BuildingsOptionName))
+	{
+		Scope.BuildingFile = UGameplayStatics::ParseOption(Options, BuildingsOptionName);
+	}
+	return Scope;
+}
+
 FWorldDriveMapLookSettings AStreetSampleActor::LookSettings()
 {
 	FWorldDriveMapLookSettings S;
@@ -243,9 +259,9 @@ FWorldDriveMapLookSettings AStreetSampleActor::LookSettings()
 	S.FogStartDistanceMeters = 120.0;
 	S.ColorContrast = 1.05;
 	S.ColorSaturation = 1.06;
-	S.SkyLightColorTemperatureK = 4600.0;
+	S.SkyLightColorTemperatureK = 4200.0;   // 그늘진 벽이 파랗게 보이지 않게 (WD-076 수정 1차)
 	S.WhiteBalanceTempK = 6500.0;
-	S.SplitToneAmount = 0.35;
+	S.SplitToneAmount = 0.0;   // 맵의 후처리가 그늘에 더하는 푸른 기를 쓰지 않는다
 	S.bContactShadowEnabled = true;
 	S.ContactShadowStrength = 0.0;
 	S.ContactShadowReachCm = 0.0;
@@ -300,6 +316,7 @@ void AStreetSampleActor::Place(EStreetPart Part, const FTransform& At, TConstArr
 {
 	const int32 i = static_cast<int32>(Part);
 	PendingTransforms[i].Add(At);
+	HashPlacement(i, At);
 	if (Custom.Num() == StreetCustomData::Num)
 	{
 		PendingCustom[i].Append(Custom.GetData(), Custom.Num());
@@ -307,6 +324,22 @@ void AStreetSampleActor::Place(EStreetPart Part, const FTransform& At, TConstArr
 	}
 	float Default[StreetCustomData::Num] = { 0.7f, 0.68f, 0.64f, 0, 0, 0.75f, 0.74f, 0.70f, 1, 1, 1, 0.3f, 0 };
 	PendingCustom[i].Append(Default, StreetCustomData::Num);
+}
+
+void AStreetSampleActor::HashPlacement(int32 Kind, const FTransform& At)
+{
+	const FVector P = At.GetLocation(), S = At.GetScale3D(), X = At.GetUnitAxis(EAxis::X);
+	const int32 Q[] = { Kind, StreetMesh::Quantize(P.X, 1.0), StreetMesh::Quantize(P.Y, 1.0), StreetMesh::Quantize(P.Z, 1.0),
+		StreetMesh::Quantize(S.X, 0.001), StreetMesh::Quantize(S.Y, 0.001), StreetMesh::Quantize(S.Z, 0.001), StreetMesh::Quantize(X.X, 0.001), StreetMesh::Quantize(X.Y, 0.001) };
+	Stats.LayoutHash = FCrc::MemCrc32(Q, sizeof(Q), Stats.LayoutHash);
+	uint32& OfKind = Stats.KindHash.FindOrAdd(Kind, 0);
+	OfKind = FCrc::MemCrc32(Q, sizeof(Q), OfKind);
+}
+
+UInstancedStaticMeshComponent* AStreetSampleActor::GetPart(EStreetPart Part) const
+{
+	const TObjectPtr<UInstancedStaticMeshComponent>* Found = PartComponents.Find(static_cast<int32>(Part));
+	return Found ? Found->Get() : nullptr;
 }
 
 void AStreetSampleActor::FlushInstances(const TArray<UMaterialInterface*>& SlotMaterials)
@@ -318,7 +351,7 @@ void AStreetSampleActor::FlushInstances(const TArray<UMaterialInterface*>& SlotM
 			continue;
 		}
 		const EStreetPart Part = static_cast<EStreetPart>(i);
-		UStaticMesh* Mesh = StreetMesh::MakeStaticMesh(this, Part, SlotMaterials);
+		UStaticMesh* Mesh = StreetMesh::MakeStaticMesh(this, Part, SlotMaterials, &Stats.MeshHash);
 		if (!Mesh)
 		{
 			UE_LOG(LogWorldDrive, Warning, TEXT("거리 견본: 부품 메시를 만들지 못했습니다 (%s) — 이 부품은 빠집니다."), StreetMesh::PartName(Part));
@@ -349,6 +382,7 @@ void AStreetSampleActor::FlushInstances(const TArray<UMaterialInterface*>& SlotM
 		Ism->MarkRenderStateDirty();
 		Stats.Instances += PendingTransforms[i].Num();
 		Pieces.Add(Ism);
+		PartComponents.Add(i, Ism);
 	}
 	PendingTransforms.Reset();
 	PendingCustom.Reset();
@@ -448,6 +482,11 @@ bool AStreetSampleActor::Build(const ARoadNetworkSurfaceActor& Surface, const FS
 	{
 		return false;
 	}
+	if (!StreetMesh::CanBuildMeshes())
+	{
+		OutError = TEXT("화면 없는 패키지 실행에서는 거리의 메시를 만들 수 없습니다.");
+		return false;
+	}
 	const FVector2D Offset = Xy(Surface.GetActorLocation());
 	for (StreetBuildings::FBuilding& B : C.Buildings.Buildings)
 	{
@@ -529,8 +568,18 @@ bool AStreetSampleActor::Build(const ARoadNetworkSurfaceActor& Surface, const FS
 	FlushInstances(C.Slots);
 	bBuilt = true;
 	Stats.BuildSeconds = FPlatformTime::Seconds() - Start;
-	UE_LOG(LogWorldDrive, Display, TEXT("거리 견본 (WD-076): 구간 %.0f m, 건물 %d채(높이 어림 %d, 도로 위로 나온 것 %d), 인스턴스 %d개, 노면 삼각형 %d, 도색 %d, 연석·보도 %d, 야자 %d, 나무 %d, 신호등 %d. 만드는 데 %.2f초. 도로는 OSM + USGS, 건물의 자리·높이는 OSM. 겉모습·나무·시설물은 지어낸 것. 충돌 없음, 타일 없음."),
-		Stats.HeroLengthM, Stats.Buildings, Stats.AssumedHeights, Stats.RoadOverlapBuildings, Stats.Instances, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.Palms, Stats.Trees, Stats.Signals, Stats.BuildSeconds);
+	UE_LOG(LogWorldDrive, Display, TEXT("거리 견본 (WD-076): 구간 %.0f m, 건물 %d채(높이 어림 %d, 도로 위로 나온 것 %d), 인스턴스 %d개, 노면 삼각형 %d, 도색 %d, 연석·보도 %d, 야자 %d, 나무 %d, 신호등 %d, 버린 층수 태그 %d, 낮아서 민벽 %d. 배치 해시 %08x, 부품 해시 %08x. 만드는 데 %.2f초. 도로는 OSM + USGS, 건물의 자리·높이는 OSM. 겉모습·나무·시설물은 지어낸 것. 충돌 없음, 타일 없음."),
+		Stats.HeroLengthM, Stats.Buildings, Stats.AssumedHeights, Stats.RoadOverlapBuildings, Stats.Instances, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.Palms, Stats.Trees, Stats.Signals, Stats.LevelTagsIgnored, Stats.PlainBuildings, Stats.LayoutHash, Stats.MeshHash, Stats.BuildSeconds);
+	// 배치 해시가 다른 실행과 다를 때 어느 종류가 다른지 이 줄로 가른다 (CONSULT-074 4절)
+	FString Kinds;
+	for (int32 i = 0; i <= static_cast<int32>(EStreetPart::Num); ++i)
+	{
+		if (const uint32* Hash = Stats.KindHash.Find(i))
+		{
+			Kinds += FString::Printf(TEXT(" %s=%08x"), i < static_cast<int32>(EStreetPart::Num) ? StreetMesh::PartName(static_cast<EStreetPart>(i)) : TEXT("Shrub"), *Hash);
+		}
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("거리 견본의 종류별 배치 해시:%s · 도색=%08x (띠 %d)"), *Kinds, Stats.MarkingHash, Stats.MarkingRibbons);
 	return true;
 }
 
@@ -599,11 +648,13 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 	B.Slot = EStreetSlot::Wall;
 	const FLinearColor White(0.60f, 0.60f, 0.57f, 1.0f), Yellow(0.60f, 0.36f, 0.035f, 1.0f);
 	const FVector Lift(0.0, 0.0, 0.8);
+	int32 Ribbons = 0;
 
 	/** 노면을 따라가는 띠: 진행거리 S0~S1, 가운데 선에서 T(cm), 폭 W(cm). */
 	auto Ribbon = [&](const FEdgeStrip& E, double S0, double S1, double T, double Width, const FLinearColor& Color)
 	{
-		const int32 Steps = FMath::Max(1, FMath::CeilToInt((S1 - S0) / 1.5));
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt((S1 - S0) / 1.5 - TieEps));
+		++Ribbons;
 		int32 Prev[2] = { INDEX_NONE, INDEX_NONE };
 		for (int32 i = 0; i <= Steps; ++i)
 		{
@@ -703,12 +754,12 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 		const double Gutter = 45.0;
 		auto Dashes = [&](double T)
 		{
-			for (double S = FMath::CeilToDouble(From / 12.0) * 12.0; S < To - 1.0; S += 12.0)
+			for (double S = FMath::CeilToDouble(From / 12.0 - TieEps) * 12.0; S < To - 1.0 - TieEps; S += 12.0)
 			{
 				Ribbon(E, S, FMath::Min(S + 3.0, To), T, 10.0, White);
 			}
 		};
-		if (To - From > 4.0)
+		if (To - From > 4.0 + TieEps)
 		{
 			if (Edge.bOneway)
 			{
@@ -744,7 +795,7 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 							Dashes(Side * k * Lw);
 						}
 					}
-					if (Half - Gutter - Count * Lw > 90.0)
+					if (Half - Gutter - Count * Lw > 90.0 + TieEps)
 					{
 						Ribbon(E, From, To, Side * Count * Lw, 12.0, White);
 					}
@@ -754,7 +805,7 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 						for (const double Back : { 7.0, 24.0 })
 						{
 							const double S = Side > 0 ? To - Back : From + Back;
-							if (S > From + 1.0 && S < To - 1.0)
+							if (S > From + 1.0 + TieEps && S < To - 1.0 - TieEps)
 							{
 								LeftArrow(E, S, Side * Lw * 0.5, Side);
 							}
@@ -774,7 +825,7 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 				}
 				const double S0 = End.Cut + End.Inward * 0.7, S1 = End.Cut + End.Inward * 3.7, Sl = End.Cut + End.Inward * 4.9;
 				const double H = E.HalfWidth(FMath::Min(FMath::Max((S0 + S1) * 0.5, E.S[0]), E.S.Last())) - Gutter - 15.0;
-				const int32 Bars = FMath::Max(2, FMath::RoundToInt(2.0 * H / 125.0));
+				const int32 Bars = FMath::Max(2, FMath::RoundToInt(2.0 * H / 125.0 + TieEps));
 				for (int32 i = 0; i < Bars; ++i)
 				{
 					Ribbon(E, FMath::Min(S0, S1), FMath::Max(S0, S1), FMath::Lerp(-H + 30.0, H - 30.0, double(i) / (Bars - 1)), 60.0, White);
@@ -789,6 +840,12 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 			}
 		}
 	}
+	for (const FVector& P : B.Cur().P)
+	{
+		const int32 Q[] = { StreetMesh::Quantize(P.X, 1.0), StreetMesh::Quantize(P.Y, 1.0), StreetMesh::Quantize(P.Z, 1.0) };
+		Stats.MarkingHash = FCrc::MemCrc32(Q, sizeof(Q), Stats.MarkingHash);
+	}
+	Stats.MarkingRibbons = Ribbons;
 	UProceduralMeshComponent* Mesh = AddProcMesh(TEXT("StreetMarkings"), false);
 	AddSection(Mesh, B, static_cast<int32>(EStreetSlot::Wall), C.Paint, Stats.MarkingTriangles);
 }
@@ -1045,6 +1102,10 @@ void AStreetSampleActor::BuildWestSide(FContext& C)
 		{
 			const FVector A = P(U, Rim(U) - 130.0, W, Ground(U, Rim(U) - 130.0, Z));
 			const FVector D = P(U + 300.0, Rim(U + 300.0) - 130.0, W2, Ground(U + 300.0, Rim(U + 300.0) - 130.0, Z2));
+			if (C.Buildings.Contains(Xy(A), 60.0) || C.Buildings.Contains(Xy(D), 60.0) || C.Buildings.Contains(Xy(A + D) * 0.5, 60.0))
+			{
+				continue;   // 건물을 꿰뚫는 난간은 세우지 않는다
+			}
 			const FVector Dir = D - A;
 			Place(EStreetPart::FencePanel, FTransform(Dir.Rotation(), A, FVector(Dir.Size() / 300.0, 1, 1)));
 		}
@@ -1053,22 +1114,34 @@ void AStreetSampleActor::BuildWestSide(FContext& C)
 	{
 		if (C.West.At(U, W, Z) && !C.Buildings.Contains(C.P(U, W - D), 250.0))
 		{
+			// 난수는 한 문장에 하나씩 뽑는다: C++ 은 인자를 계산하는 순서를 정하지 않아, 한 식에 여럿 두면 Mac 과 Windows 의 거리가 달라진다 (WD-076 P2-5)
 			const double S = bFan ? R.FRandRange(0.72f, 1.18f) : R.FRandRange(0.85f, 1.15f);
-			Place(bFan ? EStreetPart::PalmFan : EStreetPart::PalmDate, FTransform(FRotator(R.FRandRange(-1.5f, 1.5f), R.FRandRange(0.0f, 360.0f), R.FRandRange(-1.5f, 1.5f)), P(U, D, W, Ground(U, D, Z) - 4.0), FVector(S * R.FRandRange(0.92f, 1.08f), S * R.FRandRange(0.92f, 1.08f), S)));
+			const float Pitch = R.FRandRange(-1.5f, 1.5f);
+			const float Yaw = R.FRandRange(0.0f, 360.0f);
+			const float Roll = R.FRandRange(-1.5f, 1.5f);
+			const double Sx = S * R.FRandRange(0.92f, 1.08f);
+			const double Sy = S * R.FRandRange(0.92f, 1.08f);
+			Place(bFan ? EStreetPart::PalmFan : EStreetPart::PalmDate, FTransform(FRotator(Pitch, Yaw, Roll), P(U, D, W, Ground(U, D, Z) - 4.0), FVector(Sx, Sy, S)));
 			++Stats.Palms;
 		}
 	};
 	for (double U = U0 + 600.0; U < U1; U += 900.0)
 	{
-		Palm(U + R.FRandRange(-150.0f, 150.0f), SidewalkWest + 170.0 + R.FRandRange(-30.0f, 40.0f), true);
+		const double AtU = U + R.FRandRange(-150.0f, 150.0f);
+		const double AtD = SidewalkWest + 170.0 + R.FRandRange(-30.0f, 40.0f);
+		Palm(AtU, AtD, true);
 		if (R.FRand() < 0.55f)
 		{
-			Palm(U + R.FRandRange(-350.0f, 350.0f), R.FRandRange(2050.0f, 3100.0f), true);
+			const double FarU = U + R.FRandRange(-350.0f, 350.0f);
+			const double FarD = R.FRandRange(2050.0f, 3100.0f);
+			Palm(FarU, FarD, true);
 		}
 	}
 	for (double U = U0 + 1500.0; U < U1; U += 2600.0)
 	{
-		Palm(U + R.FRandRange(-300.0f, 300.0f), 950.0 + R.FRandRange(-120.0f, 120.0f), false);
+		const double AtU = U + R.FRandRange(-300.0f, 300.0f);
+		const double AtD = 950.0 + R.FRandRange(-120.0f, 120.0f);
+		Palm(AtU, AtD, false);
 	}
 	for (double U = U0 + 900.0; U < U1; U += 3000.0)
 	{
@@ -1103,9 +1176,12 @@ void AStreetSampleActor::BuildWestSide(FContext& C)
 		}
 		for (double D = SidewalkWest + 25.0; D < 1250.0; D += 42.0)
 		{
-			const double Uj = U + R.FRandRange(-21.0f, 21.0f), Dj = D + R.FRandRange(-21.0f, 21.0f);
+			const double Uj = U + R.FRandRange(-21.0f, 21.0f);
+			const double Dj = D + R.FRandRange(-21.0f, 21.0f);
 			const double S = R.FRandRange(0.7f, 1.25f);
-			Place(EStreetPart::GrassTuft, FTransform(FRotator(0, R.FRandRange(0.0f, 360.0f), 0), P(Uj, Dj, W, Ground(Uj, Dj, Z)), FVector(S, S, S * R.FRandRange(0.8f, 1.2f))));
+			const float Yaw = R.FRandRange(0.0f, 360.0f);
+			const double Sz = S * R.FRandRange(0.8f, 1.2f);
+			Place(EStreetPart::GrassTuft, FTransform(FRotator(0, Yaw, 0), P(Uj, Dj, W, Ground(Uj, Dj, Z)), FVector(S, S, Sz)));
 		}
 	}
 }
@@ -1167,11 +1243,21 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 		{
 			bAnyFront |= F >= 0;
 		}
-		const bool bShops = S.bShops && bAnyFront && WallH > 330.0;
+		const bool bShops = S.bShops && bAnyFront && WallH >= StreetMesh::ShopH * StreetBuildings::MinFloorScale;
 		const double GroundFloor = bShops ? StreetMesh::ShopH : StreetMesh::FloorH;
-		int32 Floors = 1;
-		double Sz = 1.0;
-		StreetBuildings::DivideFloors(WallH, GroundFloor, B.Levels, Floors, Sz);
+		const StreetBuildings::FFloors Division = StreetBuildings::DivideFloors(WallH, GroundFloor, B.Levels);
+		const int32 Floors = Division.Count;
+		const double Sz = Division.Scale;
+		Stats.LevelTagsIgnored += Division.bTagIgnored ? 1 : 0;
+		Stats.PlainBuildings += Division.bPlain ? 1 : 0;
+		FStreetBuildingRecord Record;
+		Record.Id = B.Id;
+		Record.BaseCm = Base;
+		for (const TArray<FTransform>& Pending : PendingTransforms)
+		{
+			Record.First.Add(Pending.Num());
+		}
+		Record.HipFirst = Roofs.Sections[static_cast<int32>(EStreetSlot::RoofTile)].P.Num();
 
 		// 간판을 달 변: 가장 긴 길가 변
 		int32 SignEdge = INDEX_NONE;
@@ -1179,7 +1265,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 		for (int32 e = 0; e < Outer.Points.Num(); ++e)
 		{
 			const double L = FVector2D::Distance(Outer.Points[e], Outer.Points[(e + 1) % Outer.Points.Num()]);
-			if (Outer.FrontCm[e] >= 0 && L > SignLen)
+			if (Outer.FrontCm[e] >= 0 && L > SignLen + TieEps)
 			{
 				SignLen = L;
 				SignEdge = e;
@@ -1203,7 +1289,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 				const bool bStreet = bFront;
 				const bool bNarrow = Len < 200.0;
 				// 이 변의 양 끝이 볼록한 모서리인지: 돌출 띠를 그만큼 늘려 모서리에서 만나게
-				auto Convex = [&](int32 At0) { const FVector2D A = R.Points[(At0 + N - 1) % N], M = R.Points[At0], D = R.Points[(At0 + 1) % N]; return FVector2D::CrossProduct(M - A, D - M) < 0.0; };
+				auto Convex = [&](int32 At0) { const FVector2D A = R.Points[(At0 + N - 1) % N], M = R.Points[At0], D = R.Points[(At0 + 1) % N]; return FVector2D::CrossProduct(M - A, D - M) < -TieEps; };
 				const double E0 = Convex(e) ? 1.0 : 0.0, E1 = Convex((e + 1) % N) ? 1.0 : 0.0;
 				auto Band = [&](EStreetPart Part, double Z, double Jut, double Hz)
 				{
@@ -1228,7 +1314,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 					{
 						EStreetPart Part = bFront ? S.Front : S.Side;
 						double Kind = 0.0, Hz = Fh * Sz / StreetMesh::FloorH;
-						if (bWallCovered || bNarrow)
+						if (bWallCovered || bNarrow || Division.bPlain)
 						{
 							Part = EStreetPart::WallBlank;
 						}
@@ -1274,6 +1360,11 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 						Band(EStreetPart::BeltCourse, Base + Z0, 9.0, 1.0);
 					}
 				}
+				// 층으로 채우지 못한 높이는 맨 위의 민벽
+				for (int32 b = 0; Division.FillCm > 0.1 && b < Bays; ++b)
+				{
+					Place(EStreetPart::WallBlank, At(b, Base + WallH - Division.FillCm, Division.FillCm / StreetMesh::FloorH), Data(0, S.Frame, 0));
+				}
 				if (!S.bHipRoof)
 				{
 					Band(EStreetPart::Parapet, Base + WallH, 5.0, Rail / 103.0);
@@ -1313,7 +1404,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 				const FVector2D A = Outer.Points[(i + 3) % 4], M = Outer.Points[i], D = Outer.Points[(i + 1) % 4];
 				E.Add(M + ((M - A).GetSafeNormal() + (M - D).GetSafeNormal()) * 45.0);
 			}
-			const int32 L = FVector2D::Distance(E[0], E[1]) >= FVector2D::Distance(E[1], E[2]) ? 0 : 1;   // 긴 변 = L, L+2
+			const int32 L = FVector2D::Distance(E[0], E[1]) >= FVector2D::Distance(E[1], E[2]) - TieEps ? 0 : 1;   // 긴 변 = L, L+2
 			const FVector2D A = E[L], Bq = E[(L + 1) % 4], Cq = E[(L + 2) % 4], D = E[(L + 3) % 4];
 			const FVector2D M0 = (A + D) * 0.5, M1 = (Bq + Cq) * 0.5;
 			const double Half = FVector2D::Distance(A, D) * 0.5, Long = FVector2D::Distance(M0, M1);
@@ -1350,25 +1441,32 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 					Ids.Add(Roofs.Vert(Flat(P, Base + WallH + 2.0), FVector::UpVector, C.U3(), FVector2D::ZeroVector, FVector2D(1, 1), RoofColor));
 				}
 			}
-			TArray<TPair<double, FVector2D>> Spots;
+			struct FSpot { int32 Area; int32 Triangle; FVector2D At; };   // 넓이는 0.01 m² 눈금
+			TArray<FSpot> Spots;
 			for (int32 t = 0; t + 2 < B.Roof.Num(); t += 3)
 			{
 				const FVector2D& A = All[B.Roof[t]];
 				const FVector2D& D = All[B.Roof[t + 1]];
 				const FVector2D& E = All[B.Roof[t + 2]];
 				Roofs.Tri(Ids[B.Roof[t]], Ids[B.Roof[t + 1]], Ids[B.Roof[t + 2]]);
-				Spots.Add({ FMath::Abs(FVector2D::CrossProduct(D - A, E - A)) * 0.5e-4, (A + D + E) / 3.0 });
+				Spots.Add({ StreetMesh::Quantize(FMath::Abs(FVector2D::CrossProduct(D - A, E - A)) * 0.5e-4, 0.01), t / 3, (A + D + E) / 3.0 });
 			}
-			// 옥상 기계 (지어낸 것): 넓은 지붕의 큰 조각 가운데
-			Spots.Sort([](const TPair<double, FVector2D>& A, const TPair<double, FVector2D>& D) { return A.Key > D.Key; });
+			// 옥상 기계 (지어낸 것): 넓은 지붕의 큰 조각 가운데. 네모난 지붕은 두 조각의 넓이가 같다 — 그때는 삼각형의 순서로 정한다.
+			Spots.Sort([](const FSpot& A, const FSpot& D) { return A.Area != D.Area ? A.Area > D.Area : A.Triangle < D.Triangle; });
 			for (int32 i = 0; i < FMath::Min(3, Spots.Num()); ++i)
 			{
-				if (Spots[i].Key > 60.0)
+				if (Spots[i].Area > 6000)
 				{
-					Place(EStreetPart::RoofUnit, FTransform(FRotator(0, C.U3().Rotation().Yaw + (i & 1) * 90.0, 0), Flat(Spots[i].Value, Base + WallH + 2.0), FVector(FMath::Lerp(0.75, 1.15, Hash(S.Seed, i)))));
+					Place(EStreetPart::RoofUnit, FTransform(FRotator(0, C.U3().Rotation().Yaw + (i & 1) * 90.0, 0), Flat(Spots[i].At, Base + WallH + 2.0), FVector(FMath::Lerp(0.75, 1.15, Hash(S.Seed, i)))));
 				}
 			}
 		}
+		for (const TArray<FTransform>& Pending : PendingTransforms)
+		{
+			Record.End.Add(Pending.Num());
+		}
+		Record.HipEnd = Roofs.Sections[static_cast<int32>(EStreetSlot::RoofTile)].P.Num();
+		BuildingRecords.Add(MoveTemp(Record));
 		++Stats.Buildings;
 		Stats.AssumedHeights += B.bAssumedHeight ? 1 : 0;
 		if (B.RoadOverlapM2 > 0.0)
@@ -1380,6 +1478,8 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 	int32 Unused = 0;
 	UProceduralMeshComponent* Mesh = AddProcMesh(TEXT("StreetRoofs"), true);
 	AddSection(Mesh, Roofs, static_cast<int32>(EStreetSlot::Concrete), C.Concrete, Unused);
+	HipSection = Mesh->GetNumSections();
+	RoofMesh = Mesh;
 	AddSection(Mesh, Roofs, static_cast<int32>(EStreetSlot::RoofTile), C.Slots[static_cast<int32>(EStreetSlot::RoofTile)], Unused);
 }
 
@@ -1413,7 +1513,11 @@ void AStreetSampleActor::BuildStreetFurniture(FContext& C)
 	{
 		if (UHierarchicalInstancedStaticMeshComponent* Ism = ShrubIsm[R.RandHelper(UE_ARRAY_COUNT(ShrubIsm))])
 		{
-			Ism->AddInstance(FTransform(FRotator(0, R.FRandRange(0.0f, 360.0f), 0), At, FVector(Scale * R.FRandRange(0.8f, 1.2f))), true);
+			const float Yaw = R.FRandRange(0.0f, 360.0f);
+			const double S = Scale * R.FRandRange(0.8f, 1.2f);
+			const FTransform T(FRotator(0, Yaw, 0), At, FVector(S));
+			Ism->AddInstance(T, true);
+			HashPlacement(static_cast<int32>(EStreetPart::Num), T);
 			++Stats.Instances;
 		}
 	};
@@ -1451,7 +1555,10 @@ void AStreetSampleActor::BuildStreetFurniture(FContext& C)
 			else if (k % 2 == 1)
 			{
 				const double S = R.FRandRange(0.88f, 1.18f);
-				Place(EStreetPart::StreetTree, FTransform(FRotator(0, R.FRandRange(0.0f, 360.0f), 0), At(0, 100), FVector(S, S, S * R.FRandRange(0.95f, 1.12f))));
+				const float Yaw = R.FRandRange(0.0f, 360.0f);
+				const double Sz = S * R.FRandRange(0.95f, 1.12f);
+				static const EStreetPart Kinds[] = { EStreetPart::StreetTree, EStreetPart::StreetTreeWide, EStreetPart::StreetTreeTall, EStreetPart::StreetTree, EStreetPart::StreetTreeTall };
+				Place(Kinds[R.RandHelper(UE_ARRAY_COUNT(Kinds))], FTransform(FRotator(0, Yaw, 0), At(0, 100), FVector(S, S, Sz)));
 				++Stats.Trees;
 				// 나무 둘레의 흙
 				Pits.Color = FLinearColor(0.060f, 0.042f, 0.028f, 0.0f);
@@ -1466,7 +1573,9 @@ void AStreetSampleActor::BuildStreetFurniture(FContext& C)
 				{
 					for (int32 s = 0; s < 3; ++s)
 					{
-						Shrub(At(R.FRandRange(-48.0f, 48.0f), R.FRandRange(58.0f, 148.0f)), 0.55);
+						const double Du = R.FRandRange(-48.0f, 48.0f);
+						const double In = R.FRandRange(58.0f, 148.0f);
+						Shrub(At(Du, In), 0.55);
 					}
 				}
 			}

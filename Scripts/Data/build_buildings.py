@@ -283,6 +283,7 @@ def build(args):
                 stats["roof_triangulation_failed"] += 1
         items.append({"id": bid, "use": kind, "rings": rings, "tris": tris, "box": box(rings[0]), "height": height, "source": source,
                       "levels": int(levels) if levels else 0, "year": int(year.group(1)) if year else 0, "units": int(units) if units else 0,
+                      "height_values": tags["height"] if height and multi else None,
                       "ground": ele - ORIGIN_ORTHO_M - height if ele is not None and source == "osm" and not multi else None})
 
     _, road_tris, road_sides = load_road()
@@ -325,7 +326,7 @@ def build(args):
                 edges += [round(front * 100) if front >= 0 else -1, round(party * 100)]
         c = (sum(p[0] for p in b["rings"][0]) / len(b["rings"][0]), sum(p[1] for p in b["rings"][0]) / len(b["rings"][0]))
         nested += [(b["id"], o["id"]) for o in close if within(c, o)]
-        out.append({"id": b["id"], "use": b["use"], "height_mm": rs.q(b["height"]), "height_source": b["source"], "levels": b["levels"], "year": b["year"], "units": b["units"],
+        out.append({"id": b["id"], "use": b["use"], "height_mm": rs.q(b["height"]), "height_source": b["source"], **({"height_values": b["height_values"]} if b["height_values"] else {}), "levels": b["levels"], "year": b["year"], "units": b["units"],
                     "ground_mm": rs.q(b["ground"]) if b["ground"] is not None else None,
                     "road_overlap_m2": round(over, 2), "road_depth_m": round(depth, 2),
                     "rings_mm": [[rs.q(c) for p in r for c in p] for r in b["rings"]], "roof": [i for t in b["tris"] for i in t], "edges_cm": edges})

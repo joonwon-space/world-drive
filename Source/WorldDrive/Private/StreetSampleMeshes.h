@@ -47,7 +47,7 @@ enum class EStreetPart : uint8
 	WallBlank, WindowPunched, WindowPair, WindowWide, WindowArch, BalconyBars, BalconyGlass, CurtainBay, ParkingBay, ShopBay, ShopDoor,
 	Cornice, BeltCourse, Parapet, Pilaster, Awning, Fin,
 	RoofUnit, Lamp, SignalPole, SignalHead, Bench, Bin, Meter, Hydrant, Umbrella, CafeSet, FencePanel, SignPost, UtilityBox, Planter,
-	PalmFan, PalmDate, StreetTree, GrassTuft,
+	PalmFan, PalmDate, StreetTree, StreetTreeTall, StreetTreeWide, GrassTuft,
 	Num
 };
 
@@ -93,6 +93,18 @@ namespace StreetMesh
 	void BuildPart(EStreetPart Part, int32 Lod, FBuilder& Out);
 	/** 부품의 이름 (로그·시험용). */
 	const TCHAR* PartName(EStreetPart Part);
-	/** 두 단계의 세부를 가진 메시로 묶는다. Materials 는 EStreetSlot 의 순서. 실패하면 nullptr. */
-	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials);
+	/**
+	 * 재질이 텍스처를 월드 자리에 펴는 칸의 타일 크기 (cm) — create_street_materials.py 의 WALL(260)·CONCRETE(300) 과 같은 값.
+	 * 텍스처 스트리밍이 필요한 해상도를 정하는 데 쓴다. 0 = 월드 타일이 없다: UV0 에서 잰다(잎·줄기). 텍스처가 없는 칸은 값이 쓰이지 않는다.
+	 */
+	double WorldTileCm(EStreetSlot Slot);
+	/** 두 단계의 세부를 가진 메시로 묶는다. Materials 는 EStreetSlot 의 순서. 실패하면 nullptr. InOutHash 를 주면 모양의 해시를 잇는다. */
+	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials, uint32* InOutHash = nullptr);
+	/**
+	 * 값을 눈금(Step)으로 자른 정수. 플랫폼마다 삼각함수의 마지막 자리가 다르므로 배치·모양의 해시는 이것으로 만든다.
+	 * 눈금의 경계를 0 에서 비켜 놓아, 딱 떨어지는 값이 경계에 걸리지 않게 한다.
+	 */
+	inline int32 Quantize(double Value, double Step) { return static_cast<int32>(FMath::FloorToInt64(Value / Step + 0.3711)); }
+	/** 화면 없는 패키지 게임은 실행 중에 메시를 만들지 못한다 (엔진의 checkf 로 죽는다, KI-55). 그 실행에서는 견본을 만들지 않는다. */
+	bool CanBuildMeshes();
 }

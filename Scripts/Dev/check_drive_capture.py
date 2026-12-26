@@ -242,7 +242,7 @@ def main(argv=None):
     log_path = args.log or os.path.join(args.run_dir, "capture.log")
     problems, notes, info = check(args.run_dir, log_path, args.min_scenes, args.turns, args.min_lane_spots, args.drill)
     lost_problems, lost_report, lost_last = csc.lost_tiles(args.run_dir, log_path, args.require_lost_summary)
-    problems += lost_problems
+    problems += lost_problems + csc.drive_map_on_google(log_path)
     out = sys.stdout
     try:
         out.reconfigure(encoding="utf-8", errors="replace")   # Windows 콘솔 코드 페이지에서도 한글 줄이 죽지 않게

@@ -1,6 +1,6 @@
 # 땅 (다운타운 산타모니카)
 
-`santa_monica_ground.json` (형식 `worlddrive-ground-v1`, WD-078 1단계. 1c 에서 높이를 USGS 격자로 바꿈). 보이는 땅과 밟는 땅이 함께 쓸 하나의 지형이다. **아직 게임이 읽지 않는다.**
+`santa_monica_ground.json` (형식 `worlddrive-ground-v1`, WD-078 1단계. 1c 에서 높이를 USGS 격자로 바꿈). 보이는 땅과 밟는 땅이 함께 쓸 하나의 지형이다. 게임은 보이는 땅만 읽는다(`?CityDistrict=1`, 2단계). **밟는 땅은 아직 이 파일이 아니다**(WD-075 의 땅, KI-60).
 
 - **출처·라이선스**: 도로의 모양·건물의 외곽선과 높이는 © OpenStreetMap contributors, **ODbL 1.0**. 고도는 U.S. Geological Survey 3DEP(USGS, 미국 퍼블릭 도메인. 격자 `Data/Elevation`, 주행면은 점 조회). 이 파일은 OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공한다. 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았다.
 - **만들기** (네트워크 없음, 표준 라이브러리만):

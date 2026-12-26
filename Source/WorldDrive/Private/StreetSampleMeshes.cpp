@@ -1,8 +1,8 @@
 #include "StreetSampleMeshes.h"
+#include "RuntimeStaticMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
-#include "MeshDescription.h"
-#include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 namespace StreetMesh
 {
@@ -40,31 +40,31 @@ namespace StreetMesh
 			B.Quad(FVector(X0, 0, Z0), FVector(X1, 0, Z0), FVector(X1, -Reveal, Z0), FVector(X0, -Reveal, Z0), Z, X, Shade);
 		}
 
+		/** 창틀·창살의 상자에서 뺄 면: 가까이는 뒷면만, 멀리는 앞면만 남긴다 — 멀리서 통째로 빼면 창살이 건물 덩어리째 사라졌다 (CONSULT-071 N2). */
+		uint32 BarSkip(int32 Lod) { return Lod > 0 ? 0x3Fu & ~(1u << 3) : 1u << 2; }
+
 		/** 창틀 + 유리. Vertical·Horizontal = 칸막이의 위치(0~1). */
 		void Window(FBuilder& B, double X0, double X1, double Z0, double Z1, double Depth, double RoomH, int32 Lod,
 			TConstArrayView<double> Vertical, TConstArrayView<double> Horizontal, double Frame = 6.0)
 		{
 			B.Glass(X0, X1, Z0, Z1, -Depth, RoomH);
-			if (Lod > 0)
-			{
-				return;
-			}
+			const uint32 Skip = BarSkip(Lod);
 			B.Slot = EStreetSlot::Metal;
 			B.Color = Grey(1.0);
 			const double Y0 = -Depth, Y1 = -Depth + 7.0;
-			B.Box(FVector(X0, Y0, Z0), FVector(X0 + Frame, Y1, Z1), 1 << 2);
-			B.Box(FVector(X1 - Frame, Y0, Z0), FVector(X1, Y1, Z1), 1 << 2);
-			B.Box(FVector(X0 + Frame, Y0, Z0), FVector(X1 - Frame, Y1, Z0 + Frame), 1 << 2);
-			B.Box(FVector(X0 + Frame, Y0, Z1 - Frame), FVector(X1 - Frame, Y1, Z1), 1 << 2);
+			B.Box(FVector(X0, Y0, Z0), FVector(X0 + Frame, Y1, Z1), Skip);
+			B.Box(FVector(X1 - Frame, Y0, Z0), FVector(X1, Y1, Z1), Skip);
+			B.Box(FVector(X0 + Frame, Y0, Z0), FVector(X1 - Frame, Y1, Z0 + Frame), Skip);
+			B.Box(FVector(X0 + Frame, Y0, Z1 - Frame), FVector(X1 - Frame, Y1, Z1), Skip);
 			for (const double V : Vertical)
 			{
 				const double C = FMath::Lerp(X0, X1, V);
-				B.Box(FVector(C - Frame * 0.45, Y0, Z0 + Frame), FVector(C + Frame * 0.45, Y1 - 1.5, Z1 - Frame), 1 << 2);
+				B.Box(FVector(C - Frame * 0.45, Y0, Z0 + Frame), FVector(C + Frame * 0.45, Y1 - 1.5, Z1 - Frame), Skip);
 			}
 			for (const double V : Horizontal)
 			{
 				const double C = FMath::Lerp(Z0, Z1, V);
-				B.Box(FVector(X0 + Frame, Y0, C - Frame * 0.4), FVector(X1 - Frame, Y1 - 2.0, C + Frame * 0.4), 1 << 2);
+				B.Box(FVector(X0 + Frame, Y0, C - Frame * 0.4), FVector(X1 - Frame, Y1 - 2.0, C + Frame * 0.4), Skip);
 			}
 		}
 
@@ -158,28 +158,28 @@ namespace StreetMesh
 				const int32 Va = GlassVert(C), Vb = GlassVert(P0), Vc = GlassVert(P1);
 				(void)S;
 				B.Tri(Va, Vb, Vc);
-				if (Lod == 0)
 				{
-					// 둥근 창틀
+					// 둥근 창틀 (멀리는 앞면만)
 					B.Slot = EStreetSlot::Metal;
 					B.Color = Grey(1.0);
 					const double Ri = R - 6.0;
 					const FVector I0(Cx + Ri * FMath::Cos(A0), GlassY + 6, Spring + Ri * FMath::Sin(A0));
 					const FVector I1(Cx + Ri * FMath::Cos(A1), GlassY + 6, Spring + Ri * FMath::Sin(A1));
 					B.Quad(FVector(P0.X, GlassY + 6, P0.Z), FVector(P1.X, GlassY + 6, P1.Z), I1, I0, Y, X);
-					B.Quad(I0, I1, FVector(I1.X, GlassY, I1.Z), FVector(I0.X, GlassY, I0.Z), Nr, (P1 - P0).GetSafeNormal());
+					if (Lod == 0)
+					{
+						B.Quad(I0, I1, FVector(I1.X, GlassY, I1.Z), FVector(I0.X, GlassY, I0.Z), Nr, (P1 - P0).GetSafeNormal());
+					}
 				}
 			}
-			if (Lod == 0)
-			{
-				B.Slot = EStreetSlot::Metal;
-				B.Color = Grey(1.0);
-				B.Box(FVector(X0, GlassY, Z0), FVector(X0 + 6, GlassY + 7, Spring), 1 << 2);
-				B.Box(FVector(X1 - 6, GlassY, Z0), FVector(X1, GlassY + 7, Spring), 1 << 2);
-				B.Box(FVector(X0, GlassY, Z0), FVector(X1, GlassY + 7, Z0 + 6), 1 << 2);
-				B.Box(FVector(X0, GlassY, Spring - 3), FVector(X1, GlassY + 6, Spring + 3), 1 << 2);
-				B.Box(FVector(Cx - 3, GlassY, Z0), FVector(Cx + 3, GlassY + 6, Spring + R - 4), 1 << 2);
-			}
+			const uint32 Skip = BarSkip(Lod);
+			B.Slot = EStreetSlot::Metal;
+			B.Color = Grey(1.0);
+			B.Box(FVector(X0, GlassY, Z0), FVector(X0 + 6, GlassY + 7, Spring), Skip);
+			B.Box(FVector(X1 - 6, GlassY, Z0), FVector(X1, GlassY + 7, Spring), Skip);
+			B.Box(FVector(X0, GlassY, Z0), FVector(X1, GlassY + 7, Z0 + 6), Skip);
+			B.Box(FVector(X0, GlassY, Spring - 3), FVector(X1, GlassY + 6, Spring + 3), Skip);
+			B.Box(FVector(Cx - 3, GlassY, Z0), FVector(Cx + 3, GlassY + 6, Spring + R - 4), Skip);
 			Sill(B, X0, X1, Z0);
 		}
 
@@ -366,7 +366,9 @@ namespace StreetMesh
 					const double Yaw = i * 2.39996 + R.FRandRange(-0.2f, 0.2f);
 					const FVector Dir(FMath::Cos(Yaw) * FMath::Cos(Pitch), FMath::Sin(Yaw) * FMath::Cos(Pitch), FMath::Sin(Pitch));
 					const FLinearColor C = FMath::Lerp(FLinearColor(0.115f, 0.165f, 0.040f), FLinearColor(0.150f, 0.150f, 0.050f), float(T * T));
-					FanLeaf(B, Top - Z * (T * 55.0), Dir, R.FRandRange(75.0f, 105.0f), R.FRandRange(88.0f, 108.0f), 0.55 + 0.9 * T, Fingers, C);
+					const double Petiole = R.FRandRange(75.0f, 105.0f);   // 난수는 한 문장에 하나씩: C++ 은 인자를 계산하는 순서를 정하지 않는다 (WD-076 P2-5)
+					const double Radius = R.FRandRange(88.0f, 108.0f);
+					FanLeaf(B, Top - Z * (T * 55.0), Dir, Petiole, Radius, 0.55 + 0.9 * T, Fingers, C);
 				}
 				// 마른 잎 치마
 				const int32 Dead = Lod > 0 ? 18 : 40;
@@ -375,7 +377,10 @@ namespace StreetMesh
 					const double Yaw = i * 2.39996;
 					const double Pitch = R.FRandRange(-1.35f, -1.05f);
 					const FVector Dir(FMath::Cos(Yaw) * FMath::Cos(Pitch), FMath::Sin(Yaw) * FMath::Cos(Pitch), FMath::Sin(Pitch));
-					FanLeaf(B, Top - Z * R.FRandRange(50.0f, 170.0f), Dir, 45.0, R.FRandRange(65.0f, 85.0f), 0.4, Lod > 0 ? 6 : 11, FLinearColor(0.26f, 0.175f, 0.085f) * R.FRandRange(0.7f, 1.15f));
+					const double Down = R.FRandRange(50.0f, 170.0f);
+					const double Radius = R.FRandRange(65.0f, 85.0f);
+					const float Shade = R.FRandRange(0.7f, 1.15f);
+					FanLeaf(B, Top - Z * Down, Dir, 45.0, Radius, 0.4, Lod > 0 ? 6 : 11, FLinearColor(0.26f, 0.175f, 0.085f) * Shade);
 				}
 				return;
 			}
@@ -385,7 +390,9 @@ namespace StreetMesh
 				const double T = (i + 0.5) / Leaves;
 				const double Pitch = FMath::Lerp(1.38, -0.30, FMath::Pow(T, 0.9)) + R.FRandRange(-0.07f, 0.07f);
 				const FLinearColor C = FMath::Lerp(FLinearColor(0.085f, 0.140f, 0.034f), FLinearColor(0.120f, 0.135f, 0.040f), float(T));
-				FeatherLeaf(B, Top + Z * (18.0 - 40.0 * T), i * 2.39996 + R.FRandRange(-0.15f, 0.15f), Pitch, R.FRandRange(330.0f, 400.0f), Lod > 0 ? 15 : 40, Lod > 0 ? 9.0 : 4.6, C, R);
+				const double Yaw = i * 2.39996 + R.FRandRange(-0.15f, 0.15f);
+				const double Length = R.FRandRange(330.0f, 400.0f);
+				FeatherLeaf(B, Top + Z * (18.0 - 40.0 * T), Yaw, Pitch, Length, Lod > 0 ? 15 : 40, Lod > 0 ? 9.0 : 4.6, C, R);
 			}
 			// 잎이 나는 자리의 두툼한 밑동
 			B.Slot = EStreetSlot::Metal;
@@ -393,59 +400,83 @@ namespace StreetMesh
 			B.Tube(TArray<FVector>{ Top - Z * 75.0, Top - Z * 25.0, Top + Z * 25.0 }, TArray<double>{ 34.0, 52.0, 26.0 }, 10);
 		}
 
-		void Tree(FBuilder& B, int32 Lod)
+		/** 가로수의 꼴 (지어낸 것). 길이는 cm. */
+		struct FTreeForm
 		{
-			// 저장소의 CC0 잎 그림(searsia_lucida)에서 잎 하나씩의 자리 (0~1 UV)
-			static const FBox2D LeafUv[] = {
-				FBox2D(FVector2D(0.053, 0.075), FVector2D(0.190, 0.212)), FBox2D(FVector2D(0.030, 0.205), FVector2D(0.174, 0.390)),
-				FBox2D(FVector2D(0.180, 0.230), FVector2D(0.324, 0.396)), FBox2D(FVector2D(0.362, 0.227), FVector2D(0.500, 0.379)),
-				FBox2D(FVector2D(0.276, 0.136), FVector2D(0.443, 0.241)), FBox2D(FVector2D(0.503, 0.027), FVector2D(0.586, 0.202)) };
-			FRandomStream R(29);
-			const double Fork = 260.0;
-			BarkTube(B, TArray<FVector>{ FVector(0, 0, -15), FVector(0, 0, 20), FVector(5, 2, 140), FVector(2, 6, Fork) }, TArray<double>{ 21.0, 14.0, 11.5, 11.0 }, Lod > 0 ? 6 : 10);
+			int32 Seed;
+			int32 Branches;
+			/** 줄기가 갈라지는 높이 */
+			double Fork;
+			/** 가지 끝: 줄기에서 바깥으로, 갈라진 곳에서 위로 */
+			double OutMin, OutMax, UpMin, UpMax;
+			/** 가운데 가지의 높이 */
+			double Leader;
+			/** 잎 덩어리의 반지름과 납작한 정도 */
+			double Clump, Flat;
+		};
+
+		void Tree(FBuilder& B, int32 Lod, const FTreeForm& Form)
+		{
+			// 저장소의 CC0 잎 그림(searsia_lucida)에서 잎 서너 장이 함께 들어가는 자리 (0~1 UV). 한 장씩 쓰면 잎 하나가 20 cm 로 커 보였다.
+			static const FBox2D SprigUv[] = {
+				FBox2D(FVector2D(0.026, 0.070), FVector2D(0.178, 0.394)), FBox2D(FVector2D(0.178, 0.234), FVector2D(0.502, 0.396)), FBox2D(FVector2D(0.026, 0.070), FVector2D(0.502, 0.396)) };
+			FRandomStream R(Form.Seed);
+			const double Fork = Form.Fork;
+			BarkTube(B, TArray<FVector>{ FVector(0, 0, -15), FVector(0, 0, 20), FVector(5, 2, Fork * 0.54), FVector(2, 6, Fork) }, TArray<double>{ 21.0, 14.0, 11.5, 11.0 }, Lod > 0 ? 6 : 10);
 			TArray<FVector> Blobs;
-			const int32 Branches = 7;
-			for (int32 i = 0; i < Branches; ++i)
+			for (int32 i = 0; i < Form.Branches; ++i)
 			{
 				const double Yaw = i * 2.39996 + R.FRandRange(-0.3f, 0.3f);
-				const double Out = i == 0 ? 20.0 : R.FRandRange(105.0f, 185.0f);
-				const double Up = i == 0 ? 330.0 : R.FRandRange(130.0f, 270.0f);
+				const double Out = i == 0 ? 20.0 : R.FRandRange(float(Form.OutMin), float(Form.OutMax));
+				const double Up = i == 0 ? Form.Leader : R.FRandRange(float(Form.UpMin), float(Form.UpMax));
 				const FVector Tip(FMath::Cos(Yaw) * Out, FMath::Sin(Yaw) * Out, Fork + Up);
 				const FVector Mid = FVector(2, 6, Fork) * 0.5 + Tip * 0.5 + FVector(FMath::Cos(Yaw) * 18.0, FMath::Sin(Yaw) * 18.0, -14.0);
 				BarkTube(B, TArray<FVector>{ FVector(2, 6, Fork - 12), Mid, Tip }, TArray<double>{ 7.5, 4.5, 1.6 }, Lod > 0 ? 4 : 7);
 				Blobs.Add(Tip);
-				Blobs.Add(Mid * 0.35 + Tip * 0.65 + FVector(R.FRandRange(-60.0f, 60.0f), R.FRandRange(-60.0f, 60.0f), R.FRandRange(10.0f, 70.0f)));
+				const double Jx = R.FRandRange(-60.0f, 60.0f);
+				const double Jy = R.FRandRange(-60.0f, 60.0f);
+				const double Jz = R.FRandRange(10.0f, 70.0f);
+				Blobs.Add(Mid * 0.35 + Tip * 0.65 + FVector(Jx, Jy, Jz));
 			}
 			B.Slot = EStreetSlot::Leaf;
-			const FVector Center(0, 0, Fork + 190.0);
+			FVector Center = FVector::ZeroVector;
+			for (const FVector& Blob : Blobs)
+			{
+				Center += Blob / Blobs.Num();
+			}
+			Center.Z -= 25.0;
 			const int32 Leaves = Lod > 0 ? 1100 : 4200;
-			const double Size = Lod > 0 ? 19.0 : 10.5;
+			// 잎 한 장(그림에서 약 0.17)의 길이: 가까이 약 8 cm, 멀리 약 14 cm
+			const double PerUv = Lod > 0 ? 82.0 : 47.0;
 			for (int32 i = 0; i < Leaves; ++i)
 			{
 				const FVector& Blob = Blobs[i % Blobs.Num()];
 				const FVector Dir = R.VRand();
-				const double Rr = 92.0 * FMath::Pow(R.FRand(), 0.40f);
-				const FVector P = Blob + FVector(Dir.X * Rr, Dir.Y * Rr, Dir.Z * Rr * 0.72);
+				const double Rr = Form.Clump * FMath::Pow(R.FRand(), 0.40f);
+				const FVector P = Blob + FVector(Dir.X * Rr, Dir.Y * Rr, Dir.Z * Rr * Form.Flat);
 				// 잎의 법선은 우듬지 바깥을 향하게 — 덩어리로 빛을 받는다
 				const FVector Outward = ((P - Center).GetSafeNormal() * 0.55 + Dir * 0.35 + Z * 0.35).GetSafeNormal();
 				const FVector Face = (Outward + R.VRand() * 0.75).GetSafeNormal();
 				const FVector A = FVector::CrossProduct(Face, R.VRand()).GetSafeNormal();
 				const FVector C = FVector::CrossProduct(Face, A).GetSafeNormal();
-				const FBox2D& Uv = LeafUv[R.RandHelper(UE_ARRAY_COUNT(LeafUv))];
-				const double S = Size * R.FRandRange(0.75f, 1.25f);
+				const FBox2D& Uv = SprigUv[R.RandHelper(UE_ARRAY_COUNT(SprigUv))];
+				const double S = PerUv * R.FRandRange(0.8f, 1.2f);
+				const bool bFlip = R.FRand() < 0.5f;
 				const FVector2D UvSize = Uv.GetSize();
-				const double Sx = S * UvSize.X / 0.15, Sy = S * UvSize.Y / 0.15;
-				const double Deep = FMath::Clamp(Rr / 92.0, 0.0, 1.0);
+				const double Sx = S * UvSize.X * 0.5, Sy = S * UvSize.Y * 0.5;
+				const double U0 = bFlip ? Uv.Max.X : Uv.Min.X, U1 = bFlip ? Uv.Min.X : Uv.Max.X;
+				const double Deep = FMath::Clamp(Rr / Form.Clump, 0.0, 1.0);
 				const FLinearColor Col = Grey(FMath::Lerp(0.35, 1.0, Deep));
 				const FVector2D Zero = FVector2D::ZeroVector;
-				const int32 V0 = B.Vert(P - A * Sx - C * Sy, Outward, A, Uv.Min, Zero, Col);
-				const int32 V1 = B.Vert(P + A * Sx - C * Sy, Outward, A, FVector2D(Uv.Max.X, Uv.Min.Y), Zero, Col);
-				const int32 V2 = B.Vert(P + A * Sx + C * Sy, Outward, A, Uv.Max, Zero, Col);
-				const int32 V3 = B.Vert(P - A * Sx + C * Sy, Outward, A, FVector2D(Uv.Min.X, Uv.Max.Y), Zero, Col);
+				const int32 V0 = B.Vert(P - A * Sx - C * Sy, Outward, A, FVector2D(U0, Uv.Min.Y), Zero, Col);
+				const int32 V1 = B.Vert(P + A * Sx - C * Sy, Outward, A, FVector2D(U1, Uv.Min.Y), Zero, Col);
+				const int32 V2 = B.Vert(P + A * Sx + C * Sy, Outward, A, FVector2D(U1, Uv.Max.Y), Zero, Col);
+				const int32 V3 = B.Vert(P - A * Sx + C * Sy, Outward, A, FVector2D(U0, Uv.Max.Y), Zero, Col);
 				B.Tri(V0, V1, V2);
 				B.Tri(V0, V2, V3);
 			}
 		}
+
 	}
 
 	int32 FBuilder::Vert(const FVector& P, const FVector& N, const FVector& T, const FVector2D& Uv0, const FVector2D& Uv1, const FLinearColor& C)
@@ -899,7 +930,14 @@ namespace StreetMesh
 			Palm(B, false, Lod);
 			break;
 		case EStreetPart::StreetTree:
-			Tree(B, Lod);
+			// 잎 덩어리의 넓이가 비슷하고 가지의 꼴이 다른 세 그루 (지어낸 것)
+			Tree(B, Lod, { 29, 7, 260.0, 105.0, 185.0, 130.0, 270.0, 330.0, 92.0, 0.72 });
+			break;
+		case EStreetPart::StreetTreeTall:
+			Tree(B, Lod, { 57, 8, 285.0, 55.0, 125.0, 120.0, 400.0, 450.0, 84.0, 1.05 });
+			break;
+		case EStreetPart::StreetTreeWide:
+			Tree(B, Lod, { 83, 8, 225.0, 150.0, 250.0, 125.0, 215.0, 235.0, 96.0, 0.58 });
 			break;
 		case EStreetPart::GrassTuft:
 		{
@@ -911,7 +949,10 @@ namespace StreetMesh
 				const double Yaw = R.FRandRange(0.0f, 6.28f), Rad = 26.0 * FMath::Sqrt(R.FRand());
 				const FVector P(FMath::Cos(Yaw) * Rad, FMath::Sin(Yaw) * Rad, -1.0);
 				const double A = R.FRandRange(0.0f, 6.28f), H = R.FRandRange(5.0f, 11.0f), W = Lod > 0 ? 1.4 : 0.55;
-				const FVector Side(FMath::Cos(A), FMath::Sin(A), 0), Lean(-Side.Y * R.FRandRange(0.5f, 4.5f), Side.X * R.FRandRange(0.5f, 4.5f), 0);
+				const FVector Side(FMath::Cos(A), FMath::Sin(A), 0);
+				const double LeanX = R.FRandRange(0.5f, 4.5f);
+				const double LeanY = R.FRandRange(0.5f, 4.5f);
+				const FVector Lean(-Side.Y * LeanX, Side.X * LeanY, 0);
 				FLinearColor C0(0.045f, 0.080f, 0.018f, 0.0f), C1(0.120f, 0.165f, 0.045f, 0.10f);
 				// 풀잎의 법선은 위 — 잔디밭과 같은 밝기로 이어진다
 				const int32 V0 = B.Vert(P - Side * W, Z, Side, FVector2D::ZeroVector, FVector2D::ZeroVector, C0);
@@ -932,72 +973,86 @@ namespace StreetMesh
 			TEXT("WallBlank"), TEXT("WindowPunched"), TEXT("WindowPair"), TEXT("WindowWide"), TEXT("WindowArch"), TEXT("BalconyBars"), TEXT("BalconyGlass"), TEXT("CurtainBay"), TEXT("ParkingBay"), TEXT("ShopBay"), TEXT("ShopDoor"),
 			TEXT("Cornice"), TEXT("BeltCourse"), TEXT("Parapet"), TEXT("Pilaster"), TEXT("Awning"), TEXT("Fin"),
 			TEXT("RoofUnit"), TEXT("Lamp"), TEXT("SignalPole"), TEXT("SignalHead"), TEXT("Bench"), TEXT("Bin"), TEXT("Meter"), TEXT("Hydrant"), TEXT("Umbrella"), TEXT("CafeSet"), TEXT("FencePanel"), TEXT("SignPost"), TEXT("UtilityBox"), TEXT("Planter"),
-			TEXT("PalmFan"), TEXT("PalmDate"), TEXT("StreetTree"), TEXT("GrassTuft") };
+			TEXT("PalmFan"), TEXT("PalmDate"), TEXT("StreetTree"), TEXT("StreetTreeTall"), TEXT("StreetTreeWide"), TEXT("GrassTuft") };
 		static_assert(UE_ARRAY_COUNT(Names) == static_cast<int32>(EStreetPart::Num), "부품 이름의 수가 종류의 수와 다릅니다");
 		return Part < EStreetPart::Num ? Names[static_cast<int32>(Part)] : TEXT("?");
 	}
 
-	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials)
+	bool CanBuildMeshes()
+	{
+		return RuntimeStaticMesh::CanBuild();
+	}
+
+	double WorldTileCm(EStreetSlot Slot)
+	{
+		return Slot == EStreetSlot::Wall ? 260.0 : Slot == EStreetSlot::Concrete ? 300.0 : 0.0;
+	}
+
+	/** 텍스처 한 장이 덮는 크기 (cm): 월드 타일이 있으면 그것, 없으면 UV0 에서 (면적의 비). UV 가 없으면 100. */
+	static double TextureCm(EStreetSlot Slot, const FSection& Sec)
+	{
+		const double World = WorldTileCm(Slot);
+		if (World > 0.0)
+		{
+			return World;
+		}
+		double Area = 0.0, UvArea = 0.0;
+		for (int32 i = 0; i + 2 < Sec.I.Num(); i += 3)
+		{
+			const int32 A = Sec.I[i], B = Sec.I[i + 1], C = Sec.I[i + 2];
+			Area += FVector::CrossProduct(Sec.P[B] - Sec.P[A], Sec.P[C] - Sec.P[A]).Size();
+			UvArea += FMath::Abs(FVector2D::CrossProduct(FVector2D(Sec.Uv0[B] - Sec.Uv0[A]), FVector2D(Sec.Uv0[C] - Sec.Uv0[A])));
+		}
+		return UvArea > 1.0e-9 && Area > 0.0 ? FMath::Sqrt(Area / UvArea) : 100.0;
+	}
+
+	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials, uint32* InOutHash)
 	{
 		constexpr int32 Lods = 2;
 		FBuilder Built[Lods];
 		for (int32 Lod = 0; Lod < Lods; ++Lod)
 		{
 			BuildPart(Part, Lod, Built[Lod]);
+			for (int32 s = 0; InOutHash && s < static_cast<int32>(EStreetSlot::Num); ++s)
+			{
+				const FSection& Sec = Built[Lod].Sections[s];
+				TArray<int32> Q;
+				Q.Reserve(Sec.P.Num() * 3 + 1);
+				Q.Add(Sec.I.Num());
+				for (const FVector& P : Sec.P)
+				{
+					Q.Add(Quantize(P.X, 0.1));
+					Q.Add(Quantize(P.Y, 0.1));
+					Q.Add(Quantize(P.Z, 0.1));
+				}
+				*InOutHash = FCrc::MemCrc32(Q.GetData(), Q.Num() * sizeof(int32), *InOutHash);
+			}
 		}
-		UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
-		TArray<int32> Used;
+		TArray<RuntimeStaticMesh::FSlot> Slots;
+		TArray<RuntimeStaticMesh::FSection> Sections[Lods];
 		for (int32 s = 0; s < static_cast<int32>(EStreetSlot::Num); ++s)
 		{
-			if (Built[0].Sections[s].I.Num() > 0)
+			if (Built[0].Sections[s].I.Num() == 0)
 			{
-				const FName Name(*FString::Printf(TEXT("Slot%d"), s));
-				Mesh->GetStaticMaterials().Add(FStaticMaterial(Materials.IsValidIndex(s) ? Materials[s] : nullptr, Name, Name));
-				Used.Add(s);
+				continue;
 			}
-		}
-		FMeshDescription Desc[Lods];
-		TArray<const FMeshDescription*> Pointers;
-		for (int32 Lod = 0; Lod < Lods; ++Lod)
-		{
-			FStaticMeshAttributes Attr(Desc[Lod]);
-			Attr.Register();
-			Attr.GetVertexInstanceUVs().SetNumChannels(2);
-			// 뺀 재질 칸이 있어도 두 단계의 칸 번호가 같게, 쓰는 칸 전부에 묶음을 만든다
-			for (const int32 s : Used)
+			Slots.Add({ FName(*FString::Printf(TEXT("Slot%d"), s)), Materials.IsValidIndex(s) ? Materials[s] : nullptr, TextureCm(static_cast<EStreetSlot>(s), Built[0].Sections[s]) });
+			for (int32 Lod = 0; Lod < Lods; ++Lod)
 			{
-				const FPolygonGroupID Group = Desc[Lod].CreatePolygonGroup();
-				Attr.GetPolygonGroupMaterialSlotNames()[Group] = FName(*FString::Printf(TEXT("Slot%d"), s));
 				const FSection& Sec = Built[Lod].Sections[s];
-				TArray<FVertexInstanceID> Ids;
-				Ids.Reserve(Sec.P.Num());
-				for (int32 i = 0; i < Sec.P.Num(); ++i)
+				Sections[Lod].Add({ Sec.P.Num(), Sec.I, [&Sec](int32 i, RuntimeStaticMesh::FVertex& Out)
 				{
-					const FVertexID V = Desc[Lod].CreateVertex();
-					Attr.GetVertexPositions()[V] = FVector3f(Sec.P[i]);
-					const FVertexInstanceID Vi = Desc[Lod].CreateVertexInstance(V);
-					Attr.GetVertexInstanceNormals()[Vi] = FVector3f(Sec.N[i]);
-					Attr.GetVertexInstanceTangents()[Vi] = FVector3f(Sec.T[i]);
-					Attr.GetVertexInstanceBinormalSigns()[Vi] = 1.0f;
-					// 메시 만들기는 색을 sRGB 바이트로 바꿔 넣고 셰이더는 바이트를 그대로 읽는다 — 셰이더가 우리가 쓴 값을 보게 미리 되돌린다
-					const FColor Raw = Sec.C[i].GetClamped().ToFColor(false);
-					Attr.GetVertexInstanceColors()[Vi] = FVector4f(FLinearColor::FromSRGBColor(Raw));
-					Attr.GetVertexInstanceUVs().Set(Vi, 0, FVector2f(Sec.Uv0[i]));
-					Attr.GetVertexInstanceUVs().Set(Vi, 1, FVector2f(Sec.Uv1[i]));
-					Ids.Add(Vi);
-				}
-				for (int32 i = 0; i + 2 < Sec.I.Num(); i += 3)
-				{
-					Desc[Lod].CreateTriangle(Group, { Ids[Sec.I[i]], Ids[Sec.I[i + 1]], Ids[Sec.I[i + 2]] });
-				}
+					Out.P = FVector3f(Sec.P[i]);
+					Out.N = FVector3f(Sec.N[i]);
+					Out.T = FVector3f(Sec.T[i]);
+					Out.C = Sec.C[i];
+					Out.Uv[0] = FVector2f(Sec.Uv0[i]);
+					Out.Uv[1] = FVector2f(Sec.Uv1[i]);
+				} });
 			}
-			Pointers.Add(&Desc[Lod]);
 		}
-		UStaticMesh::FBuildMeshDescriptionsParams Params;
-		Params.bFastBuild = true;              // 실행 중에 만든다 (쿠킹된 게임에서도 되는 길)
-		Params.bMarkPackageDirty = false;
-		Params.bCommitMeshDescription = false;
-		if (!Mesh->BuildFromMeshDescriptions(Pointers, Params) || !Mesh->GetRenderData())
+		UStaticMesh* Mesh = RuntimeStaticMesh::Build(Outer, NAME_None, Slots, Sections, 2, false);
+		if (!Mesh)
 		{
 			return nullptr;
 		}

@@ -1,5 +1,6 @@
 #include "WorldDriveGameMode.h"
 #include "StreetSampleActor.h"
+#include "CityDistrictActor.h"
 #include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
 #include "StopLineMarkerActor.h"
@@ -16,6 +17,7 @@
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -46,7 +48,11 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 
 	// 직접 만든 거리 견본 (WD-076, 기본 꺼짐): 켜면 오프라인을 강제한다 — 자격을 읽지 않고 타일을 만들지 않는다.
 	bStreetSampleRequested = AStreetSampleActor::IsRequested(Options);
-	const bool bForceOffline = bStreetSampleRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	// 구역 도시 (WD-078, 기본 꺼짐)도 같다. 둘 다 켜면 구역 도시만 만든다.
+	bCityDistrictRequested = ACityDistrictActor::IsRequested(Options);
+	bStreetSampleRequested = bStreetSampleRequested && !bCityDistrictRequested;
+	StreetOptions = bStreetSampleRequested ? Options : FString();
+	const bool bForceOffline = bStreetSampleRequested || bCityDistrictRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
 	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
 	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumAvailable,
@@ -56,13 +62,24 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	const FWorldDriveFallbackOptions Fallback = ParseFallbackOptions(Options);
 	if (bForceOffline && !Fallback.Http.IsEmpty())
 	{
-		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed, Fallback.bStreetFailed);
 		StartupFallbackReason = Decision.Reason;
 	}
-	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
+	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed, Fallback.bStreetFailed);
 	if (bStreetSampleRequested)
 	{
 		MapFallback = EWorldDriveMapFallback::StreetSample;
+	}
+	if (bCityDistrictRequested)
+	{
+		MapFallback = EWorldDriveMapFallback::CityDistrict;
+	}
+	else if (bForceOffline && Fallback.bCityFailed)
+	{
+		// 지도 서버나 주행면 탓이 아니다 — 구역 도시의 자료·재질을 준비하지 못했다 (WD-078)
+		MapFallback = EWorldDriveMapFallback::CityDistrictFailed;
+		Decision.Reason = TEXT("직접 만든 다운타운을 준비하지 못해 오프라인 테스트 트랙으로 다시 열었습니다. 원인은 로그를 확인하세요.");
+		StartupFallbackReason = Decision.Reason;
 	}
 
 	// 주행면 선택 (WD-046 · WD-052): 기본은 설정의 값(다운타운 블록 도로망). URL 옵션이 설정보다 먼저다.
@@ -144,6 +161,7 @@ void AWorldDriveGameMode::BeginPlay()
 	// 새 주행면에서도 기록 파일을 연다 (WD-048): 한 바퀴 과제의 기록을 같은 파일에 새 키(과제 id)로 남긴다.
 	// v1·연습 코스의 키와 섞이지 않고, 새 주행면에서 그 밖의 과제 id 는 여전히 받지 않는다 (SubmitRouteArrival).
 	RoadGuide.Config = LoadRoadGuideConfig();
+	OuterGroundWidthM = LoadOuterGroundWidthM();
 	StuckWatch.Config = LoadStuckWatchConfig();
 	// 차로 모델의 차로 폭 (WD-054): 새 주행면에서 차를 놓는 차로의 자리. 충돌면의 폭과 별개다.
 	NetworkRecoveryOptions.LaneWidthCm = RoadGuide.Config.LaneWidthCm;
@@ -161,7 +179,7 @@ void AWorldDriveGameMode::BeginPlay()
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
 	UE_LOG(LogWorldDrive, Display, TEXT("%s%s"), *SurfaceSelection.DescribeForLog(),
-		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
+		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles || bStreetSampleRequested || bCityDistrictRequested ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
 	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 
 	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
@@ -193,13 +211,22 @@ void AWorldDriveGameMode::BeginPlay()
 			}
 		}
 	}
+	else if (bCityDistrictRequested)
+	{
+		FString Error;
+		if (!StartCityDistrict(Error))
+		{
+			ReopenOffline(TEXT("구역 도시를 만들지 못했습니다: ") + Error, ComposeFallbackOptions(0, false, false) + TEXT("?WorldSourceFallbackCity=1"));
+		}
+	}
 	else if (bStreetSampleRequested)
 	{
 		FString Error;
 		if (!StartStreetSample(Error))
 		{
 			// 연습 코스로 다시 연다 (옵션 없이) — 견본이 뜬 척하지 않는다.
-			FallBackToOffline(TEXT("거리 견본을 만들지 못했습니다: ") + Error, 0, false, false, true);
+			// 앞의 말로 어느 쪽이 실패했는지 가른다: 주행면(우리 길 데이터)인지 견본인지 (Scripts/Dev/play_map.py 가 읽는다 — 글자를 바꾸면 함께 고친다)
+			ReopenOffline((bSurfaceStartFailed || !SurfaceSelection.bNetworkSurface ? TEXT("거리 견본의 주행면을 준비하지 못했습니다: ") : TEXT("거리 견본을 만들지 못했습니다: ")) + Error, ComposeFallbackOptions(0, false, false, false, false, true));
 		}
 	}
 	else
@@ -221,7 +248,7 @@ bool AWorldDriveGameMode::StartStreetSample(FString& OutError)
 		return false;
 	}
 	StreetSample = GetWorld()->SpawnActor<AStreetSampleActor>();
-	if (!StreetSample || !StreetSample->Build(*NetworkSurface, FStreetSampleScope(), OutError))
+	if (!StreetSample || !StreetSample->Build(*NetworkSurface, AStreetSampleActor::ScopeFromOptions(StreetOptions), OutError))
 	{
 		return false;
 	}
@@ -230,6 +257,30 @@ bool AWorldDriveGameMode::StartStreetSample(FString& OutError)
 	FString LookLog;
 	WorldDriveMapLook::Apply(GetWorld(), AStreetSampleActor::LookSettings(), MapLookSnapshot, LookLog);
 	UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 직접 만든 거리 견본 · Ocean Ave (Broadway ~ Santa Monica Blvd). 건물의 자리·높이는 OSM, 겉모습은 지어낸 것. 빛: %s"), *LookLog);
+	return true;
+}
+
+bool AWorldDriveGameMode::StartCityDistrict(FString& OutError)
+{
+	if (!SurfaceSelection.bNetworkSurface)
+	{
+		OutError = TEXT("도로망 주행면(santa_monica_surface)이 필요합니다.");
+		return false;
+	}
+	if (!PrepareRealMapGround(OutError) || !IsValid(NetworkSurface))
+	{
+		return false;
+	}
+	CityDistrict = GetWorld()->SpawnActor<ACityDistrictActor>();
+	if (!CityDistrict || !CityDistrict->Build(*NetworkSurface, OutError))
+	{
+		return false;
+	}
+	PlaceVehiclesOnRealMapStart();
+	// 빛은 거리 견본과 같다
+	FString LookLog;
+	WorldDriveMapLook::Apply(GetWorld(), AStreetSampleActor::LookSettings(), MapLookSnapshot, LookLog);
+	UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 직접 만든 다운타운 (산타모니카). 도로와 건물의 자리·높이는 OSM + USGS, 겉모습은 지어낸 것. 빛: %s"), *LookLog);
 	return true;
 }
 
@@ -257,7 +308,8 @@ bool AWorldDriveGameMode::PrepareRealMapGround(FString& OutError)
 		// 한 바퀴 과제 (WD-048): 걸리면 시작 자세가 과제의 출발선으로 바뀐다. 걸지 못해도 주행면은 그대로 쓴다 (과제 없이 자유 주행).
 		FString DrillError;
 		StartNetworkDrill(DrillError);
-		UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 실제 지도 · %s (새 주행면 %s)"), *GetMapPlaceName(), *SurfaceSelection.Requested);
+		// 거리 견본도 이 준비를 함께 쓴다 — 그 실행을 실제 지도라고 적지 않는다 (견본의 "맵 표시" 줄은 StartStreetSample 이 적는다)
+		UE_LOG(LogWorldDrive, Display, TEXT("%s · %s (새 주행면 %s)"), bCityDistrictRequested ? TEXT("구역 도시의 주행면") : bStreetSampleRequested ? TEXT("거리 견본의 주행면") : TEXT("맵 표시: 실제 지도"), *GetMapPlaceName(), *SurfaceSelection.Requested);
 	}
 	return true;
 }
@@ -474,6 +526,21 @@ bool AWorldDriveGameMode::StartNetworkRoadSurface(const FRoadSurfaceBundle& Bund
 		UE_LOG(LogWorldDrive, Display, TEXT("차로 모델: 게임의 차로 폭 %.2f m 가 주행면을 만든 생성기의 차로 폭 %.2f m 와 다릅니다 (차를 놓는 자리만 달라집니다. 충돌면은 그대로)"),
 			NetworkRecoveryOptions.LaneWidthCm / 100.0, Bundle.Surface.LaneModelWidthM);
 	}
+	// 바깥 땅 (WD-075). 만들지 못해도 도로면은 멀쩡하므로 시작을 막지 않는다 — 가장자리를 넘으면 예전처럼 떨어져 복귀한다. 경고로 남긴다.
+	if (OuterGroundWidthM > 0.0)
+	{
+		FRoadOuterGroundConfig GroundConfig;
+		GroundConfig.WidthCm = OuterGroundWidthM * 100.0;
+		FString GroundError;
+		if (!Actor->BuildOuterGround(GroundConfig, GroundError))
+		{
+			UE_LOG(LogWorldDrive, Warning, TEXT("바깥 땅을 만들지 못해 도로 밖에서는 떨어집니다: %s"), *GroundError);
+		}
+	}
+	else
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("바깥 땅: 끔 (OuterGroundWidthM=0) — 도로 밖에서는 떨어져 복귀합니다."));
+	}
 	SetNetworkRoadSurface(Actor);
 	NetworkStartTransform = Start;
 	bHasNetworkStart = true;
@@ -558,6 +625,16 @@ bool AWorldDriveGameMode::SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, F
 			OutSample.NearestRoadPoint = Where.SurfacePoint;
 			OutSample.SurfaceEdgeInsetCm = static_cast<float>(Where.EdgeInsetCm);
 			OutSample.SpeedCmPerSec = static_cast<float>(Vehicle->GetVelocity().Size());
+			if (const FRoadOuterGround& Ground = NetworkSurface->GetOuterGround(); Ground.IsBuilt())
+			{
+				const FVector Local = OutSample.Location - NetworkSurface->GetActorLocation();
+				const FVector2D Flat(Local.X, Local.Y);
+				OutSample.bHasGround = true;
+				OutSample.bInsideGround = !Where.bOnSurface && Ground.FindHeight(Flat, OutSample.GroundZ);
+				OutSample.GroundZ += OutSample.bInsideGround ? NetworkSurface->GetActorLocation().Z : 0.0;
+				const double Rim = Ground.DistanceToRimCm(Flat, FRoadSurfaceIndex::MaxInsetCm);
+				OutSample.GroundRimInsetCm = static_cast<float>(Where.bOnSurface || OutSample.bInsideGround ? Rim : -Rim);
+			}
 			OutSample.RoadIndex = 0; // 이어진 주행면 전체가 한 덩어리: 엣지·교차로를 넘어가도 안정 주행 시간을 다시 세지 않는다
 		}
 		return OutSample.bHasRoad;
@@ -831,13 +908,13 @@ void AWorldDriveGameMode::UpdateAutoRecovery(AWorldDriveVehiclePawn* Vehicle)
 	{
 		if (OffRoadRecovery.Update(Sample, GetWorld()->GetTimeSeconds()) && GetWorld()->GetTimeSeconds() >= NetworkRecoveryRetryAt)
 		{
-			if (FOffRoadRecovery::IsStuckOnEdge(Sample, OffRoadRecovery.Config) && FOffRoadRecovery::DropBelowRoadCm(Sample) <= OffRoadRecovery.Config.DropTriggerCm)
+			if (FOffRoadRecovery::IsStuckOnEdge(Sample, OffRoadRecovery.Config) && OffRoadRecovery.DropCm(Sample) <= OffRoadRecovery.Config.DropTriggerCm)
 			{
-				UE_LOG(LogWorldDrive, Display, TEXT("가장자리 걸림 감지: 가장자리 여유 %.1f m, 바퀴가 뜬 채 %.0f초 멈춤 — 자동 복귀"), Sample.SurfaceEdgeInsetCm / 100.0f, OffRoadRecovery.Config.StuckSeconds);
+				UE_LOG(LogWorldDrive, Display, TEXT("가장자리 걸림 감지: 가장자리 여유 %.1f m, 바퀴가 뜬 채 %.0f초 멈춤 — 자동 복귀"), (Sample.bHasGround ? Sample.GroundRimInsetCm : Sample.SurfaceEdgeInsetCm) / 100.0f, OffRoadRecovery.Config.StuckSeconds);
 			}
 			else
 			{
-				UE_LOG(LogWorldDrive, Display, TEXT("도로 이탈 감지: 노면보다 %.1f m 아래 — 자동 복귀"), FOffRoadRecovery::DropBelowRoadCm(Sample) / 100.0f);
+				UE_LOG(LogWorldDrive, Display, TEXT("도로 이탈 감지: 노면보다 %.1f m 아래 — 자동 복귀"), OffRoadRecovery.DropCm(Sample) / 100.0f);
 			}
 			RecoverVehicleToRoad(Vehicle, true);
 		}
@@ -908,12 +985,12 @@ FString AWorldDriveGameMode::DescribeStuck(const AWorldDriveVehiclePawn* Vehicle
 {
 	const FVector At = Vehicle->GetActorLocation();
 	const FRotator Pose = Vehicle->GetActorRotation();
-	// 노면 위 높이: 주행면이 있으면 그 노면, 연습 코스면 바닥. 어느 쪽도 아니면 적지 않는다.
+	// 노면 위 높이: 도로 밖의 땅 위면 그 땅(WD-075), 주행면이 있으면 가장 가까운 도로, 연습 코스면 바닥. 어느 쪽도 아니면 적지 않는다.
 	FString Above;
 	FOffRoadSample Road;
 	if (SampleVehicle(Vehicle, Road))
 	{
-		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - Road.NearestRoadPoint.Z) / 100.0);
+		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - (Road.bInsideGround ? Road.GroundZ : Road.NearestRoadPoint.Z)) / 100.0);
 	}
 	else if (TActorIterator<ATestTrackActor> It(GetWorld()); It && !It->IsHidden())
 	{
@@ -962,6 +1039,19 @@ FString AWorldDriveGameMode::GetStuckNotice() const
 	return StuckNoticeText::Compose(bRoad, bStuckWithWheel, bCanRestart, bStuckAgain);
 }
 
+FString AWorldDriveGameMode::GetOffRoadNotice() const
+{
+	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	const AWorldDriveVehiclePawn* Vehicle = Pc ? Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) : nullptr;
+	if (!Vehicle || !IsValid(NetworkSurface) || OffRoadSeconds <= 0.0 || OffRoadSeconds < RoadGuide.Config.OffRoadNoticeSeconds)
+	{
+		return FString();
+	}
+	// R(복귀)이 바퀴를 무효로 하는 것은 닫힌 한 바퀴를 달리는 중일 때뿐이다 (열린 과제는 이어지고, 이미 무효인 바퀴는 더 잃을 것이 없다).
+	const bool bVoidsLap = IsNetworkLoopActive() && DriveRoute.IsClosedLoop() && DriveRoute.GetState() == EDriveRouteState::Driving;
+	return RoadGuideText::OffRoadNotice(Vehicle->GetLastAppliedInput().Direction != EVehicleDriveDirection::Arcade, bVoidsLap);
+}
+
 const TCHAR* AWorldDriveGameMode::GetSurfaceTag() const
 {
 	return IsValid(NetworkSurface) ? TEXT("network") : IsValid(RoadSurface) ? TEXT("v1") : TEXT("none");
@@ -994,6 +1084,7 @@ bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FSt
 	{
 		return false;
 	}
+	++DriveRouteSerial;
 	CurrentDrill = Drill;
 	SeenAttemptResets = 0;
 	RouteStartTransform = StartTransform;
@@ -1156,6 +1247,13 @@ FDrillHudView AWorldDriveGameMode::DescribeDrillGuidance(double WorldSeconds) co
 	}
 	if (!IsValid(NetworkSurface))
 	{
+		return View;
+	}
+	// 도로 밖의 땅을 몇 초째 달린다 (WD-075): 회전·이탈·체크포인트의 말은 길 위에 있을 때의 것이라 돌아가는 방법 하나만 말한다. 저절로 되돌리지 않는다.
+	const FString OffRoadNotice = GetOffRoadNotice();
+	if (!OffRoadNotice.IsEmpty())
+	{
+		View.Notice = OffRoadNotice;
 		return View;
 	}
 	// 새 주행면의 안내 한 줄 (WD-048). 루트 줄 아래 한 줄만 쓴다 — 급한 것부터 (RoadGuideText::ComposeNotice):
@@ -1382,7 +1480,13 @@ void AWorldDriveGameMode::SetRouteRecordsPath(const FString& Path, const FString
 		const int32 Moved = RouteRecords.MigrateLegacyKeys(DriveDrillCatalog::LegacyRecordAliases());
 		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 옛 형식(v1) — 과제 ID 키로 %d개 옮김 (옛 줄은 그대로 둠)"), Moved);
 	}
-	if (!RouteRecordsPath.IsEmpty() && (bMigrate || Imported > 0 || (RouteRecords.WasTorn() && RouteRecords.Num() > 0)))
+	// 앞 판의 규칙으로 낸 기록을 이어받는다 (WD-075). 옛 판의 게임이 같은 파일에 더 좋은 기록을 남길 수 있으므로 매 시작에 본다.
+	const int32 Carried = RouteRecords.CarryOverRules();
+	if (Carried > 0)
+	{
+		UE_LOG(LogWorldDrive, Display, TEXT("최고 기록: 앞 판의 규칙(r2)으로 낸 %d개를 이어받음 (옛 줄은 그대로 둠)"), Carried);
+	}
+	if (!RouteRecordsPath.IsEmpty() && (bMigrate || Imported > 0 || Carried > 0 || (RouteRecords.WasTorn() && RouteRecords.Num() > 0)))
 	{
 		bRouteRecordsUnsaved = true;
 		if (SaveRouteRecords())
@@ -1435,6 +1539,12 @@ const FString& AWorldDriveGameMode::SubmitRouteArrival(const FString& DrillId, d
 		RouteRecordLine = FDriveRouteRecordBook::FormatSkippedLine(DriveRoute.GetMissedCount());
 		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 지나지 않은 체크포인트 %d개, 앞쪽으로 옮겨진 거리 %.1f m (%.3f초) [%s]"), DriveRoute.GetMissedCount(),
 			DriveRoute.GetMovedAheadCm() / 100.0, ElapsedSeconds, *Key);
+	}
+	else if (DriveRoute.HasCutOffRoad())
+	{
+		// 바깥 땅으로 질러간 주행 (WD-075): 도착·시간은 그대로 보이고 기록에서만 뺀다.
+		RouteRecordLine = FDriveRouteRecordBook::FormatOffRoadLine(DriveRoute.GetOffRoadCm());
+		UE_LOG(LogWorldDrive, Display, TEXT("드라이브 루트 기록 제외: 네 바퀴가 도로 밖인 채 %.1f m (%.3f초) [%s]"), DriveRoute.GetOffRoadCm() / 100.0, ElapsedSeconds, *Key);
 	}
 	else
 	{
@@ -1501,8 +1611,18 @@ FString AWorldDriveGameMode::MakeVehicleRecordId()
 	return FString::Printf(TEXT("%08x"), FCrc::StrCrc32(*UWorldDriveVehicleTuning::Get().ToString()));
 }
 
+bool AWorldDriveGameMode::UsesGoogleTiles() const
+{
+	EWorldSource Source = Startup.Decision.Source;
+#if WITH_DEV_AUTOMATION_TESTS
+	Source = MapRuleSourceForTest.Get(Source);
+#endif
+	return CesiumWorld != nullptr || WorldSourceSelection::UsesGoogleTiles(Source);
+}
+
 void AWorldDriveGameMode::ClearDriveRoute()
 {
+	++DriveRouteSerial;
 	DriveRoute.Clear();
 	StopLineJudge.Clear();
 	CurrentDrill = FDriveDrill();
@@ -1559,6 +1679,26 @@ void AWorldDriveGameMode::RefreshRoadGuide(const AWorldDriveVehiclePawn* Vehicle
 	UpdateRoadGuide(Vehicle, bOnSurface ? &Where : nullptr);
 }
 
+bool AWorldDriveGameMode::AreAllWheelsOffRoad(const AWorldDriveVehiclePawn* Vehicle, bool bCenterOnRoad) const
+{
+	// 바깥 땅이 없으면 도로 밖을 달릴 수 없다 (예전 규칙 그대로). 차의 가운데가 도로 위면 네 바퀴가 모두 밖일 수 없다고 본다.
+	if (bCenterOnRoad || !IsValid(NetworkSurface) || !NetworkSurface->GetOuterGround().IsBuilt())
+	{
+		return false;
+	}
+	for (const UStaticMeshComponent* Wheel : Vehicle->GetWheelVisuals())
+	{
+		int32 Triangle = INDEX_NONE;
+		double Z = 0.0;
+		const FVector Local = Wheel ? Wheel->GetComponentLocation() - NetworkSurface->GetActorLocation() : FVector::ZeroVector;
+		if (Wheel && NetworkSurface->GetIndex().FindTriangle(FVector2D(Local.X, Local.Y), Triangle, Z))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface)
 {
 	if (!DriveRoute.IsValid())
@@ -1575,6 +1715,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		// 달리던 차를 시작 자세로 세운 직후(다시 시작)에도 예전 속도가 남아 시계가 바로 시작돼 버린다.
 		Sample.ForwardSpeedKmh = static_cast<float>(FVector::DotProduct(Vehicle->GetVelocity(), Sample.Forward) * 0.036);
 		Sample.bOnRoadNetwork = IsNetworkLoopActive();
+		Sample.bOffRoad = Sample.bOnRoadNetwork && AreAllWheelsOffRoad(Vehicle, OnSurface != nullptr);
 		if (OnSurface && IsNetworkLoopActive())
 		{
 			// 지금 선 길이 경로의 어디인지 (무효 상태의 안내 자리를 찾는 근거, WD-058). 길 안내(RoadGuide)의 엣지는 이 뒤에 갱신되어 한 틱 낡았다.
@@ -1583,6 +1724,7 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 		const double Now = GetWorld()->GetTimeSeconds();
 		const EDriveRouteState Before = DriveRoute.GetState();
 		const bool bSkippedBefore = DriveRoute.HasSkippedAhead();
+		const bool bCutBefore = DriveRoute.HasCutOffRoad();
 		const int32 MissedFinishBefore = DriveRoute.GetMissedFinishCount();
 		DriveRoute.Update(Sample, Now);
 		if (!bStopLine && Before != EDriveRouteState::Arrived && DriveRoute.GetState() == EDriveRouteState::Arrived)
@@ -1610,6 +1752,12 @@ void AWorldDriveGameMode::UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle
 			UE_LOG(LogWorldDrive, Display, TEXT("열린 과제: 이번 주행은 기록하지 않음 (지나지 않은 체크포인트 %d개, 앞쪽으로 옮겨진 거리 %.1f m)"), DriveRoute.GetMissedCount(), DriveRoute.GetMovedAheadCm() / 100.0);
 			ShowScreenNotice(DriveRoute.GetMissedCount() > 0 ? TEXT("체크포인트를 건너뛰었습니다 — 이번 주행은 기록하지 않습니다 (처음부터: Backspace)")
 				: TEXT("차가 앞쪽으로 옮겨져 이번 주행은 기록하지 않습니다 (처음부터: Backspace)"), 6.0);
+		}
+		// 도로 밖으로 너무 많이 달려 이번 시도가 기록에서 빠지게 된 순간 한 번 알린다 (WD-075, 문구는 제안값). 시계·통과는 이어진다. 연습 바퀴는 어차피 기록하지 않는다.
+		if (!bCutBefore && DriveRoute.HasCutOffRoad() && DriveRoute.GetState() == EDriveRouteState::Driving && !DriveRoute.IsRollingStart())
+		{
+			UE_LOG(LogWorldDrive, Display, TEXT("도로 밖으로 %.1f m 달림 — 이번 시도는 기록하지 않음 (주행은 이어짐)"), DriveRoute.GetOffRoadCm() / 100.0);
+			ShowScreenNotice(TEXT("도로 밖으로 달려 이번 주행은 기록하지 않습니다 (처음부터: Backspace)"), 6.0);
 		}
 		// 한 바퀴: 체크포인트를 놓친 채 결승선을 지났다 — 왜 도착이 아닌지 한 번 알린다 (WD-067, 문구는 제안값). 규칙과 주행은 그대로다.
 		if (DriveRoute.GetMissedFinishCount() != MissedFinishBefore)
@@ -1771,11 +1919,11 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 {
 	const FString Text = (RoadSurface || NetworkSurface) ? FRoadNetwork::ShortAttribution() : FString();
 	// 거리 견본은 건물의 자리·높이도 OSM 에서 온다 (WD-076)
-	return StreetSample ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
+	return StreetSample || CityDistrict ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
-	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
+	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed, bool bStreetFailed)
 {
 	if (bForcedOffline)
 	{
@@ -1783,6 +1931,10 @@ EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffl
 		if (!bHasFallbackHttp)
 		{
 			return EWorldDriveMapFallback::Requested;
+		}
+		if (bStreetFailed)
+		{
+			return EWorldDriveMapFallback::StreetSampleFailed;
 		}
 		if (bSurfaceFailed)
 		{
@@ -1855,16 +2007,19 @@ FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FStri
 	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
 	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
 	Out.bSurfaceFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackSurface")) == TEXT("1");
+	Out.bCityFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackCity")) == TEXT("1");
+	Out.bStreetFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStreet")) == TEXT("1");
 	return Out;
 }
 
-FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
+FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed, bool bStreetFailed)
 {
-	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s%s"), OfflineOption, HttpStatus,
+	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s%s%s"), OfflineOption, HttpStatus,
 		bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""),
 		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""),
 		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""),
-		bSurfaceFailed ? TEXT("?WorldSourceFallbackSurface=1") : TEXT(""));
+		bSurfaceFailed ? TEXT("?WorldSourceFallbackSurface=1") : TEXT(""),
+		bStreetFailed ? TEXT("?WorldSourceFallbackStreet=1") : TEXT(""));
 }
 
 void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind Kind, int32 HttpStatus, const FString& Message, FString& OutReason, FString& OutOptions)
@@ -1891,7 +2046,7 @@ void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Op
 	// 연습 코스로 대체할 때는 원래 빛으로 (다시 여는 맵은 어차피 새로 읽지만, 그 사이 한 틱도 프리셋으로 그리지 않게).
 	SetMapLookPresetActive(false);
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
-	UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), *Reason);
+	UE_LOG(LogWorldDrive, Warning, TEXT("%s 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), bCityDistrictRequested ? TEXT("구역 도시를") : bStreetSampleRequested ? TEXT("거리 견본을") : TEXT("실제 지도 월드를"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, LevelName, Options]()
 	{
@@ -1924,12 +2079,26 @@ FRoadGuideConfig AWorldDriveGameMode::LoadRoadGuideConfig()
 		GConfig->GetDouble(Section, TEXT("TurnAngleDeg"), Config.TurnAngleDeg, GGameIni);
 		GConfig->GetDouble(Section, TEXT("CompassHysteresisDeg"), Config.CompassHysteresisDeg, GGameIni);
 		GConfig->GetDouble(Section, TEXT("OffRouteSeconds"), Config.OffRouteSeconds, GGameIni);
+		GConfig->GetDouble(Section, TEXT("OffRoadNoticeSeconds"), Config.OffRoadNoticeSeconds, GGameIni);
 	}
 	if (Config.Sanitize())
 	{
 		UE_LOG(LogWorldDrive, Warning, TEXT("안내 설정 [WorldDrive.Guidance] 에 쓸 수 없는 값이 있어 그 항목은 기본값을 씁니다."));
 	}
 	return Config;
+}
+
+double AWorldDriveGameMode::LoadOuterGroundWidthM()
+{
+	const double Default = FRoadOuterGroundConfig().WidthCm / 100.0;
+	double Width = Default;
+	if (GConfig && GConfig->GetDouble(RoadSurfaceSelection::ConfigSection, TEXT("OuterGroundWidthM"), Width, GGameIni)
+		&& (!FMath::IsFinite(Width) || Width < 0.0 || Width * 100.0 > FRoadOuterGround::MaxWidthCm || (Width > 0.0 && Width < 10.0)))
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("설정 [WorldDrive.World] OuterGroundWidthM 의 값을 쓸 수 없어 기본값 %.0f m 를 씁니다 (0 또는 10 ~ %.0f)."), Default, FRoadOuterGround::MaxWidthCm / 100.0);
+		return Default;
+	}
+	return Width;
 }
 
 FString AWorldDriveGameMode::GetMapPlaceName() const
@@ -1958,6 +2127,7 @@ void AWorldDriveGameMode::ClearNetworkDrills()
 	LastRecoveryNotice.Reset();
 	LastRecoveryNoticeTime = -1.0e9;
 	RoadGuide.Reset();
+	OffRoadSeconds = 0.0;
 }
 
 bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& DrillFilePath, const FString& DrillId)
@@ -2172,6 +2342,8 @@ void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle,
 	const FVector Forward = Vehicle->GetActorForwardVector();
 	const double ForwardKmh = FVector::DotProduct(Vehicle->GetVelocity(), Forward) * 0.036;
 	RoadGuide.Update(NetworkSurface->GetBundle(), Index, OnSurface, ForwardKmh < -2.0 ? -Forward : Forward, GetWorld()->GetDeltaSeconds());
+	// 네 바퀴가 모두 도로 밖인 시간 (WD-075 의 안내, 과제가 없어도 센다). 한 바퀴라도 도로에 닿거나 도로로 옮겨지면 처음부터.
+	OffRoadSeconds = AreAllWheelsOffRoad(Vehicle, OnSurface != nullptr) ? OffRoadSeconds + GetWorld()->GetDeltaSeconds() : 0.0;
 
 	// 경로 이탈 (안내만): 도로망의 과제를 달리는 중에(무효가 된 바퀴도, WD-058) 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
 	if (!IsNetworkLoopActive() || (DriveRoute.GetState() != EDriveRouteState::Driving && DriveRoute.GetState() != EDriveRouteState::Voided))
