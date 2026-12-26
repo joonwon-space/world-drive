@@ -17,6 +17,7 @@ v1(Ocean Ave 띠)과의 높이·폭 차이도 재서 기록된 값과 대조한�
 """
 import copy
 import json
+import math
 import os
 import shutil
 import sys
@@ -60,7 +61,7 @@ V1_EDGE_POSITION_P50_MM = 1.0
 DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 390.5,
                        "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 95.5}}
 # 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
-NETWORK_COUNTS = {"vertices": 8284, "triangles": 9622, "junction_groups": 116}   # WD-080(넓힘) 전: 6202 / 7175 / 77. WD-050 전: 6212 / 7228. WD-054: 정점·삼각형이 WD-054 전과 같다 (좌표까지 — 달라진 것은 lane_model · width_tapers 의 기록뿐)
+NETWORK_COUNTS = {"vertices": 8692, "triangles": 10030, "junction_groups": 116}   # WD-080 수정 1차(새 길의 전이를 길게) 전: 8284 / 9622. WD-080(넓힘) 전: 6202 / 7175 / 77. WD-050 전: 6212 / 7228. WD-054: 정점·삼각형이 WD-054 전과 같다 (좌표까지 — 달라진 것은 lane_model · width_tapers 의 기록뿐)
 # 차로 유지 검사(WD-050)가 차로 이음을 끄고 만든 면에서 잡아야 하는 곳: UE 통합 검증(WD-047)에서 바깥 차로를 그대로 가다가
 # 면 밖으로 나간 폭 계단과 갈림. (노드, 넓은 엣지, 좁은 엣지). 5767398106 은 없다 — 그 좁은 엣지는 통째로 교차로 면 안이라
 # 차로를 지키면 면 위에 남는다(UE 의 낙하는 노드에서 40 m 를 곧게 간 선이 굽은 길 밖으로 나간 것이다).
@@ -336,8 +337,10 @@ class RoadSurfaceCasesTest(unittest.TestCase):
         self.assertEqual((dem["groups_with_through"], dem["groups_without_through"]), (43, 1))
         # 전이 구간은 셋으로 나눠 모두 잰다 (CONSULT-042 P1-2). 합격 기준이 아니라 기록 — 커지면 알린다
         self.assertEqual(dem["unsampled_interior"], 0)
-        arms = sum(len(g["arms"]) for g in self.s.network["junction_groups"])
-        self.assertLessEqual(dem["unsampled_endpoint"], arms * 0.05)      # 진입부의 수에 비례한다: WD-080(넓힘) 전 7 / 201 (한도 10), 지금 12 / 292
+        # 못 읽은 끝은 모두 mm 반올림 때문이다: 자리마다 면의 경계에서 1 mm 안 (개수로 보면 진입부가 크게 비어도 지나간다 — CONSULT-078 P3-1)
+        self.assertEqual(len(dem["unsampled_endpoint_mm"]), dem["unsampled_endpoint"])
+        for mm in dem["unsampled_endpoint_mm"]:
+            self.assertLessEqual(mm, 1.0)
         transitions = [r for r in self.s.network["regions"] if r["kind"] == "transition"]
         self.assertGreater(dem["through_transition"]["n"] + dem["link_transition"]["n"] + dem["cross_transition"]["n"],
                            sum((r["stations_mm"][-1] - r["stations_mm"][0]) / 250.0 for r in transitions) * 0.98)
@@ -813,6 +816,32 @@ class NetworkSurfaceTest(unittest.TestCase):
         same = [rt for rt in rs.lane_keep_routes(nw0)
                 if abs(nw0.edges[rt["edge_in"]].width - nw0.edges[rt["edge_out"]].width) < 1e-9 and rt["angle_deg"] >= 175.0]
         self.assertGreater(len(same), 50)
+
+    def test_new_roads_twist_gently(self):
+        """새 길의 전이 (WD-080 수정 1차): 가로 기울기가 1 m 마다 0.125% 넘게 바뀌지 않는다. 고치기 전에는 e406467536 이 0.134% 였고
+        UE 에서 법선 속도 18.9~20.2 cm/s 가 나왔다(목표 17.4). 옛 길에는 새 규칙이 하나도 닿지 않는다."""
+        nw, an = Shared.nw, Shared.an
+        new = {e.id for e in nw.edges.values() if e.even}
+        self.assertEqual(len(new), 58)
+        self.assertEqual({n: round(d * 1000) for n, d in nw.leveled.items()}, {"123138343": -24, "123680670": -35})
+        self.assertEqual({c: (v[0].id, v[1].id) for c, v in an.carry.items()}, {
+            "4002816358": ("e384317314_0_0", "e397487932_0_0"), "4085338818": ("e406467535_0_0", "e1165372380_0_0"),
+            "4085338821": ("e406467527_0_0", "e406467551_0_0"), "4085338822": ("e406467541_0_0", "e406467551_0_0"),
+            "4085338823": ("e406467544_0_0", "e406467528_0_0")})
+        touched = [e.id for n in nw.leveled for e, _ in nw.inc[n]] + [e.id for v in an.carry.values() for e in v[:2]]
+        self.assertLessEqual(set(touched), new)
+        v = self.doc["vertices_mm"]
+        rates = {}
+        for r in self.doc["regions"]:
+            if r["kind"] != "transition" or r["edge"] not in new:
+                continue
+            tilt = [(v[3 * a + 2] - v[3 * b + 2]) / math.hypot(v[3 * a] - v[3 * b], v[3 * a + 1] - v[3 * b + 1]) for a, b in zip(r["left"], r["right"])]
+            st = r["stations_mm"]
+            rates[r["edge"]] = max([rates.get(r["edge"], 0.0)] + [abs(t1 - t0) / (s1 - s0) * 1e5 for t0, t1, s0, s1 in zip(tilt, tilt[1:], st, st[1:])])
+        self.assertGreater(len(rates), 30)
+        # 두 교차로 사이가 12 m 뿐인 한 곳은 늘일 자리가 없다 (UE 실측 16.3 cm/s — 목표 안)
+        self.assertLess(rates.pop("e1073985590_0_0"), 0.225)
+        self.assertLess(max(rates.values()), 0.125, max(rates, key=rates.get))
 
     def test_generation_ignores_legacy_role(self):
         # 통과 도로·가중은 도로 등급·폭·각도로 정한다. legacy_role 을 모두 지운 그래프에서도 같은 삼각망이 나와야 한다

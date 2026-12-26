@@ -11,20 +11,35 @@ import argparse
 import json
 import math
 import os
+import re
 import sys
 import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ROADS = os.path.join(ROOT, "Content", "WorldData", "Roads")
-# Config/DefaultGame.ini [WorldDrive.Guidance] 와 RoadGuide.h
-AFTER_CM, GAP_CM, TURN_DEG = 1000.0, 2000.0, 45.0
+# 설정 파일의 이름 → (RoadGuide.h 의 항목, 배율). OpenFinishGapCm 은 설정 파일에 없다
+INI_NAMES = {"CheckpointAfterJunctionM": ("CheckpointAfterJunctionCm", 100.0), "CheckpointMinGapM": ("CheckpointMinGapCm", 100.0), "TurnAngleDeg": ("TurnAngleDeg", 1.0)}
 
 
-def open_finish_gap_cm():
-    """RoadGuide.h 의 OpenFinishGapCm 기본값."""
-    with open(os.path.join(ROOT, "Source", "WorldDriveRoad", "Public", "RoadGuide.h"), encoding="utf-8") as f:
-        text = f.read()
-    return float(text.split("OpenFinishGapCm = ")[1].split(";")[0].rstrip("f"))
+def guide_values(header=None, ini=None):
+    """안내 설정값을 게임의 원본에서 읽는다: RoadGuide.h 의 기본값, 그 위에 Config/DefaultGame.ini [WorldDrive.Guidance]."""
+    if header is None:
+        with open(os.path.join(ROOT, "Source", "WorldDriveRoad", "Public", "RoadGuide.h"), encoding="utf-8") as f:
+            header = f.read()
+        with open(os.path.join(ROOT, "Config", "DefaultGame.ini"), encoding="utf-8") as f:
+            ini = f.read()
+    names = ("CheckpointAfterJunctionCm", "CheckpointMinGapCm", "TurnAngleDeg", "OpenFinishGapCm")
+    out = {n: float(re.search(r"double %s = ([0-9.]+)f?;" % n, header).group(1)) for n in names}
+    here = False
+    for line in (x.strip() for x in ini.splitlines()):
+        if line.startswith("["):
+            here = line == "[WorldDrive.Guidance]"
+        elif here and "=" in line and not line.startswith(";"):
+            k, v = line.split("=", 1)
+            if k.strip() in INI_NAMES:
+                n, scale = INI_NAMES[k.strip()]
+                out[n] = float(v.split(";")[0]) * scale
+    return tuple(out[n] for n in names)
 
 
 def crc(text):
@@ -67,6 +82,7 @@ def at(chain, s):
 
 def key(drill, surface, network):
     """(과제 자리의 열쇠, 10 m 단위의 길이, 통과 지점들 m)."""
+    after_cm, gap_cm, turn_deg, finish_gap_cm = guide_values()
     edges = {e["id"]: e for e in network["edges"]}
     body = chains(surface)
     arms = {n: len(g["arms"]) for g in surface["junction_groups"] for n in g["nodes"]}
@@ -119,12 +135,12 @@ def key(drill, surface, network):
     length = cum[-1] if closed else cum[finish]
     marks = []
     for (_, _, _, out, _), (a, b, into, _, n) in zip(legs, legs[1:]):
-        turned = out[0] * into[0] + out[1] * into[1] < math.cos(math.radians(TURN_DEG))
+        turned = out[0] * into[0] + out[1] * into[1] < math.cos(math.radians(turn_deg))
         if turned or arms.get(steps[n - 1][2], 0) >= 3:
-            s = cum[a] + min(AFTER_CM, (cum[b] - cum[a]) * 0.5)
+            s = cum[a] + min(after_cm, (cum[b] - cum[a]) * 0.5)
             before = marks[-1] if marks else 0.0
-            gap = GAP_CM if closed else max(GAP_CM, open_finish_gap_cm())
-            if s - before >= GAP_CM and length - s >= gap or turned and s - before >= 100.0 and length - s >= 2000.0:
+            gap = gap_cm if closed else max(gap_cm, finish_gap_cm)
+            if s - before >= gap_cm and length - s >= gap or turned and s - before >= 100.0 and length - s >= 2000.0:
                 marks.append(s)
     marks.append(length)
     text = "".join("%d," % math.floor(s / 100.0 + 0.5) for s in marks)

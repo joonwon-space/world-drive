@@ -196,6 +196,14 @@ class RoadNetworkTest(unittest.TestCase):
         self.assertLess(abs(bump[2] - bump[1]) / 1.3, 0.03)
         self.assertEqual(net.distance_mean(pts[:2], [1.0, 2.0]), [1.0, 2.0])
 
+    def test_guide_values_come_from_the_game(self):
+        # 기록 열쇠의 셈은 게임의 안내 설정을 그대로 읽는다: 설정 파일이 헤더의 기본값을 이긴다
+        import drill_record_keys as keys
+        head = "double CheckpointAfterJunctionCm = 1.0;\ndouble CheckpointMinGapCm = 2.0;\ndouble TurnAngleDeg = 3.0;\ndouble OpenFinishGapCm = 4.0;"
+        self.assertEqual(keys.guide_values(head, "[Other]\nTurnAngleDeg=9\n"), (1.0, 2.0, 3.0, 4.0))
+        self.assertEqual(keys.guide_values(head, "[WorldDrive.Guidance]\nCheckpointMinGapM=20\n;TurnAngleDeg=9\n"), (1.0, 2000.0, 3.0, 4.0))
+        self.assertEqual(keys.guide_values(), (1000.0, 2000.0, 45.0, 6000.0))
+
     def test_height_rules_by_edge(self):
         """새 엣지에만 거리 평균을 쓰고 그렇다고 적는다. 넓히기 전의 엣지에는 적지 않는다 (WD-080)."""
         legacy, raw, _ = net.load_sources()

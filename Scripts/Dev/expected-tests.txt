@@ -72,6 +72,7 @@ WorldDrive.Functional.MapSpots.List
 WorldDrive.Functional.OffRoad.EightSpots
 WorldDrive.Functional.OffRoad.GroundEnd
 WorldDrive.Functional.OffRoad.LapRecordRule
+WorldDrive.Functional.OffRoad.LincolnMissedTurns
 WorldDrive.Functional.OffRoad.ReturnNotice
 WorldDrive.Functional.OffRoad.SeamCrossing
 WorldDrive.Functional.OffRoad.SteepSeams

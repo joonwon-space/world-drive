@@ -260,6 +260,29 @@ bool FWorldDriveMapStreetNamesTest::RunTest(const FString& Parameters)
 					const FString Where = FString::Printf(TEXT("%s %.0fx%.0f 차 %d %s"), *Drill, Size.X, Size.Y, i, bRoute && Turn == 0 ? TEXT("경로") : TEXT("전체"));
 					for (const TCHAR* Street : { TEXT("Ocean Ave"), TEXT("2nd St"), TEXT("4th St"), TEXT("Wilshire Blvd"), TEXT("Arizona Ave"), TEXT("Santa Monica Blvd"), TEXT("Broadway"), TEXT("Colorado Ave") })
 					{
+						if (bRoute && Turn == 0 && Drill == TEXT("downtown.loop.lincoln") && FCString::Strcmp(Street, TEXT("Colorado Ave")) == 0)
+						{
+							// 이 화면에서 Colorado Ave 는 아래 끝에 조금 걸칠 뿐이라 이름을 적지 않는 것이 규칙이다 (보이는 길의 1.6배보다 긴 이름). 정말 조금만 보이는지 따로 센다.
+							FBox2D Seen(ForceInit);
+							for (const FDriveMapRoadName& Name : Data.MapRoads->Names)
+							{
+								if (Name.Text != Street) { continue; }
+								for (const TArray<FVector2D>& Line : Name.Lines)
+								{
+									for (int32 k = 0; k + 1 < Line.Num(); ++k)
+									{
+										for (int32 q = 0; q <= 20; ++q)
+										{
+											const FVector2D P = View.ToScreen(FMath::Lerp(Line[k], Line[k + 1], q / 20.0));
+											if (P.X >= 0.0 && P.Y >= 0.0 && P.X <= Size.X && P.Y <= Size.Y) { Seen += P; }
+										}
+									}
+								}
+							}
+							const double Long = Seen.bIsValid ? Seen.GetSize().Size() : 0.0;
+							TestTrue(FString::Printf(TEXT("%s: Colorado Ave 는 화면 끝에 조금만 보인다 (%.0f 단위)"), *Where, Long), Long < 60.0);
+							continue;
+						}
 						TestTrue(FString::Printf(TEXT("%s: %s"), *Where, Street), Texts.Names.ContainsByPredicate([Street](const FDriveMapLabel& L) { return L.Text == Street; }));
 					}
 					TArray<FDriveMapLabel> All = Texts.Names;

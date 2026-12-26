@@ -930,7 +930,7 @@ bool FWorldDriveRoadDrillLoopBTest::RunTest(const FString& Parameters)
 	FRoadLoopPlan PlanLincoln;
 	if (TestTrue(FString::Printf(TEXT("링컨 한 바퀴의 경로 (%s)"), *Error), Lincoln && RoadLoopDrill::BuildPlan(*Lincoln, W->Bundle, W->Index, Config, -1.0, PlanLincoln, Error)))
 	{
-		TestEqual(TEXT("링컨의 체크포인트 배치"), Layout(PlanLincoln), FString(TEXT("74,285,407,529,652,774,895,1018,1137,1341,1547,1661,1785,1909,2030,2274,2398,2528")));
+		TestEqual(TEXT("링컨의 체크포인트 배치"), Layout(PlanLincoln), FString(TEXT("74,285,407,528,652,774,895,1018,1137,1341,1547,1661,1785,1909,2030,2274,2398,2528")));
 		TestEqual(TEXT("링컨의 기록 id"), PlanLincoln.RecordId(), FString(TEXT("downtown.loop.lincoln#c18-e652f514")));
 	}
 	TestTrue(TEXT("기록 id 가 서로 다르다"), PlanA.RecordId() != Plan.RecordId() && Plan.RecordId().StartsWith(TEXT("downtown.loop.b#c")));

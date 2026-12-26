@@ -3,7 +3,7 @@
  "attribution": ["Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright","Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service, 3DEP elevation grid), public domain"],
  "license": "ODbL-1.0 (OpenStreetMap 파생 데이터베이스). 고도는 USGS 3DEP (퍼블릭 도메인).",
  "note": "자동화 시험의 입력 (WD-047). Scripts/Data/export_surface_routes.py 가 만든다 — 손으로 고치지 않는다.",
- "surface": {"file":"Content/WorldData/Roads/santa_monica_surface.json","sha256":"576db451619c7e8971ffbca3f91af37f39e11d4c4301ed7b92e76c417bc91a55"},
+ "surface": {"file":"Content/WorldData/Roads/santa_monica_surface.json","sha256":"90b481fdba21adb668c90bc8e7cac9976c74f3c5df3ace386182128f566a1e0a"},
  "network_sha256": "566d9360d577b46abc1ae7308a83646460e7358fcd1bba7467eac6322a81999e",
  "fillet": {"radius_m":6.0,"length_ratio":0.45,"curve_points":25,"line_step_m":0.25,"wheel_track_m":1.6},
  "generator_check": {"paths":297,"ports":308,"samples":801648,"misses":0,"max_step_mm_per_5cm":7.86,"max_grade_change_per_1m":0.046,"pairs_skipped":{"sharp_turn":3,"unconnected":4,"same_edge":0},"edge_lines":{"edges":186,"samples":500816,"misses":0,"max_step_mm_per_5cm":8.81,"max_grade_change_per_1m":0.0497}},

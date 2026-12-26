@@ -813,7 +813,7 @@ namespace WorldDriveSurfaceIT
 		{
 			JudgeDriveJobs(Test, In, bAll ? TEXT("교차로 관통(전부)") : TEXT("교차로 관통(대표)"), Csv);
 			// 개수를 고정한다 (Mac 실측): 달린 과제 수와 "차로를 지키며 돌 수 없음" — 달라지면 주행면이나 경로 만들기가 바뀐 것이다
-			Test.TestEqual(TEXT("달린 교차로 관통 과제 수"), Sel->Added, bAll ? 324 : 79);
+			Test.TestEqual(TEXT("달린 교차로 관통 과제 수"), Sel->Added, bAll ? 522 : 141); // 전부 522 = 앞의 324 + 새 군집 39곳의 198, 대표 141 = 앞의 79 + WD-080 의 새 교차로 아홉의 62 (새 끝이 군집 안에 있어 대표 집합에 든다)
 			Test.TestEqual(TEXT("차로를 지키며 돌 수 없는 방향 수 (115° 이상 꺾는 좁은 이음)"), Sel->NotDrivable, bAll ? 4 : 2);
 			Test.TestTrue(FString::Printf(TEXT("교차로 관통 과제가 충분하다 (%d개, 직진 %d·좌 %d·우 %d)"), Sel->Added, Sel->Straight, Sel->Left, Sel->Right), Sel->Added >= 20 && Sel->Straight > 0 && Sel->Left > 0 && Sel->Right > 0);
 			TArray<FString> Lines = Sel->NotDrivableList;
@@ -994,8 +994,8 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("차로 유지 과제 수 (넓은 쪽 → 좁은 쪽이 합법인 이음)"), *Held, 36);
 		TestEqual(TEXT("차로를 지키며 길을 따라가면 면 밖으로 나가는 이음 수"), *HeldOff, 0);
 		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
-		// 참고 기록 (Mac 실측): 이음에서 40 m 안에 길이 굽거나 꺾이는 곳 — 폭 때문이 아니라 직선이 길 밖으로 나가는 것이다 (WD-047 때는 8)
-		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 5);
+		// 참고 기록 (Mac 실측): 이음에서 40 m 안에 길이 굽거나 꺾이는 곳 — 폭 때문이 아니라 직선이 길 밖으로 나가는 것이다 (WD-047 때는 8). WD-080 의 넓힘 전 5 — 늘어난 둘은 Lincoln Blvd 의 4002816355 · 4002816360
+		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 7);
 		SaveLines(TEXT("width-steps-table.csv"), *Table);
 	};
 	AddLatentSession(*this, S);
@@ -1451,8 +1451,8 @@ bool FWorldDriveSurfaceITEndsTest::RunTest(const FString& Parameters)
 			Entrances += Job.Kind == TEXT("entrance") ? 1 : 0;
 		}
 		JudgeRecoveryJobs(*this, In, TEXT("끝과 복귀"), TEXT("ends-recovery"), *Sweep);
-		// 차수 1 노드 34개 (계획 문서 9.8) = 몸통의 끝 29 + 군집 안의 끝 5
-		TestTrue(FString::Printf(TEXT("주행면의 실제 끝 %d곳을 모두 달렸다 (34곳)"), Ends), Ends == *EndCount && Ends == 34);
+		// 차수 1 노드 42개 (WD-080 의 넓힘 전 34, 계획 문서 9.8). test_road_surface.py 의 끝 노드 수와 같다
+		TestTrue(FString::Printf(TEXT("주행면의 실제 끝 %d곳을 모두 달렸다 (42곳)"), Ends), Ends == *EndCount && Ends == 42);
 		TestTrue(TEXT("제외 입구(Seaside Terrace)로 들어가는 과제가 있다"), Entrances >= 1);
 	};
 	AddLatentSession(*this, S);
