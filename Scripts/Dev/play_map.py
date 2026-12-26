@@ -346,6 +346,11 @@ SURFACE_FAILED = ("주행면 데이터를 준비하지 못해",)
 # 거리 견본 (WD-076, StreetSampleActor.cpp · WorldDriveGameMode.cpp 의 로그 줄 — 시험이 소스와 대조한다)
 STREET_BUILT = "거리 견본 (WD-076): 구간"
 STREET_SHOWN = "맵 표시: 직접 만든 거리 견본"
+STREET_FAILED = "거리 견본을 쓸 수 없어 " + FALLBACK   # 이 줄의 나머지에 까닭이 있다 (street_why)
+STREET_SURFACE_FAILED = "거리 견본의 주행면을 준비하지 못했습니다"
+STREET_BUILDINGS_FAILED = ("건물 파일", "건물 항목을 읽지 못했습니다", "의 외곽선이 잘못됐습니다", "의 지붕 번호가 잘못됐습니다")
+STREET_MATERIALS_FAILED = "거리 견본의 재질"
+STREET_NO_SCREEN = "화면 없는 패키지 실행에서는 거리의 메시를 만들 수 없습니다"
 TIMEOUT = ("제한 시간 안에 실제 지도를",)
 # 지도 타일이 들어왔는지 (WD-070, WorldDriveGameMode.cpp 의 로그 줄). 이 줄이 하나도 없으면 WD-070 이전의 패키지다.
 TILES_NOTICE = "지도 불러오기 안내:"
@@ -358,6 +363,9 @@ WHY_PREPARE = "map preparation failed"
 WHY_NO_ANSWER = "the map service did not answer"
 WHY_TIMEOUT = "the map did not answer in time"
 WHY_STREET = "the sample street could not be built"
+WHY_STREET_BUILDINGS = "the building data of the sample street could not be read"
+WHY_STREET_MATERIALS = "materials of the sample street are missing from the package"
+WHY_STREET_NO_SCREEN = "the sample street cannot be built without a screen"
 WHY_OTHER = "see play.log (do not share it)"
 WHY_HTTP = "the map service answered HTTP "
 WHY_KO = {
@@ -367,6 +375,9 @@ WHY_KO = {
     WHY_NO_ANSWER: "지도 서버의 답이 없음",
     WHY_TIMEOUT: "지도가 제때 응답하지 않음",
     WHY_STREET: "거리 견본을 만들지 못함",
+    WHY_STREET_BUILDINGS: "거리 견본의 건물 데이터를 읽지 못함",
+    WHY_STREET_MATERIALS: "거리 견본의 재질이 패키지에 없음",
+    WHY_STREET_NO_SCREEN: "화면 없이 켜서 거리 견본을 만들 수 없음",
     WHY_OTHER: "까닭은 play.log 에 있음 — 그 파일은 보내지 마세요",
 }
 
@@ -390,11 +401,25 @@ def _any(line, needles):
     return any(n in line for n in needles)
 
 
+def street_why(line):
+    """거리 견본이 연습 코스로 대체된 줄 → 고정 문구. 로그의 글은 옮기지 않는다. 모르는 까닭은 "견본을 만들지 못함"."""
+    if STREET_SURFACE_FAILED in line:
+        return WHY_SURFACE
+    if _any(line, STREET_BUILDINGS_FAILED):
+        return WHY_STREET_BUILDINGS
+    if STREET_MATERIALS_FAILED in line:
+        return WHY_STREET_MATERIALS
+    if STREET_NO_SCREEN in line:
+        return WHY_STREET_NO_SCREEN
+    return WHY_STREET
+
+
 def classify_log(text, mode):
     """(결과 이름, 종료 코드, 사유 분류). 로그 줄은 돌려주지 않는다."""
     sources, fallback, net_selected, net_built, v1_selected = [], False, False, False, False
     storm = prepare = surface = timeout = street_built = street_shown = False
     http = None
+    why_street = WHY_STREET
     for line in text.splitlines():
         if "LogAutomationController:" in line:
             continue
@@ -410,6 +435,8 @@ def classify_log(text, mode):
         prepare |= _any(line, PREPARE_FAILED)
         surface |= _any(line, SURFACE_FAILED)
         timeout |= _any(line, TIMEOUT)
+        if STREET_FAILED in line:
+            why_street = street_why(line)
         street_built |= STREET_BUILT in line
         street_shown |= STREET_SHOWN in line
         m = RE_HTTP_FAIL.search(line)
@@ -424,7 +451,7 @@ def classify_log(text, mode):
         if any(s != "OfflineTestTrack" for s in sources):
             return "not_offline", 4, "opened %s" % _known_source(next(s for s in sources if s != "OfflineTestTrack"))
         if fallback:
-            return "street_fell_back", 3, WHY_STREET
+            return "street_fell_back", 3, why_street
         return ("street", 0, "") if street_built and street_shown else ("street_not_built", 5, "the game did not report that the sample street was built")
     if first != "CesiumIonGoogleTiles":
         return "not_map", 4, "started as %s (token or plugin not usable)" % _known_source(first)

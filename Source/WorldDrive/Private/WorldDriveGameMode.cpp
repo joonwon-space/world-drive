@@ -202,7 +202,8 @@ void AWorldDriveGameMode::BeginPlay()
 		if (!StartStreetSample(Error))
 		{
 			// 연습 코스로 다시 연다 (옵션 없이) — 견본이 뜬 척하지 않는다.
-			ReopenOffline(TEXT("거리 견본을 만들지 못했습니다: ") + Error, ComposeFallbackOptions(0, false, false, false, false, true));
+			// 앞의 말로 어느 쪽이 실패했는지 가른다: 주행면(우리 길 데이터)인지 견본인지 (Scripts/Dev/play_map.py 가 읽는다 — 글자를 바꾸면 함께 고친다)
+			ReopenOffline((bSurfaceStartFailed || !SurfaceSelection.bNetworkSurface ? TEXT("거리 견본의 주행면을 준비하지 못했습니다: ") : TEXT("거리 견본을 만들지 못했습니다: ")) + Error, ComposeFallbackOptions(0, false, false, false, false, true));
 		}
 	}
 	else
