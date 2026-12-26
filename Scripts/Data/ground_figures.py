@@ -12,7 +12,7 @@ import ground_mesh as gm
 RAMP = [(-16.0, (222, 205, 160)), (-10.0, (196, 196, 128)), (0.0, (120, 170, 104)), (12.0, (66, 134, 110)), (24.0, (58, 96, 130)), (36.0, (92, 66, 120))]
 SECTIONS = [("A", "북서쪽 — 높은 절벽", -1290.0, 1141.0), ("B", "Arizona Ave 부근 — 공원과 절벽, PCH", -330.0, 352.0),
             ("C", "Moomat Ahiko Way — 내려가는 길", 66.0, -110.0), ("D", "Pacific Terrace 부근 — 예외 건물이 모인 비탈", 205.0, -245.0)]
-HALF_M = 250.0
+SEA_M, LAND_M = 560.0, 150.0   # 단면: 자리에서 바다 쪽, 육지 쪽
 
 
 def color(h):
@@ -97,7 +97,7 @@ def draw(doc, inp, folder):
         s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="none" stroke="#fff" stroke-opacity="0.45" stroke-width="0.6" stroke-dasharray="3 4"/>' % (a[0], a[1], size / m, size / m))
     r2 = math.sqrt(0.5)
     for name, _, x, y in SECTIONS:
-        a, b = at(x - HALF_M * r2, y - HALF_M * r2), at(x + HALF_M * r2, y + HALF_M * r2)
+        a, b = at(x - SEA_M * r2, y - SEA_M * r2), at(x + LAND_M * r2, y + LAND_M * r2)
         s.append('<path d="M%.1f %.1fL%.1f %.1f" stroke="#fff" stroke-width="4"/><path d="M%.1f %.1fL%.1f %.1f" stroke="#c2185b" stroke-width="1.8"/>' % (a + b + a + b))
         for look in ('stroke="#fff" stroke-width="4" fill="#fff"', 'fill="#c2185b"'):
             s.append('<text x="%.1f" y="%.1f" font-size="17" font-weight="700" %s>%s</text>' % (a[0] - 16, a[1] + 8, look, name))
@@ -112,25 +112,25 @@ def draw(doc, inp, folder):
     # 단면: 가로세로 같은 비율
     tin = gm.Tin([p[:2] for p in P], tris)
     road = gm.Tin([(p[0] / 1000.0, p[1] / 1000.0) for p in inp.road_mm], inp.road_tris)
-    pins = set(doc["bluff_assumed_vertices"])
-    k, gap, left = 2.2, 210, 60
-    width = int(2 * HALF_M * k) + left + 30
+    pins = {i for k in ("outside_grid", "bridge_fill", "sea_edge") for i in doc["assumed_vertices"][k]}
+    k, gap, left = 1.9, 200, 60
+    width = int((SEA_M + LAND_M) * k) + left + 30
     s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" %s><rect width="%d" height="%d" fill="#fff"/>' % (width, gap * len(SECTIONS) + 90, width, gap * len(SECTIONS) + 90, font, width, gap * len(SECTIONS) + 90),
          '<text x="20" y="30" font-size="20" font-weight="600" fill="#222">Ocean Ave 를 가로지르는 단면 (왼쪽이 바다, 가로세로 같은 비율)</text>',
-         '<text x="20" y="54" font-size="13" fill="#555">초록: 땅 · 점선: 절벽의 아래·위 선이 지어낸 값인 구간 · 검정: 주행면 · 회색 상자: 건물 (바닥 = 파일의 base, 빨강은 예외) · 파랑 점선: 바다의 높이 (정표고 0)</text>']
+         '<text x="20" y="54" font-size="13" fill="#555">초록: 땅 · 점선: 격자에 없어 높이가 어림인 구간 (범위 밖, 다리 자리, 물속) · 검정: 주행면 · 회색 상자: 건물 (바닥 = 파일의 base, 빨강은 예외) · 파랑 점선: 바다의 높이 (정표고 0)</text>']
     base = {b[0]: b for b in doc["buildings"]}
     for n, (name, title, cx, cy) in enumerate(SECTIONS):
         zero = 90 + gap * n + 130
-        X = lambda d: left + (d + HALF_M) * k
+        X = lambda d: left + (d + SEA_M) * k
         Y = lambda z: zero - z * k
-        a, b = (cx - HALF_M * r2, cy - HALF_M * r2), (cx + HALF_M * r2, cy + HALF_M * r2)
+        a, b = (cx - SEA_M * r2, cy - SEA_M * r2), (cx + LAND_M * r2, cy + LAND_M * r2)
         s.append('<text x="20" y="%d" font-size="14" font-weight="600" fill="#222">%s. %s</text>' % (90 + gap * n, name, title))
         for g in (-20, 0, 20, 40):
             s.append('<path d="M%d %.1fH%d" stroke="#e4e4e4"/><text x="%d" y="%.1f" font-size="11" fill="#777" text-anchor="end">%d m</text>' % (left, Y(g), width - 30, left - 6, Y(g) + 4, g))
-        s.append('<path d="M%d %.1fH%.1f" stroke="#2a78d6" stroke-width="1.4" stroke-dasharray="5 4"/>' % (left, Y(-19.36), X(-60)))
+        s.append('<path d="M%d %.1fH%.1f" stroke="#2a78d6" stroke-width="1.4" stroke-dasharray="5 4"/>' % (left, Y(-19.36), X(-150)))
         for q in inp.buildings:
             c = q["c"]
-            if abs((c[0] - cx) * r2 - (c[1] - cy) * r2) > 120 or abs((c[0] - cx) * r2 + (c[1] - cy) * r2) > HALF_M + 80:
+            if abs((c[0] - cx) * r2 - (c[1] - cy) * r2) > 120 or not -SEA_M - 80 < (c[0] - cx) * r2 + (c[1] - cy) * r2 < LAND_M + 80:
                 continue
             cuts = []
             for i, p in enumerate(q["rings"][0]):
@@ -142,7 +142,7 @@ def draw(doc, inp, folder):
             cuts.sort()
             z0 = base[q["id"]][1] / 1000.0
             for d0, d1 in zip(cuts[::2], cuts[1::2]):
-                d0, d1 = max(d0, -HALF_M), min(d1, HALF_M)
+                d0, d1 = max(d0, -SEA_M), min(d1, LAND_M)
                 if d1 > d0:
                     s.append('<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" fill="%s" fill-opacity="0.45" stroke="%s" stroke-width="0.8"/>' % (X(d0), Y(z0 + q["h"]), (d1 - d0) * k, q["h"] * k, "#e57373" if q["id"] in over else "#b9bec5", "#c62828" if q["id"] in over else "#8b929b"))
         for net, zs, stroke, wide in ((tin, [p[2] for p in P], "#2e7d32", 2.4), (road, [p[2] / 1000.0 for p in inp.road_mm], "#111", 4.0)):
