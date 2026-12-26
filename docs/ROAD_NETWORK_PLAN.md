@@ -2165,7 +2165,7 @@ WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" … ./Scripts/mac-isolated-test.sh W
 - **새 길의 전이 규칙 셋** (수정 1차, 언리얼 실측으로): 옛 길에는 하나도 닿지 않는다.
   - 전이의 길이는 20 m 대신 30 m(`even_transition_m`). 교차로의 가로 기울기가 풀리는 비틀림이 그만큼 완만하다. 몸통이 짧으면 들어가는 데까지.
   - 교차로와 단순 이음 사이가 30 m 보다 짧으면 전이가 이음을 지나 다음 엣지까지 간다(다섯 곳). OSM 은 곧은 길도 차로 수가 바뀌는 자리마다 끊는다.
-  - 새 길끼리 만나는 노드가 둘레 10 m 의 중심선에 맞춘 평면에서 2 cm 넘게 튀면 그 평면의 높이로 옮긴다(두 곳: 7th × Arizona -35 mm, 5th × Wilshire -24 mm). 도로망 파일은 바꾸지 않고 주행면 파일의 `leveled_nodes` 에 적는다.
+  - 새 길끼리 만나는 노드가 둘레 10 m 의 중심선에 맞춘 평면에서 2 cm 넘게 튀면 그 평면의 높이로 옮긴다(두 곳: 7th × Arizona -35 mm, 5th × Wilshire -24 mm). 잡음을 지운 것이 아니다. 두 곳은 실제로 볼록한 땅이고, 매끄럽게 달리려고 실제보다 약 3.5 · 2.7 cm 낮춘 것이다(CONSULT-078). 50 mm 넘게 옮겨야 하면 생성이 실패한다. 도로망 파일은 바꾸지 않고 주행면 파일의 `leveled_nodes` 에 적는다.
   - 가로 기울기의 상한 1% 는 그대로다. 1.25% 로 올리면 다른 교차로가 더 거칠어졌다(파이썬 근사).
 - 도로망을 다시 만들면 이어서: `build_road_surface.py`(`--surface`, `--cases`) → 과제 파일의 `network.sha256` → `export_surface_routes.py` → `build_buildings.py` 둘 → `build_ground.py` → `build_streets.py`. 기록 열쇠는 `drill_record_keys.py` 로 본다.
 - 앞 장들의 개수(198 경로, 26곳, 187 경로, 238 방향 등)는 그때의 값이다. 지금 값과 달라진 것은 `docs/management/DEVELOPMENT_RESULTS.md` 의 WD-080 2단계.
