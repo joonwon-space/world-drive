@@ -181,6 +181,81 @@ class RoadNetworkTest(unittest.TestCase):
             self.assertIn(br.MAIN_NAME, names)
             self.assertGreaterEqual(len(names), 3)
 
+    def test_distance_mean(self):
+        """새 엣지의 높이: 점이 붙어 있어도 없는 경사를 만들지 않는다. 양 끝과 고른 비탈은 그대로다."""
+        at = lambda m: (-118.49 + m / net.br.dist_m((-118.49, 34.02), (-118.48, 34.02)) * 0.01, 34.02)
+        s = [0.0, 40.0, 41.3, 80.0]
+        pts = [at(x) for x in s]
+        slope = [10.0 + 0.02 * x for x in s]
+        for a, b in zip(net.distance_mean(pts, slope), slope):
+            self.assertAlmostEqual(a, b, delta=1e-6)
+        three = [slope[0]] + [sum(slope[i - 1:i + 2]) / 3.0 for i in (1, 2)] + [slope[3]]
+        self.assertGreater(abs(three[2] - three[1]) / 1.3, 0.09)       # 이웃 세 점의 평균은 2% 인 길에 9% 를 만든다
+        bump = net.distance_mean(pts, [10.0, 10.0, 10.5, 10.5])        # 1.3 m 에 0.5 m 의 잡음은 20 m 에 펴진다
+        self.assertEqual((bump[0], bump[3]), (10.0, 10.5))
+        self.assertLess(abs(bump[2] - bump[1]) / 1.3, 0.03)
+        self.assertEqual(net.distance_mean(pts[:2], [1.0, 2.0]), [1.0, 2.0])
+
+    def test_height_rules_by_edge(self):
+        """새 엣지에만 거리 평균을 쓰고 그렇다고 적는다. 넓히기 전의 엣지에는 적지 않는다 (WD-080)."""
+        legacy, raw, _ = net.load_sources()
+        before = {"e%d_" % p["way"]["id"] for p in net.plan_pieces(legacy, raw, extend=False)[0]}
+        new = [e for e in self.doc["edges"] if "height_smoothing" in e]
+        self.assertEqual((len(new), len(self.doc["edges"])), (58, 187))
+        for e in new:
+            self.assertEqual(e["height_smoothing"], "distance_mean_10m")
+            self.assertIn(e["elevation_source"], ("usgs_3dep_grid", "usgs_3dep_grid+epqs"))
+        for e in self.doc["edges"]:
+            if "height_smoothing" not in e:
+                self.assertIn("e%d_" % e["osm_way_id"], before)
+                self.assertNotIn("elevation_source", e)
+
+    def test_drills_follow_the_map(self):
+        """과제의 엣지 열이 이어지고, 일방통행과 OSM 의 회전 제한을 지킨다. 사람의 최고 기록이 걸린 열쇠가 바뀌지 않는다."""
+        import city_osm
+        import drill_record_keys as keys
+        with open(os.path.join(keys.ROADS, "santa_monica_drills.json"), encoding="utf-8") as f:
+            drills = json.load(f)
+        with open(os.path.join(keys.ROADS, "santa_monica_surface.json"), encoding="utf-8") as f:
+            surface = json.load(f)
+        self.assertEqual(drills["network"]["sha256"], net.sha256(net.OUT))
+        edges = {e["id"]: e for e in self.doc["edges"]}
+        rules = []
+        for _, tags, members in city_osm.City().restrictions:
+            role = lambda x: [(k, ref) for k, ref, m in members if m == x]
+            rules.append((tags.get("restriction", ""), {r for _, r in role("from")}, role("via"), {r for _, r in role("to")}))
+        self.assertGreater(len(rules), 50)
+        got, broken = {}, []
+        for d in drills["drills"]:
+            got[d["id"]] = "|".join(keys.key(d, surface, self.doc)[:2])     # 이어지지 않거나 일방통행을 거스르면 여기서 던진다
+            ways, nodes, n = [edges[i]["osm_way_id"] for i in d["edges"]], [], d["start_node"]
+            for i in d["edges"]:
+                n = edges[i]["to"] if edges[i]["from"] == n else edges[i]["from"]
+                nodes.append(n)
+            self.assertEqual(n == d["start_node"], d["kind"] == "loop")
+            for kind, a, via, b in rules:
+                for k in range(len(ways) if d["kind"] == "loop" else len(ways) - 1):
+                    if ways[k] not in a:
+                        continue
+                    j = k + 1
+                    if via[0][0] == "way":
+                        while ways[j % len(ways)] in {r for _, r in via} and j < k + len(ways):
+                            j += 1
+                        if j == k + 1:
+                            continue
+                    elif str(via[0][1]) != nodes[k]:
+                        continue
+                    to = ways[j % len(ways)]
+                    if kind.startswith("no_") and to != ways[k]:        # 같은 길로 곧게 이어지는 것은 유턴이 아니다
+                        if to in b:
+                            broken.append((d["id"], kind, nodes[k]))
+                    elif kind.startswith("only_") and to not in b:
+                        broken.append((d["id"], kind, nodes[k]))
+        # 한 바퀴 B 의 Broadway → 4th St 좌회전은 OSM 에서 금지다(관계 7406196). WD-059 때부터 그랬고, 고치면 B 의 기록 열쇠가 바뀌므로 그대로 두고 적어 둔다
+        self.assertEqual(broken, [("downtown.loop.b", "no_left_turn", "122738697")])
+        self.assertEqual(got, {"downtown.loop.a": "downtown.loop.a#c8-f7c2028e|1480m", "downtown.loop.b": "downtown.loop.b#c11-2a7ebe0f|1970m",
+                               "ocean.northbound": "ocean.northbound#c16-bba67993|2730m", "downtown.loop.lincoln": "downtown.loop.lincoln#c18-e652f514|2530m"})
+
     def test_legacy_builder_unchanged(self):
         # 한 길 전용 도구(build_roads.py)가 임시 폴더에서 커밋된 ocean_ave_roads.json 과 같은 바이트를 만드는지.
         # 고도 캐시를 임시 사본으로 바꿔 원본 캐시를 다시 쓰지 않게 하고, 소켓은 이미 막혀 있다.

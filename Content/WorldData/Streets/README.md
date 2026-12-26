@@ -65,7 +65,7 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 땅과 같다. 점은 [x, y
 | `tiles[]` | `tile` = 땅과 같은 200 m 칸, `faces` = {종류: 점 번호 셋씩}. 위에서 볼 때 반시계(ENU). `filled` = {종류: [그 종류의 몇 번째 삼각형이 원본 면 밖을 채운 어림인가]} |
 | `kind_basis` | 종류마다의 근거 (`osm_area`, `osm_line_assumed_width`, `assumed`, `slope`, `none`) |
 | `crossfall` | 가로 기울기의 한도와 예외: `way`, `place`, `length_m`, `max`, `box_m`(서, 남, 동, 북), `why` |
-| `border_pieces_dropped_at` | 넣지 못한 경계선 [가운데 x, y, 길이 mm]. 거의 모두 주행면 가장자리에 붙은 짧은 선이다 |
+| `border_pieces_dropped_at` | 넣지 못한 경계선 [가운데 x, y, 길이 mm]. 주행면 가장자리 앞에서 멈춘 선의 끝이다. 가장자리와 1 cm 안으로 겹친 선은 이미 있는 선이라 세지 않는다 |
 | `roads[]` | 차가 다니는 길: `class`(OSM highway), `service`, `kind`, `oneway`(1 = 점 차례대로, -1 = 거꾸로), `lanes`(원본, 없으면 null), `lanes_used`(폭에 쓴 값, 차도만), `lanes_forward/backward/both_ways`, `turn_lanes*`(OSM 의 글 그대로, 왼쪽 차로부터), `left_mm`·`right_mm`(중심선에서 차도 끝까지), `joints` = [[점 차례, OSM node]](다른 길과 만나는 자리), `on_surface` = 주행면 위에 있는 구간 [처음 점, 끝 점], `points_mm` |
 | `crossings[]` | 횡단의 선: `markings`(zebra, lines, … 원본 그대로), `signals`, `island`, `points_mm` |
 | `controls[]` | [종류, node, x, y, z, 방향, 횡단 표시, [놓인 길의 id]]. 종류는 traffic_signals, stop, give_way, crossing |

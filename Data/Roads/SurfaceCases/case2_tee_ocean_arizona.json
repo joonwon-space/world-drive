@@ -1,12 +1,12 @@
 {
  "format": "worlddrive-road-surface-v1",
  "generator_version": 4,
- "attribution": ["Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright","Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain"],
+ "attribution": ["Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright","Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service, 3DEP elevation grid), public domain"],
  "license": "ODbL-1.0 (OpenStreetMap 파생 데이터베이스). 고도는 USGS 3DEP (퍼블릭 도메인).",
  "network": {
   "file": "Content/WorldData/Roads/santa_monica_network.json",
   "format": "worlddrive-road-network-v2",
-  "sha256": "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e122"
+  "sha256": "566d9360d577b46abc1ae7308a83646460e7358fcd1bba7467eac6322a81999e"
  },
  "coverage": {
   "kind": "case",

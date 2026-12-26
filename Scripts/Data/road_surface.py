@@ -2359,7 +2359,7 @@ def build_network(an):
         plan = edge_plan(an, e)
         s0, s1 = plan[0][0], plan[-1][1]
         build_body(mesh, an, e, s0, s1, "end" if an.end_kind(e.a) == "end" else None, "end" if an.end_kind(e.b) == "end" else None)
-    return assemble(an, mesh, "santa_monica", "산타모니카 도로망 전체 (Ocean Ave 범위 + 다운타운 블록)", [], coverage, kind="network")
+    return assemble(an, mesh, "santa_monica", "산타모니카 도로망 전체 (Ocean Ave 범위 + 다운타운 블록 + 넓힌 범위)", [], coverage, kind="network")
 
 
 def assemble(an, mesh, name, title, seeds, coverage, kind="case"):
@@ -3120,8 +3120,8 @@ def check_lane_keep(sf, nw):
     면 밖 표본이 하나라도 있는 경로를 off 에 적는다 — (노드, 들어오는 엣지, 나가는 엣지, 면 밖 표본 수, 처음 면 밖으로 나간 자리와
     노드를 지난 뒤의 거리). 국소 형태(case) 파일에는 쓰지 않는다 — 형태를 자른 곳 밖으로 나가는 경로가 있다."""
     # 출발 차로: 차수 2 노드는 생성기와 무관한 식, **차수 3 이상은 생성기의 정의(keep_lane_offset)로 출발한다** — 검사가 검사 대상의 정의를 쓴다.
-    # 지금은 모든 (엣지, 방향)에서 그 값이 독립 식(폭/2 − 차로 반 개)과 같다: test_road_surface.py 의 `changed == []` 단언
-    # (test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists). 그 단언이 깨지면 이 검사의 출발 차로를 다시 본다 (CONSULT-050 재심 F).
+    # 두 값이 다른 곳은 우회전 전용 차로가 따로 있는 다섯 방향뿐이다(WD-080 에서 생김). 나머지는 독립 식(폭/2 − 차로 반 개)으로 출발해도
+    # 면 위에 남는 것을 test_road_surface.py 의 test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists 가 본다 (CONSULT-050 재심 F).
     half = LIMITS["lane_keep_track_m"] * 0.5
     ds = LIMITS["lane_keep_step_m"]
     routes = lane_keep_routes(nw)

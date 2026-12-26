@@ -901,7 +901,7 @@ bool FWorldDriveRoadDrillLoopBTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FRoadGuideConfig Config;
-	TestTrue(TEXT("과제의 순서: A, B, 열린 과제. 기본은 A"), W->Drills.Loops.Num() == 3 && !W->Drills.Loops[0].bOpen && !W->Drills.Loops[1].bOpen && W->Drills.Loops[0].Id == TEXT("downtown.loop.a") && W->Drills.Loops[1].Id == TEXT("downtown.loop.b")
+	TestTrue(TEXT("과제의 순서: A, B, 열린 과제, 링컨. 기본은 A"), W->Drills.Loops.Num() == 4 && W->Drills.Loops[3].Id == TEXT("downtown.loop.lincoln") && !W->Drills.Loops[3].bOpen && !W->Drills.Loops[0].bOpen && !W->Drills.Loops[1].bOpen && W->Drills.Loops[0].Id == TEXT("downtown.loop.a") && W->Drills.Loops[1].Id == TEXT("downtown.loop.b")
 		&& W->Drills.DefaultDrillId == TEXT("downtown.loop.a"));
 	const FRoadLoopDrillDef* A = W->Drills.FindLoop(TEXT("downtown.loop.a"));
 	const FRoadLoopDrillDef* B = W->Drills.FindLoop(TEXT("downtown.loop.b"));
@@ -925,6 +925,14 @@ bool FWorldDriveRoadDrillLoopBTest::RunTest(const FString& Parameters)
 	Note(*this, FString::Printf(TEXT("B: %.2f m, 체크포인트 %s, 기록 id %s, 노드 열 %s"), Plan.LengthCm / 100.0, *Layout(Plan), *Plan.RecordId(), *FString::Join(Plan.Nodes, TEXT(" → "))));
 	TestEqual(TEXT("A 의 체크포인트 배치는 그대로"), Layout(PlanA), FString(TEXT("198,402,613,735,940,1149,1352,1484")));
 	TestEqual(TEXT("B 의 체크포인트 배치"), Layout(Plan), FString(TEXT("187,312,548,757,960,1167,1288,1411,1534,1743,1970")));
+	// 링컨 한 바퀴 (WD-080). 같은 값을 Scripts/Data/drill_record_keys.py 가 따로 셈한다.
+	const FRoadLoopDrillDef* Lincoln = W->Drills.FindLoop(TEXT("downtown.loop.lincoln"));
+	FRoadLoopPlan PlanLincoln;
+	if (TestTrue(FString::Printf(TEXT("링컨 한 바퀴의 경로 (%s)"), *Error), Lincoln && RoadLoopDrill::BuildPlan(*Lincoln, W->Bundle, W->Index, Config, -1.0, PlanLincoln, Error)))
+	{
+		TestEqual(TEXT("링컨의 체크포인트 배치"), Layout(PlanLincoln), FString(TEXT("74,285,407,529,652,774,895,1018,1137,1341,1547,1661,1785,1909,2030,2274,2398,2528")));
+		TestEqual(TEXT("링컨의 기록 id"), PlanLincoln.RecordId(), FString(TEXT("downtown.loop.lincoln#c18-e652f514")));
+	}
 	TestTrue(TEXT("기록 id 가 서로 다르다"), PlanA.RecordId() != Plan.RecordId() && Plan.RecordId().StartsWith(TEXT("downtown.loop.b#c")));
 
 	TArray<FString> Names;

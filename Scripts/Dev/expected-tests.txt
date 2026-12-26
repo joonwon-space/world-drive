@@ -44,6 +44,7 @@ WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Guide.LoopBFullDrive
 WorldDrive.Functional.Guide.LoopFirstLeg
 WorldDrive.Functional.Guide.LoopFullDrive
+WorldDrive.Functional.Guide.LoopLincolnFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.MissedCheckpoint
 WorldDrive.Functional.Guide.NetworkDrill

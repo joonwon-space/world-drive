@@ -375,7 +375,7 @@ namespace WorldDriveSurfaceIT
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// 1) 교차로 전부: 생성기의 바퀴선 검사가 보는 진입·진출 쌍(198 경로)을 실제 충돌면에 쏜다.
+// 1) 교차로 전부: 생성기의 바퀴선 검사가 보는 진입·진출 쌍(297 경로)을 실제 충돌면에 쏜다.
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /**
@@ -486,7 +486,7 @@ bool FWorldDriveLaneModelGeneratorTableTest::RunTest(const FString& Parameters)
 	Log(*this, FString::Printf(TEXT("차로 표 %d줄 (그래프의 합법 방향 %d): 놓는 차로가 다른 줄 %d, 지키는 차로가 규칙 밖인 줄 %d, 노드 차수가 다른 줄 %d. 지키는 차로가 놓는 차로보다 바깥인 줄 %d, 회전 전용 차로를 지키는 줄 %d · 건너뛰는 줄 %d%s"),
 		Routes.LaneTable.Num(), Wanted, DefaultDiff, KeepDiff, DegreeDiff, Inside, KeepsTurnLane, SkipsTurnLane, First.IsEmpty() ? TEXT("") : *(TEXT(" — 첫 건: ") + First)));
 	TestEqual(TEXT("차로 표가 그래프의 합법 방향을 모두 덮는다"), Seen.Num(), Wanted);
-	TestEqual(TEXT("(엣지, 방향) 238개"), Routes.LaneTable.Num(), 238);
+	TestEqual(TEXT("(엣지, 방향) 348개"), Routes.LaneTable.Num(), 348);
 	TestEqual(FString::Printf(TEXT("놓는 차로: 생성기와 게임이 다른 줄 (%s)"), *First), DefaultDiff, 0);
 	TestEqual(FString::Printf(TEXT("지키는 차로: 규칙 밖인 줄 (%s)"), *First), KeepDiff, 0);
 	TestEqual(TEXT("닿는 노드의 차수가 그래프와 같다"), DegreeDiff, 0);
@@ -495,7 +495,7 @@ bool FWorldDriveLaneModelGeneratorTableTest::RunTest(const FString& Parameters)
 	for (const FString& Line : Moved) { Log(*this, FString::Printf(TEXT("  달라진 방향: %s"), *Line)); }
 	TestEqual(FString::Printf(TEXT("놓는 차로: D-20 보충 2 의 규칙 밖인 줄 (%s)"), *FirstRuleBad), RuleBad, 0);
 	TestEqual(TEXT("놓는 차로: 양방향 엣지에서 음수(OSM 선의 왼쪽)인 줄 — TD-42 의 D"), NegativeTwoWay, 0);
-	TestEqual(TEXT("놓는 차로: WD-054 의 값에서 달라진 방향 20개 (계획 문서 15.12 의 목록)"), Moved.Num(), 20);
+	TestEqual(TEXT("놓는 차로: WD-054 의 값에서 달라진 방향 36개 (계획 문서 15.12 의 목록 20개에서 WD-080 의 넓힘으로 +16)"), Moved.Num(), 36);
 	// Ocean Ave e13463299 (through|right) → 차수 2 노드: 오른쪽의 '회전 전용' 차로를 지킨다 (+1.75 m). 놓는 차로는 왼쪽 직진 차로 (−1.75 m)
 	const FSurfaceRoutes::FLaneRow* Ocean = Routes.LaneTable.FindByPredicate([](const FSurfaceRoutes::FLaneRow& Row) { return Row.Edge == TEXT("e13463299_0_0") && Row.bForward; });
 	TestTrue(TEXT("e13463299 정방향: 지키는 차로 +1.75 m · 놓는 차로 −1.75 m · 닿는 노드의 차수 2"), Ocean && FMath::IsNearlyEqual(Ocean->KeepM, 1.75, 1.0e-4) && FMath::IsNearlyEqual(Ocean->DefaultM, -1.75, 1.0e-4) && Ocean->EndDegree == 2);
@@ -614,7 +614,7 @@ bool FWorldDriveSurfaceITJunctionTracesTest::RunTest(const FString& Parameters)
 	Log(*this, FString::Printf(TEXT("  5 cm 높이 차 최대 %.2f mm (생성기 %.2f) @ %s · 1 m 경사 변화 최대 %.4f (생성기 %.4f) @ %s · 표본 사이 법선 변화 최대 %.3f° (품질 요약: 인접 삼각형 %.3f°, 일반 띠가 물려받은 것 %.3f°) @ %s · 트레이스와 삼각망 보간의 높이 차 최대 %.3f mm · 다시 만든 경로와 생성기 경로의 길이 차 최대 %.2f mm"),
 		MaxStepCm * 10.0, Routes.Check.MaxStepMm, *StepAt, MaxGradeChange, Routes.Check.MaxGradeChange, *GradeAt, MaxNormalDeg, Quality.MaxNormalChangeDeg, Quality.MaxNormalChangeStripInheritedDeg, *NormalAt, MaxHeightDiffCm * 10.0, MaxLengthDiffCm * 10.0));
 	TestEqual(TEXT("경로 수가 생성기의 바퀴선 검사와 같다"), Routes.WheelPaths.Num(), Routes.Check.Paths);
-	TestEqual(TEXT("경로 수 198 (계획 문서 9.6)"), Routes.WheelPaths.Num(), 198);
+	TestEqual(TEXT("경로 수 297 (WD-080 의 넓힘 전 198, 계획 문서 9.6)"), Routes.WheelPaths.Num(), 297);
 	TestEqual(TEXT("경로가 있는 군집 수 = 주행면의 군집 수"), PathsPerGroup.Num(), Bundle.Surface.JunctionGroups.Num());
 	TestTrue(FString::Printf(TEXT("다시 만든 경로의 길이가 생성기와 같다 (차 %.2f mm ≤ 20)"), MaxLengthDiffCm * 10.0), MaxLengthDiffCm <= 2.0);
 	// 표본 수: 엣지 중심선에서 1 mm 안의 점을 뺀 것이라 5 cm 표본의 자리가 조금 밀린다 — 0.1% 안에서 같아야 한다.
@@ -791,7 +791,7 @@ namespace WorldDriveSurfaceIT
 				S.Jobs.Add(MoveTemp(Job));
 			}
 		}
-		Log(Test, FString::Printf(TEXT("교차로 관통 과제: 방향 있는 경로 %d개 (198 쌍 × 2) 가운데 — 달린다 %d (직진 %d·좌회전 %d·우회전 %d), 120° 넘게 꺾음 %d, 일방통행 역방향 %d, 차로를 지키며 돌 수 없음 %d, 대표 집합 밖 %d"),
+		Log(Test, FString::Printf(TEXT("교차로 관통 과제: 방향 있는 경로 %d개 (297 쌍 × 2) 가운데 — 달린다 %d (직진 %d·좌회전 %d·우회전 %d), 120° 넘게 꺾음 %d, 일방통행 역방향 %d, 차로를 지키며 돌 수 없음 %d, 대표 집합 밖 %d"),
 			Sel.Directed, Sel.Added, Sel.Straight, Sel.Left, Sel.Right, Sel.TooSharp, Sel.Illegal, Sel.NotDrivable, Sel.NotSelected));
 		for (const FString& Line : Sel.NotDrivableList) { Log(Test, TEXT("  돌 수 없음: ") + Line); }
 		return Sel;
@@ -847,11 +847,11 @@ bool FWDExtendedSurfaceAllJunctionsTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// 4) 폭이 바뀌는 이음 26곳: 바깥 차로를 지키며 지난다
+// 4) 폭이 바뀌는 이음 39곳: 바깥 차로를 지키며 지난다
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /**
- * 폭이 바뀌는 이음(차수 2 · 거의 직선 · 두 엣지의 폭이 다름 — 경로 목록의 width_steps, 그래프에서 뽑은 26곳)을 가장 바깥 차로로 지난다. 세 가지로:
+ * 폭이 바뀌는 이음(차수 2 · 거의 직선 · 두 엣지의 폭이 다름 — 경로 목록의 width_steps, 그래프에서 뽑은 39곳)을 가장 바깥 차로로 지난다. 세 가지로:
  *  (가) 미리 합류: 좁아지기 전에 1:8 로 안쪽으로 옮겨 간다 (사람이 차로가 없어지는 것을 보고 하는 운전). 넓은 쪽 → 좁은 쪽, 좁은 쪽 → 넓은 쪽 모두.
  *       판정은 다른 주행과 같다 (완주·복귀 0회·계측 한계).
  *  (다) **차로 유지** (WD-050 — 이 시험의 주 판정): 넓은 쪽의 바깥 차로에서, 이음을 지난 뒤에도 중심선에서 같은 거리를 지키며 **길을 따라** 30 m 를 간다
@@ -989,9 +989,9 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 	{
 		JudgeDriveJobs(*this, In, TEXT("폭 계단"), TEXT("width-steps"));
 		const int32 Judged = JudgeRecoveryJobs(*this, In, TEXT("폭 계단: 이음에서 40 m 를 곧게"), TEXT("width-steps-keep-lane"), TArray<FString>());
-		TestEqual(TEXT("폭이 바뀌는 이음 26곳 (계획 문서 13.5 — 경로 목록의 width_steps)"), *Count, 26);
+		TestEqual(TEXT("폭이 바뀌는 이음 39곳 (경로 목록의 width_steps. WD-080 의 넓힘 전 26 — 계획 문서 13.5)"), *Count, 39);
 		// 주 판정 (WD-050): 차로를 지키며 길을 따라가면 어느 이음에서도 면 밖으로 나가지 않는다. 일방통행이라 방향이 없는 3곳을 뺀 23곳
-		TestEqual(TEXT("차로 유지 과제 수 (넓은 쪽 → 좁은 쪽이 합법인 이음)"), *Held, 23);
+		TestEqual(TEXT("차로 유지 과제 수 (넓은 쪽 → 좁은 쪽이 합법인 이음)"), *Held, 36);
 		TestEqual(TEXT("차로를 지키며 길을 따라가면 면 밖으로 나가는 이음 수"), *HeldOff, 0);
 		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
 		// 참고 기록 (Mac 실측): 이음에서 40 m 안에 길이 굽거나 꺾이는 곳 — 폭 때문이 아니라 직선이 길 밖으로 나가는 것이다 (WD-047 때는 8)
@@ -1003,7 +1003,7 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
-// 4-2) 차로 유지 경로 전부(187개)의 바퀴선을 런타임의 색인과 충돌면에 쏜다 (WD-052, CONSULT-047 P1-2)
+// 4-2) 차로 유지 경로 전부(289개)의 바퀴선을 런타임의 색인과 충돌면에 쏜다 (WD-052, CONSULT-047 P1-2)
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /**
@@ -1125,7 +1125,7 @@ bool FWorldDriveSurfaceITLaneKeepTracesTest::RunTest(const FString& Parameters)
 		Check.TrackCm / 100.0, Check.MarginCm / 100.0, Step / 100.0, Check.AfterCm / 100.0, LongEnough, MinAfterCm / 100.0, MinOuterInsetCm, *MinOuterAt, MaxHeightDiffCm * 10.0));
 	if (!FirstMiss.IsEmpty()) { Log(*this, FString::Printf(TEXT("  첫 누락: %s"), *FirstMiss)); }
 	TestEqual(TEXT("경로 수가 생성기의 차로 유지 검사와 같다"), Routes.LaneKeepRoutes.Num(), Check.Routes);
-	TestEqual(TEXT("경로 수 187 (계획 문서 13.3)"), Routes.LaneKeepRoutes.Num(), 187);
+	TestEqual(TEXT("경로 수 289 (WD-080 의 넓힘 전 187, 계획 문서 13.3)"), Routes.LaneKeepRoutes.Num(), 289);
 	TestEqual(TEXT("갈림 4곳 = 생성기가 쐐기로 메운 곳의 수"), Forks, Check.WedgeFills);
 	TestEqual(TEXT("갈림 4곳 (계획 문서 13.4)"), Forks, 4);
 	TestEqual(TEXT("생성기의 검사에서 면 밖으로 나가는 경로 0"), Check.RoutesOff, 0);
@@ -1797,7 +1797,7 @@ namespace WorldDriveSurfaceIT
 		bool bOpen = false;
 	};
 
-	/** 한 바퀴 과제 하나를 실제 차량으로 완주하는 시험의 몸통 (과제 A·B 가 같이 쓴다). */
+	/** 한 바퀴 과제 하나를 실제 차량으로 완주하는 시험의 몸통 (한 바퀴 과제들과 열린 과제가 같이 쓴다). */
 	class FGuideLoopFullDriveTestBase : public FAutomationTestBase
 	{
 	public:
@@ -1837,6 +1837,17 @@ bool FWorldDriveGuideLoopBFullDriveTest::RunTest(const FString& Parameters)
 	return RunLoop({ TEXT("downtown.loop.b"), TEXT("Ocean Ave → Broadway → 4th St → Wilshire Blvd → Ocean Ave"),
 		TEXT("다음: Broadway 에서 좌회전 / 다음: 4th St 에서 좌회전 / 다음: Wilshire Blvd 에서 좌회전 / 다음: Ocean Ave 에서 좌회전 / 다음: 결승선"),
 		TEXT("downtown.loop.b#c11-2a7ebe0f|1970m|f6c7cf03|r3") });
+}
+
+/** 링컨 한 바퀴 (WD-080): 넓힌 범위를 지나는 2.5 km. 새 교차로 아홉(곧게 일곱, 모퉁이 둘)과 거리 평균으로 고른 새 길을 실제 차량으로 지난다. */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveGuideLoopLincolnFullDriveTest, WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase, "WorldDrive.Functional.Guide.LoopLincolnFullDrive",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveGuideLoopLincolnFullDriveTest::RunTest(const FString& Parameters)
+{
+	return RunLoop({ TEXT("downtown.loop.lincoln"), TEXT("Ocean Ave → Wilshire Blvd → Lincoln Blvd → Santa Monica Blvd → Ocean Ave"),
+		TEXT("다음: Wilshire Blvd 에서 우회전 / 다음: Lincoln Blvd 에서 우회전 / 다음: Santa Monica Blvd 에서 우회전 / 다음: Ocean Ave 에서 우회전 / 다음: 결승선"),
+		TEXT("downtown.loop.lincoln#c18-e652f514|2530m|f6c7cf03|r3") });
 }
 
 /**

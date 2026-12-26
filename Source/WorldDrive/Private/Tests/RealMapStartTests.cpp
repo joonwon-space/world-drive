@@ -568,8 +568,8 @@ bool FWorldDriveRealMapClearanceTest::RunTest(const FString& Parameters)
 			Cover.Groups.Num(), Data.JunctionGroups.Num(), Cover.JunctionSamples, *FString::Join(Cover.Drills, TEXT(", ")), Cover.MinZ / 100.0, Cover.MaxZ / 100.0, FPlatformTime::Seconds() - T0));
 		Log(*this, FString::Printf(TEXT("[훑기] 과제 경로에서 밑에 면이 없어 보지 못한 점: 가운데 선 %d, 차로 자리 %d [%s]"), Cover.RouteCenterOff, Cover.RouteLaneOff, *FString::Join(Cover.RouteOffWhere, TEXT(", "))));
 		Log(*this, FString::Printf(TEXT("[훑기] 길 위에서 막는 것: %s"), *Sweep.Describe()));
-		TestTrue(TEXT("훑은 범위: 모든 몸통·모든 영역·모든 교차로 면·과제 셋"), Cover.Chains.Num() == Surface->GetIndex().GetChains().Num() && Cover.Regions.Num() == Data.Regions.Num() && Cover.Groups.Num() == Data.JunctionGroups.Num()
-			&& C->Drills.Num() == 3 && Cover.RouteSamples > 5000);
+		TestTrue(TEXT("훑은 범위: 모든 몸통·모든 영역·모든 교차로 면·과제 넷"), Cover.Chains.Num() == Surface->GetIndex().GetChains().Num() && Cover.Regions.Num() == Data.Regions.Num() && Cover.Groups.Num() == Data.JunctionGroups.Num()
+			&& C->Drills.Num() == 4 && Cover.RouteSamples > 5000);
 		TestTrue(TEXT("주행면의 충돌이 실제 높이에 있다 (구멍 없음, 색인의 높이와 1 cm 안)"), Sweep.RoadHits > 0 && Sweep.RoadHoles == 0 && Sweep.MaxRoadDiffCm < 1.0);
 		TestTrue(TEXT("훑은 노면이 Z = 0 의 위아래에 걸쳐 있다 (높이에 기대는 결함이 보이는 자리)"), Cover.MinZ < -200.0 && Cover.MaxZ > 200.0);
 		TestEqual(FString::Printf(TEXT("길 위에서 차를 막는 물체의 수 (노면 위 0.3 ~ 2 m 는 상자, 2 ~ 30 cm 는 약 2 m 간격의 쏘기만) — %s"), *Sweep.Describe()), Sweep.Found.Num(), 0);

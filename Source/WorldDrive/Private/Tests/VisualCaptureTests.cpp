@@ -2506,7 +2506,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 			if (*bFailed) { return true; }
 			if (!Alive()) { return Fail(TEXT("27: 차량·게임모드가 사라졌습니다.")); }
 			C->Keys.ReleaseAll();
-			if (!Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Kind != EDriveDrillKind::FreeDrive) // 32 가 열린 과제로 바꿔 놓았다
+			if (!Gm->NextDrill(C->Vehicle.Get()) || !Gm->NextDrill(C->Vehicle.Get()) || Gm->GetCurrentDrill().Kind != EDriveDrillKind::FreeDrive) // 32 가 열린 과제로 바꿔 놓았다: 링컨 한 바퀴를 지나 자유 주행
 			{
 				return Fail(TEXT("27: 자유 주행으로 바꾸지 못했습니다."));
 			}

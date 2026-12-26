@@ -572,7 +572,7 @@ bool FWorldDriveStreetStartMapTest::RunTest(const FString& Parameters)
 	});
 	// 견본에서 Enter 로 고를 수 있는 다른 과제들 (배포 안내가 말하는 순서). 출발선이 자세한 거리 안인지는 과제마다 다르다 — 어디에서 출발하는지를 고정한다.
 	struct FOther { const TCHAR* Id; bool bInside; };
-	static const FOther Others[] = { { TEXT("downtown.loop.b"), true }, { TEXT("ocean.northbound"), false }, { TEXT("network.free"), false }, { TEXT("downtown.loop.a"), true } };   // 자유 주행은 차를 옮기지 않는다
+	static const FOther Others[] = { { TEXT("downtown.loop.b"), true }, { TEXT("ocean.northbound"), false }, { TEXT("downtown.loop.lincoln"), false }, { TEXT("network.free"), false }, { TEXT("downtown.loop.a"), true } };   // 자유 주행은 차를 옮기지 않는다
 	for (const FOther& Other : Others)
 	{
 		With([this](AWorldDriveGameMode& Gm, AWorldDrivePlayerController&, AWorldDriveVehiclePawn& Car, UWorldDriveHUDWidget&) { TestTrue(TEXT("다음 과제로 바꾼다"), Gm.NextDrill(&Car)); });
