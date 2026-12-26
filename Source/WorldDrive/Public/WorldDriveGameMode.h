@@ -149,6 +149,11 @@ public:
 	 * 복귀할 자리를 찾지 못했을 때의 마지막 대체가 모두 이 자세를 쓴다 (CONSULT-041 CR-046-03·04).
 	 */
 	bool GetNetworkStartTransform(FTransform& OutTransform) const;
+	/**
+	 * 도로 밖에 까는 보이지 않는 땅의 폭 (m, WD-075 — FRoadOuterGround). 설정 [WorldDrive.World] OuterGroundWidthM. 0 이면 깔지 않는다(예전처럼 가장자리를 넘으면 떨어져 복귀).
+	 * StartNetworkRoadSurface 가 읽는다. v1 주행면·연습 코스와는 무관하다.
+	 */
+	double OuterGroundWidthM = 250.0;
 	/** 새 주행면의 복귀 지점 조건 (끝에서 들이는 거리 등). 기본값은 v1 과 같은 수치다. 시험이 "자리가 없는" 상황을 만들 때 바꾼다. */
 	FRoadSurfaceRecoveryOptions NetworkRecoveryOptions;
 	/**
@@ -207,6 +212,8 @@ public:
 	bool IsOffNetworkRoute() const { return bOffRoute; }
 	/** 안내 수치를 Config/DefaultGame.ini [WorldDrive.Guidance] 에서 읽는다 (없는 항목·말이 안 되는 값은 기본값). */
 	static FRoadGuideConfig LoadRoadGuideConfig();
+	/** 설정 [WorldDrive.World] OuterGroundWidthM (m). 없거나 쓸 수 없는 값(음수·상한 초과)이면 기본값 250. */
+	static double LoadOuterGroundWidthM();
 	/** 자유 주행 자리의 과제 ID (기록 키로 쓰이지 않는다). */
 	static constexpr const TCHAR* NetworkFreeDriveId = TEXT("network.free");
 	/** "○○ 로 복귀했습니다" 를 보여 주는 시간 (월드 초, 제안값). */
@@ -224,6 +231,11 @@ public:
 	 */
 	FString GetStuckNotice() const;
 	const FStuckWatch& GetStuckWatch() const { return StuckWatch; }
+	/**
+	 * 도로 밖 안내 (WD-075): 네 바퀴가 모두 도로 밖인 채 OffRoadNoticeSeconds 가 지났을 때 돌아가는 방법. 아니면 빈 문자열. 자유 주행에서도 나온다.
+	 * 막힘 안내 다음, 회전·이탈 안내보다 먼저다. **차를 스스로 되돌리지 않는다.**
+	 */
+	FString GetOffRoadNotice() const;
 	/** 시험용: 정상 출발이 문턱에서 얼마나 떨어져 있는지 잴 때 값을 비운다. */
 	FStuckWatch& GetStuckWatchForTest() { return StuckWatch; }
 	/** 마지막 막힘이 시작될 때의 사실들 (주행 기록 STUCK 사건의 글자. 항목은 DriveLogRecorder.h). */
@@ -406,6 +418,8 @@ private:
 	/** 막힌 순간의 사실: 접지 바퀴 수, 기어, 높이, 자세, 차체에 닿아 있는 것의 이름. */
 	FString DescribeStuck(const AWorldDriveVehiclePawn* Vehicle) const;
 	/** OnSurface: 차가 선 새 주행면의 자리 (모르거나 새 주행면이 없으면 nullptr — 무효 상태의 안내가 기하만으로 찾는다). */
+	/** 차의 네 바퀴가 모두 도로면 밖인가 (바깥 땅이 깔린 도로망에서만, WD-075). */
+	bool AreAllWheelsOffRoad(const AWorldDriveVehiclePawn* Vehicle, bool bCenterOnRoad) const;
 	void UpdateDriveRoute(const AWorldDriveVehiclePawn* Vehicle, const FRoadSurfaceLocation* OnSurface = nullptr);
 	/** 정지선 과제: 판정선 위치에 정지선 표식을 세운다 (이미 서 있으면 그대로). WD-041. */
 	void ShowStopLineMarkers();
@@ -517,6 +531,8 @@ private:
 	FString RunOutLine;
 	bool bOffRoute = false;
 	double OffRouteSince = -1.0;
+	/** 네 바퀴가 모두 도로 밖인 채 이어진 시간 (월드 초, WD-075). */
+	double OffRoadSeconds = 0.0;
 	/** 마지막 복귀 안내와 그 시각 (한 바퀴 무효 안내와 한 줄로 합치려고). */
 	FString LastRecoveryNotice;
 	double LastRecoveryNoticeTime = -1.0e9;

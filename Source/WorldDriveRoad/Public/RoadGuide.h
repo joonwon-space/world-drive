@@ -38,6 +38,8 @@ struct WORLDDRIVEROAD_API FRoadGuideConfig
 	double StartMaxShiftCm = 1500.0;
 	/** 과제 경로가 아닌 길 위에 이 시간 넘게 있으면 "경로를 벗어났습니다" (월드 초). */
 	double OffRouteSeconds = 1.0;
+	/** 네 바퀴가 모두 도로 밖인 채 이 시간이 지나면 회전 안내 대신 돌아가는 방법을 말한다 (월드 초, WD-075). 제안값 3초. */
+	double OffRoadNoticeSeconds = 3.0;
 	/**
 	 * 차로 모델의 차로 폭 (cm, WD-054): 차를 놓는 차로의 자리(시작·복귀)를 정한다. **충돌면의 폭(차로 수 × 3.5 m)과 별개의 값이다.**
 	 * 기본 3.5 m 는 충돌면의 추정값을 그대로 둔 것이다 — 실제 지도에서 3.5 / 3.2 / 3.0 을 견줘 본 뒤 정한다 (계획 문서 15장).
@@ -75,6 +77,11 @@ namespace RoadGuideText
 	WORLDDRIVEROAD_API FString StopAfterFinish(double DistanceCm);
 	/** "Wilshire Blvd 로 복귀했습니다" (이름이 없으면 "도로로 복귀했습니다") */
 	WORLDDRIVEROAD_API FString RecoveryNotice(const FString& RoadName);
+	/**
+	 * 도로 밖의 땅을 달리는 차에게 (WD-075, 제안값): "도로 밖입니다 · R 을 누르면 도로로 돌아갑니다". 휠로 운전 중이면 "키보드 R".
+	 * bVoidsLap: 한 바퀴 과제를 달리는 중이라 R 이 이번 바퀴를 무효로 한다 — 끝에 " (이번 바퀴는 무효)". 저절로 되돌리지는 않는다.
+	 */
+	WORLDDRIVEROAD_API FString OffRoadNotice(bool bWheel, bool bVoidsLap);
 	/** "경로를 벗어났습니다 · 2nd St 로 돌아가세요" */
 	WORLDDRIVEROAD_API FString OffRouteNotice(const FString& RoadName);
 	/**

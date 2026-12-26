@@ -11,7 +11,10 @@
 - **WD-046 은 끝났다**(main `1b879bd` 병합: 게임이 새 주행면을 읽는다 — `?RoadSurface=santa_monica_surface`, 기본은 v1. Mac 격리·Mac 패키지·Windows 에디터·패키지 136개, CONSULT-041 4차 승인. 남긴 것 TD-40).
 - **CEO 지시 (2026-12-24 0시): GPT(Codex)를 부르지 않는다 — 토큰을 다 썼다. 협의·독립 리뷰는 Fable 5.2 서브에이전트(읽기 전용, 새 컨텍스트)로.** `CLAUDE.md` 에 규칙으로 넣었다. 아래 문단들의 "Codex 재심" 은 모두 "Fable 5.2 독립 검토" 로 읽는다. 걸어 두었던 Codex 예약은 취소했다.
 - **07시 10분 무렵의 지점 (아래 줄들보다 최신)**: **WD-054 병합**(차를 놓는 차로 모델을 충돌 폭과 분리 — D-20 과 그 보충. Mac 격리·Mac 패키지·Windows 에디터·패키지 **172개 PASS**, CONSULT-050 Fable 5.2 검토 2회 → 수정 후 승인 반영). 실제 지도 1세션(68장, 207초)으로 같은 25곳 전후 비교 — 독립 검수 `Saved/Evidence/WD-054/screen-review-spots2.md`, 사진 `Saved/Screenshots/WorldDrive/windows-map-20261224-spots2/`. **오늘 새벽 Google 요청 합계 6세션.** 결과: 13·19·25·갈림 6곳 개선, 21 그대로, **Pico 의 1차로 방향 2곳(17·24)은 차가 중앙선 위로 악화, 15 는 차선 걸침** — KI-51 은 부분 완화로 열린 채. 차로 폭 3.5 유지, 그림자 데칼 b 는 넣었다가 되돌림(KI-50 열린 채). 충돌면 좌표는 WD-054 전과 같다. 진행 중인 구현 **없음**.
-  - **12월 26일 오후 3시 갱신 (가장 최신) — CEO 가 Windows 에서 실제 지도를 처음 달렸다.** "Windows PC 를 건드리지 않는다" 는 아래 규칙은 끝났다.
+  - **12월 26일 오후 4시 반 갱신 (가장 최신)**: **WD-075 병합**(도로 밖의 땅, Mac·Windows 248개, CONSULT-070 승인). Windows 패키지를 새로 만드는 중. 지금 도는 서브에이전트: **WD-076 수정 1차**(`review/WD-076`, 지시 `Saved/Evidence/WD-076/fix-1.md`, CONSULT-071 조건부), **WD-077 수정 1차**(`review/WD-077`, `WD-077/fix-1.md`, CONSULT-072 조건부. 고치기 전 코드의 Windows 248개 통과), **WD-078 1단계 땅**(`review/WD-078-ground`, `WD-078/order-1-ground.md`).
+    - RX 590 1440p Medium 견본 정지 장면 15.3~19.1 ms(`Saved/Evidence/WD-076/windows/`). WD-078 순서는 CONSULT-071 5절: 땅 → 껍데기·구역 → 길가 부품 → 충돌 → 기본 화면 전환. 지금 액터의 범위만 키우지 않는다.
+    - 다음: 셋이 오면 재심 → 076·077 을 합쳐(충돌: CHANGELOG, expected-tests, mac-capture.sh, GameMode.h) 견본에서 지도가 뜨는지 시험 → Mac·Windows 패키지 → CEO 가 달릴 판.
+  - **12월 26일 오후 3시 갱신 — CEO 가 Windows 에서 실제 지도를 처음 달렸다.** "Windows PC 를 건드리지 않는다" 는 아래 규칙은 끝났다.
     - CEO 의 말: ① 그래픽이 말이 안 된다, 왜 다 쭈글쭈글한가 ② 도로 옆으로 가면 바다로 빠지며 리셋된다 ③ 말뿐인 길 안내 말고 미니맵과 전체 지도가 필요하다.
     - 기록 `Saved/Evidence/DRIVE-20261226/`(3분 33초, 4.8 km, 평균 약 85 fps): 자동 복귀 8번, 한 바퀴 시도 4번이 모두 그 때문에 무효. 여덟 번 모두 도로 밖에 충돌이 없어 떨어진 것.
     - **지금 도는 것**: WD-075(도로 밖 땅, 브랜치 `review/WD-075`)·WD-076(직접 만든 거리 견본, `review/WD-076`) — 서브에이전트 worktree, 둘 다 `review/WD-074` 위. 지시서 `Saved/Evidence/WD-075/order.md`, `WD-076/order.md`. Windows 에서 `review/WD-074` 동기화·빌드·패키지·시험(로그 `Saved/Evidence/WD-074/windows/`).

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "RoadSurfaceData.h"
 #include "RoadSurfaceIndex.h"
+#include "RoadOuterGround.h"
 #include "RoadNetworkSurfaceActor.generated.h"
 
 class UProceduralMeshComponent;
@@ -32,6 +33,13 @@ public:
 	/** 충돌을 만든다. 실패하면 만든 것을 지우고 false (부분 생성 상태를 남기지 않는다). */
 	bool Build(const FRoadSurfaceBundle& InBundle, FString& OutError);
 	bool IsReady() const { return bReady; }
+	/**
+	 * 주행면 둘레에 바깥 땅(FRoadOuterGround, WD-075)의 충돌을 만든다. Build 뒤에 부른다. 도로면과 다른 컴포넌트이고 충돌 설정은 같다 —
+	 * 차를 놓을 자리의 지지 확인(TraceSurfaceZ·IsFootprintSupported)은 여전히 도로면만 본다. 실패하면 땅 없이 도로면만 남는다.
+	 */
+	bool BuildOuterGround(const FRoadOuterGroundConfig& Config, FString& OutError);
+	const FRoadOuterGround& GetOuterGround() const { return OuterGround; }
+	UProceduralMeshComponent* GetOuterGroundMesh() const { return Ground; }
 
 	const FRoadSurfaceBundle& GetBundle() const { return Bundle; }
 	const FRoadSurfaceIndex& GetIndex() const { return Index; }
@@ -64,6 +72,10 @@ public:
 private:
 	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Surface;
 
+	/** 바깥 땅 (WD-075). BuildOuterGround 를 부르기 전에는 비어 있다. */
+	UPROPERTY(VisibleAnywhere) TObjectPtr<UProceduralMeshComponent> Ground;
+
+	FRoadOuterGround OuterGround;
 	FRoadSurfaceBundle Bundle;
 	FRoadSurfaceIndex Index;
 	bool bReady = false;

@@ -9,13 +9,18 @@ ARoadNetworkSurfaceActor::ARoadNetworkSurfaceActor()
 	PrimaryActorTick.bCanEverTick = false;
 	Surface = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("RoadNetworkSurface"));
 	RootComponent = Surface;
-	// v1 주행면(ARoadSurfaceActor)과 같은 충돌 설정.
-	Surface->bUseComplexAsSimpleCollision = true;
-	Surface->bUseAsyncCooking = false; // 동기: Build 가 끝나면 충돌이 준비돼 있다
-	Surface->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
-	Surface->SetVisibility(false);
-	Surface->SetHiddenInGame(true);
-	Surface->SetCastShadow(false);
+	Ground = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("OuterGround"));
+	Ground->SetupAttachment(Surface);
+	for (UProceduralMeshComponent* Mesh : { Surface.Get(), Ground.Get() })
+	{
+		// v1 주행면(ARoadSurfaceActor)과 같은 충돌 설정.
+		Mesh->bUseComplexAsSimpleCollision = true;
+		Mesh->bUseAsyncCooking = false; // 동기: Build 가 끝나면 충돌이 준비돼 있다
+		Mesh->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+		Mesh->SetVisibility(false);
+		Mesh->SetHiddenInGame(true);
+		Mesh->SetCastShadow(false);
+	}
 }
 
 bool ARoadNetworkSurfaceActor::Build(const FRoadSurfaceBundle& InBundle, FString& OutError)
@@ -23,6 +28,8 @@ bool ARoadNetworkSurfaceActor::Build(const FRoadSurfaceBundle& InBundle, FString
 	const double Start = FPlatformTime::Seconds();
 	bReady = false;
 	Surface->ClearAllMeshSections();
+	Ground->ClearAllMeshSections();
+	OuterGround = FRoadOuterGround();
 	Index = FRoadSurfaceIndex();
 	Bundle = FRoadSurfaceBundle();
 
@@ -79,6 +86,46 @@ bool ARoadNetworkSurfaceActor::Build(const FRoadSurfaceBundle& InBundle, FString
 	UE_LOG(LogWorldDrive, Display, TEXT("새 주행면 생성: %s (%s), 정점 %d, 삼각형 %d, 영역 %d, 군집 %d, 엣지 몸통 %d개(끝 %d곳). 충돌 등록 %.1f ms (메시 섹션 1개, 동기 쿠킹), 전체 %.1f ms. 화면 표시 안 함, 충돌만 (OSM + USGS 3DEP)"),
 		*Data.CoverageName, *Data.CoverageKind, Data.NumVertices(), NumTriangles, Data.Regions.Num(), Data.JunctionGroups.Num(), Index.GetChains().Num(), Ends,
 		CollisionBuildSeconds * 1000.0, TotalBuildSeconds * 1000.0);
+	return true;
+}
+
+bool ARoadNetworkSurfaceActor::BuildOuterGround(const FRoadOuterGroundConfig& Config, FString& OutError)
+{
+	Ground->ClearAllMeshSections();
+	OuterGround = FRoadOuterGround();
+	if (!bReady)
+	{
+		OutError = TEXT("바깥 땅: 주행면이 준비되지 않았습니다.");
+		return false;
+	}
+	const double Start = FPlatformTime::Seconds();
+	if (!OuterGround.Build(Bundle.Surface, Index, Config, OutError))
+	{
+		return false;
+	}
+	const double CollisionStart = FPlatformTime::Seconds();
+	const TArray<FVector>& Vertices = OuterGround.GetVertices();
+	const TArray<int32>& Triangles = OuterGround.GetTriangles();
+	Ground->CreateMeshSection(0, Vertices, Triangles, TArray<FVector>(), TArray<FVector2D>(), TArray<FColor>(), TArray<FProcMeshTangent>(), true);
+	// 주행면과 같은 준비 확인 (Build 참고).
+	const int32 NumTriangles = Triangles.Num() / 3, Probes = FMath::Min(NumTriangles, 32);
+	for (int32 i = 0; i < Probes; ++i)
+	{
+		const int32 t = static_cast<int32>((static_cast<int64>(i) * NumTriangles) / Probes);
+		const FVector Centroid = (Vertices[Triangles[t * 3]] + Vertices[Triangles[t * 3 + 1]] + Vertices[Triangles[t * 3 + 2]]) / 3.0 + GetActorLocation();
+		FHitResult Hit;
+		if (!Ground->LineTraceComponent(Hit, Centroid + FVector(0, 0, 100), Centroid - FVector(0, 0, 100), FCollisionQueryParams(NAME_None, true)) || FMath::Abs(Hit.ImpactPoint.Z - Centroid.Z) > 1.0)
+		{
+			OutError = FString::Printf(TEXT("바깥 땅: 충돌이 준비되지 않았습니다 (삼각형 %d)."), t);
+			Ground->ClearAllMeshSections();
+			OuterGround = FRoadOuterGround();
+			return false;
+		}
+	}
+	const double End = FPlatformTime::Seconds();
+	UE_LOG(LogWorldDrive, Display, TEXT("바깥 땅 생성: 폭 %.0f m, 정점 %d(이음 %d), 삼각형 %d, 넓이 %.2f km², 가장 가파른 곳 %.0f%%, 높이 풀이 %d번(눕힌 정점 %d). 기하 %.1f ms (%s), 충돌 등록 %.1f ms. 화면 표시 안 함, 충돌만 (도로 가장자리 높이를 이은 것 — 실제 지형 아님)"),
+		Config.WidthCm / 100.0, Vertices.Num(), OuterGround.GetNumSeamVertices(), NumTriangles, OuterGround.GetAreaM2() * 1.0e-6, OuterGround.GetMaxSlope() * 100.0, OuterGround.GetSolveIterations(), OuterGround.GetNumEased(),
+		(CollisionStart - Start) * 1000.0, *OuterGround.DescribeStages(), (End - CollisionStart) * 1000.0);
 	return true;
 }
 

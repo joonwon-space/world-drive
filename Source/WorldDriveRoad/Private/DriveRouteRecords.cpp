@@ -136,7 +136,44 @@ const TCHAR* FDriveRouteRecordBook::ExclusionTag(const FDriveRoute& Route)
 	{
 		return TEXT("start");
 	}
-	return !Route.HasSkippedAhead() ? TEXT("") : Route.GetMissedCount() > 0 ? TEXT("missed") : TEXT("moved");
+	if (Route.HasSkippedAhead())
+	{
+		return Route.GetMissedCount() > 0 ? TEXT("missed") : TEXT("moved");
+	}
+	return Route.HasCutOffRoad() ? TEXT("offroad") : TEXT("");
+}
+
+FString FDriveRouteRecordBook::FormatOffRoadLine(double OffRoadCm)
+{
+	return FString::Printf(TEXT("기록 제외 — 도로 밖으로 %d m 달렸습니다"), FMath::RoundToInt32(OffRoadCm / 100.0));
+}
+
+int32 FDriveRouteRecordBook::CarryOverRules()
+{
+	const FString OldSuffix = TEXT("|r2"), NewSuffix = FString::Printf(TEXT("|r%d"), RulesVersion);
+	TArray<FString> Keys;
+	Records.GetKeys(Keys);
+	int32 Carried = 0;
+	for (const FString& Key : Keys)
+	{
+		if (!Key.EndsWith(OldSuffix, ESearchCase::CaseSensitive))
+		{
+			continue;
+		}
+		const FEntry Old = Records[Key];
+		const FString NewKey = Key.LeftChop(OldSuffix.Len()) + NewSuffix;
+		const FEntry* Existing = Records.Find(NewKey);
+		if (!Existing || (Existing->Unit == Old.Unit && Old.Value < Existing->Value))
+		{
+			FEntry& Entry = Records.FindOrAdd(NewKey);
+			Entry.Value = Old.Value;
+			Entry.Unit = Old.Unit;
+			Entry.Context = OneLine(Old.Context + TEXT(" (r2 기록에서 이어받음)"));
+			Entry.Extra.Reset();
+			++Carried;
+		}
+	}
+	return Carried;
 }
 
 FString FDriveRouteRecordBook::FormatSkippedLine(int32 MissedCheckpoints)

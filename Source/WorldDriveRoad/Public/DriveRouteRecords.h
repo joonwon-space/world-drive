@@ -66,9 +66,13 @@ public:
 	/**
 	 * 기록 규칙의 판. 시계가 시작·멈추는 조건, 기록에 넣는 조건, 키의 뜻이 바뀌면 올린다 — 옛 기록과 섞이지 않게 키에 들어간다.
 	 * r1: 키 = 루트 표시 이름 (WD-026). r2: 키 = 과제의 고정 ID (WD-035, TD-30 해소). 시계·자격 규칙은 r1 과 같으므로
-	 * 알려진 r1 키는 MigrateLegacyKeys 로 r2 키에 옮길 수 있다.
+	 * 알려진 r1 키는 MigrateLegacyKeys 로 지금 판의 키에 옮길 수 있다.
+	 * r3: 도로 밖에도 땅이 있다 — 네 바퀴가 모두 도로 밖인 채 달린 거리가 한 시도에 15 m 를 넘지 않아야 한다 (WD-075, FDriveRouteConfig::OffRoadLimitCm).
+	 *     r2 의 기록은 CarryOverRules 로 이어받는다. r3 의 조건을 모두 지킨 것이어서가 아니다: 열린 과제에서는 도로 밖으로 15 m 넘게 날아 떨어진 뒤 복귀해 도착한 주행도
+	 *     r2 에 기록됐을 수 있다. 그런 주행은 떨어지고 되돌려지느라 느려 새 기록이 부당하게 밀릴 위험이 작고, 땅이 없던 r2 에서는 길게 질러갈 수도 없었다 (CONSULT-070 P3-2).
+	 *     판을 올린 까닭은 반대쪽이다: 같은 파일을 쓰는 옛 판의 게임이 r3 의 기록과 겨루지 않게 한다.
 	 */
-	static constexpr int32 RulesVersion = 2;
+	static constexpr int32 RulesVersion = 3;
 	/**
 	 * 시계가 출발 지점에서 이 거리(cm) 안에서 시작한 주행만 기록에 넣는다. 서 있다가 출발하면 시계는 3 km/h 를 넘는 순간
 	 * 시작되고 그때까지 수십 cm 를 움직인다 — 3 m 는 그 오차를 받아 주는 값이다. 천천히 굴러가 거리를 벌어 두는 것을 막는다.
@@ -118,11 +122,13 @@ public:
 	/** 마지막 Load 가 v1(WD-026) 형식 파일을 읽었는가. */
 	bool WasLoadedLegacyFormat() const { return bLoadedLegacyFormat; }
 	/**
-	 * r1 키(루트 표시 이름 기반)를 r2 키(과제 ID 기반)로 옮긴다. LegacyNameToId: 옛 루트 이름 → 과제 ID.
-	 * 이름이 목록에 있는 r1 키마다 "ID|같은 길이|같은 차량|r2" 키에 값을 넣는다(그 키에 더 좋은 값이 이미 있으면 그대로).
+	 * r1 키(루트 표시 이름 기반)를 지금 판의 키(과제 ID 기반)로 옮긴다. LegacyNameToId: 옛 루트 이름 → 과제 ID.
+	 * 이름이 목록에 있는 r1 키마다 "ID|같은 길이|같은 차량|r<지금 판>" 키에 값을 넣는다(그 키에 더 좋은 값이 이미 있으면 그대로).
 	 * 옛 줄은 지우지 않고 그대로 둔다(저장해도 남는다) — 목록에 없는 키, 알 수 없는 형식의 키도 마찬가지다. 옮긴 수를 돌려준다.
 	 */
 	int32 MigrateLegacyKeys(const TMap<FString, FString>& LegacyNameToId);
+	/** r2 키의 기록을 같은 과제·길이·차량의 r3 키로 이어받는다 (더 좋은 값이 이미 있으면 그대로). r2 줄은 지우지 않는다 — 옛 판의 게임이 계속 쓴다. 이어받은 수를 돌려준다. */
+	int32 CarryOverRules();
 	/**
 	 * 새 내용을 .tmp 에 쓰고, 지금 파일을 .bak 으로 옮긴 뒤, .tmp 를 제자리로 옮긴다. 어느 단계에서 끊겨도 직전 기록은
 	 * 본 파일이나 .bak 중 하나에 남는다. 엔진의 재시도(수 초)는 쓰지 않는다 — 주행 중에 부른다.
@@ -141,9 +147,12 @@ public:
 	static FString FormatRollingStartLine();
 	/** 도착 화면 한 줄: 경로의 일부를 달리지 않아 기록에 넣지 않았다 (WD-062, 문구는 제안값). MissedCheckpoints 가 0 이면 앞쪽으로 옮겨진 것이다. */
 	static FString FormatSkippedLine(int32 MissedCheckpoints);
+	/** 도착 화면 한 줄: 도로 밖으로 너무 많이 달려 기록에 넣지 않았다 (WD-075, 문구는 제안값). */
+	static FString FormatOffRoadLine(double OffRoadCm);
 	/**
 	 * 도착한 주행을 기록에 넣지 않는 까닭의 표시 (주행 기록 ARRIVED 의 excluded=, WD-062). 넣는 주행이면 빈 문자열.
-	 * rolling = 달리며 시작한 연습 바퀴, start = 출발 구역 밖에서 시계가 시작됨, missed = 지나지 않은 체크포인트가 있음, moved = 차가 앞쪽으로 옮겨짐.
+	 * rolling = 달리며 시작한 연습 바퀴, start = 출발 구역 밖에서 시계가 시작됨, missed = 지나지 않은 체크포인트가 있음, moved = 차가 앞쪽으로 옮겨짐,
+	 * offroad = 도로 밖으로 너무 많이 달림 (WD-075).
 	 * 게임 모드가 도착 줄을 고르는 순서와 같다 (AWorldDriveGameMode::SubmitRouteArrival).
 	 */
 	static const TCHAR* ExclusionTag(const class FDriveRoute& Route);

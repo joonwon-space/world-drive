@@ -771,7 +771,7 @@ bool FWorldDriveDrillRecordMigrationTest::RunTest(const FString& Parameters)
 	const FString Legacy = Dir / TEXT("route-best.tsv");
 	const FString V1Header = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n");
 	const FString V1 = V1Header + TEXT("테스트 트랙 직선 끝|180m|abcd1234|r1\t13.700\tbuild-x\n");
-	const FString SprintKey = TEXT("track.sprint|180m|abcd1234|r2");
+	const FString SprintKey = TEXT("track.sprint|180m|abcd1234|r3");
 	IFileManager& Fm = IFileManager::Get();
 	double V = 0.0;
 
@@ -836,9 +836,9 @@ bool FWorldDriveDrillRecordRelocationTest::RunTest(const FString& Parameters)
 	const FString Previous = Dir / TEXT("old") / TEXT("drill-best-v2.tsv");
 	const FString First = Dir / TEXT("old") / TEXT("route-best.tsv");
 	const FString Header = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n");
-	const FString Lap = TEXT("track.lap|980m|abcd1234|r2");
-	const FString Sprint = TEXT("track.sprint|180m|abcd1234|r2");
-	const FString Stop = TEXT("track.stopline|150m|abcd1234|r2");
+	const FString Lap = TEXT("track.lap|980m|abcd1234|r3");
+	const FString Sprint = TEXT("track.sprint|180m|abcd1234|r3");
+	const FString Stop = TEXT("track.stopline|150m|abcd1234|r3");
 	const FString OldText = Header + Lap + TEXT("\t80.000\told\ts\n") + Stop + TEXT("\t0.500\told\tm\n");
 	IFileManager& Fm = IFileManager::Get();
 	auto Text = [](const FString& Path) { FString Out; FFileHelper::LoadFileToString(Out, *Path); return Out; };
@@ -930,7 +930,7 @@ bool FWorldDriveDrillRecordRelocationTest::RunTest(const FString& Parameters)
 	const FString Shared = Dir / TEXT("race") / TEXT("drill-best-v2.tsv");
 	FFileHelper::SaveStringToFile(OldText, *Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 	FDriveRouteRecordFileOps Raced = FDriveRouteRecordFileOps::Real();
-	const FString Theirs = TEXT("track.theirs|100m|abcd1234|r2");
+	const FString Theirs = TEXT("track.theirs|100m|abcd1234|r3");
 	Raced.TryLock = [RealOps, Lap, Theirs](const FString& InPath)
 	{
 		FDriveRouteRecordBook Rival;
