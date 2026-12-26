@@ -6,6 +6,7 @@
 #include "Camera/CameraComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "CapturePicture.h"
+#include "CaptureViews.h"
 #include "DriveTestUtils.h"
 #include "EngineUtils.h"
 #include "Framework/Application/SlateApplication.h"
@@ -38,43 +39,7 @@ namespace WorldDriveStreet
 
 	const FVector Origin(-118.495715430707, 34.012023653627, -16.4);
 
-	/** 맵을 주어진 옵션으로 다시 열고 차가 있는 새 월드에서 Seconds 초가 흐를 때까지 기다린다. */
-	class FOpenWith : public IAutomationLatentCommand
-	{
-	public:
-		FOpenWith(FAutomationTestBase& InTest, const FString& InOptions, double InSeconds = 3.0) : Test(InTest), Options(InOptions), Seconds(InSeconds) {}
-		virtual bool Update() override
-		{
-			UWorld* World = FindGameWorld();
-			if (!bAsked)
-			{
-				if (!World) { Test.AddError(TEXT("게임 월드가 없습니다")); return true; }
-				bAsked = true;
-				OldWorld = World;
-				Started = FPlatformTime::Seconds();
-				UGameplayStatics::OpenLevel(World, FName(*UGameplayStatics::GetCurrentLevelName(World, true)), true, Options);
-				return false;
-			}
-			const APlayerController* Pc = World ? World->GetFirstPlayerController() : nullptr;
-			if (World && World != OldWorld.Get(true) && World->HasBegunPlay() && Pc && Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) && World->GetTimeSeconds() >= Seconds)
-			{
-				return true;
-			}
-			if (FPlatformTime::Seconds() - Started > 180.0)
-			{
-				Test.AddError(FString::Printf(TEXT("맵이 180초 안에 열리지 않았습니다 (%s)"), *Options));
-				return true;
-			}
-			return false;
-		}
-	private:
-		FAutomationTestBase& Test;
-		FString Options;
-		double Seconds;
-		TWeakObjectPtr<UWorld> OldWorld;
-		double Started = 0.0;
-		bool bAsked = false;
-	};
+	using FOpenWith = WorldDriveTest::FReopenMap;
 
 	/** 노면 삼각형의 중심 가운데 건물 안에 있는 것의 수. Mirror 가 -1 이면 남북을 뒤집어 본다 (이 검사가 살아 있는지의 대조). */
 	int32 RoadInsideBuildings(const StreetBuildings::FSet& Set, const ARoadNetworkSurfaceActor& Surface, double Mirror)
@@ -653,19 +618,9 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
 
-	/** 자리: 견본 구간의 Along(0~1), 오른쪽(cm), 길 위의 높이(cm). 보는 곳도 같은 꼴. */
-	struct FView { const TCHAR* Name; double A0, R0, H0, A1, R1, H1; float Fov; };
-	static const FView Views[] = {
-		{ TEXT("street_03_road"), 0.10, 330, 160, 1.0, 500, 260, 75.f },
-		{ TEXT("street_04_sidewalk"), 0.62, 1290, 175, 1.0, 1700, 380, 80.f },
-		{ TEXT("street_05_facade"), 0.55, -250, 170, 0.68, 2600, 900, 75.f },
-		{ TEXT("street_06_back"), 0.95, -520, 165, 0.0, 300, 420, 75.f },
-		{ TEXT("street_07_park"), 0.35, -2450, 175, 0.75, 900, 520, 75.f },
-		{ TEXT("street_08_wide"), -0.35, -5200, 4200, 0.62, 1500, 300, 70.f },
-		{ TEXT("street_09_ocean"), 0.75, 1000, 800, 0.95, -9000, -900, 80.f },
-		{ TEXT("street_10_top"), 0.1, 300, 9000, 0.52, 700, 0, 75.f } };
+	using WorldDriveTest::StreetViews;
 	TArray<FString> Files = { Dir / TEXT("street_01_chase.png"), Dir / TEXT("street_02_driver.png") };
-	for (const FView& V : Views)
+	for (const FStreetView& V : StreetViews)
 	{
 		Files.Add(Dir / V.Name + TEXT(".png"));
 	}
@@ -695,23 +650,12 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitAndMeasure(TEXT("street_02_driver"), 3.0));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(Shoot(Files[1], true)));
 	ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(1.0f));
-	for (int32 i = 0; i < UE_ARRAY_COUNT(Views); ++i)
+	for (int32 i = 0; i < UE_ARRAY_COUNT(StreetViews); ++i)
 	{
-		const FView V = Views[i];
+		const FStreetView V = StreetViews[i];
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([V, Camera]()
 		{
-			UWorld* World = FindGameWorld();
-			const AStreetSampleActor* Street = GameMode()->GetStreetSample();
-			const FVector From = Street->GetHeroTransform(V.A0, V.R0).GetLocation() + FVector(0, 0, V.H0);
-			const FVector To = Street->GetHeroTransform(V.A1, V.R1).GetLocation() + FVector(0, 0, V.H1);
-			if (!Camera->IsValid())
-			{
-				*Camera = World->SpawnActor<ACameraActor>();
-				(*Camera)->GetCameraComponent()->bConstrainAspectRatio = false;
-			}
-			(*Camera)->SetActorLocationAndRotation(From, (To - From).Rotation());
-			(*Camera)->GetCameraComponent()->SetFieldOfView(V.Fov);
-			World->GetFirstPlayerController()->SetViewTarget(Camera->Get());
+			WorldDriveTest::PlaceStreetCamera(V, *GameMode()->GetStreetSample(), *Camera);
 			return true;
 		}));
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitAndMeasure(V.Name, 3.0));
@@ -807,7 +751,7 @@ bool FWorldDriveStreetCaptureTest::RunTest(const FString& Parameters)
 			C->Controller->CloseFullMap();
 			AWorldDriveGameMode* Gm = GameMode();
 			const FRoadLoopPlan* Plan = Gm->GetNetworkLoopPlan();
-			FVector Point, Direction;
+			FVector Point = FVector::ZeroVector, Direction = FVector::ForwardVector;
 			float HalfWidth = 0.0f;
 			if (!TestTrue(Scene + TEXT(": 과제의 모퉁이"), Plan && Plan->Turns.Num() >= 2)) { return true; }
 			// 45 m 앞. 그 자리가 교차로 면 안이면 길 이름은 앞의 것을 지킨다(달려서 들어온 차에는 맞지만 옮겨 놓은 차에는 틀린 이름이 남는다) — 길 위가 나올 때까지 뒤로 물린다
