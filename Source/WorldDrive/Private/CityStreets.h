@@ -14,7 +14,7 @@ struct FRoadSurfaceBundle;
 namespace CityStreets
 {
 	constexpr double TileCm = 20000.0;
-	/** 연석의 높이. 보이는 땅은 자료의 땅에서 이만큼 올린다 (자료의 땅은 노면 가장자리와 같은 높이다). */
+	/** 연석의 높이. 보도와 길가 잔디만 자료의 땅에서 이만큼 올린다 (CityLand::LevelOf. 자료의 땅은 노면 가장자리와 같은 높이다). */
 	constexpr double CurbCm = 15.0;
 
 	/** 땅 자료와 같은 구역 번호 (동, 북) */
@@ -45,6 +45,7 @@ namespace CityStreets
 		explicit FContext(const FRoadSurfaceBundle& InBundle);
 	};
 
-	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; /** 비스듬히 고친 폭의 단 (AppendCurbs) */ int32 CurbSteps = 0; };
-	void Append(const FContext& C, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
+	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; /** 비스듬히 고친 폭의 단 (AppendCurbs) */ int32 CurbSteps = 0; /** 보이는 차도 앞이라 연석을 세우지 않은 가장자리 변 */ int32 OpenEdges = 0; };
+	/** Open: 가장자리 변마다 연석을 세우지 않는 구간 0~1 (CityLand::OpenSurfaceEdges) — 보이는 차도가 주행면과 맞닿은 곳 */
+	void Append(const FContext& C, const TMap<TPair<int32, int32>, TArray<FVector2D>>& Open, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
 }

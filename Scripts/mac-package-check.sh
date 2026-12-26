@@ -17,7 +17,7 @@
 #   5. 차량 설정(WD-015)이 패키지에서도 읽히는지: 4의 실행이 설정을 거부하지 않아야 하고, 실행 인자(-ini:)로 토크를
 #      바꾼 실행은 그 값이 적용돼야 한다(양성 대조). 사용자 폴더의 Saved/Config 는 건드리지 않는다 — 그 경로의 확인은
 #      사람이 따로 한다 (docs/management/DEVELOPMENT_RESULTS.md WD-017).
-#   6. (선택) WD_PKG_STREET_CAPTURE=1 이면 거리 견본(WD-076) 15장, WD_PKG_CITY_CAPTURE=1 이면 구역 도시(WD-078) 13장을 같은 패키지에서 화면을 켜고 찍는다. 기본은 하지 않는다.
+#   6. (선택) WD_PKG_STREET_CAPTURE=1 이면 거리 견본(WD-076) 15장, WD_PKG_CITY_CAPTURE=1 이면 구역 도시(WD-078) 22장을 같은 패키지에서 화면을 켜고 찍는다. 기본은 하지 않는다.
 # 검사 자체가 실패하면(파일을 못 읽음, 목록을 못 만듦 등) "없음" 으로 보지 않고 실패로 끝낸다.
 #
 # 사본: $TMPDIR/worlddrive-package (고정. 이 스크립트가 만들고 표식 파일로 자기 것임을 확인한 폴더만 쓴다 — 다른 폴더를
@@ -238,10 +238,31 @@ SIGNED="$(codesign -d --entitlements - "$APP" 2>/dev/null)" || fail "서명된 �
 echo "$SIGNED" | grep -q "com.apple.security.app-sandbox" || fail "다시 서명한 앱에 앱 샌드박스 권한이 없습니다"
 echo "$SIGNED" | grep -q "com.apple.security.network" && fail "다시 서명한 앱에 네트워크 권한이 남아 있습니다"
 GAME="$APP/Contents/MacOS/WorldDrive"
+# 패키지된 게임을 한 번 띄운다: run_game <로그> <인자…>. 게임의 종료 코드를 돌려준다.
+# 엔진 시작의 경합(KI-62)으로 죽은 것만 한 번 다시 띄운다: 로그가 0 바이트이고, 그동안 생긴 크래시 보고서에 FLLMTracker 가 있을 때. 둘 중 하나라도 아니면 그대로 실패다.
+run_game() {
+  local LOG="$1" MARK RC REPORT="" I; shift
+  MARK="$LOG.start"; : > "$MARK"
+  "$GAME" "$@" > "$LOG" 2>&1; RC=$?
+  if [ "$RC" != "0" ] && [ ! -s "$LOG" ]; then
+    for I in 1 2 3 4 5 6 7 8 9 10; do   # 보고서는 죽고 몇 초 뒤에 쓰인다
+      REPORT="$(find "$HOME/Library/Logs/DiagnosticReports" -maxdepth 1 -name "WorldDrive-*.ips" -newer "$MARK" -exec grep -l "FLLMTracker" {} + 2>/dev/null | head -1)"
+      [ -z "$REPORT" ] || break
+      sleep 2
+    done
+    if [ -n "$REPORT" ]; then
+      cp "$REPORT" "$OUT/"
+      echo "  주의: 게임이 엔진 시작의 경합(KI-62, FLLMTracker)으로 로그 없이 죽어 한 번 다시 띄웁니다 (종료 코드 $RC, 보고서: $OUT/$(basename "$REPORT"))"
+      "$GAME" "$@" > "$LOG" 2>&1; RC=$?
+    fi
+  fi
+  rm -f "$MARK"
+  return "$RC"
+}
 GAMELOG="$OUT/packaged-game-tests-$STAMP.log"
 echo "패키지된 게임으로 테스트 중… (앱 샌드박스, 네트워크 권한 없음. 로그: $GAMELOG)"
-"$GAME" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive; Quit" \
-  -unattended -nullrhi -nosplash -nosound -stdout -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation > "$GAMELOG" 2>&1
+run_game "$GAMELOG" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests WorldDrive; Quit" \
+  -unattended -nullrhi -nosplash -nosound -stdout -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation
 GAME_EXIT=$?
 "$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$GAMELOG" --engine-exit "$GAME_EXIT" --packaged-headless \
   | grep -E "^(요약|  건너뜀|패키지에서만 건너뜀|FAIL|RESULT)" | sed 's/^RESULT:/  패키지 게임 테스트:/'
@@ -274,9 +295,9 @@ PROBE_TORQUE=317
 [ "$BASE_TORQUE" != "$PROBE_TORQUE" ] || PROBE_TORQUE=318
 TUNE_FILTER="WorldDrive.Vehicle.Tuning"
 TUNELOG="$OUT/packaged-game-tuning-$STAMP.log"
-"$GAME" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests $TUNE_FILTER; Quit" \
+run_game "$TUNELOG" "/Game/Maps/TestTrack?WorldSource=Offline" -ExecCmds="Automation RunTests $TUNE_FILTER; Quit" \
   -unattended -nullrhi -nosplash -nosound -stdout -UseFixedTimeStep -FPS=60 -WDIsolatedAutomation \
-  "-ini:Game:[$TUNE_SECTION]:MaxTorque=$PROBE_TORQUE" > "$TUNELOG" 2>&1
+  "-ini:Game:[$TUNE_SECTION]:MaxTorque=$PROBE_TORQUE"
 TUNE_EXIT=$?
 # 판정은 4단계와 같은 도구로: 완료 표식, 종료 코드, 시작만 하고 끝나지 않은 시험, 실패 없음.
 "$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$TUNELOG" --filter "$TUNE_FILTER" --engine-exit "$TUNE_EXIT" > "$OUT/packaged-game-tuning-verdict-$STAMP.txt" 2>&1 \
@@ -301,9 +322,9 @@ capture_scene() {
   echo "$SIGNED" | grep -q "com.apple.security.network" && fail "사진용 서명에 네트워크 권한이 있습니다"
   echo "패키지에서 $2 을(를) 찍는 중… ($SHOTS)"
   # shellcheck disable=SC2086  # $5 는 여러 인자다
-  "$GAME" "/Game/Maps/TestTrack?$3" -ExecCmds="Automation RunTests $4; Quit" \
+  run_game "$SHOTS/capture.log" "/Game/Maps/TestTrack?$3" -ExecCmds="Automation RunTests $4; Quit" \
     -unattended -nosplash -nosound -stdout -windowed -ResX=1920 -ResY=1080 -ForceRes -WDIsolatedAutomation \
-    $5 "-WDCaptureDir=$SHOTS" > "$SHOTS/capture.log" 2>&1
+    $5 "-WDCaptureDir=$SHOTS"
   SHOT_EXIT=$?
   "$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$SHOTS/capture.log" --filter "$4" --engine-exit "$SHOT_EXIT" > "$SHOTS/verdict.txt" 2>&1 \
     || fail "패키지의 $2 캡처가 실패했습니다 (판정: $SHOTS/verdict.txt, 로그: $SHOTS/capture.log)"
@@ -318,5 +339,5 @@ capture_scene() {
   echo "  $2: 패키지에서 사진 ${SHOT_COUNT}장, 엔진 ensure 0건 ($SHOTS)"
 }
 [ "${WD_PKG_STREET_CAPTURE:-0}" != "1" ] || capture_scene street "거리 견본" "StreetSample=1" WorldDrive.Capture.StreetSample "-WDCaptureStreet" 15 "거리 견본 (WD-076)"
-[ "${WD_PKG_CITY_CAPTURE:-0}" != "1" ] || capture_scene city "구역 도시" "CityDistrict=1" WorldDrive.Capture.CityDistrict "-WDCaptureCity -WDCityNoCost" 13 "구역 도시 (WD-078)"
+[ "${WD_PKG_CITY_CAPTURE:-0}" != "1" ] || capture_scene city "구역 도시" "CityDistrict=1" WorldDrive.Capture.CityDistrict "-WDCaptureCity -WDCityNoCost" 22 "구역 도시 (WD-078)"
 echo "RESULT: PASS"

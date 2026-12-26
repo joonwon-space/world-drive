@@ -23,6 +23,7 @@ WorldDrive.Capture.TestTrackSteering
 WorldDrive.Capture.TestTrackVehicleCloseups
 WorldDrive.City.FailureReopensTrack
 WorldDrive.City.GroundData
+WorldDrive.City.LandData
 WorldDrive.City.OfflineWorld
 WorldDrive.City.OptionDefaultOff
 WorldDrive.City.ShellLooks

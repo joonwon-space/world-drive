@@ -8,7 +8,7 @@
   UV0 = (창 칸의 번호, 바닥 위 높이)   UV1 = (1층 높이, 위층 높이)   UV2 = (창이 있는 벽의 꼭대기, 무늬 번호와 표시)   UV3 = (칸의 폭, 맞닿은 이웃의 높이)
   색 RGB = 벽·지붕 색, A = 건물의 씨앗
   무늬 번호 = 창 무늬(0-15) + 16 × 벽 종류(0 스터코 1 벽돌 2 판석 3 세로 판) + 64 길가 + 128 가게 + 256 칸마다 발코니 + 512 지붕(그때 0 평지붕 1 모임지붕 2 설비)
-땅의 정점 색: R = 마당(잔디·흙), G = 모래, B = 흙 비탈, A = 공원 잔디. RoadDistance = 도로 가장자리까지의 거리(0~8 m), 실행 중에 만든다 (CityDistrictActor.cpp).
+땅의 정점 색 (WD-081): R = 종류 × 10 (바이트. 번호는 CityLand.h 의 EKind), G = 마당(잔디·흙), B = 모래, A = 흙 비탈 — 뒤의 셋은 종류가 0(자료에 종류가 없는 땅)일 때만. RoadDistance = 도로 가장자리까지의 거리(0~8 m), 실행 중에 만든다 (CityDistrictActor.cpp).
 """
 import unreal
 
@@ -24,6 +24,7 @@ ST = unreal.MaterialSamplerType
 TEXTURES = {
     "Co_D": ("/Game/ThirdParty/PolyHaven/concrete_wall_007/T_concrete_wall_007_D", ST.SAMPLERTYPE_COLOR),
     "Co_N": ("/Game/ThirdParty/PolyHaven/concrete_wall_007/T_concrete_wall_007_N", ST.SAMPLERTYPE_NORMAL),
+    "As_D": ("/Game/ThirdParty/PolyHaven/asphalt_track/T_asphalt_track_D", ST.SAMPLERTYPE_COLOR),
     "Gr_D": ("/Game/ThirdParty/ambientCG/Grass005/T_Grass005_D", ST.SAMPLERTYPE_COLOR),
     "Macro": ("/Game/Track/Textures/T_WD_Macro", ST.SAMPLERTYPE_MASKS),
 }
@@ -116,52 +117,103 @@ FH H;
 """
 
 # ---------------------------------------------------------------- 땅
+# 종류는 세 점이 같은 값이라 삼각형 안에서 바뀌지 않는다. 텍스처는 갈래 밖에서 한 번씩만 읽는다 (갈래마다 읽으면 비싸고 미분이 틀린다).
 GROUND = r"""
+// 종류의 번호 (CityLand.h 의 EKind. 시험이 대조한다): 0:ground 1:bluff 2:scrub 3:sand 4:park 5:grass 6:verge 7:paved 8:pitch 9:track 10:water 11:parking 12:service 13:path 14:steps 15:plaza 16:sidewalk 17:cycleway 18:road 19:(curb) 20:(deck) 21:(post) ;
+float kind = floor(VC.r * 25.5 + 0.5);
+#define K(n) (abs(kind - n) < 0.5)
 float foot = length(fwidth(WP.xy));
 float nearK = 1.0 - saturate((foot - 2.0) / 14.0);
 float3 mac = Texture2DSample(TG, TGSampler, WP.xy / 1900.0).rgb;
 float3 mac2 = Texture2DSample(TG, TGSampler, WP.xy / 7100.0).rgb;
-float3 g = Texture2DSample(TGr, TGrSampler, WP.xy / 240.0).rgb;
-float3 co = Texture2DSample(TC, TCSampler, WP.xy / 300.0).rgb / float3(0.40, 0.37, 0.28);
-float cl = dot(co, float3(0.333, 0.334, 0.333));
-float gl = dot(g, float3(0.3, 0.6, 0.1)) / 0.105;
-// 포장: 콘크리트와 아스팔트가 땅마다 섞인다
-float lot = smoothstep(0.42, 0.58, H.Noise(WP.xy / 2300.0 + 7.0) * 0.6 + mac2.r * 0.4);
-float3 paved = lerp(float3(0.300, 0.290, 0.265), float3(0.120, 0.118, 0.113), lot) * lerp(1.0, cl, 0.4 * nearK) * lerp(0.85, 1.12, mac.r);
-// 마당: 마른 잔디 · 푸른 잔디 · 흙이 칸마다
-float yard = H.Noise(WP.xy / 1100.0 + 31.0);
-float3 green = lerp(float3(0.055, 0.092, 0.024), float3(0.125, 0.140, 0.048), saturate(mac.r * 0.8 + mac2.g * 0.5 - 0.15));
-float3 dirt = float3(0.185, 0.150, 0.105);
-float3 home = lerp(green, dirt, smoothstep(0.52, 0.66, yard + 0.25 * (mac.g - 0.5))) * lerp(1.0, gl, 0.3 + 0.6 * nearK);
-float3 col = lerp(paved, home, smoothstep(0.35, 0.65, VC.r + 0.35 * (yard - 0.5)));
-float3 park = lerp(green, float3(0.155, 0.150, 0.062), saturate((mac.g * 0.7 + mac2.r * 0.6 - 0.72) * 3.0) * 0.6) * lerp(1.0, gl, 0.3 + 0.7 * nearK);
-col = lerp(col, park, smoothstep(0.4, 0.6, VC.a));
-// 모래: 바람결 무늬
-float ripple = sin((WP.x + WP.y * 0.4) / 9.0 + H.Noise(WP.xy / 130.0) * 9.0) * 0.5 + 0.5;
-float3 sand = float3(0.460, 0.390, 0.285) * lerp(0.90, 1.08, mac.r) * lerp(1.0, 0.92 + 0.12 * ripple, nearK) * lerp(0.93, 1.05, mac2.g);
-col = lerp(col, sand, smoothstep(0.3, 0.7, VC.g));
-// 흙 비탈: 빗물 골과 마른 덤불
+float gl = dot(Texture2DSample(TGr, TGrSampler, WP.xy / 240.0).rgb, float3(0.3, 0.6, 0.1)) / 0.105;
+float cl = dot(Texture2DSample(TC, TCSampler, WP.xy / 300.0).rgb / float3(0.40, 0.37, 0.28), float3(0.333, 0.334, 0.333));
+float al = dot(Texture2DSample(TA, TASampler, WP.xy / 210.0).rgb, float3(0.333, 0.334, 0.333)) / 0.155;
+float w = max(foot / 100.0, 0.05);
+
+float3 lush = lerp(float3(0.055, 0.092, 0.024), float3(0.125, 0.140, 0.048), saturate(mac.r * 0.8 + mac2.g * 0.5 - 0.15));
+float3 green = lush * lerp(1.0, gl, 0.3 + 0.6 * nearK);
+float3 dry = lerp(lush, float3(0.155, 0.150, 0.062), saturate((mac.g * 0.7 + mac2.r * 0.6 - 0.72) * 3.0) * 0.6) * lerp(1.0, gl, 0.3 + 0.7 * nearK);
+float3 sand = float3(0.460, 0.390, 0.285) * lerp(0.90, 1.08, mac.r) * lerp(0.93, 1.05, mac2.g);
+sand *= lerp(1.0, 0.92 + 0.12 * (sin((WP.x + WP.y * 0.4) / 9.0 + H.Noise(WP.xy / 130.0) * 9.0) * 0.5 + 0.5), nearK);
 float gully = H.Noise(WP.xy / 260.0) * 0.6 + H.Noise(WP.xy / 70.0) * 0.4;
 float3 bluff = lerp(float3(0.255, 0.190, 0.120), float3(0.090, 0.098, 0.045), smoothstep(0.48, 0.66, gully + 0.3 * (mac.b - 0.5)));
-col = lerp(col, bluff, smoothstep(0.35, 0.75, VC.b));
-// 보도: 도로 가장자리에서의 거리로. 집들 앞은 연석 옆에 잔디 띠를 두고 1.5 m 폭, 그 밖은 연석부터 3.4 m
-float2 duv = (WP.xy / 100.0 - DistAt.xy) / DistAt.zw;
-float inside = step(0.0, duv.x) * step(0.0, duv.y) * step(duv.x, 1.0) * step(duv.y, 1.0);
-float dist = lerp(8.0, Texture2DSample(TD, TDSampler, duv).r * 8.0, inside);
-float homeWalk = smoothstep(0.45, 0.55, VC.r) * (1.0 - step(0.5, VC.a));
-float w = max(foot / 100.0, 0.05);
-float walk = lerp(H.Box(dist, -1.0, 3.4, w), H.Box(dist, 1.7, 3.2, w), homeWalk);
-float strip = homeWalk * H.Box(dist, -1.0, 1.7, w);
-col = lerp(col, green * lerp(1.0, gl, 0.3 + 0.6 * nearK), strip);
 // 판의 줄눈은 길의 축(북서로 약 45도)을 따른다
-float2 q = float2(dot(WP.xy, Axis.xy), dot(WP.xy, float2(-Axis.y, Axis.x))) / 152.0; float2 e = min(frac(q), 1.0 - frac(q)) * 152.0;
+float2 st = float2(dot(WP.xy, Axis.xy), dot(WP.xy, float2(-Axis.y, Axis.x)));
+float2 q = st / 152.0; float2 e = min(frac(q), 1.0 - frac(q)) * 152.0;
 float jw = max(foot, 1.6);
 float joint = (1.0 - smoothstep(0.35 * jw, 0.75 * jw, min(e.x, e.y))) * saturate(1.8 / jw);
 float3 slab = float3(0.455, 0.440, 0.408) * lerp(1.0, cl, 0.35 * nearK) * lerp(0.88, 1.08, mac.r) * lerp(0.93, 1.05, H.H1(floor(q))) * (1.0 - 0.6 * joint);
-col = lerp(col, slab, walk);
-// 아주 먼 땅: 되풀이되는 무늬를 지우고 한 빛깔로
-col = lerp(col, lerp(float3(0.165, 0.160, 0.125), float3(0.440, 0.375, 0.275), smoothstep(0.3, 0.7, VC.g)), saturate((foot - 150.0) / 900.0) * 0.9 * (1.0 - smoothstep(0.2, 0.6, VC.a)) * (1.0 - smoothstep(0.2, 0.6, VC.b)));
-Rough = lerp(0.90, 0.80, walk);
+// 달릴 수 없는 보이는 차도: 주행면과 같은 아스팔트지만 차선·바퀴 자국·메운 자국이 없다
+float3 asphalt = float3(0.118, 0.115, 0.110) * lerp(1.0, al, 0.35 + 0.65 * nearK) * lerp(0.88, 1.12, mac.r) * lerp(0.94, 1.06, mac2.g);
+
+float3 col = slab;
+Rough = 0.88;
+if (kind < 0.5)
+{
+	// 종류가 없는 땅. 포장: 콘크리트와 아스팔트가 땅마다 섞인다. 마당: 푸른 잔디와 흙이 칸마다
+	float lot = smoothstep(0.42, 0.58, H.Noise(WP.xy / 2300.0 + 7.0) * 0.6 + mac2.r * 0.4);
+	float3 paved = lerp(float3(0.300, 0.290, 0.265), float3(0.120, 0.118, 0.113), lot) * lerp(1.0, cl, 0.4 * nearK) * lerp(0.85, 1.12, mac.r);
+	float yard = H.Noise(WP.xy / 1100.0 + 31.0);
+	float3 home = lerp(green, float3(0.185, 0.150, 0.105) * lerp(1.0, gl, 0.3 + 0.6 * nearK), smoothstep(0.52, 0.66, yard + 0.25 * (mac.g - 0.5)));
+	col = lerp(paved, home, smoothstep(0.30, 0.70, VC.g + 0.45 * (yard - 0.5)));
+	// 경계는 삼각망의 모양대로 번지므로 잡음으로 흩는다
+	col = lerp(col, sand, smoothstep(0.25, 0.75, VC.b + 0.5 * (gully - 0.5)));
+	col = lerp(col, bluff, smoothstep(0.20, 0.80, VC.a + 0.7 * (gully - 0.5) + 0.25 * (mac.g - 0.5)));
+	// 자료에 보도가 없는 주행면 옆의 보도: 도로 가장자리에서의 거리로. 집들 앞은 연석 옆에 잔디 띠를 두고 1.5 m 폭, 그 밖은 연석부터 3.4 m
+	float2 duv = (WP.xy / 100.0 - DistAt.xy) / DistAt.zw;
+	float inside = step(0.0, duv.x) * step(0.0, duv.y) * step(duv.x, 1.0) * step(duv.y, 1.0);
+	float dist = lerp(8.0, Texture2DSampleLevel(TD, TDSampler, duv, 0).r * 8.0, inside);
+	float homeWalk = smoothstep(0.45, 0.55, VC.g);
+	col = lerp(col, green, homeWalk * H.Box(dist, -1.0, 1.7, w));
+	float walk = lerp(H.Box(dist, -1.0, 3.4, w), H.Box(dist, 1.7, 3.2, w), homeWalk);
+	col = lerp(col, slab, walk);
+	Rough = lerp(0.90, 0.80, walk);
+	// 아주 먼 땅: 되풀이되는 무늬를 지우고 한 빛깔로
+	col = lerp(col, lerp(float3(0.165, 0.160, 0.125), float3(0.440, 0.375, 0.275), smoothstep(0.3, 0.7, VC.b)), saturate((foot - 150.0) / 900.0) * 0.9 * (1.0 - smoothstep(0.2, 0.6, VC.a)));
+}
+else if (K(18.0)) { col = asphalt; Rough = 0.84; }
+else if (K(12.0) || K(11.0))
+{
+	// 골목·진입로와 주차장: 더 바래고 얼룩졌다
+	float stain = smoothstep(0.50, 0.75, H.Noise(WP.xy / 210.0) * 0.6 + mac.g * 0.5);
+	col = asphalt * (K(12.0) ? 1.32 : 1.14) * (1.0 - 0.10 * stain);
+	Rough = 0.86;
+}
+else if (K(3.0))
+{
+	// 물가의 젖은 모래: 물의 높이(접평면)에서 60 cm 위까지
+	float up = WP.z - SeaZ + dot(WP.xy, WP.xy) / 1.2742e9;
+	float wet = 1.0 - smoothstep(10.0, 60.0, up + 22.0 * (mac.r - 0.5));
+	col = sand * lerp(1.0, 0.52, wet); Rough = lerp(0.92, 0.45, wet);
+}
+else if (K(1.0)) { col = bluff; Rough = 0.92; }
+else if (K(2.0)) { col = lerp(bluff, float3(0.080, 0.088, 0.040), 0.6); Rough = 0.92; }
+else if (K(4.0)) { col = dry; Rough = 0.90; }
+else if (K(5.0) || K(6.0)) { col = green; Rough = 0.90; }
+else if (K(8.0)) { col = green * float3(0.95, 1.06, 0.90); Rough = 0.90; }
+else if (K(9.0)) { col = float3(0.255, 0.105, 0.065) * lerp(0.90, 1.08, mac.r); }
+else if (K(10.0)) { col = float3(0.012, 0.036, 0.042); Rough = 0.12; }
+else if (K(13.0)) { col = float3(0.350, 0.325, 0.275) * lerp(1.0, cl, 0.4 * nearK) * lerp(0.88, 1.08, mac.r); }
+else if (K(7.0)) { col = slab * float3(0.93, 0.92, 0.90); Rough = 0.80; }
+else if (K(14.0)) { col = slab * lerp(1.0, lerp(0.70, 1.05, step(0.25, frac(st.y / 36.0))), nearK); }
+else if (K(15.0)) { col = slab * float3(1.00, 0.95, 0.87); Rough = 0.80; }
+else if (K(16.0)) { Rough = 0.80; }
+else if (K(17.0)) { col = float3(0.235, 0.230, 0.218) * lerp(1.0, al, 0.5 * nearK) * lerp(0.90, 1.08, mac.r); }
+else if (K(20.0))
+{
+	// 부두의 판자 (폭 28 cm). 멀리서도 판자로 읽히게 3 m 마다 이은 자리와 빛깔의 차이를 둔다
+	float b = st.x / 28.0; float f = min(frac(b), 1.0 - frac(b)) * 28.0;
+	float bay = st.x / 308.0; float bf = min(frac(bay), 1.0 - frac(bay)) * 308.0;
+	float bw = max(foot, 7.0);
+	float seam = (1.0 - smoothstep(0.4 * bw, 0.9 * bw, bf)) * saturate(30.0 / bw);
+	float gap = (1.0 - smoothstep(0.35 * jw, 0.75 * jw, f)) * saturate(1.4 / jw);
+	float far = saturate((foot - 6.0) / 12.0);
+	col = float3(0.112, 0.099, 0.086) * lerp(0.80, 1.22, H.H1(float2(floor(bay), floor(st.y / 610.0)) + 0.5)) * (1.0 - 0.5 * seam) * lerp(lerp(0.70, 1.20, H.H1(float2(floor(b), floor(st.y / 420.0 + floor(b) * 0.37)))), 1.0, far) * lerp(0.88, 1.10, mac.r) * (1.0 - 0.65 * gap);
+}
+else if (K(21.0)) { col = float3(0.150, 0.125, 0.100) * lerp(0.85, 1.12, mac.r); }
+else { col = float3(0.470, 0.460, 0.430) * lerp(0.90, 1.06, mac.r); }
+#undef K
 return col;
 """
 
@@ -412,8 +464,9 @@ def build_all():
     at4 = g.node(unreal.MaterialExpressionAppendVector)
     g.link(at, at4, "A")
     g.link(at, at4, "B", "A")
-    n = g.custom(GROUND, {"WP": g.node(unreal.MaterialExpressionWorldPosition), "VC": g.rgba(), "TG": g.tex("Macro"), "TGr": g.tex("Gr_D"), "TC": g.tex("Co_D"),
+    n = g.custom(GROUND, {"WP": g.node(unreal.MaterialExpressionWorldPosition), "VC": g.rgba(), "TG": g.tex("Macro"), "TGr": g.tex("Gr_D"), "TC": g.tex("Co_D"), "TA": g.tex("As_D"),
                           "TD": dist, "DistAt": at4,
+                          "SeaZ": g.node(unreal.MaterialExpressionScalarParameter, parameter_name="SeaZ", default_value=-1935.6),
                           "Axis": g.node(unreal.MaterialExpressionVectorParameter, parameter_name="StreetAxis", default_value=unreal.LinearColor(1.0, 0.0, 0.0, 0.0))}, [("Rough", F1)])
     g.out(n, MP.MP_BASE_COLOR)
     g.out(n, MP.MP_ROUGHNESS, "Rough")

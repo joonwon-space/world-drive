@@ -1,6 +1,6 @@
 # 길·물가·공원의 면과 자리 (다운타운 산타모니카)
 
-`santa_monica_streets.json` (형식 `worlddrive-streets-v1`, WD-078 1b). 땅(`Content/WorldData/Ground`)을 차도·보도·공원·모래 같은 종류로 나눈 면, 차선에 쓸 중심선, 신호·정지·횡단, 나무의 자리. **아직 게임이 읽지 않는다. 보이는 것일 뿐 달리는 길이 아니다** — 달리는 길은 주행면(`Roads/santa_monica_surface.json`)이다.
+`santa_monica_streets.json` (형식 `worlddrive-streets-v1`, WD-078 1b). 땅(`Content/WorldData/Ground`)을 차도·보도·공원·모래 같은 종류로 나눈 면, 차선에 쓸 중심선, 신호·정지·횡단, 나무의 자리. **게임은 면(`tiles`)만 읽어 보여 준다(`?CityDistrict=1`, WD-081. `roads`·`controls`·`objects` 는 아직 읽지 않는다). 보이는 것일 뿐 달리는 길이 아니다** — 달리는 길은 주행면(`Roads/santa_monica_surface.json`)이다.
 
 - **출처·라이선스**: © OpenStreetMap contributors, **ODbL 1.0**. 높이는 땅 파일에서 왔고 U.S. Geological Survey 3DEP(퍼블릭 도메인)이다. OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공하고, 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았고, **Google 타일을 쓰는 화면에 그리지 않는다**(CLAUDE.md 데이터 규칙).
 - **만들기** (네트워크 없음, 표준 라이브러리만. 땅을 먼저 만든다):
@@ -75,6 +75,8 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 땅과 같다. 점은 [x, y
 
 ## 게임에서 읽을 때
 
+읽는 코드는 `Source/WorldDrive/Private/CityLand.cpp`, 재질은 `Scripts/Editor/create_city_materials.py` 의 GROUND. `kinds` 의 이름이나 차례를 바꾸면 둘을 함께 고친다(다르면 게임이 읽지 않고 알린다). 높이는 `road`·`service`·`parking` 이 0, `sidewalk`·`verge`·`paved`·`plaza` 가 15 cm, 나머지는 맞닿은 것에 맞춘다. 차도에 차선은 그리지 않는다.
+
 1. **땅의 삼각망 대신 이 면을 그린다.** 함께 그리면 같은 높이라 깜빡인다. 밟는 땅은 땅 파일을 쓴다.
 2. `sources` 의 SHA-256 이 지금의 땅 파일과 다르면 읽지 않는다. 앞의 점 번호가 땅 파일을 가리키기 때문이다.
 3. **법선은 땅의 삼각망에서** 가져온다(점이 놓인 땅 삼각형의 부드러운 법선). 이 면에는 폭 1 cm 도 안 되는 조각이 있어 조각에서 셈한 법선은 어지럽다.
@@ -84,4 +86,4 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 땅과 같다. 점은 [x, y
 7. 주행면 옆에도 보도(`sidewalk`)가 있다. 2단계의 코드가 따로 만든 길가 보도와 겹치지 않게 하나만 그린다.
    - 2단계는 땅 전체를 연석 높이(15 cm)만큼 올린다. 이 면의 차도를 그대로 올리면 주행면과 만나는 곳마다 턱이 생긴다. `road` 는 올리지 않고 경계의 점을 둘로 나눠야 한다 (CONSULT-076).
 8. 건물 아래에도 면이 있다. 길 중심선과 건물 외곽선이 원본에서 겹치는 곳이 있어 보도·진입로가 벽 속으로 조금 들어간다(넓이는 `--report`).
-9. 패키지에 넣으려면 스테이징 목록과 패키지 점검의 필수 목록에 이 폴더를 더해야 한다.
+9. 스테이징 목록과 패키지 점검의 필수 목록에 이 폴더가 있다(WD-081).

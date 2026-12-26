@@ -61,7 +61,7 @@
 #     전체 주행면을 연습 코스 위 500 m 에 띄우고 운전자가 한 바퀴를 달린다: 고정 스텝이 아닌 프레임에서 완주하는지, 달리는 중의 스크린샷이 써지는지,
 #     판정 도구가 진짜 결과 폴더를 읽는지 본다. 약 5분. 화면에는 볼 것이 없고(차가 허공을 달린다) 프레임 시간은 실제 지도의 성능과 무관하다.
 #   ./Scripts/mac-capture.sh street   # 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1): Ocean Ave 약 200 m 를 열 시점에서. 오프라인 — 자격을 읽지 않고 타일을 만들지 않는다. 1920x1080
-#   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열한 장, 위에서 두 장, 거리 8곳의 프레임·GPU·스레드 시간과 껍데기 재질·그림자의 몫. 오프라인. 1920x1080
+#   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열한 장, 위에서 두 장, 주행면 밖(PCH·비탈길·골목·주차장·부두·공원·해안선·다리와 부두의 입구, WD-081) 아홉 장, 거리 8곳의 프레임·GPU·스레드 시간과 껍데기 재질·그림자의 몫. 오프라인. 1920x1080
 #     WD_CAPTURE_SIZE=2560x1440 으로 크기를 바꾼다. 시간만 재려면 'city-cost' (사진을 찍지 않는다)
 #   ./Scripts/mac-capture.sh gpu-cost # 화면 고정 비용 (WD-079): 도시·견본의 거리 자리에서 GPU 구간별 시간과 하나씩 끈 차. gpu-cost.csv · gpu-passes.csv. 사진은 없다. WD_CAPTURE_SIZE 를 받는다
 #     기본은 도시 1곳·견본 1곳 × 판 7 ("그대로" 셋 포함. 옛 TSR 값과 구름 표본, 약 5분). 바꾸려면(+ 로 잇는다, all = 전부): WD_GPU_MAPS=city  WD_GPU_SPOTS=pico+city_06(이름의 일부)  WD_GPU_SWITCHES=cloud+bloom — 자리 하나 × 판 하나에 약 12초(두 번). "그대로" 는 늘 세 번 잰다. 전부면 도시 약 50분 + 견본 약 30분
@@ -255,7 +255,7 @@ if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 0
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
 [ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset 44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
 [ "$MODE" = "map" ] && NAMES="44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
-[ "$MODE" != "city" ] || NAMES="city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes"
+[ "$MODE" != "city" ] || NAMES="city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes city_14_pch city_15_incline_top city_16_alley city_17_parking city_18_pier city_19_park_edge city_20_top_coast city_21_bridge_entry city_22_pier_entry"
 [ "$MODE" != "city-cost" ] || NAMES=""
 if [ "$MODE" = "gpu-quality" ] || [ "$MODE" = "gpu-motion" ]; then
   for M in $(echo "${WD_GPU_MAPS:-all}" | sed "s/^all$/city street/" | tr "+" " "); do grep -a -q "GPUSHOTALL $M\|GPUCOSTALL $M: 고른 자리가 없어" "$LOG" || fail "GPUSHOTALL $M 줄이 없습니다."; done
