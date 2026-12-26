@@ -14,7 +14,9 @@ REM                                                (?RoadSurface=v1). "oceanave"
 REM   Scripts\win-play-map.bat offline             the test track (no token is read, no map service is used)
 REM   Scripts\win-play-map.bat street              the sample street we built (WD-076, ?StreetSample=1): no token is read, no question,
 REM                                                no map service. NOT VERIFIED ON WINDOWS. Double-click: PLAY_STREET.bat
-REM   Scripts\win-play-map.bat <mode> <folder>     mode = map, v1, offline or street; use that package folder instead of
+REM   Scripts\win-play-map.bat city                the whole downtown we built (WD-078, ?CityDistrict=1): same rules as street.
+REM                                                NOT VERIFIED ON WINDOWS. Double-click: PLAY_CITY.bat
+REM   Scripts\win-play-map.bat <mode> <folder>     mode = map, v1, offline, street or city; use that package folder instead of
 REM                                                the newest Build\Win64-<time> folder that win-package.bat finished
 REM The driving surface is always passed explicitly, so the packaged default does not matter here. A package without the
 REM current network surface (older than WD-050) is REFUSED for map - it is not opened on v1 instead. Use "v1" for it.
