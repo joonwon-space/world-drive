@@ -843,6 +843,17 @@ class NetworkSurfaceTest(unittest.TestCase):
         self.assertLess(rates.pop("e1073985590_0_0"), 0.225)
         self.assertLess(max(rates.values()), 0.125, max(rates, key=rates.get))
 
+    def test_leveling_has_a_limit(self):
+        """노드를 상한보다 많이 옮겨야 하면 만들지 않는다 (CONSULT-078 재심 P3-A: DEM 검사는 옮긴 양을 보지 못한다)."""
+        self.assertEqual(rs.EVEN_NODE_MAX_M, 0.05)
+        saved = rs.EVEN_NODE_MAX_M
+        try:
+            rs.EVEN_NODE_MAX_M = 0.03      # 지금 가장 많이 옮기는 곳은 35 mm
+            with self.assertRaisesRegex(rs.SurfaceError, "123680670"):
+                rs.Network()
+        finally:
+            rs.EVEN_NODE_MAX_M = saved
+
     def test_generation_ignores_legacy_role(self):
         # 통과 도로·가중은 도로 등급·폭·각도로 정한다. legacy_role 을 모두 지운 그래프에서도 같은 삼각망이 나와야 한다
         tmp = tempfile.mkdtemp(prefix="wd045_")

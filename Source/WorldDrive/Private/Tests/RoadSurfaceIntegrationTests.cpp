@@ -738,12 +738,16 @@ namespace WorldDriveSurfaceIT
 	{
 		int32 Directed = 0, Illegal = 0, TooSharp = 0, NotDrivable = 0, NotSelected = 0, Added = 0;
 		int32 Straight = 0, Left = 0, Right = 0;
+		/** 달린 과제 가운데 WD-080 의 넓힘으로 대표 집합에 새로 든 교차로 아홉의 것 */
+		int32 InNewGroups = 0;
 		TArray<FString> NotDrivableList;
 	};
 
 	/** 교차로 관통 과제를 더한다. bAll = false 면 대표 집합만. */
 	static FJunctionSelection AddJunctionJobs(FAutomationTestBase& Test, FDriveSession& S, bool bAll, double CruiseKmh)
 	{
+		static const TSet<FString> NewGroups = { TEXT("g122925012"), TEXT("g122925014"), TEXT("g122925016"), TEXT("g123138338"), TEXT("g123138340"),
+			TEXT("g123138343"), TEXT("g123261712"), TEXT("g123519175"), TEXT("g123519178") };
 		FJunctionSelection Sel;
 		const ARoadNetworkSurfaceActor* Net = S.Gm->GetNetworkRoadSurface();
 		for (const FWheelPathSpec& Spec : S.Routes.WheelPaths)
@@ -787,6 +791,7 @@ namespace WorldDriveSurfaceIT
 					continue;
 				}
 				++Sel.Added;
+				Sel.InNewGroups += NewGroups.Contains(Spec.Group) ? 1 : 0;
 				++(FMath::Abs(Turn) < 25.0 ? Sel.Straight : (Turn > 0.0 ? Sel.Right : Sel.Left));
 				S.Jobs.Add(MoveTemp(Job));
 			}
@@ -814,6 +819,12 @@ namespace WorldDriveSurfaceIT
 			JudgeDriveJobs(Test, In, bAll ? TEXT("교차로 관통(전부)") : TEXT("교차로 관통(대표)"), Csv);
 			// 개수를 고정한다 (Mac 실측): 달린 과제 수와 "차로를 지키며 돌 수 없음" — 달라지면 주행면이나 경로 만들기가 바뀐 것이다
 			Test.TestEqual(TEXT("달린 교차로 관통 과제 수"), Sel->Added, bAll ? 522 : 141); // 전부 522 = 앞의 324 + 새 군집 39곳의 198, 대표 141 = 앞의 79 + WD-080 의 새 교차로 아홉의 62 (새 끝이 군집 안에 있어 대표 집합에 든다)
+			if (!bAll)
+			{
+				// 합계만 보면 옛 과제가 하나 빠지고 새 과제가 하나 늘어도 지나간다 (CONSULT-078 재심 P3-C)
+				Test.TestEqual(TEXT("대표 관통: 넓히기 전부터 있던 군집의 과제 수"), Sel->Added - Sel->InNewGroups, 79);
+				Test.TestEqual(TEXT("대표 관통: WD-080 의 새 교차로 아홉의 과제 수"), Sel->InNewGroups, 62);
+			}
 			Test.TestEqual(TEXT("차로를 지키며 돌 수 없는 방향 수 (115° 이상 꺾는 좁은 이음)"), Sel->NotDrivable, bAll ? 4 : 2);
 			Test.TestTrue(FString::Printf(TEXT("교차로 관통 과제가 충분하다 (%d개, 직진 %d·좌 %d·우 %d)"), Sel->Added, Sel->Straight, Sel->Left, Sel->Right), Sel->Added >= 20 && Sel->Straight > 0 && Sel->Left > 0 && Sel->Right > 0);
 			TArray<FString> Lines = Sel->NotDrivableList;
@@ -994,7 +1005,8 @@ bool FWorldDriveSurfaceITWidthStepsTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("차로 유지 과제 수 (넓은 쪽 → 좁은 쪽이 합법인 이음)"), *Held, 36);
 		TestEqual(TEXT("차로를 지키며 길을 따라가면 면 밖으로 나가는 이음 수"), *HeldOff, 0);
 		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 과제를 모두 달렸다"), Judged, *Falls);
-		// 참고 기록 (Mac 실측): 이음에서 40 m 안에 길이 굽거나 꺾이는 곳 — 폭 때문이 아니라 직선이 길 밖으로 나가는 것이다 (WD-047 때는 8). WD-080 의 넓힘 전 5 — 늘어난 둘은 Lincoln Blvd 의 4002816355 · 4002816360
+		// 참고 기록 (Mac 실측): 이음에서 40 m 안에 길이 굽거나 꺾이는 곳 — 폭 때문이 아니라 직선이 길 밖으로 나가는 것이다 (WD-047 때는 8). WD-080 의 넓힘 전 5.
+		// 늘어난 둘(Lincoln Blvd 의 4002816355 · 4002816360)은 까닭이 다르다: 길은 거의 곧고(40 m 에서 0.5 · 0.9 m) 폭이 한쪽에서 1.75 m 줄어서 나간다. 차로를 지키며 가면 둘 다 면 위다
 		TestEqual(TEXT("이음에서 40 m 를 곧게 가면 면 밖으로 나가는 폭 계단 수"), *Falls, 7);
 		SaveLines(TEXT("width-steps-table.csv"), *Table);
 	};

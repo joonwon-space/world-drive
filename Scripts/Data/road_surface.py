@@ -85,6 +85,10 @@ KIND_STRIP, KIND_TRANSITION, KIND_JUNCTION = 0, 1, 2
 KIND_NAMES = ("strip", "transition", "junction")
 
 
+# 새 길의 노드를 옮기는 양의 상한 (_level_nodes). 결과를 바꾸는 값이 아니라 넘으면 실패시키는 안전장치라 P(파일에 적히는 생성 파라미터)에 넣지 않는다
+EVEN_NODE_MAX_M = 0.05
+
+
 class SurfaceError(RuntimeError):
     """생성 실패. 임의로 볼록화하거나 구멍을 메워 통과시키지 않고 이유를 알린다."""
 
@@ -638,9 +642,11 @@ class Network:
         self.lane_overrides.sort(key=lambda x: x["edge"])
 
     def _level_nodes(self):
-        """새 길끼리 만나는 노드의 높이. 도로망은 엣지의 가운데만 거리 평균으로 고르고 양 끝은 원래 값을 둔다. 그래서 노드 하나가
-        둘레보다 몇 cm 솟거나 꺼져 교차로 면에 턱이 생길 수 있다 (7th × Arizona 3.5 cm — UE 실측 21.5 cm/s, WD-080).
-        둘레 중심선에 맞춘 평면에서 even_node_tol_m 넘게 튀는 노드만 그 평면의 높이로 옮긴다. 옛 길이 닿는 노드는 보지 않는다."""
+        """새 길끼리 만나는 노드의 높이. 도로망은 엣지의 가운데만 거리 평균으로 고르고 양 끝은 원래 값을 둔다. 그래서 볼록한
+        교차로에서는 노드 하나만 둘레의 고른 선 위로 솟아 면에 턱이 생긴다 (7th × Arizona 3.5 cm — UE 실측 21.5 cm/s, WD-080).
+        둘레 중심선에 맞춘 평면에서 even_node_tol_m 넘게 튀는 노드만 그 평면의 높이로 옮긴다. 옛 길이 닿는 노드는 보지 않는다.
+        **측정 잡음을 지우는 것이 아니다**: 두 곳 모두 USGS 격자에서 실제로 볼록한 땅이고, 매끄럽게 달리려고 실제보다 3.5 · 2.7 cm
+        낮춘 것이다 (CONSULT-078). DEM 검사는 옮긴 뒤의 높이와 견주므로 이 차이를 보지 못한다 — 그래서 EVEN_NODE_MAX_M 을 넘으면 만들지 않는다."""
         self.leveled = {}
         for nid, arms in sorted(self.inc.items()):
             if len(arms) < 3 or not all(e.even for e, _ in arms):
@@ -660,6 +666,9 @@ class Network:
                         f = m[j][i] / m[i][i]
                         m[j] = [a - f * b for a, b in zip(m[j], m[i])]
             d = m[0][3] / m[0][0]
+            if abs(d) > EVEN_NODE_MAX_M:
+                raise SurfaceError("노드 %s 의 높이를 %.0f mm 옮겨야 한다 (상한 %.0f mm): 언덕마루 같은 실제 지형을 깎게 된다"
+                                   % (nid, d * 1000, EVEN_NODE_MAX_M * 1000))
             if abs(d) > P["even_node_tol_m"]:
                 self.leveled[nid] = d
         for nid, d in self.leveled.items():
