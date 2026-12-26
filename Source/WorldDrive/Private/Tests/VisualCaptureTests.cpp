@@ -2875,4 +2875,153 @@ bool FWorldDriveNetworkMapCaptureTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** 링컨 한 바퀴의 지도 화면 (WD-080 화면 검수): 48·49 는 주행면이 끝나는 두 모퉁이 80 m 앞의 미니맵, 50 은 Tab 으로 연 경로, 51 은 F 로 바꾼 도로망 전체. 방법은 NetworkMap 과 같다. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkMapLincolnCaptureTest, "WorldDrive.Capture.NetworkMapLincoln",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveNetworkMapLincolnCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	TWeakObjectPtr<AWorldDriveGameMode> Gm;
+	switch (BeginOfflineCapture(*this, Gm))
+	{
+	case EOfflineCaptureStart::Skip: return true;
+	case EOfflineCaptureStart::Fail: return false;
+	default: break;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
+		return false;
+	}
+	if (C->Controller->GetDriveLog().IsRecording())
+	{
+		AddError(TEXT("주행 기록기가 켜져 있어 지도 캡처를 하지 않습니다 (아무것도 바꾸지 않음)."));
+		return false;
+	}
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("48_lincoln_minimap_wilshire.png"), Dir / TEXT("49_lincoln_minimap_santamonica.png"), Dir / TEXT("50_lincoln_full_map.png"), Dir / TEXT("51_lincoln_full_map_network.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+	TSharedRef<FCapDrillRecords> Records = MakeShared<FCapDrillRecords>();
+	CapIsolateRecords(Gm.Get(), *Records);
+	auto Cleanup = [C, Gm, Records]()
+	{
+		C->Keys.ReleaseAll();
+		if (C->Controller.IsValid()) { C->Controller->CloseFullMap(); }
+		if (Gm.IsValid())
+		{
+			Gm->StopNetworkRoadSurface();
+			Gm->ShowScreenNotice(FString());
+		}
+		CapRestoreRecords(Gm.Get(), *Records);
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+	};
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	FString Error;
+	if (!Gm->StartNetworkRoadSurface(RoadSurfaceSelection::NetworkSurfacePath(), FVector(0.0, 0.0, 50000.0), Error, SpawnForward) || !Gm->StartNetworkDrill(Error, FString(), TEXT("downtown.loop.lincoln")) || !Gm->GetNetworkLoopPlan()
+		|| Gm->GetNetworkLoopPlan()->Turns.Num() != 4 || !Gm->RestartDriveRoute(C->Vehicle.Get()) || !C->Controller->GetHUDWidget() || !C->Controller->GetHUDWidget()->IsBuilt())
+	{
+		AddError(FString::Printf(TEXT("지도 캡처: 새 주행면·과제·HUD 를 준비하지 못했습니다 (%s)."), *Error));
+		Cleanup();
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 48~51 링컨 한 바퀴의 미니맵·전체 지도: Google 타일을 쓰지 않는 실행. 오프라인에서 새 주행면을 연습 코스 위 500 m 에 띄운 장면이라 허공의 차만 보인다 — 지도만 본다."));
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	auto Alive = [C, Gm]() { return C->Vehicle.IsValid() && C->Controller.IsValid() && Gm.IsValid() && Gm->GetNetworkRoadSurface() != nullptr; };
+	auto Fail = [this, C, bFailed](const FString& Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+	auto Shoot = [C, Gm, Dir](const TCHAR* Scene)
+	{
+		LogCaptureScene(Scene, C->Vehicle.Get(), Gm.Get());
+		FScreenshotRequest::RequestScreenshot(Dir / FString(Scene) + TEXT(".png"), true, false);
+	};
+	auto Press = [bFailed](const FKey& Key, bool bDown)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([bFailed, Key, bDown]()
+		{
+			if (*bFailed) { return true; }
+			const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+			if (bDown) { FSlateApplication::Get().ProcessKeyDownEvent(Event); } else { FSlateApplication::Get().ProcessKeyUpEvent(Event); }
+			return true;
+		}));
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	// 두 모퉁이(두 번째 회전 Lincoln Blvd, 세 번째 회전 Santa Monica Blvd) 80 m 앞에서 한 장씩. 달리면서 찍는다
+	TSharedRef<int32> Shot = MakeShared<int32>(0);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot, Shot]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("48: 차량·게임모드·과제가 사라졌습니다.")); }
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		const TArray<FRoadLoopTurn>& Turns = Gm->GetNetworkLoopPlan()->Turns;
+		const double S = Route.GetProgressS();
+		if (Turns[1 + *Shot].S - S <= 8000.0)
+		{
+			if (!C->Controller->GetHUDWidget()->IsMinimapVisible()) { return Fail(TEXT("48: 미니맵이 없습니다.")); }
+			Shoot(*Shot == 0 ? TEXT("48_lincoln_minimap_wilshire") : TEXT("49_lincoln_minimap_santamonica"));
+			if (++*Shot == 2) { return true; }
+		}
+		if (Deadline->Expired(400.0)) { return Fail(FString::Printf(TEXT("48: 400초 안에 두 모퉁이에 닿지 못했습니다 (진행 %.0f m)."), S / 100.0)); }
+		// 회전 앞 45 m 부터 지난 뒤 15 m 까지는 천천히, 앞을 짧게 보고 돈다
+		const bool bTurning = Turns.ContainsByPredicate([S](const FRoadLoopTurn& T) { return S > T.S - 4500.0 && S < T.S + 1500.0; });
+		FVector Target, RouteDir;
+		float Half = 0.0f;
+		Route.PointAtS(S + (bTurning ? 900.0 : 2000.0), Target, RouteDir, Half);
+		DriveTowards(*C, Target, bTurning ? 15.0f : 45.0f);
+		if (bTurning && C->Vehicle->GetForwardSpeedKmh() > 20.0f) { C->Keys.Set(C->Keys.Actions()->Brake, true); }
+		return false;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	Press(EKeys::Tab, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Press(EKeys::Tab, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || !C->Controller->IsFullMapOpen() || !C->Controller->IsGamePaused()) { return Fail(TEXT("50: Slate 의 Tab 키로 전체 지도가 열리지 않았습니다.")); }
+		Shoot(TEXT("50_lincoln_full_map"));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	Press(EKeys::F, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Press(EKeys::F, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || C->Controller->GetHUDWidget()->GetFullMapCamera().Fit != FDriveMapCamera::EFit::Network) { return Fail(TEXT("51: F 로 도로망 전체가 되지 않았습니다.")); }
+		Shoot(TEXT("51_lincoln_full_map_network"));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	Press(EKeys::Escape, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Press(EKeys::Escape, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail]()
+	{
+		if (!*bFailed && (!Alive() || C->Controller->IsFullMapOpen() || C->Controller->IsGamePaused())) { return Fail(TEXT("51 뒤: Esc 로 닫히지 않았거나 멈춰 있습니다.")); }
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cleanup]() { Cleanup(); return true; }));
+	return true;
+}
+
 #endif

@@ -64,7 +64,17 @@ namespace WorldDriveTest
 		{ TEXT("city_11_facade"), TEXT("123138346"), TEXT("122738694"), 240, 700, 175, -205, 2200, 900, 80.f, true },
 		{ TEXT("city_12_homes"), TEXT("122898681"), TEXT("122738697"), 620, 330, 160, -520, 500, 400, 80.f, false },
 		// 양옆이 거의 다 주택·아파트인 길은 도로망 안에 Vicente Terrace 하나다 (OSM 용도로 센 것)
-		{ TEXT("city_13_vicente_homes"), TEXT("122666334"), TEXT("122666332"), 66, 60, 160, -20, 700, 260, 80.f, true } };
+		{ TEXT("city_13_vicente_homes"), TEXT("122666334"), TEXT("122666332"), 66, 60, 160, -20, 700, 260, 80.f, true },
+		// WD-080 의 새 길 (30번대 — 14~29 는 WD-081 이 쓴다). 35~38 은 "링컨 한 바퀴" 로 두 모퉁이에 다가갈 때 운전자의 눈높이
+		{ TEXT("city_30_wilshire_lincoln"), TEXT("123138338"), TEXT("122925012"), 38, 330, 160, 60, 0, 400, 80.f, false },
+		{ TEXT("city_31_lincoln_santamonica"), TEXT("122925014"), TEXT("122925016"), 38, 330, 160, 60, 0, 400, 80.f, false },
+		{ TEXT("city_32_top_wilshire_lincoln"), TEXT("123138338"), TEXT("122925012"), 90, 0, 6000, 0, 0, 0, 70.f, false },
+		{ TEXT("city_33_top_lincoln_santamonica"), TEXT("122925014"), TEXT("122925016"), 90, 0, 6000, 0, 0, 0, 70.f, false },
+		{ TEXT("city_34_santamonica_7th"), TEXT("123519178"), TEXT("122925016"), 70, -330, 160, 20, 0, 250, 80.f, false },
+		{ TEXT("city_35_wilshire_lincoln_100m"), TEXT("123138338"), TEXT("122925012"), 100, 520, 120, 60, 200, 200, 80.f, false },
+		{ TEXT("city_36_wilshire_lincoln_50m"), TEXT("123138338"), TEXT("122925012"), 50, 520, 120, 60, 200, 200, 80.f, false },
+		{ TEXT("city_37_lincoln_santamonica_100m"), TEXT("122925014"), TEXT("122925016"), 100, 520, 120, 60, 200, 200, 80.f, false },
+		{ TEXT("city_38_lincoln_santamonica_50m"), TEXT("122925014"), TEXT("122925016"), 50, 520, 120, 60, 200, 200, 80.f, false } };
 
 	inline bool PlaceCityCamera(const FCityView& V, TWeakObjectPtr<ACameraActor>& Camera)
 	{

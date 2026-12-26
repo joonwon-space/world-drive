@@ -219,6 +219,16 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	Stats.MarkingTriangles = Counts.Marking;
 	Stats.CurbTriangles = Counts.Curb;
 	Stats.CurbSteps = Counts.CurbSteps;
+	{
+		FString NoArrow;
+		int32 Drawn = 0;
+		for (const CityStreets::FLeftApproach& A : Counts.LeftApproaches)
+		{
+			Drawn += A.To.Num() > 0 ? 1 : 0;
+			NoArrow += A.To.Num() > 0 ? FString() : FString::Printf(TEXT(" %s(%s)"), *A.Edge, A.bForward ? TEXT("앞") : TEXT("뒤"));
+		}
+		UE_LOG(LogWorldDrive, Display, TEXT("구역 도시의 좌회전 화살표: 그린 진입로 %d, 왼쪽에 주행면이 없어 뺀 진입로 %d:%s"), Drawn, Counts.LeftApproaches.Num() - Drawn, *NoArrow);
+	}
 	C.GroundN = C.Ground.SmoothNormals();
 	AppendGround(C);
 	AppendFarGround(C);

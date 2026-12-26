@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "SurfaceDriveSession.h"
+#include "CityStreets.h"
 #include "DriveRouteRecords.h"
 #include "RoadGuide.h"
 #include "HAL/PlatformMemory.h"
@@ -377,6 +378,69 @@ namespace WorldDriveSurfaceIT
 // ---------------------------------------------------------------------------------------------------------------------------
 // 1) 교차로 전부: 생성기의 바퀴선 검사가 보는 진입·진출 쌍(297 경로)을 실제 충돌면에 쏜다.
 // ---------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * 구역 도시의 좌회전 화살표 (WD-080 화면 검수 N1): 그린 화살표마다 주행면으로 갈 수 있는 좌회전이 하나 이상 있고, 뺀 진입로에는 하나도 없다.
+ * 도색 코드의 계산과 따로, 생성기가 뽑은 진입·진출 쌍(바퀴선 경로)과 그래프의 일방통행으로 대조한다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveCityLeftArrowsTest, "WorldDrive.City.LeftArrows",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveCityLeftArrowsTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveSurfaceIT;
+	FSurfaceRoutes Routes;
+	FRoadSurfaceBundle Bundle;
+	FString Error;
+	if (!LoadRoutesChecked(*this, Routes) || !TestTrue(FString::Printf(TEXT("전체 주행면 읽기 (%s)"), *Error), AWorldDriveGameMode::LoadNetworkSurfaceBundle(RoadSurfaceSelection::NetworkSurfacePath(), Bundle, Error)))
+	{
+		return false;
+	}
+	const CityStreets::FContext Streets(Bundle);
+	TMap<FIntPoint, CityMesh::FCityTileMesh> Tiles;
+	CityStreets::FCounts Counts;
+	CityStreets::Append(Streets, Tiles, Counts);
+	// 생성기의 쌍: 들어오는 (엣지, 노드) → (나가는 엣지, 노드, 꺾임 오른쪽 +). 일방통행을 거스르는 쪽은 뺀다
+	struct FExit { FString Edge, Node; double Turn; };
+	TMap<FString, TArray<FExit>> Exits;
+	auto MayLeave = [&](const FPortSpec& P) { const FRoadGraphEdge& E = Bundle.Graph.Edges[Bundle.Graph.FindEdge(P.Edge)]; return !E.bOneway || E.From == P.Node; };
+	for (const FWheelPathSpec& W : Routes.WheelPaths)
+	{
+		if (W.A.Kind == TEXT("surface_end") || W.B.Kind == TEXT("surface_end")) { continue; }
+		if (MayLeave(W.B)) { Exits.FindOrAdd(W.A.Tag()).Add({ W.B.Edge, W.B.Node, -W.TurnDeg }); }
+		if (MayLeave(W.A)) { Exits.FindOrAdd(W.B.Tag()).Add({ W.A.Edge, W.A.Node, W.TurnDeg }); }
+	}
+	int32 Drawn = 0;
+	TArray<FString> Removed;
+	for (const CityStreets::FLeftApproach& A : Counts.LeftApproaches)
+	{
+		const FRoadGraphEdge* E = &Bundle.Graph.Edges[Bundle.Graph.FindEdge(A.Edge)];
+		FString Node = A.bForward ? E->To : E->From;
+		TArray<FString> Left;
+		for (int32 Guard = 0; Guard < 16; ++Guard)
+		{
+			const TArray<FExit>* Ways = Exits.Find(E->Id + TEXT("@") + Node);
+			if (!Ways) { break; }
+			for (const FExit& X : *Ways) { if (X.Turn < -25.0 && X.Turn > -160.0) { Left.Add(X.Edge); } }
+			if (Left.Num() > 0 || Ways->Num() != 1 || FMath::Abs((*Ways)[0].Turn) >= 30.0) { break; }
+			const FExit Next = (*Ways)[0];
+			E = &Bundle.Graph.Edges[Bundle.Graph.FindEdge(Next.Edge)];
+			Node = E->From == Next.Node ? E->To : E->From;
+		}
+		const FString Tag = A.Edge + (A.bForward ? TEXT(" 앞") : TEXT(" 뒤"));
+		TestEqual(FString::Printf(TEXT("%s: 화살표를 그렸는가 = 왼쪽으로 갈 수 있는가 (도색 %d, 경로 목록 %d)"), *Tag, A.To.Num(), Left.Num()), A.To.Num() > 0, Left.Num() > 0);
+		for (const FString& To : A.To) { TestTrue(FString::Printf(TEXT("%s → %s 가 경로 목록에도 있다"), *Tag, *To), Left.Contains(To)); }
+		Drawn += A.To.Num() > 0 ? 1 : 0;
+		if (A.To.Num() == 0) { Removed.Add(Tag); }
+	}
+	Removed.Sort();
+	AddInfo(FString::Printf(TEXT("그린 진입로 %d, 뺀 진입로 %d: %s"), Drawn, Removed.Num(), *FString::Join(Removed, TEXT(", "))));
+	// 막힌 모퉁이 둘 (Wilshire × Lincoln, Lincoln × Santa Monica) 은 반드시 빠진다. 개수는 자료가 바뀌면 달라진다 (Mac 실측)
+	for (const TCHAR* Must : { TEXT("e404024415_0_0 뒤"), TEXT("e397487933_0_0 앞") }) { TestTrue(FString::Printf(TEXT("막힌 모퉁이의 화살표가 없다: %s"), Must), Removed.Contains(Must)); }
+	TestEqual(TEXT("뺀 진입로 수"), Removed.Num(), 14);
+	TestTrue(TEXT("그린 진입로가 남아 있다"), Drawn > 20);
+	return true;
+}
 
 /**
  * 생성기의 차로 표와 게임의 차로 모델을 **전부** 대조한다 (CONSULT-050). 경로 목록의 lane_table 은 생성기(road_surface.py 의 lane_offset ·

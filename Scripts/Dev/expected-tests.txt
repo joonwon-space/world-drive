@@ -12,6 +12,7 @@ WorldDrive.Capture.MapLookVariants
 WorldDrive.Capture.MapSpots
 WorldDrive.Capture.NetworkGuide
 WorldDrive.Capture.NetworkMap
+WorldDrive.Capture.NetworkMapLincoln
 WorldDrive.Capture.StreetSample
 WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
@@ -23,6 +24,7 @@ WorldDrive.Capture.TestTrackSteering
 WorldDrive.Capture.TestTrackVehicleCloseups
 WorldDrive.City.FailureReopensTrack
 WorldDrive.City.GroundData
+WorldDrive.City.LeftArrows
 WorldDrive.City.OfflineWorld
 WorldDrive.City.OptionDefaultOff
 WorldDrive.City.ShellLooks
