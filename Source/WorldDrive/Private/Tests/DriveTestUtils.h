@@ -271,6 +271,33 @@ namespace WorldDriveTest
 		}
 	};
 
+	/**
+	 * 살아 있는 동안 바깥 땅(WD-075)을 깔지 않게 한다: 떨어짐·자동 복귀 자체를 보는 시험이 예전 조건 그대로 남게. 주행면을 시작하기 전에 만들고, 시험의 상태에 담아 둔다.
+	 * 바깥 땅이 깔린 채의 동작은 WorldDrive.Functional.OffRoad.* 가 본다.
+	 */
+	struct FNoOuterGround
+	{
+		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		double Before = 0.0;
+		explicit FNoOuterGround(AWorldDriveGameMode* InGm) : Gm(InGm)
+		{
+			if (InGm)
+			{
+				Before = InGm->OuterGroundWidthM;
+				InGm->OuterGroundWidthM = 0.0;
+			}
+		}
+		~FNoOuterGround()
+		{
+			if (Gm.IsValid())
+			{
+				Gm->OuterGroundWidthM = Before;
+			}
+		}
+		FNoOuterGround(const FNoOuterGround&) = delete;
+		FNoOuterGround& operator=(const FNoOuterGround&) = delete;
+	};
+
 	/** RunTest 의 끝에 붙인다: 앞의 모든 단계가 끝난 뒤 FNoStuckGuard 를 확인한다. */
 	class FCheckNoStuck : public IAutomationLatentCommand
 	{

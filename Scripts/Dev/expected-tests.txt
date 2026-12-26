@@ -56,6 +56,10 @@ WorldDrive.Functional.MapSpots.DatumDryRun
 WorldDrive.Functional.MapSpots.DetailDryRun
 WorldDrive.Functional.MapSpots.DryRun
 WorldDrive.Functional.MapSpots.List
+WorldDrive.Functional.OffRoad.EightSpots
+WorldDrive.Functional.OffRoad.GroundEnd
+WorldDrive.Functional.OffRoad.LapRecordRule
+WorldDrive.Functional.OffRoad.SeamCrossing
 WorldDrive.Functional.Pause.FreezeAndResume
 WorldDrive.Functional.Pause.HeldSteering
 WorldDrive.Functional.Pause.Menu
@@ -140,6 +144,9 @@ WorldDrive.Road.LaneModel.RecoveryUsesReceivingEdge
 WorldDrive.Road.LaneModel.Rules
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
+WorldDrive.Road.OuterGround.RecordRule
+WorldDrive.Road.OuterGround.RecoveryLogic
+WorldDrive.Road.OuterGround.Shape
 WorldDrive.Road.RecordLockCleanup
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset

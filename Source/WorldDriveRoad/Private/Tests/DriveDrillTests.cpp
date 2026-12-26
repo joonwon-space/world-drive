@@ -813,7 +813,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	// 거리 기록
 	FDriveRouteRecordBook Book;
 	const FString StopKey = FDriveRouteRecordBook::MakeKey(TEXT("track.stopline"), 15000.0, TEXT("abcd1234"));
-	TestEqual(TEXT("정지선 키"), StopKey, FString(TEXT("track.stopline|150m|abcd1234|r2")));
+	TestEqual(TEXT("정지선 키"), StopKey, FString(TEXT("track.stopline|150m|abcd1234|r3")));
 	FDriveRouteRecordResult Res = Book.Submit(StopKey, 0.8, TEXT("a"), EDriveRecordUnit::Meters);
 	TestEqual(TEXT("첫 거리 기록"), FDriveRouteRecordBook::FormatResultLine(Res, 0.8, EDriveRecordUnit::Meters), FString(TEXT("첫 기록 0.8 m")));
 	Res = Book.Submit(StopKey, 1.2, TEXT("b"), EDriveRecordUnit::Meters);
@@ -850,8 +850,8 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	Old.Submit(SprintB, 14.0, TEXT("new"));
 	const int32 Moved = Old.MigrateLegacyKeys(DriveDrillCatalog::LegacyRecordAliases());
 	TestEqual(TEXT("옮긴 수: 직선 1 + 실제 지도 1 (더 좋은 새 기록이 있는 1개는 제외)"), Moved, 2);
-	TestTrue(TEXT("직선 기록이 과제 ID 키로"), Old.Find(TEXT("track.sprint|180m|abcd1234|r2"), V) && FMath::IsNearlyEqual(V, 13.7));
-	TestTrue(TEXT("실제 지도 기록이 과제 ID 키로"), Old.Find(TEXT("oceanave.north|3360m|abcd1234|r2"), V) && FMath::IsNearlyEqual(V, 250.0));
+	TestTrue(TEXT("직선 기록이 과제 ID 키로"), Old.Find(TEXT("track.sprint|180m|abcd1234|r3"), V) && FMath::IsNearlyEqual(V, 13.7));
+	TestTrue(TEXT("실제 지도 기록이 과제 ID 키로"), Old.Find(TEXT("oceanave.north|3360m|abcd1234|r3"), V) && FMath::IsNearlyEqual(V, 250.0));
 	TestTrue(TEXT("새 키의 더 좋은 기록은 그대로"), Old.Find(SprintB, V) && FMath::IsNearlyEqual(V, 14.0));
 	TestTrue(TEXT("옛 줄 보존 (직선)"), Old.Find(TEXT("테스트 트랙 직선 끝|180m|abcd1234|r1"), V) && FMath::IsNearlyEqual(V, 13.7));
 	TestTrue(TEXT("목록에 없는 옛 줄 보존"), Old.Find(TEXT("어떤 옛 루트|100m|abcd1234|r1"), V));
@@ -881,17 +881,17 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	const FString Shared = Dir / TEXT("shared.tsv");
 	FDriveRouteRecordBook RunA, RunB;
 	TestTrue(TEXT("실행 A·B 가 빈 파일에서 시작"), RunA.Load(Shared) && RunB.Load(Shared));
-	RunA.Submit(TEXT("track.lap|980m|v|r2"), 80.0, TEXT("A"));
-	RunA.Submit(TEXT("track.sprint|180m|v|r2"), 12.0, TEXT("A"));
+	RunA.Submit(TEXT("track.lap|980m|v|r3"), 80.0, TEXT("A"));
+	RunA.Submit(TEXT("track.sprint|180m|v|r3"), 12.0, TEXT("A"));
 	TestTrue(TEXT("A 저장"), RunA.Save(Shared));
-	RunB.Submit(TEXT("track.stopline|150m|v|r2"), 0.5, TEXT("B"), EDriveRecordUnit::Meters);
-	RunB.Submit(TEXT("track.sprint|180m|v|r2"), 13.0, TEXT("B")); // A 보다 느림
+	RunB.Submit(TEXT("track.stopline|150m|v|r3"), 0.5, TEXT("B"), EDriveRecordUnit::Meters);
+	RunB.Submit(TEXT("track.sprint|180m|v|r3"), 13.0, TEXT("B")); // A 보다 느림
 	TestTrue(TEXT("B 저장 (A 를 모르는 채로)"), RunB.Save(Shared));
 	FDriveRouteRecordBook OnDisk;
 	TestTrue(TEXT("디스크에 셋 다 있음"), OnDisk.Load(Shared) && OnDisk.Num() == 3);
-	TestTrue(TEXT("A 의 한 바퀴 기록 보존"), OnDisk.Find(TEXT("track.lap|980m|v|r2"), V) && FMath::IsNearlyEqual(V, 80.0));
-	TestTrue(TEXT("같은 키는 좋은 쪽(A 12.0)"), OnDisk.Find(TEXT("track.sprint|180m|v|r2"), V) && FMath::IsNearlyEqual(V, 12.0));
-	TestTrue(TEXT("B 의 거리 기록과 단위 보존"), OnDisk.Find(TEXT("track.stopline|150m|v|r2"), V) && FMath::IsNearlyEqual(V, 0.5) && OnDisk.SaveToString().Contains(TEXT("track.stopline|150m|v|r2\t0.500\tB\tm")));
+	TestTrue(TEXT("A 의 한 바퀴 기록 보존"), OnDisk.Find(TEXT("track.lap|980m|v|r3"), V) && FMath::IsNearlyEqual(V, 80.0));
+	TestTrue(TEXT("같은 키는 좋은 쪽(A 12.0)"), OnDisk.Find(TEXT("track.sprint|180m|v|r3"), V) && FMath::IsNearlyEqual(V, 12.0));
+	TestTrue(TEXT("B 의 거리 기록과 단위 보존"), OnDisk.Find(TEXT("track.stopline|150m|v|r3"), V) && FMath::IsNearlyEqual(V, 0.5) && OnDisk.SaveToString().Contains(TEXT("track.stopline|150m|v|r3\t0.500\tB\tm")));
 	// 모르는 형식의 파일 위에는 쓰지 않는다
 	const FString Foreign = Dir / TEXT("foreign.tsv");
 	FFileHelper::SaveStringToFile(FString(TEXT("not ours\n")), *Foreign);
@@ -905,7 +905,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	// 이미 있는 뮤텍스를 같은 스레드도 얻지 못한다(엔진 WindowsPlatformMutex.cpp) — Windows 에서는 아직 돌려 보지 않았다.
 	const FString Locked = Dir / TEXT("locked.tsv");
 	FDriveRouteRecordBook First;
-	First.Submit(TEXT("track.lap|980m|v|r2"), 90.0, TEXT("first"));
+	First.Submit(TEXT("track.lap|980m|v|r3"), 90.0, TEXT("first"));
 	TestTrue(TEXT("잠금: 기준 파일"), First.Save(Locked));
 	{
 		const FString Other = Dir / TEXT("sub") / TEXT("..") / TEXT("LOCKED.tsv");
@@ -913,7 +913,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		TestNotEqual(TEXT("잠금 이름: 다른 파일이면 다른 이름"), FDriveRouteRecordFileOps::MakeLockName(Dir / TEXT("other.tsv")), FDriveRouteRecordFileOps::MakeLockName(Locked));
 	}
 	FDriveRouteRecordBook Second;
-	Second.Submit(TEXT("track.stopline|150m|v|r2"), 0.3, TEXT("second"), EDriveRecordUnit::Meters);
+	Second.Submit(TEXT("track.stopline|150m|v|r3"), 0.3, TEXT("second"), EDriveRecordUnit::Meters);
 	FDriveRouteRecordBook Check;
 	{
 		UE::FPlatformSystemWideMutex Held(FDriveRouteRecordFileOps::MakeLockName(Locked), FTimespan::Zero());
@@ -921,7 +921,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		{
 			TestFalse(TEXT("잠금: 잡혀 있으면 저장하지 않음 (기다리지 않음)"), Second.Save(Locked));
 			TestTrue(TEXT("잠금: 그동안 파일은 그대로"), Check.Load(Locked) && Check.Num() == 1);
-			TestTrue(TEXT("잠금: 메모리 기록은 그대로"), Second.Find(TEXT("track.stopline|150m|v|r2"), V));
+			TestTrue(TEXT("잠금: 메모리 기록은 그대로"), Second.Find(TEXT("track.stopline|150m|v|r3"), V));
 		}
 	} // 다른 실행이 끝남 (뮤텍스 해제)
 	TestTrue(TEXT("잠금: 풀리면 다시 저장 성공"), Second.Save(Locked));
@@ -936,21 +936,21 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		const FString Shared2 = Dir / TEXT("shared-newer.tsv");
 		const FString Head = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n");
 		const FString Note = TEXT("# next-version-note\n");
-		const FString Score = TEXT("track.drift|980m|v|r2\t1200.000\tnew\tpts\n");
-		const FString LapLine = TEXT("track.lap|980m|v|r2\t80.000\tnew\ts\tghost=7\tx\n");
-		const FString SprintLine = TEXT("track.sprint|180m|v|r2\t12.000\tnew\ts\tghost=8\n");
+		const FString Score = TEXT("track.drift|980m|v|r3\t1200.000\tnew\tpts\n");
+		const FString LapLine = TEXT("track.lap|980m|v|r3\t80.000\tnew\ts\tghost=7\tx\n");
+		const FString SprintLine = TEXT("track.sprint|180m|v|r3\t12.000\tnew\ts\tghost=8\n");
 		FFileHelper::SaveStringToFile(Head + Note + Score + LapLine + SprintLine, *Shared2, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		FDriveRouteRecordBook Mine;
 		TestTrue(TEXT("다음 판의 파일을 읽음"), Mine.Load(Shared2) && Mine.Num() == 2);
-		TestFalse(TEXT("모르는 단위의 값을 시간 기록으로 읽지 않음"), Mine.Find(TEXT("track.drift|980m|v|r2"), V));
-		Mine.Submit(TEXT("track.sprint|180m|v|r2"), 11.0, TEXT("mine"));
+		TestFalse(TEXT("모르는 단위의 값을 시간 기록으로 읽지 않음"), Mine.Find(TEXT("track.drift|980m|v|r3"), V));
+		Mine.Submit(TEXT("track.sprint|180m|v|r3"), 11.0, TEXT("mine"));
 		TestTrue(TEXT("저장 두 번"), Mine.Save(Shared2) && Mine.Save(Shared2));
 		FString Kept;
 		FFileHelper::LoadFileToString(Kept, *Shared2);
-		TestEqual(TEXT("모르는 줄·열은 남고, 새 기록이 난 줄의 옛 열만 없어짐"), Kept, Head + Note + Score + LapLine + TEXT("track.sprint|180m|v|r2\t11.000\tmine\ts\n"));
+		TestEqual(TEXT("모르는 줄·열은 남고, 새 기록이 난 줄의 옛 열만 없어짐"), Kept, Head + Note + Score + LapLine + TEXT("track.sprint|180m|v|r3\t11.000\tmine\ts\n"));
 		// 이 파일을 모르는 채로 시작한 실행이 저장해도 같다
 		FDriveRouteRecordBook Blind;
-		Blind.Submit(TEXT("track.lap|980m|v|r2"), 90.0, TEXT("blind"));
+		Blind.Submit(TEXT("track.lap|980m|v|r3"), 90.0, TEXT("blind"));
 		TestTrue(TEXT("모르는 채로 저장"), Blind.Save(Shared2));
 		FString KeptAgain;
 		FFileHelper::LoadFileToString(KeptAgain, *Shared2);
@@ -959,12 +959,12 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		// 이 실행이 읽은 뒤 다음 판이 줄을 고치고 지우고, 같은 값의 줄에 열을 더했다: 디스크의 것이 남는다 (CONSULT-068 P3-1)
 		FDriveRouteRecordBook Stale;
 		TestTrue(TEXT("옛 내용을 기억하는 실행"), Stale.Load(Shared2));
-		const FString Edited = Head + TEXT("# note-2\n") + TEXT("track.lap|980m|v|r2\t80.000\tnew\ts\tghost=9\n") + TEXT("track.sprint|180m|v|r2\t11.000\tmine\ts\tghost=10\n");
+		const FString Edited = Head + TEXT("# note-2\n") + TEXT("track.lap|980m|v|r3\t80.000\tnew\ts\tghost=9\n") + TEXT("track.sprint|180m|v|r3\t11.000\tmine\ts\tghost=10\n");
 		FFileHelper::SaveStringToFile(Edited, *Shared2, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
 		TestTrue(TEXT("그 실행이 저장"), Stale.Save(Shared2));
 		FFileHelper::LoadFileToString(Kept, *Shared2);
 		TestEqual(TEXT("지운 줄이 되살아나지 않고, 같은 값의 추가 열은 디스크의 것"), Kept, Edited);
-		Stale.Submit(TEXT("track.lap|980m|v|r2"), 79.0, TEXT("mine"));
+		Stale.Submit(TEXT("track.lap|980m|v|r3"), 79.0, TEXT("mine"));
 		TestTrue(TEXT("더 좋은 기록을 저장"), Stale.Save(Shared2));
 		FFileHelper::LoadFileToString(Kept, *Shared2);
 		TestEqual(TEXT("더 좋은 기록의 줄만 바뀜"), Kept, Edited.Replace(TEXT("80.000\tnew\ts\tghost=9"), TEXT("79.000\tmine\ts")));
@@ -974,15 +974,15 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	{
 		const FString Half = Dir / TEXT("half.tsv");
 		FDriveRouteRecordBook Earlier;
-		Earlier.Submit(TEXT("track.lap|980m|v|r2"), 70.0, TEXT("old"));
+		Earlier.Submit(TEXT("track.lap|980m|v|r3"), 70.0, TEXT("old"));
 		TestTrue(TEXT(".bak 단독: 준비"), Earlier.Save(Half) && IFileManager::Get().Move(*(Half + TEXT(".bak")), *Half));
 		TestTrue(TEXT(".bak 단독: 본 파일 없음"), !IFileManager::Get().FileExists(*Half) && IFileManager::Get().FileExists(*(Half + TEXT(".bak"))));
 		FDriveRouteRecordBook Fresh; // .bak 을 모르는 실행이 새 기록 하나로 저장
-		Fresh.Submit(TEXT("track.stopline|150m|v|r2"), 1.0, TEXT("fresh"), EDriveRecordUnit::Meters);
+		Fresh.Submit(TEXT("track.stopline|150m|v|r3"), 1.0, TEXT("fresh"), EDriveRecordUnit::Meters);
 		TestTrue(TEXT(".bak 단독: 저장"), Fresh.Save(Half));
 		FDriveRouteRecordBook After;
 		TestTrue(TEXT(".bak 단독: 본 파일에 .bak 의 기록과 새 기록 모두"), After.Load(Half) && !After.WasLoadedFromBackup() && After.Num() == 2
-			&& After.Find(TEXT("track.lap|980m|v|r2"), V) && FMath::IsNearlyEqual(V, 70.0));
+			&& After.Find(TEXT("track.lap|980m|v|r3"), V) && FMath::IsNearlyEqual(V, 70.0));
 	}
 	// 파일 동작 주입으로 경합 흉내: 잠금을 못 얻는 실행은 아무 파일도 건드리지 않는다
 	FDriveRouteRecordFileOps Busy = FDriveRouteRecordFileOps::Real();
@@ -1013,12 +1013,12 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		TArray<uint8> Bytes;
 		Bytes.SetNumZeroed(Zeros);
 		TestTrue(TEXT("끊김: 준비 (.bak 에 90초)"), First.Save(Torn) && IFileManager::Get().Move(*(Torn + TEXT(".bak")), *Torn) && FFileHelper::SaveArrayToFile(Bytes, *Torn));
-		TestTrue(TEXT("끊김: .bak 에서 읽음"), E.Load(Torn) && E.WasTorn() && E.WasLoadedFromBackup() && E.Find(TEXT("track.lap|980m|v|r2"), V) && FMath::IsNearlyEqual(V, 90.0));
+		TestTrue(TEXT("끊김: .bak 에서 읽음"), E.Load(Torn) && E.WasTorn() && E.WasLoadedFromBackup() && E.Find(TEXT("track.lap|980m|v|r3"), V) && FMath::IsNearlyEqual(V, 90.0));
 		TestTrue(TEXT("끊김: 읽기만으로는 옮기지 않음"), IFileManager::Get().FileSize(*Torn) == Zeros && Count(Name + TEXT(".unreadable-*")) == 0);
 		FDriveRouteRecordFileOps NoAside = FDriveRouteRecordFileOps::Real();
 		NoAside.Move = [RealOps](const FString& To, const FString& From) { return !To.Contains(TEXT(".unreadable-")) && RealOps.Move(To, From); };
 		FDriveRouteRecordBook New;
-		New.Submit(TEXT("track.stopline|150m|v|r2"), 1.0, TEXT("new"), EDriveRecordUnit::Meters);
+		New.Submit(TEXT("track.stopline|150m|v|r3"), 1.0, TEXT("new"), EDriveRecordUnit::Meters);
 		TestFalse(TEXT("끊김: 옆으로 옮기지 못하면 저장하지 않음"), New.Save(Torn, NoAside));
 		TestTrue(TEXT("끊김: 그때 두 파일은 그대로"), IFileManager::Get().FileSize(*Torn) == Zeros && E.Load(Torn) && E.Num() == 1);
 		TestTrue(TEXT("끊김: 저장"), New.Save(Torn));

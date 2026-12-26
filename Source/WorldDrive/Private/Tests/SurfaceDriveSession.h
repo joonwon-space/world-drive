@@ -121,6 +121,8 @@ namespace WorldDriveSurfaceIT
 		ESessionPhase Phase = ESessionPhase::Calibrate;
 		double PhaseStart = 0.0, RunStart = 0.0;
 		FDeadline Deadline;
+		/** 떨어져 복귀하는 과제의 세션만: 바깥 땅(WD-075)을 깔지 않는다 */
+		TUniquePtr<FNoOuterGround> NoGround;
 		bool bSurfaceStarted = false, bWarm = false, bRecordsSaved = false, bStatsBroken = false;
 		int32 RecoveriesAtStart = 0;
 		int32 PassIndex = INDEX_NONE;

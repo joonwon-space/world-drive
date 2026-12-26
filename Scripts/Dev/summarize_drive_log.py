@@ -452,7 +452,8 @@ def stuck_text(samples, events, roads):
 
 
 # ARRIVED 의 excluded= (FDriveRouteRecordBook::ExclusionTag, WD-062). missed 는 개수와 함께 따로 적는다
-EXCLUDED_TEXT = {"rolling": "달리며 시작한 바퀴 (기록 안 함)", "start": "출발선 밖에서 시계가 시작됨 (기록 안 함)", "moved": "차가 앞쪽으로 옮겨짐 (기록 안 함)"}
+EXCLUDED_TEXT = {"rolling": "달리며 시작한 바퀴 (기록 안 함)", "start": "출발선 밖에서 시계가 시작됨 (기록 안 함)", "moved": "차가 앞쪽으로 옮겨짐 (기록 안 함)",
+                 "offroad": "도로 밖으로 달림 (기록 안 함)"}
 
 
 def drill_text(samples, events, names):
@@ -499,7 +500,7 @@ def drill_text(samples, events, names):
                 why = EXCLUDED_TEXT.get(fields.get("excluded", ""), "기록에서 빠짐: %s" % fields["excluded"] if "excluded" in fields else "")
                 if fields.get("excluded") == "missed" or (missed and "excluded" not in fields):   # 뒤쪽은 excluded= 가 없던 때의 기록
                     why = "체크포인트 %s를 지나지 않음 (기록 안 함)" % ("%d개" % missed if missed else "일부")
-                if fields.get("excluded") in ("missed", "moved"):   # 전체 길이로 낸 평균이라 부풀려진다
+                if fields.get("excluded") in ("missed", "moved", "offroad"):   # 전체 길이로 낸 평균이라 부풀려진다
                     how = re.sub(r" \(평균 [^)]*\)", "", how)
                 if why:
                     how += ", " + why

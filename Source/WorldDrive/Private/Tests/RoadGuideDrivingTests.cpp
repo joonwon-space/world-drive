@@ -792,7 +792,7 @@ bool FWorldDriveGuideLoopRecordTest::RunTest(const FString& Parameters)
 				{
 					// 기록 키의 리터럴 (CONSULT-050): 과제의 체크포인트 배치·결승 거리·차량 표시가 바뀌면 지난 기록과 이어지지 않는다 —
 					// 주행면·차로 모델·안내 설정을 고칠 때 모르고 바뀌지 않게 고정한다. 일부러 바꿨으면 이 값과 문서(계획 15.9)를 함께 고친다.
-					TestEqual(TEXT("다운타운 한 바퀴 A 의 기록 키"), Key, FString(TEXT("downtown.loop.a#c8-f7c2028e|1480m|f6c7cf03|r2")));
+					TestEqual(TEXT("다운타운 한 바퀴 A 의 기록 키"), Key, FString(TEXT("downtown.loop.a#c8-f7c2028e|1480m|f6c7cf03|r3")));
 				}
 				TestTrue(TEXT("기록 키가 \"<과제 id>#c<체크포인트 수>-\" 로 시작한다"), Key.StartsWith(Plan->Def.Id + FString::Printf(TEXT("#c%d-"), Route.GetCheckpointCount())));
 				TestTrue(FString::Printf(TEXT("저장된 값 %.6f = 루트의 시간 %.6f (0.001초 정밀도)"), Best, Elapsed), FMath::Abs(Best - Elapsed) <= 0.00051);
@@ -891,6 +891,7 @@ bool FWorldDriveGuideVoidedLapDriveTest::RunTest(const FString& Parameters)
 	{
 		TSharedPtr<FContext> Drive;
 		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		TUniquePtr<FNoOuterGround> NoGround; // 떨어져 복귀하는 것을 보는 시험이다 (바깥 땅의 끝 너머도 같은 길이다)
 		AWorldDriveGameMode::FRouteRecordsState Records;
 		FDeadline Deadline;
 		int32 Phase = 0;
@@ -914,6 +915,7 @@ bool FWorldDriveGuideVoidedLapDriveTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	AWorldDriveGameMode* Gm = C->Gm.Get();
+	C->NoGround = MakeUnique<FNoOuterGround>(Gm);
 	C->Records = Gm->CaptureRouteRecordsStateForTest();
 	FString Error;
 	if (!StartSurface(*this, Gm) || !TestTrue(FString::Printf(TEXT("한 바퀴 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error)) || !Gm->GetNetworkLoopPlan()
@@ -1680,6 +1682,7 @@ bool FWorldDriveGuideOpenDrillRecoveryTest::RunTest(const FString& Parameters)
 	{
 		TSharedPtr<FContext> Drive;
 		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		TUniquePtr<FNoOuterGround> NoGround; // 떨어져 복귀하는 것을 보는 시험이다 (바깥 땅의 끝 너머도 같은 길이다)
 		AWorldDriveGameMode::FRouteRecordsState Records;
 		FDeadline Deadline;
 		int32 Phase = 0;
@@ -1703,6 +1706,7 @@ bool FWorldDriveGuideOpenDrillRecoveryTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	AWorldDriveGameMode* Gm = C->Gm.Get();
+	C->NoGround = MakeUnique<FNoOuterGround>(Gm);
 	C->Records = Gm->CaptureRouteRecordsStateForTest();
 	FString Error;
 	if (!StartSurface(*this, Gm) || !TestTrue(FString::Printf(TEXT("열린 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error, FString(), TEXT("ocean.northbound")))
@@ -2069,6 +2073,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			if (Route.GetState() == EDriveRouteState::Arrived)
 			{
 				TestTrue(TEXT("① 되돌아가 지난 바퀴는 완주한다 (규칙 그대로)"), Route.GetPassedCount() == Route.GetCheckpointCount());
+				TestTrue(FString::Printf(TEXT("① 도로 밖으로 질러간 바퀴라 도착 줄이 기록 제외를 말한다 (\"%s\")"), *Gm->GetRouteRecordLine()), Route.HasCutOffRoad() && Gm->GetRouteRecordLine() == FDriveRouteRecordBook::FormatOffRoadLine(Route.GetOffRoadCm()));
 				if (!TestTrue(TEXT("② 처음부터"), Gm->RestartDriveRoute(V)))
 				{
 					return Finish();
@@ -2162,7 +2167,8 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 				// 표본 기준 10: 넷째 길의 가운데에서 20 m 간 뒤부터 결승 5 m 앞까지가 약 65 m 뿐이라 한 틱 4 m 로 15개쯤이다 (①은 길어서 50).
 				TestTrue(TEXT("② 새 길에 올라선 뒤 내내 놓침과 할 일만 말한다 — 처음 다른 것: ") + C->FirstWrong, C->Samples > 10 && C->Wrong == 0);
 				TestEqual(FString::Printf(TEXT("② 놓친 채 결승선을 지나면 까닭을 한 번 알린다 (\"%s\")"), *C->PrevScreenNotice), C->FinishNotices, 1);
-				TestEqual(TEXT("② 기록은 되돌아가 완주한 하나뿐"), Gm->GetRouteRecords().Num(), 1);
+				// ① 은 완주했지만 비켜 가느라 도로 밖을 15 m 넘게 달려 기록에서 빠진다 (WD-075, 그 전에는 기록 하나).
+				TestEqual(TEXT("② 기록은 하나도 없다"), Gm->GetRouteRecords().Num(), 0);
 				return Finish();
 			}
 			C->PuppetS += 400.0;
