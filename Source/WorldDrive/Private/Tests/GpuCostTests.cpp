@@ -51,10 +51,10 @@ namespace WorldDriveGpuCost
 	const TCHAR* const DefaultSpots = TEXT("city_03+street_03");
 	const TCHAR* const PictureSpots = TEXT("city_03+city_11+street_03");
 	const TCHAR* const MotionSpots = TEXT("city_03+city_04+street_03+street_drive+track_fast+track_curve+track_stand");
-	const TCHAR* const DefaultSwitches = TEXT("tsr_old+tsr_medium+tsr_low+cloud_34+cloud_24");
-	const TCHAR* const PictureSwitches = TEXT("tsr_old+tsr_medium+tsr_low+cloud_34");
-	/** 지금 값과 같은 쪽은 저절로 빠진다 — 설정을 바꾸기 전에도 뒤에도 옛 값과 새 값의 견줌이다 */
-	const TCHAR* const MotionSwitches = TEXT("tsr_old+tsr_low");
+	const TCHAR* const DefaultSwitches = TEXT("tsr_2+tsr_1+tsr_0+cloud_34+cloud_24");
+	const TCHAR* const PictureSwitches = TEXT("tsr_2+tsr_1+tsr_0+cloud_34");
+	/** 지금 값과 같은 쪽은 저절로 빠진다. tsr_0 은 깜박임이 무너지는 본보기이기도 하다 (KI-64) — 도구가 그 결함을 여전히 잡는지 함께 본다 */
+	const TCHAR* const MotionSwitches = TEXT("tsr_2+tsr_0");
 	bool Motions() { return FParse::Param(FCommandLine::Get(), TEXT("WDGpuMotion")); }
 	bool Pictures() { return Motions() || FParse::Param(FCommandLine::Get(), TEXT("WDGpuPictures")); }
 	const TCHAR* SpotDefault() { return Motions() ? MotionSpots : Pictures() ? PictureSpots : DefaultSpots; }
@@ -111,24 +111,25 @@ namespace WorldDriveGpuCost
 		// r.ShadowQuality=0 은 쓰지 않는다: 앞 프레임의 그림자 패스가 작업 스레드에서 아직 도는 사이 값이 0 이 되면 엔진의 check 로 죽는다 (ShadowRendering.cpp:693·1690).
 		// 보기 플래그는 프레임을 만들 때 한 번 정해져 그 프레임 끝까지 간다.
 		{ TEXT("no_shadow"), TEXT("그림자 모두 끔"), TEXT("ShowFlag.DynamicShadows=0") },
-		// TSR 을 싸게: 우리 Low·Medium 은 엔진의 안티에일리어싱 단계 0 에 깜박임 억제만 도로 켠 것이다 (Config/DefaultGame.ini 의 sg.AntiAliasingQuality=0 과 r.TSR.ShadingRejection.Flickering=1, 단계의 값은 BaseScalability.ini. WD-079 전에는 단계 1 과 2, 4fecfea 에서는 억제 없는 단계 0). 지금 값과 같은 판은 재지 않고 넘어간다. 읽는 곳은 TemporalSuperResolution.cpp:1853~1877.
+		// TSR: tsr_0·1·2 는 엔진의 안티에일리어싱 단계(sg.AntiAliasingQuality, 값은 BaseScalability.ini)의 TSR 값 모두. 우리 낮음은 1, 중간은 2 다. 지금 값과 같은 판은 재지 않고 넘어간다.
+		// 2026-12-26 까지의 증거 폴더에서는 tsr_low = tsr_0, tsr_medium = tsr_1, tsr_old = tsr_2, add_* = tsr_0_*, old_no_flicker = tsr_2_no_flicker 다. 읽는 곳은 TemporalSuperResolution.cpp:1853~1877.
 		// 넣지 않은 것: r.TSR.History.ScreenPercentage 는 이미 가장 싼 100 이고 그 아래는 없다(2059 에서 100~200 으로 자른다). r.TSR.RejectionAntiAliasingQuality 는 1 아래로 내려가지 않는다(1968) — 갱신 품질 0 일 때만 꺼진다(1969).
 		{ TEXT("tsr_update_1"), TEXT("TSR 기록 갱신 품질 1"), TEXT("r.TSR.History.UpdateQuality=1") },
 		{ TEXT("tsr_update_0"), TEXT("TSR 기록 갱신 품질 0 (거부 때의 안티에일리어싱도 꺼진다)"), TEXT("r.TSR.History.UpdateQuality=0") },
 		{ TEXT("tsr_flicker_0"), TEXT("TSR 깜박임 억제 끔"), TEXT("r.TSR.ShadingRejection.Flickering=0") },
 		{ TEXT("tsr_field_0"), TEXT("TSR 재투영 장 끔"), TEXT("r.TSR.ReprojectionField=0") },
 		{ TEXT("tsr_resurrect_0"), TEXT("TSR 되살리기 끔"), TEXT("r.TSR.Resurrection=0") },
-		{ TEXT("tsr_medium"), TEXT("TSR 엔진 단계 1 의 값 모두"), TEXT("r.TSR.History.UpdateQuality=1;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
-		// 엔진 단계 0 에 하나씩 도로 켠다 (KI-64: 억제가 없으면 멈춘 화면에서 먼 횡단보도가 흰 덩어리가 된다). 지금 설정과 무관하게 네 값을 모두 적는다 — add_flicker 가 지금 값이다
-		{ TEXT("add_flicker"), TEXT("TSR 단계 0 + 깜박임 억제"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
-		{ TEXT("add_field"), TEXT("TSR 단계 0 + 재투영 장"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=1;r.TSR.Resurrection=0") },
-		{ TEXT("add_resurrect"), TEXT("TSR 단계 0 + 되살리기"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
-		{ TEXT("add_reject"), TEXT("TSR 단계 0 + 거부 안티에일리어싱 (갱신 품질 0 이면 엔진이 무시한다)"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0;r.TSR.RejectionAntiAliasingQuality=1") },
-		{ TEXT("add_flicker_field"), TEXT("TSR 단계 0 + 깜박임 억제와 재투영 장"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=0") },
-		{ TEXT("add_flicker_resurrect"), TEXT("TSR 단계 0 + 깜박임 억제와 되살리기"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
-		{ TEXT("old_no_flicker"), TEXT("TSR 단계 2 에서 깜박임 억제만 끔"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
-		{ TEXT("tsr_old"), TEXT("TSR 엔진 단계 2 의 값 모두 (WD-079 2단계 전의 중간)"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=1;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
-		{ TEXT("tsr_low"), TEXT("TSR 엔진 단계 0 의 값 모두 (깜박임 억제 없음 — 4fecfea 의 낮음·중간)"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_1"), TEXT("TSR 엔진 단계 1 의 값 모두 (우리 낮음)"), TEXT("r.TSR.History.UpdateQuality=1;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
+		// 엔진 단계 0 에 하나씩 도로 켠다 (KI-64: 억제가 없으면 멈춘 화면에서 먼 횡단보도가 흰 덩어리가 된다). 지금 설정과 무관하게 네 값을 모두 적는다
+		{ TEXT("tsr_0_flicker"), TEXT("TSR 단계 0 + 깜박임 억제"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_0_field"), TEXT("TSR 단계 0 + 재투영 장"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=1;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_0_resurrect"), TEXT("TSR 단계 0 + 되살리기"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_0_reject"), TEXT("TSR 단계 0 + 거부 안티에일리어싱 (갱신 품질 0 이면 엔진이 무시한다)"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0;r.TSR.RejectionAntiAliasingQuality=1") },
+		{ TEXT("tsr_0_flicker_field"), TEXT("TSR 단계 0 + 깜박임 억제와 재투영 장"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_0_flicker_resurrect"), TEXT("TSR 단계 0 + 깜박임 억제와 되살리기"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_2_no_flicker"), TEXT("TSR 단계 2 에서 깜박임 억제만 끔"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_2"), TEXT("TSR 엔진 단계 2 의 값 모두 (우리 중간)"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=1;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_0"), TEXT("TSR 엔진 단계 0 의 값 모두 (깜박임 억제 없음. 4fecfea~888eb6e 의 낮음·중간)"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
 		// TAA 는 확대까지 함께 한다 (r.TemporalAA.Upsampling 기본 1, SceneView.cpp:337·1049). 품질 1 은 엔진 단계 1·2 의 값이고(단계 0 은 0) 2 는 입력 거르기를 늘리고 움직이는 것의 잔상을 막는다 (TemporalAA.cpp:46~53·1029)
 		{ TEXT("taa"), TEXT("TSR 대신 TAA 업샘플 67%"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=1") },
 		{ TEXT("taa_q2"), TEXT("TAA 업샘플 67%, 품질 2"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=2") },

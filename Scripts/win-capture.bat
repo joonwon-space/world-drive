@@ -13,9 +13,9 @@ REM     view and setting):
 REM       set WD_GPU_MAPS=city     set WD_GPU_SPOTS=pico+city_06     set WD_GPU_SWITCHES=cloud+bloom
 REM     Maps: city street. Spots: part of a view name. Switches: cloud cloud_34 cloud_24 cloud_dist cloud_half sky_capture
 REM     sky_slice sky_cloud_4 cloud_sky ssr dfao ssao df_shadow csm_2 csm_1024 csm_both no_shadow tsr_update_1 tsr_update_0
-REM     tsr_flicker_0 tsr_field_0 tsr_resurrect_0 tsr_medium tsr_low tsr_old taa taa_q2 taa_80 taa_100 no_aa res_50 vol_fog fog bloom
+REM     tsr_flicker_0 tsr_field_0 tsr_resurrect_0 tsr_0 tsr_1 tsr_2 taa taa_q2 taa_80 taa_100 no_aa res_50 vol_fog fog bloom
 REM     motion_blur local_exposure contact res_100 sharpen_0 no_specular no_env road_plain all_plain (base is always measured, three times). A setting that already has
-REM     the current value is skipped. tsr_old = the TSR values of Medium before WD-079 step 2 (engine level 2).
+REM     the current value is skipped. tsr_0, tsr_1, tsr_2 = the TSR values of that engine level (Low is 1, Medium is 2).
 REM     Everything (spots and switches = all) takes about 100 minutes.
 REM     AMD runs part of the frame on the async compute queue, which the per-pass table does not show. Run once as it is (use
 REM     the differences of this run to decide), then once with   set WD_GPU_NO_ASYNC=1   to get a complete per-pass table.
@@ -28,10 +28,9 @@ REM   Scripts\win-capture.bat gpu-motion [WIDTHxHEIGHT]  64 frames in a row for 
 REM                                                      camera of a car that really drives (street sample, and the practice
 REM                                                      track: a fast straight, a curve and a standing car; only the track: WD_GPU_MAPS=track). Cropped PNG files and gpu-motion.csv
 REM                                                      (brightness change between frames). Videos: copy the folder to the Mac and
-REM                                                      run Scripts/Dev/motion_videos.sh on it. NOT VERIFIED ON WINDOWS
+REM                                                      run Scripts/Dev/motion_videos.sh on it. Run on the RX 590 PC 2026-12-27
 REM     set WD_GPU_FPS=30        fixed step of gpu-quality and gpu-motion (default 60).   set WD_GPU_KMH=5   camera speed (default 50)
-REM     set WD_GPU_QUALITY=low   runs the three gpu modes at another quality level (default medium). The TSR values Low had
-REM     before WD-079 step 2 are the switch tsr_medium (engine level 1), not tsr_old (level 2, the old Medium).
+REM     set WD_GPU_QUALITY=low   runs the three gpu modes at another quality level (default medium).
 REM   Default size of the city, gpu-cost, gpu-quality and gpu-motion modes: 2560x1440. Offline as well.
 REM -RenderOffscreen: no window is opened, so this also works from an SSH session (a normal window fails there with
 REM DXGI_ERROR_NOT_CURRENTLY_AVAILABLE because the session has no desktop). The pictures are what the GPU rendered.
