@@ -12,7 +12,6 @@
 방법: 땅의 삼각망에 길의 경계선을 더 넣어 잘게 나누고, 조각마다 종류를 하나 매긴다. 땅 전체가 한 겹의 면이라 겹침·틈·높이 차이가 생길 자리가 없다.
 """
 import argparse
-import hashlib
 import json
 import math
 import os
@@ -22,32 +21,26 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 import build_buildings as bb  # noqa: E402
 import build_ground as bg  # noqa: E402
+import city_roads as cr  # noqa: E402
 import city_osm  # noqa: E402
 import ground_mesh as gm  # noqa: E402
 import road_surface as rs  # noqa: E402
+from city_roads import ARTERIAL, I10, LANE_M, LANES_DEFAULT, MOTORWAY, PARK_LANE_M, ROW_STEP_M, SIDEWALK_HALF_M  # noqa: E402
 
 FORMAT = "worlddrive-streets-v1"
-GENERATOR_VERSION = 2
+GENERATOR_VERSION = 3
 OUT = os.path.join(rs.ROOT, "Content", "WorldData", "Streets", "santa_monica_streets.json")
 NETWORK = os.path.join(rs.ROOT, "Content", "WorldData", "Roads", "santa_monica_network.json")
 
+NOTHING = gm.Segments([])
 # 뒤에 있는 것이 이긴다
 KINDS = ["ground", "bluff", "scrub", "sand", "park", "grass", "verge", "paved", "pitch", "track", "water", "parking", "service", "path", "steps", "plaza", "sidewalk", "cycleway", "road"]
 RANK = {k: i for i, k in enumerate(KINDS)}
 WAY_KINDS = ("parking", "service", "path", "steps", "plaza", "sidewalk", "cycleway", "road")
-ARTERIAL = {"trunk", "trunk_link", "primary", "secondary", "secondary_link", "tertiary", "residential", "unclassified"}
-MOTORWAY = {"motorway", "motorway_link"}
-I10 = {22723789, 22728829, 43051027, 148252634}      # trunk 로 적힌 I-10 의 터널과 파인 길
 AREAS = {("leisure", "park"): "park", ("leisure", "garden"): "grass", ("leisure", "dog_park"): "grass", ("landuse", "grass"): "grass", ("leisure", "pitch"): "pitch", ("leisure", "playground"): "pitch",
          ("leisure", "track"): "track", ("leisure", "swimming_pool"): "water", ("natural", "water"): "water", ("natural", "scrub"): "scrub", ("natural", "sand"): "sand", ("natural", "beach"): "sand"}
 
 # 폭의 어림 (m). OSM 에 width 가 거의 없다
-LANE_M = 3.2
-PARK_LANE_M = 2.2          # 길가 주차 한 줄. trunk 와 일방통행 연결로에는 없다
-LANES_DEFAULT = {"trunk": 3, "trunk_link": 1, "primary": 4, "secondary": 2, "secondary_link": 1, "tertiary": 2, "residential": 2, "unclassified": 2}
-SIDEWALK_HALF_M = 0.9
-CURB_GAP_M = 0.3           # 보도 안쪽 끝과 차도 사이
-WALL_GAP_M = 0.8
 HALF_M = {"alley": 2.7, "driveway": 1.6, "drive-through": 1.8, "": 2.7, "parking_aisle": 8.2, "sidewalk": SIDEWALK_HALF_M, "crossing": 1.2, "footway": 1.0, "path": 1.0, "boardwalk": 1.3, "steps": 1.2, "cycleway": 2.0, "pedestrian": 12.0}
 PAVED_USES = ("commercial", "retail")
 TAPER_M = 8.0              # 주행면의 끝 폭에서 어림한 폭까지
@@ -58,12 +51,9 @@ GAP_SAND_M, GAP_PARK_M = 5.0, 14.0   # _fill()
 CROSS_STEP_M = 2.0
 CROSS_LIMIT = 0.12         # 차도의 가로 기울기가 이보다 크면 예외 목록에 까닭이 있어야 한다
 CROSS_EXCEPTIONS = [       # (이름, way, 까닭). 자료 없이 다듬지 않는다 (CONSULT-076)
-    ("북서쪽 끝", [13338768, 397470299, 1053897875], "Adelaide Drive 와 Ocean Avenue 의 끝. 나란한 두 길의 높이 차를 잰 자료가 없어 그 사이를 비탈로 이었다. 땅의 근거가 둘레의 집뿐이다"),
-    ("Appian Way", [523855796, 1425502777, 43050925, 742373265, 115434023, 1441849304], "절벽에서 해변으로 내려가는 비탈을 가로지르는 길. 노면을 깎은 높이의 자료가 없어 비탈이 그대로 길을 지난다"),
-    ("Moomat Ahiko Way 위쪽 끝의 연결로", [23113706], "비탈에 놓인 짧은 일방통행 연결로. 노면의 높이 자료가 없다"),
-    ("Seaside Terrace", [384961290], "비탈을 오르는 길. 가로로 평평한지 알 수 있는 자료가 없다"),
-    ("Moomat Ahiko Way 의 부두 다리 아래", [709496376], "나란한 두 차도가 다리 아래의 통과 높이에 맞춰 서로 다른 높이로 지나고(어림), 그 사이가 이어져 있다"),
-    ("Arcadia Terrace", [1008250864], "비탈 위의 짧은 길. 노면의 높이 자료가 없다"),
+    ("북서쪽 끝", [13338768, 397470299, 1053897875, 122732991], "높이 격자의 서쪽·북쪽 끝에 걸친 곳. 나란한 세 길이 실제로 층이 져 있는데 어림한 폭이 서로 맞닿아 그 사이의 턱이 차도에 들어온다. 격자 밖의 부분은 높이 자료가 없다"),
+    ("턱 옆의 좁은 길", [23113706, 742373726, 194210111, 1504318070, 742373266, 1272526718, 151174046], "옆에 벽이나 비탈이 바로 붙은 길. 어림한 폭이 실제 노면보다 넓은 곳에서 격자에 있는 턱의 시작이 차도의 끝에 걸린다"),
+    ("주행면과 만나는 자리", [43973986, 953420142], "주행면의 높이와 격자의 높이가 0.1 ~ 0.2 m 다른 자리에서 맞닿은 길. 주행면을 그대로 두기로 해서 그 차이가 남는다"),
 ]
 KIND_BASIS = {             # 면의 종류가 무엇에 근거하는가
     "osm_area": ["scrub", "sand", "park", "grass", "pitch", "track", "water"],
@@ -71,9 +61,7 @@ KIND_BASIS = {             # 면의 종류가 무엇에 근거하는가
     "assumed": ["verge", "paved", "parking"],
     "slope": ["bluff"], "none": ["ground"],
     "note": "assumed: verge·paved 는 차도와 보도의 사이라는 것만 실제이고 잔디·포장이라는 것은 지어냈다. parking 은 통로의 선을 넓힌 것. sand·park 에도 원본의 면 밖을 채운 삼각형이 있다 (tiles[].filled)"}
-TREE_CLEAR_M = 0.6         # 실제 나무의 중심과 차도 끝 사이
 TREE_STEP_M = {"verge": 10.0, "paved": 14.0}
-ROW_STEP_M = 8.0
 
 
 def dist(a, b):
@@ -256,7 +244,7 @@ class Streets:
             if h in ("construction", "corridor", "elevator"):
                 why = "길이 아님 (%s)" % h
             elif h in MOTORWAY or w in I10:
-                why = "I-10: 터널이거나 땅보다 낮게 파인 길, 또는 그 위를 넘는 연결로인데 높이 자료가 없다"
+                why = "I-10: 터널이거나 파인 길, 또는 그 위를 넘는 연결로. 파인 자리는 땅에 있지만 다리 아래와 터널 속은 한 겹의 땅으로 만들 수 없다"
             elif t.get("layer") in ("1", "2") and self.bridge_line.nearest(p[len(p) // 2], 9.0) and self.bridge_line.nearest(dots[len(dots) // 2], 9.0):
                 why = "부두로 내려가는 다리 (땅 파일의 pier.bridge_mm)"
             elif pier_part > 0.5 and t.get("tunnel") != "yes":
@@ -291,75 +279,22 @@ class Streets:
             return h, h
         return "path", "boardwalk" if t.get("bridge") == "boardwalk" else "path"
 
-    def _look(self, segs, q, n, reach):
-        """q 에서 n 방향으로 가장 가까운 선까지 (직각으로 잰 거리)."""
-        x, y = q[0] + n[0] * reach, q[1] + n[1] * reach
-        best = None
-        for i in segs.idx.near(min(q[0], x), min(q[1], y), max(q[0], x), max(q[1], y)):
-            a, b = segs.segs[i]
-            k = bg.ray(q, n, a, b)
-            if k is not None and k < reach and (best is None or k < best):
-                best = k
-        return best
-
     def _widths(self):
-        walks = [(a, b) for t, p in self.use.values() if t.get("footway") == "sidewalk" for a, b in zip(p, p[1:])]
-        walks = gm.Segments(walks)
-        planted = [(q, q) for n, (t, q) in sorted(self.city.nodes.items()) if t.get("natural") == "tree"]
-        planted += [(q, q) for w, (t, p, _) in sorted(self.city.ways.items()) if t.get("natural") == "tree_row" for _, q in bg.steps(p, ROW_STEP_M)]
-        driven = [(w, a, b) for w, (t, p) in sorted(self.use.items()) if self._kind(t)[0] == "road" for a, b in zip(p, p[1:])]
-        nearest, trunks = gm.Segments([(a, b) for _, a, b in driven]), {}
-        for q, _ in planted:            # 실제 나무마다 가장 가까운 차도와 그 쪽
-            got = nearest.nearest(q, 12.0)
-            if got:
-                w, a, b = driven[got[1]]
-                key = w, "left" if gm.orient(a, b, q) > 0 else "right"
-                trunks[key] = min(trunks.get(key, 1e9), got[0])
-        self.width = {}         # way → {"left","right"(차도 끝), "walk_left","walk_right"(보도 중심), "source"}
+        """way → {"left", "right"(끝), "walk_left", …}. 차도는 땅과 같은 폭(city_roads), 나머지는 HALF_M."""
+        driven = cr.road_widths(self.city, self.walls)
+        self.width = {}
         for w, (t, p) in self.use.items():
             kind, sub = self._kind(t)
-            L = {"walk": [], "wall": []}
-            R = {"walk": [], "wall": []}
-            dots = bg.steps(p, min(8.0, sum(dist(a, b) for a, b in zip(p, p[1:])) / 4))
-            for i in range(len(dots)):
-                n = bg.side(dots, i, 1)
-                for side, s in ((L, 1.0), (R, -1.0)):
-                    d = (n[0] * s, n[1] * s)
-                    for name, segs, reach in (("walk", walks, 24.0), ("wall", self.walls, 24.0)):
-                        k = self._look(segs, dots[i][1], d, reach)
-                        if k is not None and k > 2.0:
-                            side[name].append(k)
-            mid = lambda v, q=0.5: sorted(v)[int(len(v) * q)] if v else None
-            lanes = int(t["lanes"]) if t.get("lanes", "").isdigit() else None
-            out = {"lanes": lanes, "source": "assumed"}
             if kind == "road":
-                h = t["highway"]
-                one = t.get("oneway") in ("yes", "1", "-1")
-                n = lanes or (1 if one else LANES_DEFAULT[h])
-                out["lanes_used"] = n
-                half = n * LANE_M / 2.0
-                parked = 0.0 if h in ("trunk", "trunk_link", "secondary_link") or one and n == 1 and h != "residential" or t.get("expressway") == "yes" or w in bg.INCLINE else PARK_LANE_M
-                for name, side in (("left", L), ("right", R)):
-                    walk = mid(side["walk"]) if len(side["walk"]) * 3 >= len(dots) else None
-                    wall = mid(side["wall"], 0.1)
-                    d = half + parked
-                    if walk is not None:
-                        d = min(d, walk - SIDEWALK_HALF_M - CURB_GAP_M)
-                    if wall is not None:
-                        d = min(d, wall - WALL_GAP_M)
-                    if (w, name) in trunks:         # 실제 나무가 선 자리는 차도가 아니다. 다만 차로는 남긴다
-                        d = min(d, max(half, trunks[w, name] - TREE_CLEAR_M))
-                    out[name] = round(max(d, 2.7), 2)
-                    out["walk_" + name] = walk
-                    out["wall_" + name] = wall
-            else:
-                half = HALF_M[sub]
-                for name, side in (("left", L), ("right", R)):
-                    wall = mid(side["wall"], 0.1)
-                    d = half
-                    if wall is not None and kind in ("parking", "service", "plaza"):
-                        d = min(d, max(wall - 0.2, 1.5 if kind != "parking" else 3.0))
-                    out[name] = round(d, 2)
+                self.width[w] = driven[w]
+                continue
+            _, L, R = cr.side_looks(p, NOTHING, self.walls)
+            out = {"lanes": int(t["lanes"]) if t.get("lanes", "").isdigit() else None, "source": "assumed"}
+            for name, seen in (("left", L), ("right", R)):
+                wall, d = cr.pick(seen["wall"], 0.1), HALF_M[sub]
+                if wall is not None and kind in ("parking", "service", "plaza"):
+                    d = min(d, max(wall - 0.2, 1.5 if kind != "parking" else 3.0))
+                out[name] = round(d, 2)
             self.width[w] = out
 
     # ── 조각
@@ -529,9 +464,13 @@ class Streets:
 
     # ── 나누기
     def mesh(self):
-        edges = {(min(t[k], t[(k + 1) % 3]), max(t[k], t[(k + 1) % 3])) for t in self.gt for k in range(3)}
+        edges = {}
+        for t in self.gt:
+            for k in range(3):
+                e = min(t[k], t[(k + 1) % 3]), max(t[k], t[(k + 1) % 3])
+                edges[e] = edges.get(e, 0) + 1
         seam = [(self.doc_seam(a), self.doc_seam(b)) for a, b in self.inp.seam_edges]
-        o = gm.Overlay([p[:2] for p in self.gp], sorted(edges), seam)
+        o = gm.Overlay([p[:2] for p in self.gp], sorted(edges), seam, [e for e, n in edges.items() if n == 1])
         mm = lambda p: (round(p[0] * 1000), round(p[1] * 1000))
         lines = sorted(self.border(), key=lambda s: (int(s[0][0] // 100), int(s[0][1] // 100) * (1 if int(s[0][0] // 100) % 2 else -1), s))
         for a, b in lines:
@@ -612,7 +551,7 @@ class Streets:
             for n in self.city.ways[w][2]:
                 count[n] = count.get(n, 0) + 1
         roads, walks, crossings = [], [], []
-        ramps = {abs(w) for ids in [bg.PCH, bg.PCH_SEA, bg.INCLINE, bg.INCLINE_PATH] + bg.MOOMAT for w in ids}
+        filled = set(self.doc["bridges_filled"])
         for w, (t, p) in sorted(self.use.items()):
             kind, sub = self._kind(t)
             wd = self.width[w]
@@ -643,7 +582,7 @@ class Streets:
                               "lanes": wd["lanes"], "lanes_used": wd.get("lanes_used"), "lanes_forward": num("lanes:forward"), "lanes_backward": num("lanes:backward"), "lanes_both_ways": num("lanes:both_ways"),
                               "turn_lanes": t.get("turn:lanes", ""), "turn_lanes_forward": t.get("turn:lanes:forward", ""), "turn_lanes_backward": t.get("turn:lanes:backward", ""),
                               "left_mm": round(wd["left"] * 1000), "right_mm": round(wd["right"] * 1000), "maxspeed": t.get("maxspeed", ""), "flush_bridge": w in self.flush,
-                              "height_source": "driving_surface" if all(driven) else "assumed_ramp" if w in ramps else "driving_surface_and_ground" if any(driven) else "ground_interpolated",
+                              "height_source": "driving_surface" if all(driven) else "bridge_fill" if w in filled else "partly_outside_grid" if any(self.inp.grid.beyond(q) for q in p) else "driving_surface_and_grid" if any(driven) else "elevation_grid",
                               "joints": joints, "on_surface": runs(driven), "points_mm": pts})
             elif sub == "crossing":
                 crossings.append({"id": w, "markings": t.get("crossing:markings", ""), "signals": t.get("crossing:signals", ""), "island": t.get("crossing:island", ""), "on_surface": runs(driven), "points_mm": pts})
@@ -762,7 +701,7 @@ def document(s):
         "assumed_widths_m": {"lane": LANE_M, "parking_lane": PARK_LANE_M, "half": HALF_M, "lanes_default": LANES_DEFAULT},
         "border_pieces": s.borders, "border_pieces_dropped": s.dropped, "border_pieces_dropped_at": s.lost,
         "kind_basis": KIND_BASIS, "crossfall": crossfall_list(s, roads), "trees_on_assumed_road": trees_on_road(s, objects),
-        "heights_note": "길의 높이는 잰 것이 아니다. 주행면 위가 아니면 땅 파일의 면에서 읽은 값이고, 그 땅은 이웃한 건물·길에서 어림했다 (roads[].height_source)",
+        "heights_note": "주행면 위가 아니면 땅 파일의 면에서 읽은 값이다. 그 땅은 USGS 3DEP 격자이고, 차도는 가로로 고르게 폈다. 격자 밖(partly_outside_grid)과 자료에 없는 다리(bridge_fill)는 어림이다 (roads[].height_source)",
         "omitted_ways": [list(o) for o in s.omit], "flush_bridges": s.flush,
         "tunnel_mouths": mouths(s),
     }
@@ -1013,7 +952,7 @@ def cross_sections(doc, pts, faces, tin, inp):
 
 def failures(m):
     out = ["%s = %s" % (k, m[k]) for k in ("stale_sources", "edges_used_twice_same_way", "seam_edges_without_face", "open_edges_inside", "flipped_or_flat", "centers_in_two_faces", "samples_without_ground") if m[k]]
-    if abs(m["area_minus_ground_m2"]) > 0.01:
+    if abs(m["area_minus_ground_m2"]) > 0.05:     # 비스듬한 바깥 둘레(바다 끝)를 나누는 점이 mm 로 반올림되어 선에서 1 mm 안쪽으로 벗어난다. 안의 구멍은 open_edges_inside 가 본다
         out.append("넓이의 합이 땅과 %.4f m² 다르다" % m["area_minus_ground_m2"])
     if m["road_covered_m2"] > 1e-3:
         out.append("주행면을 덮는 면 %.4f m²" % m["road_covered_m2"])
@@ -1028,44 +967,113 @@ def failures(m):
     return out
 
 
-def survey(s):
-    """달릴 수 있는 도로망을 넓힐 때의 숫자. 요청하지 않는다."""
+LOOPS = [       # 첫 묶음의 후보: (이름, 차례로 지나는 거리). 네거리는 두 거리가 함께 쓰는 점이다
+    ("A 다운타운 한 바퀴", ["Ocean Avenue", "Wilshire Boulevard", "Lincoln Boulevard", "Colorado Avenue"]),
+    ("B 북쪽까지 한 바퀴", ["Ocean Avenue", "Montana Avenue", "Lincoln Boulevard", "Colorado Avenue"]),
+    ("C 남쪽 한 바퀴", ["Ocean Avenue", "Colorado Avenue", "4th Street", "Pico Boulevard"]),
+]
+
+
+def survey(inp=None):
+    """달릴 수 있는 길을 넓힐 때의 숫자. 높이는 격자에서만 가져오고 요청하지 않는다. 주행면은 바꾸지 않는다.
+
+    지금 도로망의 조건을 그대로 쓴다: 다리·터널·layer·통행 불가는 빼고, 10 m 마다의 높이를 3점 평균하고, 15% 를 넘으면 의심으로 본다.
+    """
+    import heapq
     import build_roads as br
     import build_road_network as net
-    with open(city_osm.RAW, encoding="utf-8") as f:
-        raw = {e["id"]: e for e in json.load(f)["elements"] if e["type"] == "way"}
-    cache = {}
-    for p in bg.CACHES:
-        with open(p, encoding="utf-8") as f:
-            cache.update(json.load(f))
+    inp = inp or bg.Inputs()
+    grid, city = inp.grid, inp.city
     with open(NETWORK, encoding="utf-8") as f:
-        have = {e["osm_way_id"] for e in json.load(f)["edges"]}
-    south, west, north, east = bg.BBOX
-    rows, keys_all = [], {}
-    for w, e in sorted(raw.items()):
-        t = e.get("tags", {})
-        h = t.get("highway")
-        group = "arterial" if h in ("primary", "secondary", "tertiary", "secondary_link", "tertiary_link") else "local" if h in ("residential", "unclassified") else "alley" if h == "service" and t.get("service") == "alley" else "trunk" if h in ("trunk", "trunk_link") else "motorway" if h in MOTORWAY else None
-        if group is None:
+        have = json.load(f)["edges"]
+    driven = {(e["osm_way_id"], n) for e in have for n in (e["from"], e["to"])}
+    have_nodes = {int(n) for _, n in driven if str(n).isdigit()}
+    group = lambda h: "arterial" if h in ("primary", "secondary", "tertiary", "secondary_link", "tertiary_link") else "local" if h in ("residential", "unclassified") else "alley" if h == "service" else "trunk" if h in ("trunk", "trunk_link") else "motorway" if h in MOTORWAY else None
+    uses, edges, out = {}, [], {}
+    ways = {w: x for w, x in sorted(city.ways.items()) if group(x[0].get("highway")) and not (x[0]["highway"] == "service" and x[0].get("service") != "alley")}
+    for t, p, ids in ways.values():
+        for n in ids:
+            uses[n] = uses.get(n, 0) + 1
+    for w, (t, p, ids) in ways.items():
+        g, cuts = group(t["highway"]), [0] + [i for i in range(1, len(ids) - 1) if uses[ids[i]] > 1] + [len(ids) - 1]
+        row = out.setdefault(g, {"km_in_grid": 0.0, "km_blocked_bridge_tunnel_layer_access": 0.0, "km_usable": 0.0, "km_over_15_percent": 0.0, "km_partly_outside_grid": 0.0})
+        for a, b in zip(cuts, cuts[1:]):
+            dots = bg.steps(p[a:b + 1], br.SAMPLE_SPACING_M)
+            length = dots[-1][0]
+            z = [grid.ortho(q) for _, q in dots]
+            if length < net.MIN_EDGE_M or all(v is None for v in z):
+                continue
+            if None in z:
+                row["km_partly_outside_grid"] += length
+                continue
+            row["km_in_grid"] += length
+            if net.excluded_reason(t):
+                row["km_blocked_bridge_tunnel_layer_access"] += length
+                continue
+            m = [z[0]] + [sum(z[i - 1:i + 2]) / 3.0 for i in range(1, len(z) - 1)] + [z[-1]]
+            grade = max(abs(v - u) / max(d[0] - c[0], 0.1) for u, v, c, d in zip(m, m[1:], dots, dots[1:]))
+            if grade > br.MAX_CROSS_GRADE:
+                row["km_over_15_percent"] += length
+                continue
+            row["km_usable"] += length
+            edges.append((ids[a], ids[b], length, grade, w, t.get("name", ""), g))
+    # Ocean Ave(지금의 도로망)와 끊기지 않고 이어지는 만큼
+    for label, gs in (("arterial", ("arterial",)), ("arterial_local", ("arterial", "local")), ("arterial_local_alley", ("arterial", "local", "alley"))):
+        link, got, stack = {}, set(have_nodes), list(have_nodes)
+        for e in edges:
+            if e[6] in gs:
+                link.setdefault(e[0], []).append(e[1])
+                link.setdefault(e[1], []).append(e[0])
+        while stack:
+            for n in link.get(stack.pop(), ()):
+                if n not in got:
+                    got.add(n)
+                    stack.append(n)
+        out["km_connected_to_present_network " + label] = round(sum(e[2] for e in edges if e[6] in gs and e[0] in got) / 1000, 1)
+    out["km_present_network"] = round(sum(e["length_m"] for e in have) / 1000, 1)
+    # 첫 묶음의 후보
+    streets, node_at, link = {}, {}, {}
+    for w, (t, p, ids) in ways.items():
+        streets.setdefault(t.get("name", ""), set()).update(ids)
+        node_at.update(zip(ids, p))
+    for e in edges:
+        link.setdefault(e[0], []).append((e[1], e))
+        link.setdefault(e[1], []).append((e[0], e))
+
+    def route(a, b, name):
+        heap, seen = [(0.0, a, ())], set()
+        while heap:
+            d, n, path = heapq.heappop(heap)
+            if n == b:
+                return path
+            if n in seen:
+                continue
+            seen.add(n)
+            for m, e in link.get(n, ()):
+                if e[5] == name:
+                    heapq.heappush(heap, (d + e[2], m, path + (e,)))
+        return None
+    out["loops"] = []
+    for label, names in LOOPS:
+        best = {}
+        corners = [sorted(streets.get(a, set()) & streets.get(b, set())) for a, b in zip(names, names[1:] + names[:1])]
+        parts, why = [], None
+        for i, name in enumerate(names):
+            tries = [r for a in corners[i - 1] for b in corners[i] for r in [route(a, b, name)] if r]
+            if not tries:
+                why = "%s 이(가) 이어지지 않는다 (네거리 %d, %d곳)" % (name, len(corners[i - 1]), len(corners[i]))
+                break
+            parts.append(min(tries, key=lambda r: sum(e[2] for e in r)))
+        if why:
+            out["loops"].append({"loop": label, "streets": names, "possible": False, "why": why})
             continue
-        inside = lambda q: south <= q[1] <= north and west <= q[0] <= east
-        pts = [q[:2] for q in br.resample([(g["lon"], g["lat"]) for g in e["geometry"]])]
-        got = [q for q in pts if inside(q)]
-        length = sum(br.dist_m(a, b) for a, b in zip(pts, pts[1:]) if inside(a) and inside(b))
-        blocked = net.excluded_reason(t)
-        keys = {br.key_of(*q) for q in got}
-        rows.append((group, w, w in have, length, blocked, len(keys - set(cache))))
-        if not blocked:
-            keys_all.setdefault(group, set()).update(keys)
-    out = {"already_drivable_ways": len(have)}
-    for g in ("arterial", "local", "alley", "trunk", "motorway"):
-        r = [x for x in rows if x[0] == g]
-        out[g] = {"ways": len(r), "km": round(sum(x[3] for x in r) / 1000, 1), "ways_already_in_network": sum(x[2] for x in r), "ways_blocked_bridge_tunnel_layer": sum(bool(x[4]) for x in r), "km_blocked": round(sum(x[3] for x in r if x[4]) / 1000, 1),
-                  "ways_without_full_elevation": sum(x[5] > 0 and not x[4] for x in r), "elevation_points": len(keys_all.get(g, ())), "usgs_requests_needed": len(keys_all.get(g, set()) - set(cache))}
-    union = set()
-    for name, gs in (("arterial+local", ("arterial", "local")), ("arterial+local+alley", ("arterial", "local", "alley")), ("arterial+local+trunk", ("arterial", "local", "trunk"))):
-        union = set().union(*(keys_all.get(g, set()) for g in gs)) - set(cache)
-        out["requests " + name] = len(union)
+        ring = {e[:5]: e for r in parts for e in r}.values()
+        old = {e["osm_way_id"] for e in have}
+        out["loops"].append({"loop": label, "streets": names, "possible": True, "km": round(sum(e[2] for e in ring) / 1000, 2), "km_on_ways_already_in_network": round(sum(e[2] for e in ring if e[4] in old and e[0] in have_nodes and e[1] in have_nodes) / 1000, 2),
+                             "max_grade": round(max(e[3] for e in ring), 3), "corners": [[round(c) for c in node_at[q[0]]] for q in corners]})
+    for k, v in out.items():
+        if isinstance(v, dict):
+            out[k] = {a: round(x / 1000, 1) for a, x in v.items()}
     return out
 
 
@@ -1078,7 +1086,7 @@ def main():
     ap.add_argument("--out", default=OUT)
     args = ap.parse_args()
     if args.survey:
-        for k, v in survey(None).items():
+        for k, v in survey().items():
             print("%s: %s" % (k, json.dumps(v, ensure_ascii=False)))
         return
     if args.report or args.figures:

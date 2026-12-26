@@ -112,12 +112,12 @@ def draw(doc, inp, folder):
     # 단면: 가로세로 같은 비율
     tin = gm.Tin([p[:2] for p in P], tris)
     road = gm.Tin([(p[0] / 1000.0, p[1] / 1000.0) for p in inp.road_mm], inp.road_tris)
-    pins = set(doc["bluff_assumed_vertices"])
+    pins = {i for k in ("outside_grid", "bridge_fill", "sea_edge") for i in doc["assumed_vertices"][k]}
     k, gap, left = 1.9, 200, 60
     width = int((SEA_M + LAND_M) * k) + left + 30
     s = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d" %s><rect width="%d" height="%d" fill="#fff"/>' % (width, gap * len(SECTIONS) + 90, width, gap * len(SECTIONS) + 90, font, width, gap * len(SECTIONS) + 90),
          '<text x="20" y="30" font-size="20" font-weight="600" fill="#222">Ocean Ave 를 가로지르는 단면 (왼쪽이 바다, 가로세로 같은 비율)</text>',
-         '<text x="20" y="54" font-size="13" fill="#555">초록: 땅 · 점선: 절벽과 그 둘레의 길처럼 높이가 어림인 구간 · 검정: 주행면 · 회색 상자: 건물 (바닥 = 파일의 base, 빨강은 예외) · 파랑 점선: 바다의 높이 (정표고 0)</text>']
+         '<text x="20" y="54" font-size="13" fill="#555">초록: 땅 · 점선: 격자에 없어 높이가 어림인 구간 (범위 밖, 다리 자리, 물속) · 검정: 주행면 · 회색 상자: 건물 (바닥 = 파일의 base, 빨강은 예외) · 파랑 점선: 바다의 높이 (정표고 0)</text>']
     base = {b[0]: b for b in doc["buildings"]}
     for n, (name, title, cx, cy) in enumerate(SECTIONS):
         zero = 90 + gap * n + 130

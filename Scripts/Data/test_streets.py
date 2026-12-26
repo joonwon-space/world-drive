@@ -103,14 +103,15 @@ class Downtown(unittest.TestCase):
         self.assertEqual({e["place"] for e in listed}, {name for name, _, _ in bs.CROSS_EXCEPTIONS})
         self.assertTrue(all(len(e["why"]) > 20 for e in listed))
         ramps = {abs(w) for ids in (bs.bg.PCH, bs.bg.PCH_SEA, bs.bg.INCLINE, bs.bg.MOOMAT[0]) for w in ids}
-        self.assertFalse(ramps & {e["way"] for e in listed}, "평평하게 정해 둔 길은 예외가 될 수 없다")
-        self.assertLess(sum(e["length_m"] for e in listed), 900)
+        self.assertFalse(ramps & {e["way"] for e in listed}, "높이 자료가 노면을 담은 길은 예외가 될 수 없다")
+        self.assertLess(sum(e["length_m"] for e in listed), 250)
 
     def test_file_says_what_is_assumed(self):
         self.assertEqual({k for ks in self.doc["kind_basis"].values() if isinstance(ks, list) for k in ks}, set(bs.KINDS))
         by = {r["id"]: r["height_source"] for r in self.doc["roads"]}
-        self.assertEqual({by[w] for w in (23008980, 13374902, 1033720995)}, {"assumed_ramp"})
-        self.assertEqual(set(by.values()), {"driving_surface", "driving_surface_and_ground", "assumed_ramp", "ground_interpolated"})
+        self.assertEqual({by[w] for w in (23008980, 13374902, 1033720995)} - {"driving_surface_and_grid"}, {"elevation_grid"})
+        self.assertEqual(by[609004330], "bridge_fill")
+        self.assertEqual(set(by.values()), {"driving_surface", "driving_surface_and_grid", "elevation_grid", "bridge_fill", "partly_outside_grid"})
         for t in self.doc["tiles"]:
             for k, at in t["filled"].items():
                 self.assertIn(k, ("sand", "park"))

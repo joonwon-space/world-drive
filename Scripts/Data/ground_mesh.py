@@ -239,7 +239,7 @@ class Overlay(Delaunay):
     TOUCH = 3      # 선의 끝이 고정선에서 이만큼 안이면 그 위에 있는 것으로 본다
     ALONG = 50     # 선이 점에 이보다 가까이 지나면 그 점을 거친다
 
-    def __init__(self, points, edges, walls):
+    def __init__(self, points, edges, walls, hull=()):
         super().__init__(points)
         self.cells = {}
         for i in range(3, len(self.p)):
@@ -247,6 +247,7 @@ class Overlay(Delaunay):
         for a, b in edges:
             self.constrain(a, b)
         self.walls = {(min(a, b) + 3, max(a, b) + 3) for a, b in walls}
+        self.hull = {(min(a, b) + 3, max(a, b) + 3) for a, b in hull}       # 땅의 바깥 둘레: 굽히지 않는다
         self.dropped, self.lost = 0, []         # lost = 넣지 못한 조각의 두 끝
 
     def _lose(self, a, b):
@@ -375,10 +376,25 @@ class Overlay(Delaunay):
                 todo += [(hit, b), (a, hit)]
             else:
                 v = self._meet(a, b, *hit)
-                if v is None or v in (a, b):
+                if v in (a, b) and v is not None and self._bend(*hit, v):
+                    todo.append((a, b))
+                elif v is None or v in (a, b):
                     self._lose(self.p[a], self.p[b])
                 else:
                     todo += [(v, b), (a, v)]
+
+    def _bend(self, r, l, i):
+        """고정선 rl 에 TOUCH 안으로 붙은 점 i 를 그 선이 거치게 한다. 못 하면 False."""
+        cut = (min(r, l), max(r, l))
+        if cut in self.walls or cut in self.hull or i in cut:
+            return False
+        self.fixed.remove(cut)
+        if self.crosses_fixed(r - 3, i - 3) or self.crosses_fixed(i - 3, l - 3):
+            self.fixed.add(cut)
+            return False
+        self.constrain(r - 3, i - 3)
+        self.constrain(i - 3, l - 3)
+        return True
 
     def _meet(self, a, b, r, l):
         """ab 와 고정선 rl 이 만나는 자리의 점."""

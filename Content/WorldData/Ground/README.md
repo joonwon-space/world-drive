@@ -1,41 +1,45 @@
 # 땅 (다운타운 산타모니카)
 
-`santa_monica_ground.json` (형식 `worlddrive-ground-v1`, WD-078 1단계, 물가와 절벽은 1b 에서 고침). 보이는 땅과 밟는 땅이 함께 쓸 하나의 지형이다. **아직 게임이 읽지 않는다.**
+`santa_monica_ground.json` (형식 `worlddrive-ground-v1`, WD-078 1단계. 1c 에서 높이를 USGS 격자로 바꿈). 보이는 땅과 밟는 땅이 함께 쓸 하나의 지형이다. **아직 게임이 읽지 않는다.**
 
-- **출처·라이선스**: 도로의 모양·건물의 외곽선과 높이는 © OpenStreetMap contributors, **ODbL 1.0**. 도로와 일부 땅의 고도는 U.S. Geological Survey 3DEP(USGS, 미국 퍼블릭 도메인). 이 파일은 OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공한다. 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았다.
+- **출처·라이선스**: 도로의 모양·건물의 외곽선과 높이는 © OpenStreetMap contributors, **ODbL 1.0**. 고도는 U.S. Geological Survey 3DEP(USGS, 미국 퍼블릭 도메인. 격자 `Data/Elevation`, 주행면은 점 조회). 이 파일은 OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공한다. 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았다.
 - **만들기** (네트워크 없음, 표준 라이브러리만):
 
 ```bash
 python3 -I Scripts/Data/build_ground.py                    # 만든다
 python3 -I Scripts/Data/build_ground.py --check            # 다시 만들어 바이트까지 같은지
 python3 -I Scripts/Data/build_ground.py --report           # 파일에서 통과 기준의 숫자를 다시 잰다 (어기면 종료 코드 1)
-python3 -I Scripts/Data/build_ground.py --cross-validate   # 건물을 빼고 예측한 오차
 python3 -I Scripts/Data/build_ground.py --figures <폴더>    # 높이 그림과 단면
 python3 -I Scripts/Data/test_ground.py                     # 시험
 ```
 
-주행면(`santa_monica_surface.json`)이나 건물 원본이 바뀌면 다시 만든다. `sources` 에 입력 파일의 SHA-256 이 있다.
+주행면(`santa_monica_surface.json`), 건물 원본, 격자가 바뀌면 다시 만든다. `sources` 에 입력 파일의 SHA-256 이 있다.
+
+## 방법
+
+높이는 어디서나 함수 하나에서 나온다: 격자의 값에서 시작해, 차도는 격자에서 읽은 종단과 가로 기울기(한도 5%)로 고르게 펴고, 주행면 옆 20 m 는 그 가장자리의 높이에 맞춘다. 삼각망은 40 m 간격에서 시작해 이 함수와 가장 많이 다른 자리에 점을 더한다. 삼각형은 7만 개까지다.
 
 ## 무엇이 실제이고 무엇이 어림인가
 
 | 부분 | 근거 |
 |---|---|
-| 길 가장자리 | 주행면의 정점 그대로 (mm 까지 같다) |
-| 건물이 있는 땅 | 건물마다의 `ele - height` (LA 카운티 자료가 OSM 에 옮겨진 것). 건물 하나에 값 하나라 그 안의 기울기는 이웃에서 온다 |
-| Seaside Terrace 의 비탈 등 길 밖의 몇 점 | USGS 3DEP |
-| 그 사이의 땅 | 어림. `support_m` 이 가장 가까운 높이 자료까지의 거리(m)다. 클수록 믿을 것이 없다 |
-| **물가** | 해안선(OSM)은 정표고 0 m. 그 바깥 30 m 에서 땅이 끝난다(깊이 1.5 m 는 지어냄). 모래의 기울기는 물가와 마지막 집 사이의 어림 |
-| **절벽** | 위 선의 자리: California Incline 북쪽은 Palisades Park 의 경계, 남쪽은 절벽을 따라가는 공원 길에서 3 m 바다 쪽(어림). 아래 선: PCH 의 자리(OSM). 높이는 위가 Ocean Ave, 아래가 바닷가 집들. **두 선 사이의 면이 곧다는 것은 지어냈다** (실제 절벽은 울퉁불퉁하다) |
-| **PCH · California Incline · Moomat Ahiko Way** | 자리는 OSM, **높이는 어림**: 양 끝의 아는 높이 사이를 고르게 오르내리고 가로로 평평하다. 두 길이 부두 다리 아래와 터널 입구 위를 지나는 곳은 통과 높이로 정했다. Incline 은 실제로는 다리지만 땅을 깎은 턱으로 만들었다. 정한 값은 `ramps_assumed_up_m` |
-| **부두** | 땅이 아니다. `pier` 에 바닥판의 외곽선과 높이(부두 위 건물 7채의 땅 높이의 가운데 값), Ocean Ave 에서 내려가는 다리의 중심선이 있다 |
-| 빠진 것 | 고속도로(I-10)의 파인 길과 터널 속, 부두의 기둥, 연석·계단·옹벽 |
+| 땅·절벽·해변·비탈길 | **USGS 3DEP 격자(약 1 m)**. 삼각형으로 줄이며 생긴 차이는 아래 "정확도" |
+| 길 가장자리 | 주행면의 정점 그대로 (mm 까지 같다). 격자와 중앙 10 cm, 최대 1.5 m 다르다 |
+| 주행면 밖의 차도 | 자리는 OSM, 폭은 어림(`city_roads.py`), 종단과 가로 기울기는 격자. 작은 굴곡과 연석은 펴서 없앴다 |
+| 물가 | 격자가 수면이 되는 자리를 20 m 마다 찾았다. OSM 의 해안선은 가운데 값으로 18 m 어긋나 있었다. 격자에 없는 물가는 가장 가까운 찾은 자리와 같은 만큼 옮겼다 |
+| 물속 | **지어냄**: 물가에서 30 m 바깥, 깊이 1.5 m 까지 |
+| **격자의 범위 밖** | **지어냄**: 격자 가장자리, 바다, 격자 안에서 그대로 이은 PCH 를 고정한 막. `support_m` 이 격자에서 벗어난 거리(m)다. 0 이면 격자 안. 땅의 북쪽·동쪽·서쪽 끝이고, Adelaide Drive 와 Ocean Avenue 의 북쪽 끝이 걸쳐 있다 |
+| Main St·4th St 의 I-10 다리 | **어림**: 자료에 다리가 없어 양 끝을 이은 둑으로 메웠다(`bridges_filled`). 파인 I-10 을 가로막는 벽처럼 보인다. 진짜 다리로 그리려면 둑을 빼고 바닥판을 따로 만든다 |
+| **부두** | 땅이 아니다. `pier` 에 바닥판의 외곽선과 높이(부두 위 건물 7채의 땅 높이의 가운데 값), Ocean Ave 에서 내려가는 다리의 중심선이 있다. 다리의 높이는 Moomat 위로 5 m 를 띄운 어림이다 |
+| 빠진 것 | 터널 속, 부두의 기둥, 연석·계단. 옹벽은 가파른 비탈로 나온다 |
 
-## 숫자를 읽을 때의 한계 (독립 검토 CONSULT-073)
+## 정확도 (`--report`)
 
-- **"예외 밖 3 m 초과 0채" 의 일부는 만드는 방법에서 나온다.** 건물 둘레의 땅을 그 건물의 땅 높이 ±2.5 m 안에 묶었기 때문이다. (1단계의 땅에서 잰 것) 묶지 않으면 12채가 넘고, 묶어서만 기준에 든 것은 7채다: `w422268533`(8.06 m), `w422268160`(4.58), `w422268240`(3.90), `w440858157`(3.46), `w422268476`(3.13), `w357146025`(3.11), `w422268242`(3.08). 다섯 채는 북서쪽 끝 절벽 둘레다.
-- 땅 자료가 없는 89채와 버린 8채는 바닥을 자기 땅의 가운데로 정하고 부두 위의 38채는 땅에 서지 않으므로, 이 기준이 사실상 시험하지 않는다. 시험된 것은 2,604채다.
-- 교차 검증의 중앙값 0.16 m 는 이웃 건물이 있는 곳의 값이다. 출처가 다른 자료로 확인한 유일한 비탈(Seaside Terrace, USGS 22점을 빼고 풀었을 때, 1단계의 땅에서 잰 것)의 오차는 중앙 0.56 m, 최대 1.36 m 다.
-- `w357144509`(2.2 m)와 `w357144497`(0.8 m)은 바닥이 둘레의 가장 높은 땅보다도 위라 건물 전체가 뜬다. 벽을 땅까지 내려야 한다.
+- 차도·건물·값 없는 곳을 뺀 땅과 격자의 차: 중앙 6 cm, 95% 23 cm (주행면 옆 20 m 를 포함). 그 옆을 빼면 가장 큰 것이 0.7 m 다.
+- 주행면 옆에서는 최대 5.0 m 다르다: (110, -70). 벽이 주행면에 붙어 있어도 12 m 안에서는 땅의 기울기를 15% 로 막기 때문이다. 차가 벗어났을 때 안전한 쪽을 골랐다.
+- 건물 자료(LA 카운티의 `ele - height`)는 격자와 따로 만들어진 것이라 독립된 대조가 된다: 2,612채의 차이 중앙 0.17 m, 95% 0.74 m, 1 m 넘는 것 75채, 3 m 넘는 것 7채.
+- **건물의 바닥은 격자를 따른다.** 자료의 땅이 외곽선 아래 격자의 높이에서 1 m 넘게 벗어난 13채는 `exceptions.data_differs` 에 있다. 그 가운데 4채는 23 ~ 31 m 틀린 자료로 `rejected_ground` 에도 있다.
+- 기단이 3 m 넘게 드러나거나 묻히는 건물이 29채다(가장 큰 것 7.9 m). 1b 까지는 건물 둘레의 땅을 ±2.5 m 로 묶어 8채 이하였다. 지금은 실제 비탈이 그대로 나온다. 벽을 땅까지 내리거나 층을 나눠야 한다.
 
 ## 형식
 
@@ -45,17 +49,16 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 주행면과 같다(원점 
 |---|---|
 | `vertices_mm` | [x, y, z, x, y, z, …]. 모든 구역이 함께 쓰는 점 |
 | `seam_vertex_count`, `seam_surface_vertex` | 앞의 이만큼의 점은 길 가장자리다. i 번째 점 = 주행면의 `seam_surface_vertex[i]` 번 정점 |
-| `support_m` | 점마다 가장 가까운 높이 자료까지의 거리 (m, 버림) |
+| `support_m` | 점마다 격자의 범위에서 벗어난 거리 (m, 올림). 0 = 격자 안 |
 | `tiles[]` | `tile` = [ix, iy] (200 m 칸. 동쪽 ix×200 ~ (ix+1)×200 m), `triangles` = 점 번호 셋씩. 위에서 볼 때 반시계(ENU) |
-| `buildings[]` | [id, base_mm, 외곽선 아래 땅의 최저, 최고, 근거]. id 와 순서는 `build_buildings.py --bbox 34.0034 -118.5152 34.0284 -118.4871` 과 같다. 근거: `data` = 건물 자료의 땅 높이, `terrain` = 자료가 없어 땅의 가운데 높이, `rejected` = 자료를 믿지 않고 땅의 가운데 높이, `deck` = 부두 위 (세 값이 모두 바닥판의 높이) |
-| `bluff_assumed_vertices` | 높이를 어림한 선의 점 (절벽 위 선, PCH, Incline, Moomat). `assumed_vertices` 가 그것을 종류별로 나눈 것이고 `coast`(물가)가 더 있다 |
+| `buildings[]` | [id, base_mm, 외곽선 아래 땅의 최저, 최고, 근거]. id 와 순서는 `build_buildings.py --bbox 34.0034 -118.5152 34.0284 -118.4871` 과 같다. 근거: `grid` = 외곽선 아래 땅의 가운데 높이, `outside_grid` = 같지만 격자 밖, `deck` = 부두 위 (세 값이 모두 바닥판의 높이) |
+| `assumed_vertices` | 높이를 지어낸 점: `outside_grid`, `bridge_fill`(다리의 둑), `sea_edge`(물속의 끝) |
+| `coast` | 물가의 점 번호 |
+| `bridges_filled` | 둑으로 메운 다리의 OSM way |
 | `sea_edge` | 땅이 끝나는 선의 점 번호, 북서 → 남동 차례 |
 | `sea` | 물의 높이. 접평면이라 멀어질수록 낮아진다(2 km 에서 0.31 m) |
-| `ramps_assumed_up_m` | 길마다 [아래에서의 거리 m, 높이 m]. 둘째 점까지는 PCH 와 같은 포장이라 PCH 의 높이를 따른다 |
-| `pinned_up_mm`, `pin_slip_limit_mm` | 정해 둔 높이 [점, 높이]. `--report` 가 실제 점과 비교하고 한도를 넘으면 실패한다 |
-| `pin_edges_skipped` | 넣지 못한 띠의 옆 변 [종류, 가운데 x, y, 길이 mm] |
 | `pier` | `outline_mm` [x, y, …], `deck_mm`, `bridge_mm` [x, y, z, …](위 → 아래), `bridge_seam_surface_vertices` = 다리가 시작하는 주행면 변의 두 정점 |
-| `exceptions` | `over_limit`: base 기준으로 기단이 3 m 넘게 드러나거나 묻히는 건물과 까닭. `rejected_ground`: 땅의 자료로 쓰지 않은 건물과 까닭 |
+| `exceptions` | `over_limit`: base 기준으로 기단이 3 m 넘게 드러나거나 묻히는 건물과 까닭. `rejected_ground`: 자료의 땅이 격자와 3 m 넘게 다른 건물. `data_differs`: 1 m 넘게 다른 건물 [id, 자료 mm, base mm] |
 
 ## 게임에서 읽을 때
 
@@ -68,5 +71,5 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 주행면과 같다(원점 
 7. 땅은 육지 쪽으로는 200 m 칸의 직선에서, 바다 쪽으로는 `sea_edge` 에서 끝난다. 길에서 250 m 안에는 끝이 없다. 물은 `sea` 의 높이로 따로 그린다.
 8. 연석이 없다. 길과 땅은 같은 높이로 만난다. 보이는 연석을 얹으면 그 뒤의 보이는 땅과 이 땅의 높이가 달라진다.
 9. 패키지에 넣으려면 스테이징 목록(`Config/DefaultGame.ini`)과 패키지 점검의 필수 목록에 이 폴더를 더해야 한다.
-10. **1단계의 파일과 달라진 것** (`generator_version` 3): 형식 이름은 같아서 1단계의 읽는 코드로 **읽히지만, 그대로 그리면 부두 건물 38채가 공중에 뜬다. 읽는 쪽을 고쳐야 한다.** `deck` 인 건물은 바닥·최저·최고가 모두 부두 바닥판의 높이라, 바닥판과 기둥을 함께 그리거나 건물을 빼야 한다(CONSULT-076: 아래 땅에서 3.5~9.0 m 위, 7채는 아래에 땅이 없다). 껍데기의 지금 시험은 이것을 잡지 못한다. `sources` 의 `Data/Roads/santa_monica_downtown_osm.json` 이 `Data/City/santa_monica_city_osm.json` 으로 바뀌었고, `buildings` 의 근거에 `deck` 이 늘었고, 위의 필드가 더해졌다. 점과 구역의 수가 다르므로 수를 박아 두지 않는다. 바다 쪽 구역은 칸이 다 차 있지 않다.
+10. **1단계의 파일과 달라진 것** (`generator_version` 4): 형식 이름은 같아서 1단계의 읽는 코드로 **읽히지만, 그대로 그리면 부두 건물 38채가 공중에 뜬다. 읽는 쪽을 고쳐야 한다.** `deck` 인 건물은 바닥·최저·최고가 모두 부두 바닥판의 높이라, 바닥판과 기둥을 함께 그리거나 건물을 빼야 한다(CONSULT-076: 아래 땅에서 3.5~9.0 m 위, 7채는 아래에 땅이 없다). 껍데기의 지금 시험은 이것을 잡지 못한다. `sources` 의 `Data/Roads/santa_monica_downtown_osm.json` 이 `Data/City/santa_monica_city_osm.json` 으로 바뀌었고, `Data/Elevation` 의 격자가 더해졌다. `buildings` 의 근거는 `grid`, `outside_grid`, `deck` 이다(1단계의 `data`, `terrain`, `rejected` 는 없다). **1b 의 `bluff_assumed_vertices`, `ramps_assumed_up_m`, `pinned_up_mm`, `pin_slip_limit_mm`, `pin_edges_skipped` 는 없어졌고 `support_m` 의 뜻이 바뀌었다.** 점과 구역의 수가 다르므로 수를 박아 두지 않는다. 바다 쪽 구역은 칸이 다 차 있지 않다.
 11. 보이는 땅은 이 삼각망 대신 `Content/WorldData/Streets` 의 면을 그린다. 같은 높이의 면을 종류별로 나눈 것이라 둘을 함께 그리면 깜빡인다. 밟는 땅은 이 파일을 쓴다.

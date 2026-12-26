@@ -2,7 +2,7 @@
 
 `santa_monica_streets.json` (형식 `worlddrive-streets-v1`, WD-078 1b). 땅(`Content/WorldData/Ground`)을 차도·보도·공원·모래 같은 종류로 나눈 면, 차선에 쓸 중심선, 신호·정지·횡단, 나무의 자리. **아직 게임이 읽지 않는다. 보이는 것일 뿐 달리는 길이 아니다** — 달리는 길은 주행면(`Roads/santa_monica_surface.json`)이다.
 
-- **출처·라이선스**: © OpenStreetMap contributors, **ODbL 1.0**. 높이는 땅 파일에서 왔고 그 일부는 U.S. Geological Survey 3DEP(퍼블릭 도메인)이다. OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공하고, 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았고, **Google 타일을 쓰는 화면에 그리지 않는다**(CLAUDE.md 데이터 규칙).
+- **출처·라이선스**: © OpenStreetMap contributors, **ODbL 1.0**. 높이는 땅 파일에서 왔고 U.S. Geological Survey 3DEP(퍼블릭 도메인)이다. OSM 파생 데이터베이스라 **ODbL 1.0** 으로 제공하고, 화면에 "© OpenStreetMap contributors (ODbL)" 를 표시한다. Google 자료는 쓰지 않았고, **Google 타일을 쓰는 화면에 그리지 않는다**(CLAUDE.md 데이터 규칙).
 - **만들기** (네트워크 없음, 표준 라이브러리만. 땅을 먼저 만든다):
 
 ```bash
@@ -21,23 +21,16 @@ python3 -I Scripts/Data/test_streets.py                     # 시험
 
 **"땅에서 뜨거나 묻힌 길 2 cm 안" 은 길의 모양을 시험하지 않는다.** 면의 높이를 땅에서 읽으므로 늘 통과한다. 땅이 벽이면 길도 벽이다. 길의 모양은 `--report` 의 `crossfall` 이 본다: 차도를 따라 2 m 마다, 폭 전체를 1 m 이하 간격으로 잰 가로 기울기다. 12% 를 넘는 곳은 까닭과 함께 `crossfall.exceptions` 에 있어야 하고, 없으면 실패한다. 예외로 적힌 way 안에서 적힌 최대값보다 작은 새 결함은 잡지 못한다.
 
-지금 12% 를 넘는 곳은 870 m, 20% 를 넘는 곳은 436 m, 가장 심한 곳은 53% 다. **아래의 길은 옆으로 기운 채 남아 있다. 자료 없이 다듬지 않았다.**
+지금 12% 를 넘는 곳은 212 m, 20% 를 넘는 곳은 143 m, 가장 심한 곳은 59% 다(1b 는 870 m, 436 m, 53%). **아래의 길은 옆으로 기운 채 남아 있다.** 184 m 가 북서쪽 끝이고, 나머지는 한 곳에 2 ~ 8 m 다.
 
 | 곳 (동, 북 m) | 12% 초과 | 20% 초과 | 최대 |
 |---|---|---|---|
-| 북서쪽 끝 — Ocean Avenue (way 13338768), -1792~-1709, 1711~1864 | 176 m | 118 m | 44% |
-| 북서쪽 끝 — Ocean Avenue (way 397470299), -1802~-1790, 1653~1710 | 56 m | 40 m | 25% |
-| 북서쪽 끝 — Adelaide Drive (way 1053897875), -1783~-1684, 1702~1842 | 175 m | 126 m | 53% |
-| Appian Way (way 523855796), 118~239, -395~-257 | 129 m | 68 m | 33% |
-| Appian Way (way 1425502777), 240~311, -478~-396 | 75 m | 30 m | 31% |
-| Appian Way (way 43050925), 9~52, -181~-136 | 63 m | 32 m | 23% |
-| Appian Way (way 742373265), 80~125, -226~-207 | 47 m | 0 m | 19% |
-| Appian Way (way 115434023), 73~97, -232~-204 | 38 m | 12 m | 24% |
-| Appian Way (way 1441849304), 53~72, -203~-182 | 30 m | 0 m | 19% |
-| Moomat Ahiko Way 위쪽 끝의 연결로 (way 23113706), 40~46, -127~-110 | 20 m | 12 m | 33% |
-| Seaside Terrace (way 384961290), 110~141, -233~-202 | 45 m | 0 m | 18% |
-| Moomat Ahiko Way 의 부두 다리 아래 (way 709496376), 17~25, -125~-118 | 12 m | 0 m | 14% |
-| Arcadia Terrace (way 1008250864), 142~144, -289~-287 | 4 m | 0 m | 12% |
+| 북서쪽 끝 — Ocean Avenue (way 13338768), -1792~-1719, 1711~1847 | 56 m | 38 m | 55% |
+| 북서쪽 끝 — Ocean Avenue (way 397470299), -1802~-1791, 1670~1710 | 38 m | 26 m | 41% |
+| 북서쪽 끝 — Adelaide Drive (way 1053897875), -1791~-1710, 1679~1815 | 68 m | 54 m | 59% |
+| 북서쪽 끝 — Ocean Avenue (way 122732991), -1794~-1792, 1680~1700 | 22 m | 20 m | 38% |
+| 턱 옆의 좁은 길 — Moomat 위쪽 연결로(23113706) 8 m, Bay St(1504318070) 6 m, Pacific Terrace(742373726) 4 m, Bay St(194210111)·Moss Ave(742373266)·Pico Blvd(1272526718)·Olympic Blvd(151174046) 각 2 m | 26 m | 6 m | 22% |
+| 주행면과 만나는 자리 — Ocean Avenue(43973986), Olympic Drive(953420142) 각 2 m | 4 m | 0 m | 13% |
 
 ## 무엇이 실제이고 무엇이 어림인가
 
@@ -50,15 +43,15 @@ python3 -I Scripts/Data/test_streets.py                     # 시험
 | `parking` | 원본에 주차장의 면이 없다. 주차장 통로의 선을 좌우 8.2 m 로 넓힌 **어림**이다. 통로가 없는 주차장은 빠져 있다 |
 | 공원·잔디·운동장·모래·연못·덤불 | OSM 의 면. 해변 길 옆 5 m 의 틈은 모래로, Palisades Park 와 Ocean Ave 사이의 틈은 공원으로 채웠다(어림). 채운 삼각형은 `tiles[].filled` |
 | `bluff` | 땅의 기울기가 0.5 를 넘는 곳 |
-| 길의 **높이** | **잰 것이 아니다.** 주행면 위가 아니면 땅에서 읽었고, 그 땅은 이웃한 건물과 길에서 어림했다. `roads[].height_source`: `driving_surface`(주행면), `driving_surface_and_ground`(일부만 주행면), `ground_interpolated`(어림한 땅), `assumed_ramp`(PCH·Incline·Moomat, 정해 둔 높이) |
+| 길의 **높이** | 주행면 위가 아니면 땅에서 읽었다. 그 땅은 USGS 3DEP 격자이고 차도는 가로로 고르게 폈다. `roads[].height_source`: `driving_surface`(주행면), `driving_surface_and_grid`(일부만 주행면), `elevation_grid`(격자), **어림: `partly_outside_grid`(격자 밖이 섞임), `bridge_fill`(I-10 다리의 둑)** |
 | 신호·정지·횡단의 자리 | OSM. 정지 표지의 방향은 원본에 있는 것만 |
 | 나무 | `osm`: 그 자리의 나무(332). `osm_row`: 줄은 실제, 간격 8 m 는 어림. **`invented`: 지어낸 자리.** 차도와 보도 사이에 10 m(포장은 14 m) 간격 |
 
 ## 뺀 것 (`omitted_ways` 에 way 마다의 까닭)
 
-- **I-10**: 터널과 파인 길, 그 위를 넘는 연결로. 높이 자료가 없어 땅에 얹으면 Main St·4th St 와 같은 높이에서 엇갈린다. 그 자리는 메워진 땅(`ground`)이다. PCH 는 터널 입구에서 끝나며 `tunnel_mouths` 가 그 자리·방향·폭이다. 입구를 가리는 벽과 어두운 구멍은 화면 쪽에서 세워야 한다.
+- **I-10**: 터널과 파인 길, 그 위를 넘는 연결로. 파인 자리는 이제 땅에 있지만 길로 칠하지 않았다(`ground`, `bluff`). 다리 아래와 터널 속은 한 겹의 땅으로 만들 수 없어서다. PCH 는 터널 입구에서 끝나며 `tunnel_mouths` 가 그 자리·방향·폭이다. 입구를 가리는 벽과 어두운 구멍은 화면 쪽에서 세워야 한다.
 - PCH·California Incline 을 넘는 보행자 다리, 부두 위의 길, 부두로 내려가는 다리(땅 파일의 `pier`), 땅 아래의 길, 절반 넘게 건물 안인 길.
-- 다리지만 땅에 붙인 것(`flush_bridges`): 아래의 길(I-10)을 뺐으므로 Main St·4th St 다리는 둘레와 같은 높이다. California Incline 은 땅을 깎은 턱이다. 공원 안 작은 다리도 땅 높이다.
+- 다리지만 땅에 붙인 것(`flush_bridges`): Main St·4th St 는 땅의 둑(`bridges_filled`) 위에 있다. California Incline 은 격자에 있는 노면 그대로다. 공원 안 작은 다리는 땅 높이다.
 
 ## 형식
 
