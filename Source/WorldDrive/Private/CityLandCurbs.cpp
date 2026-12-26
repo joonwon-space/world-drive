@@ -1,5 +1,6 @@
 #include "CityLand.h"
 #include "CityGround.h"
+#include "Algo/Reverse.h"
 #include "Async/ParallelFor.h"
 
 /**
@@ -145,7 +146,9 @@ namespace
 				if (U > V) { Swap(U, V); Swap(Du, Dv); }
 				const FIntVector A = Mm(U), B = Mm(V);
 				const double T = Du / (Du - Dv);
-				S.M = Land.GroundVertexCount + Land.ExtraMm.Emplace(FMath::RoundToInt32(FMath::Lerp<double>(A.X, B.X, T)), FMath::RoundToInt32(FMath::Lerp<double>(A.Y, B.Y, T)), FMath::RoundToInt32(FMath::Lerp<double>(A.Z, B.Z, T)));
+// 반올림의 경계를 0.5 에 두지 않는다: 한가운데를 자르면 정확히 0.5 mm 가 나와 컴파일러마다 갈릴 수 있다 (CONSULT-079)
+				auto Cut = [T](int32 From, int32 To) { return FMath::FloorToInt32(FMath::Lerp<double>(From, To, T) + 0.3711); };
+				S.M = Land.GroundVertexCount + Land.ExtraMm.Emplace(Cut(A.X, B.X), Cut(A.Y, B.Y), Cut(A.Z, B.Z));
 			}
 			return S.M;
 		}
