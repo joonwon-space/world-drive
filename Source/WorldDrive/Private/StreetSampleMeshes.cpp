@@ -3,6 +3,7 @@
 #include "Materials/MaterialInterface.h"
 #include "HAL/PlatformProperties.h"
 #include "MeshDescription.h"
+#include "MeshUVChannelInfo.h"
 #include "Misc/App.h"
 #include "StaticMeshAttributes.h"
 
@@ -42,31 +43,31 @@ namespace StreetMesh
 			B.Quad(FVector(X0, 0, Z0), FVector(X1, 0, Z0), FVector(X1, -Reveal, Z0), FVector(X0, -Reveal, Z0), Z, X, Shade);
 		}
 
+		/** 창틀·창살의 상자에서 뺄 면: 가까이는 뒷면만, 멀리는 앞면만 남긴다 — 멀리서 통째로 빼면 창살이 건물 덩어리째 사라졌다 (CONSULT-071 N2). */
+		uint32 BarSkip(int32 Lod) { return Lod > 0 ? 0x3Fu & ~(1u << 3) : 1u << 2; }
+
 		/** 창틀 + 유리. Vertical·Horizontal = 칸막이의 위치(0~1). */
 		void Window(FBuilder& B, double X0, double X1, double Z0, double Z1, double Depth, double RoomH, int32 Lod,
 			TConstArrayView<double> Vertical, TConstArrayView<double> Horizontal, double Frame = 6.0)
 		{
 			B.Glass(X0, X1, Z0, Z1, -Depth, RoomH);
-			if (Lod > 0)
-			{
-				return;
-			}
+			const uint32 Skip = BarSkip(Lod);
 			B.Slot = EStreetSlot::Metal;
 			B.Color = Grey(1.0);
 			const double Y0 = -Depth, Y1 = -Depth + 7.0;
-			B.Box(FVector(X0, Y0, Z0), FVector(X0 + Frame, Y1, Z1), 1 << 2);
-			B.Box(FVector(X1 - Frame, Y0, Z0), FVector(X1, Y1, Z1), 1 << 2);
-			B.Box(FVector(X0 + Frame, Y0, Z0), FVector(X1 - Frame, Y1, Z0 + Frame), 1 << 2);
-			B.Box(FVector(X0 + Frame, Y0, Z1 - Frame), FVector(X1 - Frame, Y1, Z1), 1 << 2);
+			B.Box(FVector(X0, Y0, Z0), FVector(X0 + Frame, Y1, Z1), Skip);
+			B.Box(FVector(X1 - Frame, Y0, Z0), FVector(X1, Y1, Z1), Skip);
+			B.Box(FVector(X0 + Frame, Y0, Z0), FVector(X1 - Frame, Y1, Z0 + Frame), Skip);
+			B.Box(FVector(X0 + Frame, Y0, Z1 - Frame), FVector(X1 - Frame, Y1, Z1), Skip);
 			for (const double V : Vertical)
 			{
 				const double C = FMath::Lerp(X0, X1, V);
-				B.Box(FVector(C - Frame * 0.45, Y0, Z0 + Frame), FVector(C + Frame * 0.45, Y1 - 1.5, Z1 - Frame), 1 << 2);
+				B.Box(FVector(C - Frame * 0.45, Y0, Z0 + Frame), FVector(C + Frame * 0.45, Y1 - 1.5, Z1 - Frame), Skip);
 			}
 			for (const double V : Horizontal)
 			{
 				const double C = FMath::Lerp(Z0, Z1, V);
-				B.Box(FVector(X0 + Frame, Y0, C - Frame * 0.4), FVector(X1 - Frame, Y1 - 2.0, C + Frame * 0.4), 1 << 2);
+				B.Box(FVector(X0 + Frame, Y0, C - Frame * 0.4), FVector(X1 - Frame, Y1 - 2.0, C + Frame * 0.4), Skip);
 			}
 		}
 
@@ -160,28 +161,28 @@ namespace StreetMesh
 				const int32 Va = GlassVert(C), Vb = GlassVert(P0), Vc = GlassVert(P1);
 				(void)S;
 				B.Tri(Va, Vb, Vc);
-				if (Lod == 0)
 				{
-					// 둥근 창틀
+					// 둥근 창틀 (멀리는 앞면만)
 					B.Slot = EStreetSlot::Metal;
 					B.Color = Grey(1.0);
 					const double Ri = R - 6.0;
 					const FVector I0(Cx + Ri * FMath::Cos(A0), GlassY + 6, Spring + Ri * FMath::Sin(A0));
 					const FVector I1(Cx + Ri * FMath::Cos(A1), GlassY + 6, Spring + Ri * FMath::Sin(A1));
 					B.Quad(FVector(P0.X, GlassY + 6, P0.Z), FVector(P1.X, GlassY + 6, P1.Z), I1, I0, Y, X);
-					B.Quad(I0, I1, FVector(I1.X, GlassY, I1.Z), FVector(I0.X, GlassY, I0.Z), Nr, (P1 - P0).GetSafeNormal());
+					if (Lod == 0)
+					{
+						B.Quad(I0, I1, FVector(I1.X, GlassY, I1.Z), FVector(I0.X, GlassY, I0.Z), Nr, (P1 - P0).GetSafeNormal());
+					}
 				}
 			}
-			if (Lod == 0)
-			{
-				B.Slot = EStreetSlot::Metal;
-				B.Color = Grey(1.0);
-				B.Box(FVector(X0, GlassY, Z0), FVector(X0 + 6, GlassY + 7, Spring), 1 << 2);
-				B.Box(FVector(X1 - 6, GlassY, Z0), FVector(X1, GlassY + 7, Spring), 1 << 2);
-				B.Box(FVector(X0, GlassY, Z0), FVector(X1, GlassY + 7, Z0 + 6), 1 << 2);
-				B.Box(FVector(X0, GlassY, Spring - 3), FVector(X1, GlassY + 6, Spring + 3), 1 << 2);
-				B.Box(FVector(Cx - 3, GlassY, Z0), FVector(Cx + 3, GlassY + 6, Spring + R - 4), 1 << 2);
-			}
+			const uint32 Skip = BarSkip(Lod);
+			B.Slot = EStreetSlot::Metal;
+			B.Color = Grey(1.0);
+			B.Box(FVector(X0, GlassY, Z0), FVector(X0 + 6, GlassY + 7, Spring), Skip);
+			B.Box(FVector(X1 - 6, GlassY, Z0), FVector(X1, GlassY + 7, Spring), Skip);
+			B.Box(FVector(X0, GlassY, Z0), FVector(X1, GlassY + 7, Z0 + 6), Skip);
+			B.Box(FVector(X0, GlassY, Spring - 3), FVector(X1, GlassY + 6, Spring + 3), Skip);
+			B.Box(FVector(Cx - 3, GlassY, Z0), FVector(Cx + 3, GlassY + 6, Spring + R - 4), Skip);
 			Sill(B, X0, X1, Z0);
 		}
 
@@ -985,6 +986,29 @@ namespace StreetMesh
 		return FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData();
 	}
 
+	double WorldTileCm(EStreetSlot Slot)
+	{
+		return Slot == EStreetSlot::Wall ? 260.0 : Slot == EStreetSlot::Concrete ? 300.0 : 0.0;
+	}
+
+	/** 텍스처 한 장이 덮는 크기 (cm): 월드 타일이 있으면 그것, 없으면 UV0 에서 (면적의 비). UV 가 없으면 100. */
+	static double TextureCm(EStreetSlot Slot, const FSection& Sec)
+	{
+		const double World = WorldTileCm(Slot);
+		if (World > 0.0)
+		{
+			return World;
+		}
+		double Area = 0.0, UvArea = 0.0;
+		for (int32 i = 0; i + 2 < Sec.I.Num(); i += 3)
+		{
+			const int32 A = Sec.I[i], B = Sec.I[i + 1], C = Sec.I[i + 2];
+			Area += FVector::CrossProduct(Sec.P[B] - Sec.P[A], Sec.P[C] - Sec.P[A]).Size();
+			UvArea += FMath::Abs(FVector2D::CrossProduct(FVector2D(Sec.Uv0[B] - Sec.Uv0[A]), FVector2D(Sec.Uv0[C] - Sec.Uv0[A])));
+		}
+		return UvArea > 1.0e-9 && Area > 0.0 ? FMath::Sqrt(Area / UvArea) : 100.0;
+	}
+
 	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials, uint32* InOutHash)
 	{
 		constexpr int32 Lods = 2;
@@ -1017,6 +1041,9 @@ namespace StreetMesh
 				// 세 번째 인자(가져온 칸 이름)는 에디터 빌드에만 있다 — 패키지에서 컴파일되지 않았다 (WD-076 수정 1차)
 				FStaticMaterial Slot(Materials.IsValidIndex(s) ? Materials[s] : nullptr, Name);
 				Slot.ImportedMaterialSlotName = Name;
+				// 텍스처 스트리밍이 쓰는 값. 에디터는 비어 있으면 스스로 재지만 패키지는 재지 않아 엔진 ensure 가 났다 (CONSULT-071 N1). 고정해 두어 둘이 같은 값을 쓴다.
+				Slot.UVChannelData = FMeshUVChannelInfo(static_cast<float>(TextureCm(static_cast<EStreetSlot>(s), Built[0].Sections[s])));
+				Slot.UVChannelData.bOverrideDensities = true;
 				Mesh->GetStaticMaterials().Add(MoveTemp(Slot));
 				Used.Add(s);
 			}

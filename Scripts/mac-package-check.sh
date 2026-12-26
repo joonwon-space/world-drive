@@ -305,9 +305,12 @@ if [ "${WD_PKG_STREET_CAPTURE:-0}" = "1" ]; then
   "$PYTHON" "$ROOT/Scripts/Dev/check_automation_log.py" "$SHOTS/capture.log" --filter WorldDrive.Capture.StreetSample --engine-exit "$SHOT_EXIT" > "$SHOTS/verdict.txt" 2>&1 \
     || fail "패키지의 거리 견본 캡처가 실패했습니다 (판정: $SHOTS/verdict.txt, 로그: $SHOTS/capture.log)"
   SHOT_COUNT="$(find "$SHOTS" -name 'street_*.png' -size +0 | wc -l | tr -d ' ')"
-  [ "$SHOT_COUNT" = "10" ] || fail "패키지의 거리 견본 사진이 10장이 아닙니다: $SHOT_COUNT ($SHOTS)"
+  [ "$SHOT_COUNT" = "15" ] || fail "패키지의 거리 견본 사진이 15장이 아닙니다: $SHOT_COUNT ($SHOTS)"
   BAD="$(grep -a -c -E "Failed to compile Material|Missing cached shader|거리 견본: 재질이 없습니다" "$SHOTS/capture.log")"; [ "$BAD" = "0" ] || fail "패키지의 거리 견본에 재질 문제가 기록됐습니다: $SHOTS/capture.log"
+  # 엔진 ensure 는 시험이 시작되기 전(첫 프레임)에도 난다 — 시험의 판정이 보지 못한다 (CONSULT-071 N1)
+  ENSURES="$(grep -a -c -i "Handled ensure" "$SHOTS/capture.log")"; [ "$ENSURES" = "0" ] || fail "패키지의 거리 견본에서 엔진 ensure ${ENSURES}건: $SHOTS/capture.log"
+  grep -a -q "맵 표시: 실제 지도" "$SHOTS/capture.log" && fail "거리 견본의 로그가 실제 지도라고 말합니다: $SHOTS/capture.log"
   grep -a "거리 견본 (WD-076)" "$SHOTS/capture.log" | head -1 | cut -c1-500
-  echo "  거리 견본: 패키지에서 사진 ${SHOT_COUNT}장 ($SHOTS)"
+  echo "  거리 견본: 패키지에서 사진 ${SHOT_COUNT}장, 엔진 ensure 0건 ($SHOTS)"
 fi
 echo "RESULT: PASS"

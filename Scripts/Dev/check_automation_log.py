@@ -55,9 +55,9 @@ PACKAGED_HEADLESS_SKIPPED = (
 )
 PACKAGED_HEADLESS_REASON = "화면 없는 패키지 실행이라 타일을 만들 수 없어 건너뜁니다"
 # 거리 견본(WD-076)도 메시를 실행 중에 만들므로 같은 까닭으로 짓지 못한다. 패키지에서는 화면을 켠 캡처가 확인한다 (mac-package-check.sh 의 6단계).
-PACKAGED_HEADLESS_STREET = "WorldDrive.Street.OfflineWorld"
+PACKAGED_HEADLESS_STREET = ("WorldDrive.Street.OfflineWorld", "WorldDrive.Street.StartAndMap")
 PACKAGED_HEADLESS_STREET_REASON = "화면 없는 패키지 실행이라 거리 견본을 만들 수 없어 건너뜁니다"
-PACKAGED_HEADLESS_REASONS = dict([(name, PACKAGED_HEADLESS_REASON) for name in PACKAGED_HEADLESS_SKIPPED] + [(PACKAGED_HEADLESS_STREET, PACKAGED_HEADLESS_STREET_REASON)])
+PACKAGED_HEADLESS_REASONS = dict([(name, PACKAGED_HEADLESS_REASON) for name in PACKAGED_HEADLESS_SKIPPED] + [(name, PACKAGED_HEADLESS_STREET_REASON) for name in PACKAGED_HEADLESS_STREET])
 # 키·토큰 이름이 보이면 그 뒤는 줄 끝까지 가린다 (Authorization: Bearer xxx, "token": "xxx", key=xxx 모두).
 RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey\b)(.*)$")
 RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.+/=]{32,}")

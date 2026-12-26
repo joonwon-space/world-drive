@@ -93,6 +93,11 @@ namespace StreetMesh
 	void BuildPart(EStreetPart Part, int32 Lod, FBuilder& Out);
 	/** 부품의 이름 (로그·시험용). */
 	const TCHAR* PartName(EStreetPart Part);
+	/**
+	 * 재질이 텍스처를 월드 자리에 펴는 칸의 타일 크기 (cm) — create_street_materials.py 의 WALL(260)·CONCRETE(300) 과 같은 값.
+	 * 텍스처 스트리밍이 필요한 해상도를 정하는 데 쓴다. 0 = 월드 타일이 없다: UV0 에서 잰다(잎·줄기). 텍스처가 없는 칸은 값이 쓰이지 않는다.
+	 */
+	double WorldTileCm(EStreetSlot Slot);
 	/** 두 단계의 세부를 가진 메시로 묶는다. Materials 는 EStreetSlot 의 순서. 실패하면 nullptr. InOutHash 를 주면 모양의 해시를 잇는다. */
 	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials, uint32* InOutHash = nullptr);
 	/**

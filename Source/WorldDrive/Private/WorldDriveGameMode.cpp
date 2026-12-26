@@ -164,7 +164,7 @@ void AWorldDriveGameMode::BeginPlay()
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
 	UE_LOG(LogWorldDrive, Display, TEXT("%s%s"), *SurfaceSelection.DescribeForLog(),
-		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
+		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles || bStreetSampleRequested ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
 	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 
 	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
@@ -260,7 +260,8 @@ bool AWorldDriveGameMode::PrepareRealMapGround(FString& OutError)
 		// 한 바퀴 과제 (WD-048): 걸리면 시작 자세가 과제의 출발선으로 바뀐다. 걸지 못해도 주행면은 그대로 쓴다 (과제 없이 자유 주행).
 		FString DrillError;
 		StartNetworkDrill(DrillError);
-		UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 실제 지도 · %s (새 주행면 %s)"), *GetMapPlaceName(), *SurfaceSelection.Requested);
+		// 거리 견본도 이 준비를 함께 쓴다 — 그 실행을 실제 지도라고 적지 않는다 (견본의 "맵 표시" 줄은 StartStreetSample 이 적는다)
+		UE_LOG(LogWorldDrive, Display, TEXT("%s · %s (새 주행면 %s)"), bStreetSampleRequested ? TEXT("거리 견본의 주행면") : TEXT("맵 표시: 실제 지도"), *GetMapPlaceName(), *SurfaceSelection.Requested);
 	}
 	return true;
 }

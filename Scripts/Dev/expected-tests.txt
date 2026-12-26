@@ -191,6 +191,7 @@ WorldDrive.Street.FailureFallback
 WorldDrive.Street.OfflineWorld
 WorldDrive.Street.OptionDefaultOff
 WorldDrive.Street.Parts
+WorldDrive.Street.StartAndMap
 WorldDrive.Track.BarrierSkinMatchesCollision
 WorldDrive.Track.MaterialAssets
 WorldDrive.Track.SceneryDetails
