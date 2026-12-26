@@ -1233,3 +1233,47 @@ CEO 지시로 CTO 가 Cesium ion 사용량 화면을 직접 확인(브라우저�
 - **확인**: 격리 전체 시험 271개 통과(본문 건너뜀 19). `mac-build` 성공. 캡처는 도시 13장, 견본 통과, ensure 0건. `mac-package-check.sh` 통과: 화면 없는 패키지 시험 271개 통과(건너뜀 24, 그 가운데 5개는 패키지에서만), 패키지 사진은 견본 15장·도시 13장, ensure 0건, 해시 넷이 에디터와 같다. 증거 `Saved/Evidence/WD-078/shell-fix1/`.
 - **남은 화면 결함**: Pico 는 짧은 구간이라 연석의 꺾임이 아직 보이고 배수로 모서리가 각지다 · 흰 차선은 차로 수가 달라지는 이음매에서 끊긴다(일부러 잇지 않음) · 먼 그림자 없음(KI-59) · 위 첫 판 목록의 나머지.
 - **미검증**: Windows 전부(MSVC 빌드, `win-capture.bat city`·`city-cost`), RX 590 의 비용, 사람 주행, 재심과 화면 검수.
+
+### WD-080 생성기 시험 · 2026-12-26 (첫 묶음 Ocean → Wilshire → Lincoln → Santa Monica Blvd)
+
+상태: REVIEW_REQUIRED. 브랜치 `review/WD-080`(`fa5e231` 위). 시험 스크립트 `Scripts/Data/experiment_first_loop.py`. **달리는 주행면·도로망과 생성기는 바꾸지 않았다**(앞뒤 해시 같음). 외부 요청 0회, 언리얼 실행 없음.
+
+- **결론**: 기존 생성기로 새 교차로 12곳 가운데 11곳이 그대로 통과한다. 고리에 필요한 8곳은 모두 통과한다. 실패는 고리 안쪽의 7th St × Arizona Ave 하나다.
+- **실패의 까닭**: 땅이 아니라 높이를 고르게 하는 규칙이다. `build_road_network.py` 는 이웃 세 점의 값을 점 사이의 거리를 보지 않고 평균한다. OSM 의 점이 1.3 m 로 붙은 자리에서 실제 약 2% 인 길에 10.4% 가 생긴다. 새 엣지만 ±10 m 의 거리 평균으로 바꾼 판(`--even`)은 12곳과 전체 판정이 모두 통과했다. 이 규칙은 시험에만 있다.
+- 범위는 4th St ~ Lincoln, Santa Monica Blvd ~ Wilshire 의 다각형이다. 안쪽의 5th ~ 7th St 와 Arizona Ave 도 들어간다. 새 길 약 3.3 km, 엣지 56개. 고도 점 405개는 격자에서 읽었다(격자와 기존 캐시의 차 중앙 0.6 cm, 최대 6.5 cm).
+
+| 교차로 | 자리 (동, 북 m) | 새것인가 | 통제 | 차로 | 폭 m (어림) | 종단 경사 % 기존 → 거리 평균 | 교차로 면 경사 % | 결과 기존 → 거리 평균 | 최소 내각 ° |
+|---|---|---|---|---|---|---|---|---|---|
+| 4th Street × Wilshire Boulevard | -241, 788 | 바뀜 | traffic_signals | 4/3/4/2 | 14/10.5/14/7 | 2.8 → 2.8 | 2.1 → 2.1 | 통과 → 통과 | 5.711 |
+| 4th Street × Arizona Avenue | -94, 637 | 바뀜 | traffic_signals | 2/3/2/3 | 7/10.5/7/10.5 | 2.8 → 2.8 | 2.7 → 2.7 | 통과 → 통과 | 5.712 |
+| 4th Street × Santa Monica Boulevard | 50, 489 | 바뀜 | traffic_signals | 4/3/4/3 | 14/10.5/14/10.5 | 2.4 → 2.4 | 2.8 → 2.8 | 통과 → 통과 | 5.704 |
+| Lincoln Boulevard × Wilshire Boulevard | 108, 1127 | 새것 | traffic_signals | 5/5/5/3 | 17.5/17.5/17.5/10.5 | 2.2 → 2.0 | 2.4 → 2.4 | 통과 → 통과 | 6.077 |
+| Arizona Avenue × Lincoln Boulevard | 256, 977 | 새것 | traffic_signals | 2/5/2/5 | 7/17.5/7/17.5 | 9.2 → 1.9 | 2.2 → 2.1 | 통과 → 통과 | 5.704 |
+| Lincoln Boulevard × Santa Monica Boulevard | 401, 828 | 새것 | traffic_signals | 4/5/5/5 | 14/17.5/17.5/17.5 | 5.3 → 2.5 | 5.4 → 3.1 | 통과 → 통과 | 5.286 |
+| 7th Street × Wilshire Boulevard | 22, 1043 | 새것 | traffic_signals | 4/2/6/2 | 14/7/21/7 | 2.8 → 2.8 | 1.6 → 1.6 | 통과 → 통과 | 4.58 |
+| 6th Street × Wilshire Boulevard | -66, 957 | 새것 | traffic_signals | 4/2/6/2 | 14/7/21/7 | 2.1 → 2.1 | 2.0 → 1.8 | 통과 → 통과 | 4.612 |
+| 5th Street × Wilshire Boulevard | -155, 871 | 새것 | traffic_signals | 4/4/5/2 | 14/14/17.5/7 | 4.0 → 2.5 | 1.6 → 1.4 | 통과 → 통과 | 5.28 |
+| 5th Street × Arizona Avenue | -7, 721 | 새것 | traffic_signals | 2/3/2/4 | 7/10.5/7/14 | 2.7 → 2.4 | 2.1 → 2.4 | 통과 → 통과 | 5.269 |
+| 5th Street × Santa Monica Boulevard | 137, 574 | 새것 | traffic_signals | 4/4/5/4 | 14/14/17.5/14 | 2.5 → 2.2 | 3.1 → 2.9 | 통과 → 통과 | 6.002 |
+| 6th Street × Santa Monica Boulevard | 224, 659 | 새것 | traffic_signals | 4/2/5/2 | 14/7/17.5/7 | 5.7 → 2.3 | 1.5 → 1.5 | 통과 → 통과 | 5.585 |
+| 7th Street × Santa Monica Boulevard | 312, 744 | 새것 | traffic_signals | 4/3/5/3 | 14/10.5/17.5/10.5 | 3.6 → 2.0 | 2.2 → 2.2 | 통과 → 통과 | 5.897 |
+| 6th Street × Arizona Avenue | 81, 804 | 새것 | traffic_signals | 2/2/2/2 | 7/7/7/7 | 5.7 → 2.4 | 2.6 → 2.2 | 통과 → 통과 | 6.139 |
+| 7th Street × Arizona Avenue | 169, 890 | 새것 | traffic_signals | 2/2/2/2 | 7/7/7/7 | 10.4 → 2.8 | 2.9 → 3.5 | **실패** → 통과 | 6.34 |
+
+차로와 폭은 그 교차로에 닿는 엣지마다의 값이다. 폭은 모두 차로 수 × 3.5 m 의 어림이고, 차로 수는 7th St 의 일부만 어림이다.
+
+- **고리**: 두 방향 모두 이어진다. 2.56 km, 일방통행 0 m, 새로 만든 길이 1.39 km. 중심선과 좌우 바퀴선의 표본 15,336개가 모두 면 위에 있다. 최대 경사 5.2%(거리 평균 3.4%).
+- **회전 제한**: 모퉁이 넷 모두 OSM 자료가 **있다**. 전부 U턴 금지(`no_u_turn`)라 고리를 막지 않는다. 고리의 길에 걸린 좌회전 금지 둘은 Santa Monica Blvd 에서 4th St 로 꺾는 것이라 직진하는 고리와 상관없다. OSM 에 적힌 것만 본 것이고 현장 표지와 대조하지는 않았다.
+- **기존 부분**: 넓히지 않고 돌리면 두 파일 모두 커밋된 것과 같은 바이트다. 넓히면 **파일 전체는 달라지고 정점 번호도 처음부터 밀린다.**
+
+| 기존 자료 | 전체 | 그대로 | 달라진 것 |
+|---|---|---|---|
+| 도로망 엣지 (기록의 바이트) | 132 | 128 | 4th St 에서 밖으로 12 m 나가던 토막 넷 |
+| 도로망 노드 | 124 | 119 | 토막의 끝 넷, Montana Ave 의 통제 값(모름 → 없음) |
+| 주행면 삼각형 (좌표) | 7,175 | 7,025 (거리 평균 7,019) | 모두 4th St 의 세 교차로(Wilshire, Arizona, Santa Monica Blvd)와 그 진입부 |
+
+- 바뀌거나 사라진 id 를 `santa_monica_drills.json` 은 쓰지 않고, 경로 목록 `santa_monica_routes.json` 은 쓴다. 합칠 때 다시 만들어야 한다.
+- 새 면에 걸리는 건물 외곽선은 없다. 가장 가까운 것은 0.8 m (238, 1010). 새 정점과 격자의 높이 차는 중앙 0.08 m, 최대 0.38 m.
+- **새 끝**: 바깥 둘레의 길은 교차로에서 12 m 만 나가고 끊긴다. 더 가면 땅이다.
+- **미검증**: 게임에서 읽기, 실제 차량, 땅·길 자료(`Content/WorldData/Ground`, `Streets`)를 새 가장자리에 맞춰 다시 만드는 것, 차선·신호의 화면, Windows.
+- 증거 `Saved/Evidence/WD-080/`: `as_is/`(기존 규칙), `even/`(거리 평균). 각각 `report.txt`, 시험 도로망·주행면, `plan.svg`.

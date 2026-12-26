@@ -75,7 +75,7 @@
 - [x] **WD-078 2단계** 다운타운 전체의 건물 껍데기 2,739채와 땅(`?CityDistrict=1`, `./Scripts/mac-play.sh city`, **기본 꺼짐**) — 병합. Mac·Windows 에디터와 패키지의 자동화 시험·사진, RX 590 실측으로 확인(CONSULT-075, 숫자는 PROJECT_STATUS.md). **사람 주행, 달리는 동안의 프레임은 미확인**
 - [ ] **WD-078 다음** 새 땅·길을 화면에 읽히기 → 절벽 복귀·밟는 땅·건물 충돌 → 길가 부품(WD-079 뒤) → 기본 화면 전환(CEO 주행 뒤)
 - [ ] **WD-079** 화면 고정 비용을 재고 줄이기, `PLAY_CITY.bat` — 진행 중(`review/WD-079`)
-- [ ] **WD-080** 달릴 수 있는 길 확장, 첫 묶음 Ocean·Wilshire·Lincoln·Santa Monica Blvd — 미착수, 생성기 시험부터
+- [ ] **WD-080** 달릴 수 있는 길 확장, 첫 묶음 Ocean·Wilshire·Lincoln·Santa Monica Blvd — 생성기 시험 끝(새 교차로 12곳 중 11곳 통과, 고리는 두 방향 모두 이어짐). 남음: 높이 고르기를 거리로 하는 규칙의 결정, 합치기, 땅·길·경로 목록 다시 만들기, 실제 차량
 - [ ] **WD-078 1단계** 다운타운 전체의 땅·길 자료(`Scripts/Data/build_ground.py`, `build_streets.py`) — 실제 높이(USGS 격자)로 다시 만듦, 파이썬 시험·독립 검토(CONSULT-076, 2회) 끝. 남음: 새 땅을 게임이 읽는 것 확인 뒤 병합. 길 자료를 게임이 읽는 것은 "WD-078 다음". 그 밖: I-10 의 파인 길과 두 다리, 북서쪽 끝(격자 밖)
 - [x] **WD-075** 도로 밖에도 땅이 있게 — 독립 검토 2회(CONSULT-070), Mac·Windows 자동 시험. 사람 주행은 미확인
 - [x] **WD-076** 직접 만든 거리 견본 Ocean Ave 약 208 m, 미니맵·전체 지도 포함. Mac·Windows 에디터와 패키지의 자동화 시험·사진으로 확인(CONSULT-071·074). 켜는 법: Windows `Scripts\PLAY_STREET.bat`. **사람 주행과 모니터에서의 더블클릭은 미확인**. 견본 밖은 건물이 없고, 건물은 통과한다(WD-078)
