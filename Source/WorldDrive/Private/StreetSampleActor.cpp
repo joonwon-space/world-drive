@@ -1223,12 +1223,12 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 				{
 					const double Z0 = f == 0 ? 0.0 : (GroundFloor + (f - 1) * StreetMesh::FloorH) * Sz;
 					const double Fh = f == 0 ? GroundFloor : StreetMesh::FloorH;
-					const bool bHidden = R.NeighbourCm[e] > Z0 + Fh * Sz * 0.5;   // 이웃과 맞닿은 벽
+					const bool bWallCovered = R.NeighbourCm[e] > Z0 + Fh * Sz * 0.5;   // 이웃과 맞닿은 벽
 					for (int32 b = 0; b < Bays; ++b)
 					{
 						EStreetPart Part = bFront ? S.Front : S.Side;
 						double Kind = 0.0, Hz = Fh * Sz / StreetMesh::FloorH;
-						if (bHidden || bNarrow)
+						if (bWallCovered || bNarrow)
 						{
 							Part = EStreetPart::WallBlank;
 						}
@@ -1253,7 +1253,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 						{
 							Place(EStreetPart::Awning, T, Data(0, S.Awning, 0));
 						}
-						if (f > 0 && !bHidden && !bNarrow && bFront && S.bPilasters)
+						if (f > 0 && !bWallCovered && !bNarrow && bFront && S.bPilasters)
 						{
 							Place(EStreetPart::Pilaster, At(b, Base + Z0, Hz), Data(0, S.Frame, 0));
 							if (b == Bays - 1)
@@ -1261,7 +1261,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 								Place(EStreetPart::Pilaster, At(b + 1, Base + Z0, Hz), Data(0, S.Frame, 0));
 							}
 						}
-						if (f > 0 && !bHidden && !bNarrow && bFront && S.bFins)
+						if (f > 0 && !bWallCovered && !bNarrow && bFront && S.bFins)
 						{
 							for (const double K : { 0.0, 1.0 / 3.0, 2.0 / 3.0 })
 							{
@@ -1269,7 +1269,7 @@ void AStreetSampleActor::BuildBuildings(FContext& C)
 							}
 						}
 					}
-					if (f > 0 && !bHidden && S.Front != EStreetPart::CurtainBay && (f == 1 || S.WallStyle == 1 || S.WallStyle == 2))
+					if (f > 0 && !bWallCovered && S.Front != EStreetPart::CurtainBay && (f == 1 || S.WallStyle == 1 || S.WallStyle == 2))
 					{
 						Band(EStreetPart::BeltCourse, Base + Z0, 9.0, 1.0);
 					}
