@@ -147,7 +147,7 @@ WD_ALLOW_MAP_CAPTURE=1 ./Scripts/mac-capture.sh cesium # 실제 지도(Google 3D
 - Google 3D Tiles 는 화면 표시용으로만 쓴다. 추출·도로 트레이싱·충돌 메시 생성 금지.
 - 캐시는 Cesium 기본 동작(응답 `Cache-Control` 헤더 범위, 현재 `private` 약 3시간)만 허용한다 (사용자 결정 2026-12-21). 별도로 타일을 저장·사전 다운로드·오프라인용으로 보관하지 않는다.
 - 출처 표시(Google, Cesium, OSM 등)를 가리지 않는다. 우리 데이터 출처(OSM·USGS)는 HUD 오른쪽 위, Google·Cesium 크레딧은 왼쪽 아래 — 겹치지 않게.
-- 주행용 도로는 OSM(ODbL) + USGS 3DEP 로만 만든다 (`Scripts/Data/build_roads.py`). 도로 데이터를 화면에 지도로 그리지 않는다(디버그 표시는 Google 타일을 끈 상태에서만).
+- 주행용 도로는 OSM(ODbL) + USGS 3DEP 로만 만든다 (`Scripts/Data/build_roads.py`). **Google 타일을 쓰는 화면에서는** 도로 데이터를 지도로 그리지 않는다(Google 약관 3.2.3(e): 다른 지도와 함께·가까이 쓰지 않음). 미니맵·전체 지도는 Google 타일을 쓰지 않는 자체 도시에서만 만든다(CEO 결정 2026-12-26, D-27).
 - `Data/Roads/`, `Content/WorldData/Roads/` 의 OSM 파생 데이터는 ODbL 이다. 고지(`Data/Roads/README.md`)를 유지한다.
 - Cesium 타일셋은 `SetCreatePhysicsMeshes(false)` 를 유지한다 (Google 타일로 충돌을 만들지 않는다).
 - 토큰·키가 섞일 수 있는 메시지는 `AWorldDriveCesiumWorld::RedactSecrets` 를 거쳐 기록한다.

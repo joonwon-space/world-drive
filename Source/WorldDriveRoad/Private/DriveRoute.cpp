@@ -209,6 +209,7 @@ void FDriveRoute::Restart()
 	PassedCount = 0;
 	MissedCount = 0;
 	MovedAheadCm = 0.0;
+	OffRoadCm = 0.0;
 	bMovedOverFinish = false;
 	ProgressS = 0.0;
 	LateralCm = 0.0;
@@ -398,6 +399,10 @@ void FDriveRoute::Update(const FDriveRouteSample& Sample, double WorldSeconds)
 		return;
 	}
 
+	if (Sample.bOffRoad && bHasPrevSample)
+	{
+		OffRoadCm += FVector::Dist2D(Sample.Location, PrevLocation);
+	}
 	const bool bWasMissed = bNextMissed;
 	// 통과: 진행거리가 체크포인트를 넘었고 도로 폭 안. 한 번 통과한 것은 취소되지 않는다.
 	FVector At, Direction;
@@ -789,7 +794,7 @@ FString DriveRouteText::FormatDistance(double Meters)
 
 FString DriveRouteText::ArrivalStats(const FDriveRoute& Route)
 {
-	return Route.HasSkippedAhead() ? FString::Printf(TEXT("도로 복귀 %d회"), Route.GetRecoveryCount())
+	return Route.HasSkippedAhead() || Route.HasCutOffRoad() ? FString::Printf(TEXT("도로 복귀 %d회"), Route.GetRecoveryCount())
 		: FString::Printf(TEXT("평균 속도 %d km/h · 도로 복귀 %d회"), FMath::RoundToInt32(Route.GetAverageSpeedKmh()), Route.GetRecoveryCount());
 }
 

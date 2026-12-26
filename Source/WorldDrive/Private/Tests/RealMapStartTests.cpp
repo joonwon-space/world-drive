@@ -175,6 +175,11 @@ namespace WorldDriveRealMap
 
 		UWorld* World = nullptr;
 		const UPrimitiveComponent* RoadMesh = nullptr;
+		/**
+		 * 바깥 땅(WD-075): 길 위를 덮으면(쏘기) 막는 것이지만, 상자는 세지 않는다 — 길 가장자리의 상자는 길 밖으로 나가 있고, 길보다 높은 옆 땅(비탈)에 모서리가 닿는다.
+		 * 비탈의 기울기는 WorldDrive.Road.OuterGround.Shape 가 본다.
+		 */
+		const UPrimitiveComponent* GroundMesh = nullptr;
 		FCollisionQueryParams Params = FCollisionQueryParams(SCENE_QUERY_STAT(WDRealMapClearance), /*bTraceComplex*/ false);
 		ECollisionChannel CarChannel = ECC_Vehicle;
 		FCollisionResponseContainer CarResponse;
@@ -228,7 +233,7 @@ namespace WorldDriveRealMap
 			for (const FOverlapResult& Each : Overlaps)
 			{
 				const UPrimitiveComponent* Component = Each.GetComponent();
-				if (Blocks(Component) && !Here.Contains(Component))
+				if (Component != GroundMesh && Blocks(Component) && !Here.Contains(Component))
 				{
 					Here.Add(Component);
 					++Note(Component, RoadPoint).Boxes;
@@ -520,6 +525,7 @@ bool FWorldDriveRealMapClearanceTest::RunTest(const FString& Parameters)
 	{
 		const ARoadNetworkSurfaceActor* Surface = C->Gm->GetNetworkRoadSurface();
 		FClearanceSweep Sweep(C->Drive->Vehicle.Get(), Surface->GetSurface());
+		Sweep.GroundMesh = Surface->GetOuterGroundMesh();
 		Sweep.Control = C->Slab.IsValid() ? C->Slab->GetStaticMeshComponent() : nullptr;
 		Sweep.ControlBox = C->SlabBox;
 		SweepSurface(Sweep, Surface, C->Drills);
@@ -553,6 +559,7 @@ bool FWorldDriveRealMapClearanceTest::RunTest(const FString& Parameters)
 
 		C->Drills = CollectDrillPaths(*this, Gm);
 		FClearanceSweep Sweep(V, Surface->GetSurface());
+		Sweep.GroundMesh = Surface->GetOuterGroundMesh();
 		const double T0 = FPlatformTime::Seconds();
 		const FCoverage Cover = SweepSurface(Sweep, Surface, C->Drills);
 		const FRoadSurfaceData& Data = Surface->GetBundle().Surface;
@@ -590,6 +597,7 @@ bool FWorldDriveRealMapClearanceTest::RunTest(const FString& Parameters)
 	{
 		const ARoadNetworkSurfaceActor* Surface = C->Gm->GetNetworkRoadSurface();
 		FClearanceSweep Sweep(C->Drive->Vehicle.Get(), Surface->GetSurface());
+		Sweep.GroundMesh = Surface->GetOuterGroundMesh();
 		SweepSurface(Sweep, Surface, C->Drills);
 		int32 Seen = 0;
 		for (const TWeakObjectPtr<AStaticMeshActor>& Each : C->Small) { Seen += Each.IsValid() && Sweep.Found.Contains(Each->GetStaticMeshComponent()) ? 1 : 0; }
@@ -698,7 +706,7 @@ bool FWorldDriveRealMapTrackGoneTest::RunTest(const FString& Parameters)
 				for (const FHitResult& Hit : Hits)
 				{
 					if (Hit.GetComponent() == C->Track->GetGroundComponent() && FMath::IsNearlyEqual(Hit.ImpactPoint.Z, SafetyFloorZ, 1.0)) { ++Floor; }
-					else if (Hit.GetComponent() != C->Gm->GetNetworkRoadSurface()->GetSurface()) { ++Stray; }
+					else if (Hit.GetComponent() != C->Gm->GetNetworkRoadSurface()->GetSurface() && Hit.GetComponent() != C->Gm->GetNetworkRoadSurface()->GetOuterGroundMesh()) { ++Stray; }
 				}
 			}
 		}
@@ -708,7 +716,7 @@ bool FWorldDriveRealMapTrackGoneTest::RunTest(const FString& Parameters)
 		TestEqual(TEXT("내린 뒤: 그려지는 연습 코스·장식의 부품 (차선·바닥 포함)"), Visible, 0);
 		TestTrue(TEXT("내린 뒤: 장식 액터가 없고 연습 코스는 하나"), Sceneries == 0 && Tracks == 1 && !C->Scenery.IsValid());
 		TestEqual(TEXT("내린 뒤: 안전 바닥이 어디서나 받친다"), Floor, Columns);
-		TestEqual(TEXT("내린 뒤: 안전 바닥 위 (−60 ~ +100 m) 에 주행면 말고 다른 충돌"), Stray, 0);
+		TestEqual(TEXT("내린 뒤: 안전 바닥 위 (−60 ~ +100 m) 에 주행면·바깥 땅 말고 다른 충돌"), Stray, 0);
 	} });
 	RunSteps(*this, MoveTemp(Steps), bStop);
 	return true;
@@ -854,6 +862,7 @@ bool FWorldDriveRealMapRecoveryTest::RunTest(const FString& Parameters)
 		double PhaseStart = 0.0, LeftAt = -1.0, LowestZ = 1.0e9;
 		int32 RecoveriesBefore = 0;
 		FVector RecoveredAt = FVector::ZeroVector;
+		TUniquePtr<FNoOuterGround> NoGround; // 떨어진 차의 복귀를 실제 높이에서 본다
 		FDeadline Deadline;
 	};
 	const TSharedRef<FState> C = MakeShared<FState>();
@@ -863,6 +872,7 @@ bool FWorldDriveRealMapRecoveryTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	C->NoGround = MakeUnique<FNoOuterGround>(C->Gm.Get());
 	if (StartLikeRealMap(*this, C->Gm.Get()))
 	{
 		// 자리 고르기: 옛 판의 범위 안, 노면 0 ~ 3 m, 몸통 가운데에서 한쪽 가장자리 밖으로 15 m 넘게 아무 면도 없는 곳. 원하는 높이마다 가장 가까운 하나.

@@ -15,8 +15,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDriveRouteRecordsTest, "WorldDrive.Road.DriveR
 bool FDriveRouteRecordsTest::RunTest(const FString& Parameters)
 {
 	const FString Key = FDriveRouteRecordBook::MakeKey(TEXT("track.sprint"), 15012.0, TEXT("abcd1234"));
-	TestEqual(TEXT("키: 과제 ID|10 m 단위 길이|차량|r2"), Key, FString(TEXT("track.sprint|150m|abcd1234|r2")));
-	TestEqual(TEXT("키에 탭·줄바꿈 없음"), FDriveRouteRecordBook::MakeKey(TEXT("a\tb\nc"), 100.0, TEXT("v")), FString(TEXT("a b c|0m|v|r2")));
+	TestEqual(TEXT("키: 과제 ID|10 m 단위 길이|차량|r3"), Key, FString(TEXT("track.sprint|150m|abcd1234|r3")));
+	TestEqual(TEXT("키에 탭·줄바꿈 없음"), FDriveRouteRecordBook::MakeKey(TEXT("a\tb\nc"), 100.0, TEXT("v")), FString(TEXT("a b c|0m|v|r3")));
 	TestNotEqual(TEXT("차량 설정이 다르면 다른 키"), Key, FDriveRouteRecordBook::MakeKey(TEXT("track.sprint"), 15012.0, TEXT("ffff0000")));
 	TestNotEqual(TEXT("과제가 다르면 다른 키"), Key, FDriveRouteRecordBook::MakeKey(TEXT("track.lap"), 15012.0, TEXT("abcd1234")));
 
