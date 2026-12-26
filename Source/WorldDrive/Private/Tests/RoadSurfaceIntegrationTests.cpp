@@ -421,7 +421,9 @@ bool FWorldDriveCityLeftArrowsTest::RunTest(const FString& Parameters)
 		{
 			const TArray<FExit>* Ways = Exits.Find(E->Id + TEXT("@") + Node);
 			if (!Ways) { break; }
-			for (const FExit& X : *Ways) { if (X.Turn < -25.0 && X.Turn > -160.0) { Left.Add(X.Edge); } }
+			// 목록의 각은 처음 방향에서 끝 방향까지라 도색이 보는 가지의 방향과 다르다: Ocean → Moomat Ahiko Way 는 왼쪽으로 갈라져 나간 뒤 되굽어 21도다.
+			// 이어지는 길은 모두 10도 안(가장 큰 것 9.3도)이라 15도로 가른다
+			for (const FExit& X : *Ways) { if (X.Turn < -15.0 && X.Turn > -160.0) { Left.Add(X.Edge); } }
 			if (Left.Num() > 0 || Ways->Num() != 1 || FMath::Abs((*Ways)[0].Turn) >= 30.0) { break; }
 			const FExit Next = (*Ways)[0];
 			E = &Bundle.Graph.Edges[Bundle.Graph.FindEdge(Next.Edge)];
