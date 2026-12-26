@@ -81,7 +81,7 @@
 - [ ] **WD-079 5단계** **다음 화면 요소(길가 부품·차단 표시)를 더하기 전에** 여유를 만든다. 화면 비용을 줄일 다른 후보 조사(`Saved/Evidence/WD-079/order-4-revert.md` 나), 차체 점무늬의 까닭(KI-63)
 - [ ] **WD-082** 길 끝의 차단 표시와 화면 검수의 NG — WD-080·081 을 합친 판에서: 주행면이 끝나고 보이는 길·땅이 이어지는 끝마다 줄무늬 막음판, 새 모퉁이의 방향 표시, Pico 의 외톨이 보도 조각과 톱니 연석, Ocean × Wilshire 의 잘린 연석. 새 Windows 패키지 전에 끝낸다(`Saved/Evidence/WD-080/order-4-screen.md`, `Saved/Evidence/WD-081/screen-review.md`)
 - [ ] **PLAY_CITY.bat** 직접 만든 다운타운 전체를 Windows 창으로 열기(`win-play-map.bat city`) — 구현·단위 시험(`test_play_map.py` 67개). 남음: Windows 실행, 모니터에서의 더블클릭과 사람 주행
-- [ ] **WD-080** 달릴 수 있는 길 확장, 첫 묶음 "링컨 한 바퀴" — 자료 생성·파이썬 시험 끝(`review/WD-080`). 남음: 게임 시험, 독립 검토(CONSULT-078), 우회전 전용 차로로 직진하면 길 밖으로 나가는 것
+- [ ] **WD-080** 달릴 수 있는 길 확장, 첫 묶음 Ocean·Wilshire·Lincoln·Santa Monica Blvd — 실제 주행면·땅·길·경로에 넣음(Mac 언리얼 시험까지, REVIEW_REQUIRED). 새 과제 "링컨 한 바퀴". 길 끝의 막음판은 WD-082. 기존 세 과제의 기록 열쇠는 그대로. WD-081 과 합친 판의 한도 둘과 홀로 솟은 땅 조각을 고쳐 Mac 전체 시험을 통과했다. 남음: 이 판의 Windows 와 RX 590 비용, 독립 화면 검수, 사람 주행. 뒤에 더할 후보(새 id): 한 바퀴 B 의 금지된 좌회전(Broadway → 4th St)을 피하는 고리 — Ocean Ave → Santa Monica Blvd → 6th St → Wilshire Blvd(약 2,070 m) 또는 5th St(약 1,820 m). B 는 기록을 지키려고 그대로 둔다
 - [x] **WD-078 1단계** 다운타운 전체의 땅·길 자료(`Scripts/Data/build_ground.py`, `build_streets.py`), 실제 높이(USGS 격자) — 병합. 파이썬 시험, 독립 검토 2회(CONSULT-076), 새 땅을 읽는 게임의 Mac·Windows 자동 시험과 사진으로 확인. 패키지 미확인. 남은 자료 문제: I-10 의 파인 길과 두 다리, 북서쪽 끝(격자 밖)
 - [x] **WD-075** 도로 밖에도 땅이 있게 — 독립 검토 2회(CONSULT-070), Mac·Windows 자동 시험. 사람 주행은 미확인
 - [x] **WD-076** 직접 만든 거리 견본 Ocean Ave 약 208 m, 미니맵·전체 지도 포함. Mac·Windows 에디터와 패키지의 자동화 시험·사진으로 확인(CONSULT-071·074). 켜는 법: Windows `Scripts\PLAY_STREET.bat`. **사람 주행과 모니터에서의 더블클릭은 미확인**. 견본 밖은 건물이 없고, 건물은 통과한다(WD-078)

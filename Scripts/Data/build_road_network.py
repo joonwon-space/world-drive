@@ -10,6 +10,9 @@
   Data/Roads/usgs_3dep_elevation_cache.json · usgs_3dep_elevation_cache_downtown.json (USGS 3DEP).
   네트워크 요청을 하지 않는다 — import 할 때 소켓 연결·이름 조회를 막아, 실수로 요청 코드가 불려도 실패하게 한다.
   받기 인자(--fetch-*)를 줬을 때만 그 프로세스에서 소켓을 되살리고, 서비스별 요청 수 상한을 코드로 강제한다.
+- 넓힌 범위(WD-080, EXTENSION_CORNER_NODES)의 길은 Data/City 의 OSM, 고도는 USGS 3DEP 격자(Data/Elevation)에서 읽는다. 점 조회(EPQS)는 하지 않는다.
+  **높이를 고르는 규칙이 둘이다**: 넓히기 전의 범위에 있던 엣지는 이웃 세 점의 평균(사람이 달려 본 주행면의 높이를 지킨다), 새 엣지는 거리 ±EVEN_M 의 평균.
+  새 엣지의 기록에만 elevation_source·height_smoothing 을 적는다. 없으면 앞의 규칙이다.
 - 고도 캐시에 없는 점이 하나라도 있는 구간은 만들지 않고 이유를 출력한다 (값을 지어내지 않는다).
 - 기존 한 길 전용 출력(ocean_ave_roads.json, build_roads.py)은 건드리지 않는다. 실행 전후 해시를 비교해 확인한다.
 - Google 3D Tiles 는 쓰지 않는다. 결과는 보이지 않는 주행면·경로 계산용이며 화면에 지도로 그리지 않는다.
@@ -113,6 +116,12 @@ def local_xy(p, origin):
 # Ocean Ave/Colorado → Ocean Ave/Wilshire → 4th St/Wilshire → 4th St/Colorado (docs/ROAD_NETWORK_PLAN.md 확장 범위 A)
 BLOCK_CORNER_NODES = (122922097, 6338433233, 122898681, 122898689)
 BLOCK_MARGIN_M = 12.0  # 경계 도로(Ocean Ave·4th St·Colorado·Wilshire)를 통째로 넣고, 밖으로 나가는 길은 이만큼만 남긴다
+# 넓힌 범위 (WD-080, 첫 묶음 Ocean → Wilshire → Lincoln → Santa Monica Blvd): 4th/Wilshire → Lincoln/Wilshire → Lincoln/Santa Monica → 4th/Santa Monica
+EXTENSION_CORNER_NODES = (122898681, 122925012, 122925016, 122898686)
+CITY_RAW = os.path.join(br.ROOT, "Data", "City", "santa_monica_city_osm.json")
+CITY_GRID = os.path.join(br.ROOT, "Data", "Elevation", "santa_monica_3dep_cm.bin")
+EVEN_M = 10.0          # 새 엣지의 높이를 고르는 거리의 반
+SAME_END_M = 1.0       # 두 범위의 끝이 이만큼 안이면 같은 끝으로 본다 (앞 범위의 자리를 쓴다)
 LEGACY_CROSS_CLIP_M = br.CROSS_CLIP_M
 
 
@@ -156,9 +165,9 @@ def clip_interval(geom, cum, lo, hi):
     return [at(lo)] + inner + [at(hi)]
 
 
-def block_polygon(node_pos):
-    """BLOCK_CORNER_NODES 를 BLOCK_MARGIN_M 만큼 바깥으로 넓힌 다각형 [(경도, 위도)] (국소 평면에서 계산)."""
-    corners = [node_pos[n] for n in BLOCK_CORNER_NODES]
+def block_polygon(node_pos, corner_nodes=BLOCK_CORNER_NODES):
+    """네 모서리 노드를 BLOCK_MARGIN_M 만큼 바깥으로 넓힌 다각형 [(경도, 위도)] (국소 평면에서 계산)."""
+    corners = [node_pos[n] for n in corner_nodes]
     origin = (sum(c[0] for c in corners) / 4.0, sum(c[1] for c in corners) / 4.0)
     xy = [local_xy(c, origin) for c in corners]
     kx = 111320.0 * math.cos(math.radians(origin[1]))
@@ -227,6 +236,74 @@ def merge_intervals(iv):
     return out
 
 
+def extend_intervals(iv, more):
+    """앞 범위의 구간 iv 에 넓힌 범위의 구간을 더한다. 끝이 거의 같으면 앞 범위의 끝을 그대로 쓴다 — 기존 엣지의 끝점이 소수 끝자리까지 남게."""
+    for lo, hi in more:
+        for a, b in iv:
+            lo = a if abs(lo - a) < SAME_END_M else lo
+            hi = b if abs(hi - b) < SAME_END_M else hi
+        iv = merge_intervals(iv + [(lo, hi)])
+    return iv
+
+
+class Heights(dict):
+    """고도 캐시. 없는 점은 USGS 격자에서 읽는다 (캐시에 있는 점의 값은 바뀌지 않는다)."""
+
+    def __init__(self, cache):
+        super().__init__(cache)
+        self.grid, self.from_grid = None, {}
+
+    def _read(self, k):
+        if k not in self.from_grid:
+            import elevation_grid as eg     # road_surface 가 이 모듈을 읽으므로 쓸 때 부른다
+            self.grid = self.grid or eg.Grid(CITY_GRID)
+            h = self.grid.ortho(eg.rs.enu(*(float(c) for c in k.split(",")), eg.rs.ORIGIN_LLH[2])[:2])
+            self.from_grid[k] = None if h is None else round(h, 3)
+        return self.from_grid[k]
+
+    def __contains__(self, k):
+        return super().__contains__(k) or self._read(k) is not None
+
+    def __missing__(self, k):
+        h = self._read(k)
+        if h is None:
+            raise KeyError(k)
+        return h
+
+
+def distance_mean(coords, raw):
+    """거리 ±EVEN_M 의 평균. 이웃 세 점의 평균은 점 사이의 거리를 보지 않아, OSM 의 점이 1 m 안팎으로 붙은 자리에 없는 경사를 만든다 (2% 인 길에 10%, WD-080).
+    창을 끝까지의 거리로 줄이므로 양 끝은 원래 값 그대로다."""
+    s = arc_lengths(coords)
+
+    def at(d):
+        i = next((i for i in range(1, len(s) - 1) if s[i] >= d), len(s) - 1)
+        return raw[i - 1] + (raw[i] - raw[i - 1]) * (d - s[i - 1]) / max(s[i] - s[i - 1], 1e-9)
+    out = []
+    for i, z in enumerate(raw):
+        w = min(EVEN_M, s[i], s[-1] - s[i])
+        out.append(sum(at(s[i] + w * k / 10.0) for k in range(-10, 11)) / 21.0 if w > 0.0 else z)
+    return out
+
+
+def add_city(net_raw):
+    """넓힌 범위 안의 노드를 지나는 길과 그 안의 신호·정지 노드를 도시 원본에서 더한다. 앞 범위의 원본에 있는 것은 그대로 둔다."""
+    city = load_json(CITY_RAW)
+    have = {e["id"]: e for e in net_raw["elements"]}
+    cars, stops = set(CAR_HIGHWAYS.split("|")), ("traffic_signals", "stop", "give_way", "mini_roundabout")
+    ways = [e for e in city["elements"] if e["type"] == "way" and e.get("tags", {}).get("highway") in cars]
+    for e in ways:
+        old = have.get(e["id"])
+        if old and (old["nodes"], old["geometry"], old["tags"]) != (e["nodes"], e["geometry"], e["tags"]):
+            raise RuntimeError("way %d 가 두 원본에서 다르다 — 원본을 다시 맞춰야 한다" % e["id"])
+    pos = {n: (g["lon"], g["lat"]) for e in ways for n, g in zip(e["nodes"], e["geometry"])}
+    poly = block_polygon(pos, EXTENSION_CORNER_NODES)
+    inside = {n for n, p in pos.items() if inside_polygon(p, poly)}
+    more = [e for e in ways if e["id"] not in have and inside & set(e["nodes"])]
+    more += [e for e in city["elements"] if e["type"] == "node" and e["id"] in inside and e["id"] not in have and e.get("tags", {}).get("highway") in stops]
+    return dict(net_raw, elements=net_raw["elements"] + more), city
+
+
 def load_sources():
     legacy = load_json(br.RAW)
     net_raw = load_json(NET_RAW)
@@ -236,13 +313,14 @@ def load_sources():
             if k in cache and abs(cache[k] - v) > 1e-9:
                 raise RuntimeError("두 고도 캐시의 같은 점 값이 다르다: " + k)
             cache[k] = v
-    return legacy, net_raw, cache
+    return legacy, net_raw, Heights(cache)
 
 
-def plan_pieces(legacy, net_raw):
-    """그래프에 넣을 way 구간(piece)들. 두 규칙의 합집합:
+def plan_pieces(legacy, net_raw, extend=True):
+    """그래프에 넣을 way 구간(piece)들. 세 규칙의 합집합 (extend=False 면 ①②만 = 넓히기 전의 범위):
     ① 기존(WD-031) 범위: 범위 안 Ocean Avenue 전체 + 그와 만나는 교차 도로를 교차점에서 150 m 까지 (ocean_ave_osm.json 의 way 만)
     ② 다운타운 블록(WD-042): santa_monica_downtown_osm.json 의 way 중 블록 다각형 안에 드는 구간
+    ③ 넓힌 범위(WD-080): santa_monica_city_osm.json 의 way 까지 더해 두 번째 다각형 안에 드는 구간
     같은 way 가 두 원본에 있으면 기하·노드가 같아야 한다 (다르면 멈춘다 — 섞어 쓰지 않는다)."""
     S, W, N, E = br.BBOX
     leg_ways = {e["id"]: e for e in legacy["elements"]}
@@ -258,6 +336,7 @@ def plan_pieces(legacy, net_raw):
         for n, g in zip(e["nodes"], e["geometry"]):
             node_pos[n] = (g["lon"], g["lat"])
     poly = block_polygon(node_pos)
+    poly2 = block_polygon(node_pos, EXTENSION_CORNER_NODES) if extend else None
 
     def is_main(e):
         return e.get("tags", {}).get("name") == br.MAIN_NAME and any(
@@ -286,6 +365,10 @@ def plan_pieces(legacy, net_raw):
             if pv:
                 iv += pv
                 rule.add("block")
+            pv = polygon_intervals(geom, cum, poly2) if extend else []
+            if pv:
+                iv = extend_intervals(merge_intervals(iv), pv)
+                rule.add("extension")
         if not iv:
             continue
         why = excluded_reason(t)
@@ -308,9 +391,9 @@ def plan_pieces(legacy, net_raw):
                     nid = "clip:%d:%.1f" % (wid, lo if k == 0 else hi)
                 node_at[idx] = str(nid)
             assert idx == len(pts) - 1, "샘플 인덱스 계산이 build_roads.resample 과 다르다"
-            role = "main" if "main" in rule else ("cross" if "cross" in rule else "block")
+            role = "main" if "main" in rule else ("cross" if "cross" in rule else ("block" if "block" in rule else "extension"))
             pieces.append({"way": e, "tags": t, "role": role, "lo": lo, "hi": hi, "pts": pts, "node_at": node_at})
-    return pieces, skipped, poly
+    return pieces, skipped, (poly, poly2)
 
 
 def plan_edges(pieces):
@@ -372,7 +455,10 @@ def traffic_controls(net_raw):
 def build(verbose=True):
     log = print if verbose else (lambda *a, **k: None)
     legacy, net_raw, cache = load_sources()
-    pieces, skipped, poly = plan_pieces(legacy, net_raw)
+    # 넓히기 전의 범위에 있던 엣지: 길과 양 끝이 같은 것. 높이 규칙을 그대로 둔다
+    before = {(p["way"]["id"], p["node_at"][a], p["node_at"][b]) for p, a, b in plan_edges(plan_pieces(legacy, net_raw, extend=False)[0])[0]}
+    net_raw, city = add_city(net_raw)
+    pieces, skipped, (poly, poly2) = plan_pieces(legacy, net_raw)
     cand, dropped = plan_edges(pieces)
     excluded = list(dropped)
 
@@ -408,6 +494,9 @@ def build(verbose=True):
         # 3점 이동 평균 (DEM 격자 잡음 완화). 양 끝(노드)은 원래 값 → 노드에서 만나는 엣지 높이가 정확히 같다.
         sm = [raw[0]] + [(raw[i - 1] + raw[i] + raw[i + 1]) / 3.0 for i in range(1, len(raw) - 1)] + [raw[-1]]
         coords = [q for q, _ in clean]
+        is_new = (e["id"], na, nb) not in before
+        if is_new:
+            sm = distance_mean(coords, raw)
         if t.get("oneway") == "-1":
             # 역방향 일방통행: 점 순서를 뒤집어 진행 방향 = 점 순서 (build_roads 와 같은 규칙)
             coords, sm, na, nb = list(reversed(coords)), list(reversed(sm)), nb, na
@@ -431,7 +520,7 @@ def build(verbose=True):
             "osm_way_id": e["id"],
             "name": t.get("name", ""),
             "highway": t.get("highway", ""),
-            # 이 엣지가 어느 범위 규칙으로 들어왔는지: main = 기존 Ocean Ave, cross = 기존 교차 도로 150 m, block = 다운타운 블록
+            # 이 엣지가 어느 범위 규칙으로 들어왔는지: main = 기존 Ocean Ave, cross = 기존 교차 도로 150 m, block = 다운타운 블록, extension = 넓힌 범위
             "legacy_role": role,
             "oneway": oneway,
             "lanes": lanes, "lanes_source": lanes_src,
@@ -448,6 +537,9 @@ def build(verbose=True):
             "points": [[round(lon, 7), round(lat, 7), round(h, 3), round(h + br.GEOID_HEIGHT_M, 3)]
                        for (lon, lat), h in zip(coords, sm)],
         })
+        if is_new:
+            edges[-1]["elevation_source"] = "usgs_3dep_grid" if all(k in cache.from_grid for _, k in clean) else "usgs_3dep_grid+epqs"
+            edges[-1]["height_smoothing"] = "distance_mean_%gm" % EVEN_M
 
     # 노드 속성
     inc = {}
@@ -562,24 +654,31 @@ def build(verbose=True):
         "format": FORMAT,
         "attribution": [
             "Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
-            "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain",
+            "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service, 3DEP elevation grid), public domain",
         ],
         "osm_base_timestamp": [legacy.get("osm3s", {}).get("timestamp_osm_base"),
-                               net_raw.get("osm3s", {}).get("timestamp_osm_base")],
+                               net_raw.get("osm3s", {}).get("timestamp_osm_base"),
+                               city.get("osm3s", {}).get("timestamp_osm_base")],
         "osm_fetch": [legacy.get("worlddrive_source"),
-                      {k: v for k, v in (net_raw.get("worlddrive_source") or {}).items() if k != "notes"}],
+                      {k: v for k, v in (net_raw.get("worlddrive_source") or {}).items() if k != "notes"},
+                      city.get("worlddrive_source")],
         "sources": {
             "osm": [{"file": "Data/Roads/ocean_ave_osm.json", "sha256": sha256(br.RAW)},
-                    {"file": "Data/Roads/santa_monica_downtown_osm.json", "sha256": sha256(NET_RAW)}],
+                    {"file": "Data/Roads/santa_monica_downtown_osm.json", "sha256": sha256(NET_RAW)},
+                    {"file": "Data/City/santa_monica_city_osm.json", "sha256": sha256(CITY_RAW)}],
             "elevation": [{"file": "Data/Roads/usgs_3dep_elevation_cache.json", "sha256": sha256(br.ELEV_CACHE)},
                           {"file": "Data/Roads/usgs_3dep_elevation_cache_downtown.json",
-                           "sha256": sha256(NET_ELEV_CACHE) if os.path.exists(NET_ELEV_CACHE) else None}],
+                           "sha256": sha256(NET_ELEV_CACHE) if os.path.exists(NET_ELEV_CACHE) else None},
+                          {"file": "Data/Elevation/santa_monica_3dep_cm.bin", "sha256": sha256(CITY_GRID)}],
         },
         "coverage_note": "① 범위(bbox %s) 안 Ocean Avenue 전체 + 그 교차점에서 %.0f m 까지의 교차 도로 (WD-031) "
                          "② 다운타운 블록: Ocean Ave·Colorado Ave·4th St·Wilshire Blvd 네 모서리 교차로를 %.0f m 넓힌 다각형 안의 "
-                         "차량용 도로 (WD-042). coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다."
+                         "차량용 도로 (WD-042). ③ 넓힌 범위: Wilshire Blvd·Lincoln Blvd·Santa Monica Blvd·4th St 네 모서리 교차로의 같은 다각형 (WD-080). coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다."
                          % (list(br.BBOX), LEGACY_CROSS_CLIP_M, BLOCK_MARGIN_M),
         "coverage_polygon": [[lon, lat] for lon, lat in poly],
+        "coverage_polygon_extension": [[lon, lat] for lon, lat in poly2],
+        "height_rules": {"default": "이웃 세 점의 평균 (넓히기 전의 범위에 있던 엣지. 고도는 EPQS 점 조회)",
+                         "distance_mean_%gm" % EVEN_M: "거리 ±%g m 의 평균. 양 끝은 원래 값 (WD-080 의 새 엣지. height_smoothing 이 적혀 있다)" % EVEN_M},
         "geoid_height_m": br.GEOID_HEIGHT_M,
         "geoid_note": "NOAA NGS GEOID18 at 1550 Ocean Ave, applied to the whole area (approximation)",
         "sample_spacing_m": br.SAMPLE_SPACING_M,
@@ -871,6 +970,7 @@ def main():
             sys.exit("--fetch-elevation 에는 --max-requests N 이 필요하다")
         limit = int(argv[argv.index("--max-requests") + 1])
         legacy, net_raw, cache = load_sources()
+        net_raw, _ = add_city(net_raw)
         pieces, _, _ = plan_pieces(legacy, net_raw)
         cand, dropped = plan_edges(pieces)
         need = needed_elevation_keys(cand)

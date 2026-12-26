@@ -217,7 +217,7 @@ bool FWorldDriveMapHiddenOnGoogleTest::RunTest(const FString& Parameters)
 
 /**
  * 실제 도로망의 글자 (CONSULT-072 P2-1): 전체 지도를 연 첫 화면(경로에 맞춤)과 도로망 전체에서 다운타운의 주요 길 이름이 모두 나오고, 서로·표시와 겹치지 않고,
- * 출발·도착 글자가 경로를 덮지 않는다. 과제 셋 × 차가 출발에 있을 때와 경로 가운데에 있을 때 × 창 크기 셋, 그리고 자유 주행.
+ * 출발·도착 글자가 경로를 덮지 않는다. 과제 넷 × 차가 출발에 있을 때와 경로 가운데에 있을 때 × 창 크기 셋, 그리고 자유 주행.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapStreetNamesTest, "WorldDrive.Functional.Map.StreetNames",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -260,6 +260,29 @@ bool FWorldDriveMapStreetNamesTest::RunTest(const FString& Parameters)
 					const FString Where = FString::Printf(TEXT("%s %.0fx%.0f 차 %d %s"), *Drill, Size.X, Size.Y, i, bRoute && Turn == 0 ? TEXT("경로") : TEXT("전체"));
 					for (const TCHAR* Street : { TEXT("Ocean Ave"), TEXT("2nd St"), TEXT("4th St"), TEXT("Wilshire Blvd"), TEXT("Arizona Ave"), TEXT("Santa Monica Blvd"), TEXT("Broadway"), TEXT("Colorado Ave") })
 					{
+						if (bRoute && Turn == 0 && Drill == TEXT("downtown.loop.lincoln") && FCString::Strcmp(Street, TEXT("Colorado Ave")) == 0)
+						{
+							// 이 화면에서 Colorado Ave 는 아래 끝에 조금 걸칠 뿐이라 이름을 적지 않는 것이 규칙이다 (보이는 길의 1.6배보다 긴 이름). 정말 조금만 보이는지 따로 센다.
+							FBox2D Seen(ForceInit);
+							for (const FDriveMapRoadName& Name : Data.MapRoads->Names)
+							{
+								if (Name.Text != Street) { continue; }
+								for (const TArray<FVector2D>& Line : Name.Lines)
+								{
+									for (int32 k = 0; k + 1 < Line.Num(); ++k)
+									{
+										for (int32 q = 0; q <= 20; ++q)
+										{
+											const FVector2D P = View.ToScreen(FMath::Lerp(Line[k], Line[k + 1], q / 20.0));
+											if (P.X >= 0.0 && P.Y >= 0.0 && P.X <= Size.X && P.Y <= Size.Y) { Seen += P; }
+										}
+									}
+								}
+							}
+							const double Long = Seen.bIsValid ? Seen.GetSize().Size() : 0.0;
+							TestTrue(FString::Printf(TEXT("%s: Colorado Ave 는 화면 끝에 조금만 보인다 (%.0f 단위)"), *Where, Long), Long < 60.0);
+							continue;
+						}
 						TestTrue(FString::Printf(TEXT("%s: %s"), *Where, Street), Texts.Names.ContainsByPredicate([Street](const FDriveMapLabel& L) { return L.Text == Street; }));
 					}
 					TArray<FDriveMapLabel> All = Texts.Names;
@@ -288,7 +311,7 @@ bool FWorldDriveMapStreetNamesTest::RunTest(const FString& Parameters)
 		}
 	};
 	Do([this, C]() { StartCity(*this, *C); });
-	for (const TCHAR* Id : { TEXT("downtown.loop.a"), TEXT("downtown.loop.b"), TEXT("ocean.northbound"), TEXT("") })
+	for (const TCHAR* Id : { TEXT("downtown.loop.a"), TEXT("downtown.loop.b"), TEXT("ocean.northbound"), TEXT("downtown.loop.lincoln"), TEXT("") })
 	{
 		const FString Drill = *Id ? Id : TEXT("자유 주행");
 		const bool bRoute = *Id != 0;
@@ -396,6 +419,12 @@ bool FWorldDriveMapRoutePlacesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("열린 과제까지 왔다"), C->Hud()->GetMapRoute().IsValid() && !C->Hud()->GetMapRoute()->bClosed);
 		TestEqual(TEXT("과제를 바꿔도 도로는 그대로"), C->Pc()->GetMapSource().GetRoadBuilds(), *RoadBuilds);
 		TestTrue(TEXT("과제를 바꾸면 경로는 다시 만든다"), C->Pc()->GetMapSource().GetRouteBuilds() > *RouteBuilds);
+		C->Gm->NextDrill(C->Car());
+	});
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Do([C, CheckRoute]()
+	{
+		CheckRoute(TEXT("downtown.loop.lincoln"));
 		C->Gm->NextDrill(C->Car());
 	});
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));

@@ -143,6 +143,72 @@ namespace CityStreets
 
 	namespace
 	{
+		/** 가지에서 교차로 밖으로 나가는 수평 방향. 가지의 왼쪽·오른쪽 정점은 엣지의 from → to 기준이다. */
+		FVector OutOf(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceJunctionArm& Arm)
+		{
+			const int32 Edge = Bundle.Graph.FindEdge(Arm.Edge);
+			const FVector R = (Bundle.Surface.VertexCm(Arm.RightVertex) - Bundle.Surface.VertexCm(Arm.LeftVertex)).GetSafeNormal2D();
+			const FVector Forward(R.Y, -R.X, 0.0);
+			return Edge != INDEX_NONE && Bundle.Graph.Edges[Edge].From == Arm.Node ? Forward : -Forward;
+		}
+
+		/** From 으로 들어와 To 로 나갈 때 꺾이는 각 (도, 오른쪽 +) */
+		double TurnDeg(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceJunctionArm& From, const FRoadSurfaceJunctionArm& To)
+		{
+			const FVector A = -OutOf(Bundle, From), B = OutOf(Bundle, To);
+			return FMath::RadiansToDegrees(FMath::Atan2(A.X * B.Y - A.Y * B.X, A.X * B.X + A.Y * B.Y));
+		}
+
+		/** 같은 길이 이어지는 이음매인가: 가지가 둘 이하이고 꺾이지 않는다. 가지가 둘이어도 꺾이면 모퉁이다 (주행면이 두 길만 덮은 교차로). */
+		bool IsSeam(const FRoadSurfaceBundle& Bundle, const FRoadSurfaceJunctionGroup& G)
+		{
+			return G.Arms.Num() < 2 || (G.Arms.Num() == 2 && FMath::Abs(TurnDeg(Bundle, G.Arms[0], G.Arms[1])) < 30.0);
+		}
+	}
+
+	void LeftTurnExits(const FRoadSurfaceBundle& Bundle, const FString& EdgeId, bool bForward, TArray<FString>& Out)
+	{
+		Out.Reset();
+		int32 At = Bundle.Graph.FindEdge(EdgeId);
+		FString Node = At == INDEX_NONE ? FString() : (bForward ? Bundle.Graph.Edges[At].To : Bundle.Graph.Edges[At].From);
+		for (int32 Guard = 0; At != INDEX_NONE && Guard < 16; ++Guard)
+		{
+			const FRoadSurfaceJunctionArm* In = nullptr;
+			const FRoadSurfaceJunctionGroup* Group = Bundle.Surface.JunctionGroups.FindByPredicate([&](const FRoadSurfaceJunctionGroup& G)
+			{
+				In = G.Arms.FindByPredicate([&](const FRoadSurfaceJunctionArm& A) { return A.Edge == Bundle.Graph.Edges[At].Id && A.Node == Node; });
+				return In != nullptr;
+			});
+			if (!Group)
+			{
+				return;   // 주행면의 끝
+			}
+			const bool bSeam = IsSeam(Bundle, *Group);
+			int32 Through = INDEX_NONE;
+			for (const FRoadSurfaceJunctionArm& Arm : Group->Arms)
+			{
+				const int32 Next = Bundle.Graph.FindEdge(Arm.Edge);
+				if (&Arm == In || Next == INDEX_NONE || (Bundle.Graph.Edges[Next].bOneway && Bundle.Graph.Edges[Next].From != Arm.Node))
+				{
+					continue;
+				}
+				const double Turn = TurnDeg(Bundle, *In, Arm);
+				if (bSeam)
+				{
+					Through = Next;
+					Node = Bundle.Graph.Edges[Next].From == Arm.Node ? Bundle.Graph.Edges[Next].To : Bundle.Graph.Edges[Next].From;
+				}
+				else if (Turn < -25.0 && Turn > -160.0)
+				{
+					Out.Add(Arm.Edge);
+				}
+			}
+			At = Through;
+		}
+	}
+
+	namespace
+	{
 		FCitySection& SectionAt(TMap<FIntPoint, FCityTileMesh>& Tiles, const FVector& P, ECitySlot Slot)
 		{
 			return Tiles.FindOrAdd(TileOf(FVector2D(P.X, P.Y)))[Slot];
@@ -260,7 +326,7 @@ namespace CityStreets
 			TMap<FIntPoint, TArray<int32>> Cells;
 		};
 
-		void AppendMarkings(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, int32& OutTriangles)
+		void AppendMarkings(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, int32& OutTriangles, TArray<FLeftApproach>& OutLeft)
 		{
 			const FLinearColor White(0.60f, 0.60f, 0.57f, 1.0f), Yellow(0.60f, 0.36f, 0.035f, 1.0f);
 			const FVector Lift(0.0, 0.0, 0.8);
@@ -347,7 +413,7 @@ namespace CityStreets
 			TMap<FString, TArray<FEnd>> Ends;
 			for (const FRoadSurfaceJunctionGroup& G : C.Bundle.Surface.JunctionGroups)
 			{
-				if (G.Arms.Num() < 3)
+				if (IsSeam(C.Bundle, G))
 				{
 					continue;   // 같은 길이 이어지는 이음매 — 선을 끊지 않는다
 				}
@@ -365,7 +431,7 @@ namespace CityStreets
 			// 흰 선은 잇지 않는다 — 이음매의 앞뒤로 차로 수가 달라 어느 선끼리 이을지가 자료에 없다.
 			for (const FRoadSurfaceRegion& R : C.Bundle.Surface.Regions)
 			{
-				if (R.Kind != ERoadSurfaceRegionKind::Junction || !C.Bundle.Surface.JunctionGroups.IsValidIndex(R.Group) || C.Bundle.Surface.JunctionGroups[R.Group].Arms.Num() != 2)
+				if (R.Kind != ERoadSurfaceRegionKind::Junction || !C.Bundle.Surface.JunctionGroups.IsValidIndex(R.Group) || C.Bundle.Surface.JunctionGroups[R.Group].Arms.Num() != 2 || !IsSeam(C.Bundle, C.Bundle.Surface.JunctionGroups[R.Group]))
 				{
 					continue;
 				}
@@ -467,6 +533,13 @@ namespace CityStreets
 							Ribbon(E, From, To, Side * Count * Lw, 12.0, White);
 						}
 						if (bLeftPocket)
+						{
+							FLeftApproach& Left = OutLeft.Emplace_GetRef();
+							Left.Edge = Pair.Key;
+							Left.bForward = Side > 0;
+							LeftTurnExits(C.Bundle, Left.Edge, Left.bForward, Left.To);
+						}
+						if (bLeftPocket && OutLeft.Last().To.Num() > 0)
 						{
 							for (const double Back : { 7.0, 24.0 })
 							{
@@ -759,7 +832,7 @@ namespace CityStreets
 	void Append(const FContext& C, const TMap<TPair<int32, int32>, TArray<FVector2D>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
 	{
 		AppendRoads(C, Tiles, Out.Road);
-		AppendMarkings(C, Tiles, Out.Marking);
+		AppendMarkings(C, Tiles, Out.Marking, Out.LeftApproaches);
 		AppendCurbs(C, Open, Tiles, Out);
 	}
 }

@@ -17,6 +17,7 @@ v1(Ocean Ave 띠)과의 높이·폭 차이도 재서 기록된 값과 대조한�
 """
 import copy
 import json
+import math
 import os
 import shutil
 import sys
@@ -35,8 +36,8 @@ import road_surface_connect as rc  # noqa: E402
 import scan_report  # noqa: E402
 import test_road_network as trn  # noqa: E402
 
-# 도로망 그래프(WD-042)의 SHA-256. 주행면 작업은 그래프를 바꾸지 않는다.
-NETWORK_SHA256 = "fbd47acef0501fc264c982e018878915d686d29d48ddcb6725b4bca5e800e122"
+# 도로망 그래프(WD-042, WD-080 에서 Lincoln Blvd 까지 넓힘)의 SHA-256. 주행면 작업은 그래프를 바꾸지 않는다.
+NETWORK_SHA256 = "566d9360d577b46abc1ae7308a83646460e7358fcd1bba7467eac6322a81999e"
 # v1 과의 높이 차 — 회귀 감시용 상한 (mm). 통과 기준이 아니라 "지금 이만큼 다르다" 의 기록이다 (docs/ROAD_NETWORK_PLAN.md 9.3).
 # 일반 띠: 그래프와 v1 의 중심선 높이가 이미 최대 13 mm 다르고(자문 1.1) 표본점 사이에서 15.1 mm 까지 벌어진다 (WD-044 와 같다).
 # 전이·교차로 내부: D-17 의 높이 모델은 통과 도로의 중심선을 그래프(DEM)에 맞추고(20 mm 안) 횡단 기울기를 준다 —
@@ -60,7 +61,7 @@ V1_EDGE_POSITION_P50_MM = 1.0
 DEM_RECORDED_MAX_MM = {"through_transition": 11.5, "cross_transition": 390.5,
                        "links": {"e397524145_0_0": 45.0, "e397524148_0_0": 95.5}}
 # 전체 면의 크기 (런타임 적재 비용 가늠용 기록 — 생성기가 바뀌면 함께 고친다)
-NETWORK_COUNTS = {"vertices": 6202, "triangles": 7175, "junction_groups": 77}   # WD-050 전: 6212 / 7228. WD-054: 정점·삼각형이 WD-054 전과 같다 (좌표까지 — 달라진 것은 lane_model · width_tapers 의 기록뿐)
+NETWORK_COUNTS = {"vertices": 8692, "triangles": 10030, "junction_groups": 116}   # WD-080 수정 1차(새 길의 전이를 길게) 전: 8284 / 9622. WD-080(넓힘) 전: 6202 / 7175 / 77. WD-050 전: 6212 / 7228. WD-054: 정점·삼각형이 WD-054 전과 같다 (좌표까지 — 달라진 것은 lane_model · width_tapers 의 기록뿐)
 # 차로 유지 검사(WD-050)가 차로 이음을 끄고 만든 면에서 잡아야 하는 곳: UE 통합 검증(WD-047)에서 바깥 차로를 그대로 가다가
 # 면 밖으로 나간 폭 계단과 갈림. (노드, 넓은 엣지, 좁은 엣지). 5767398106 은 없다 — 그 좁은 엣지는 통째로 교차로 면 안이라
 # 차로를 지키면 면 위에 남는다(UE 의 낙하는 노드에서 40 m 를 곧게 간 선이 굽은 길 밖으로 나간 것이다).
@@ -71,8 +72,8 @@ UE_LANE_KEEP_FALLS = [("122906008", "e13463299_0_0", "e30603708_0_0"), ("4003135
                       ("6338433125", "e397470298_0_0", "e1227466205_0_0"), ("4003135357", "e397524146_0_0", "e397524145_0_0"),
                       ("122666334", "e384964939_0_0", "e397524148_0_0"),     # 갈림: Ocean Ave → 분리 차도
                       ("122563590", "e384964939_0_0", "e13384988_0_0")]      # 갈림: Ocean Ave → 31° 로 갈라지는 좁은 길
-LANE_KEEP_ROUTES = 187       # 합법적인 직진(들어오는 엣지 → 거의 직선으로 이어지는 나가는 엣지)의 수
-LANE_KEEP_OFF_WITHOUT_RULE = 44   # 차로 이음 없이 만든 면에서 면 밖으로 나가는 직진의 수 (기록). WD-054 전 45: 차로 수를 물려받은 조각으로 들어가는 직진 1
+LANE_KEEP_ROUTES = 289       # 합법적인 직진(들어오는 엣지 → 거의 직선으로 이어지는 나가는 엣지)의 수
+LANE_KEEP_OFF_WITHOUT_RULE = 63   # WD-080(넓힘) 전 44. 차로 이음 없이 만든 면에서 면 밖으로 나가는 직진의 수 (기록). WD-054 전 45: 차로 수를 물려받은 조각으로 들어가는 직진 1
 
 
 class Shared:
@@ -261,7 +262,7 @@ class RoadSurfaceCasesTest(unittest.TestCase):
             self.assertLessEqual(wh["max_grade_change_per_1m"], rs.LIMITS["wheel_grade_change"], name)
             if name == "network":
                 # 전체 면: 군집마다의 경로에 더해, 모든 엣지의 중심선 전 구간(일반 띠가 물려받은 DEM 꺾임 포함)도 같은 기준
-                self.assertEqual(wh["paths"], 198)
+                self.assertEqual(wh["paths"], 297)
                 el = wh["edge_lines"]
                 self.assertEqual(el["edges"], len(self.s.nw.edges))
                 self.assertEqual(el["misses"], 0, el["first_miss_xy_m"])
@@ -333,10 +334,13 @@ class RoadSurfaceCasesTest(unittest.TestCase):
                 self.assertLessEqual(dem["through_core"]["max_mm"], rs.LIMITS["through_dem_dev_mm"], name)
         dem = self.s.results["network"]["dem"]
         self.assertGreater(dem["through_core"]["n"], 2000)
-        self.assertEqual((dem["groups_with_through"], dem["groups_without_through"]), (31, 1))
+        self.assertEqual((dem["groups_with_through"], dem["groups_without_through"]), (43, 1))
         # 전이 구간은 셋으로 나눠 모두 잰다 (CONSULT-042 P1-2). 합격 기준이 아니라 기록 — 커지면 알린다
         self.assertEqual(dem["unsampled_interior"], 0)
-        self.assertLessEqual(dem["unsampled_endpoint"], 10)
+        # 못 읽은 끝은 모두 mm 반올림 때문이다: 자리마다 면의 경계에서 1 mm 안 (개수로 보면 진입부가 크게 비어도 지나간다 — CONSULT-078 P3-1)
+        self.assertEqual(len(dem["unsampled_endpoint_mm"]), dem["unsampled_endpoint"])
+        for mm in dem["unsampled_endpoint_mm"]:
+            self.assertLessEqual(mm, 1.0)
         transitions = [r for r in self.s.network["regions"] if r["kind"] == "transition"]
         self.assertGreater(dem["through_transition"]["n"] + dem["link_transition"]["n"] + dem["cross_transition"]["n"],
                            sum((r["stations_mm"][-1] - r["stations_mm"][0]) / 250.0 for r in transitions) * 0.98)
@@ -392,7 +396,7 @@ class NetworkSurfaceTest(unittest.TestCase):
         v = self.doc["vertices_mm"]
         ends = [((v[b["end"][i] * 3], v[b["end"][i] * 3 + 1]), (v[b["end"][i + 1] * 3], v[b["end"][i + 1] * 3 + 1])) for i in range(0, len(b["end"]), 2)]
         dead = [nid for nid in self.s.nw.inc if len(self.s.nw.inc[nid]) == 1]
-        self.assertEqual(len(dead), 34)
+        self.assertEqual(len(dead), 42)
         used = set()
         for nid in dead:
             # 차수 1 노드마다(군집에 흡수된 것도) 그 끝 단면 위에 end 변이 있다
@@ -573,11 +577,15 @@ class NetworkSurfaceTest(unittest.TestCase):
         ("2nd Street", "e397532370_0_0", 0, 1.75, 3.5), ("2nd Street", "e397532371_0_0", 0, 1.75, 3.5), ("2nd Street", "e398340939_0_0", 0, 1.75, 3.5),
         ("2nd Street", "e398340941_0_0", 0, 1.75, 5.25), ("4th Street", "e384315917_0_0", 1, 1.75, 3.5), ("4th Street", "e384809716_0_0", 0, 1.75, 3.5),
         ("4th Street", "e397532381_0_0", 0, 1.75, 5.25), ("4th Street", "e406474402_0_0", 0, 1.75, 3.5), ("4th Street", "e406474406_0_0", 0, 1.75, 3.5),
-        ("4th Street", "e42562004_0_0", 1, 1.75, 5.25), ("4th Street", "e42562005_0_0", 1, 1.75, 3.5), ("Broadway", "e1441809246_0_0", 0, 1.75, 5.25),
-        ("Broadway", "e508821159_49_0", 0, 1.75, 5.25), ("California Incline", "e1290364468_0_0", 1, 1.75, 3.5), ("Ocean Avenue", "e397470298_0_0", 0, 1.75, 5.25),
-        ("Wilshire Boulevard", "e397489020_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e397489021_0_0", 1, 1.75, 5.25),
-        ("Wilshire Boulevard", "e404024406_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024407_35_0", 0, 1.75, 5.25),
-        ("Wilshire Boulevard", "e404024408_0_0", 1, 1.75, 5.25),
+        ("4th Street", "e42562004_0_0", 1, 1.75, 5.25), ("4th Street", "e42562005_0_0", 1, 1.75, 3.5), ("5th Street", "e406474420_0_0", 0, 1.75, 3.5),
+        ("5th Street", "e406474421_0_0", 1, 1.75, 5.25), ("7th Street", "e1122226491_0_0", 1, 1.75, 3.5), ("7th Street", "e1122226492_0_0", 0, 1.75, 3.5),
+        ("Broadway", "e1441809246_0_0", 0, 1.75, 5.25), ("Broadway", "e508821159_49_0", 0, 1.75, 5.25), ("California Incline", "e1290364468_0_0", 1, 1.75, 3.5),
+        ("Lincoln Boulevard", "e397487920_17_0", 0, 1.75, 3.5), ("Ocean Avenue", "e397470298_0_0", 0, 1.75, 5.25), ("Santa Monica Boulevard", "e406467535_0_0", 0, 1.75, 5.25),
+        ("Santa Monica Boulevard", "e406467536_0_0", 0, 1.75, 5.25), ("Santa Monica Boulevard", "e406467538_0_0", 0, 1.75, 5.25), ("Santa Monica Boulevard", "e406467541_0_0", 0, 1.75, 5.25),
+        ("Wilshire Boulevard", "e244373190_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e397489020_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e397489021_0_0", 1, 1.75, 5.25),
+        ("Wilshire Boulevard", "e404024404_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024406_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024407_0_0", 0, 1.75, 5.25),
+        ("Wilshire Boulevard", "e404024408_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024412_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024413_0_0", 1, 1.75, 5.25),
+        ("Wilshire Boulevard", "e404024415_0_0", 1, 1.75, 7), ("Wilshire Boulevard", "e404024419_0_0", 1, 1.75, 5.25), ("Wilshire Boulevard", "e404024421_0_0", 1, 1.75, 5.25),
     ]
 
     @staticmethod
@@ -586,7 +594,7 @@ class NetworkSurfaceTest(unittest.TestCase):
         return next((len(turns) - 1 - i for i in range(len(turns) - 1, -1, -1) if rs.lane_allows_through(turns[i])), 0) if turns else 0
 
     def test_default_lane_is_never_an_oncoming_lane(self):
-        # D-20 보충 2 (WD-056): 기본 차로는 "어느 가정에서도 반대 방향 차로가 아닌 가장 안쪽 자리". (엣지, 방향) 238개 전부에서 —
+        # D-20 보충 2 (WD-056): 기본 차로는 "어느 가정에서도 반대 방향 차로가 아닌 가장 안쪽 자리". (엣지, 방향) 전부에서 —
         #   ① 한가운데 가정의 그 방향 차로 [L/2 − M, L/2] 안  ② WD-054 전의 식(한가운데 가정의 자리)보다 바깥이 아님
         #   ③ WD-054 의 값(두 가정의 안쪽)보다 안쪽이 아님  ④ 양방향이면 음수(OSM 선의 왼쪽)가 아님 — TD-42 의 D
         nw, E = self.s.nw, self.s.nw.edges
@@ -621,17 +629,18 @@ class NetworkSurfaceTest(unittest.TestCase):
                 if abs(o - wd054) > 1e-9:
                     changed.append((e.name, e.id, 1 if fwd else 0, round(wd054, 6), round(o, 6)))
                     self.assertAlmostEqual(o, old, places=9, msg=msg)   # 지금 데이터에서 달라진 방향은 모두 WD-054 전의 값으로 돌아간다
-        self.assertEqual(seen, 238)
+        self.assertEqual(seen, 348)
         changed.sort()
         print("── D-20 보충 2: 기본 차로가 달라진 (엣지, 방향) %d / %d" % (len(changed), seen))
         for row in changed:
             print("     %s %s %s방향: %.2f → %.2f m" % (row[0], row[1], "정" if row[2] else "역", row[3], row[4]))
         self.assertEqual(changed, self.LANE_RULE2_CHANGED)
-        self.assertEqual(len(changed), 20)
+        self.assertEqual(len(changed), 36)      # WD-080(넓힘) 전 20
         # 음수인 기본 차로는 일방통행뿐이다 (through|right 의 왼쪽 직진 차로)
         self.assertEqual([r["edge"] for r in rs.lane_table(nw) if r["default_m"] < 0.0], ["e13463299_0_0"])
-        # 지금 데이터에 가운데 공용 차로(방향별 합 < 전체)는 없다 — 그 식은 아래의 합성 시험이 본다
-        self.assertFalse([e.id for e in E.values() if not e.oneway and e.lanes_f is not None and e.lanes_b is not None and e.lanes_f + e.lanes_b != e.lanes and e.lanes > 1])
+        # 방향별 합이 전체보다 작은(가운데 공용 차로로 읽는) 엣지는 하나다: OSM 이 4차로에 forward 1 · backward 1 로 적었다 (Wilshire Blvd 30 m, WD-080).
+        # 양옆 조각은 1 · 3 이라 잘못 적은 것으로 보이나 원본을 고치지 않는다. 그 식은 아래의 합성 시험이 본다
+        self.assertEqual([e.id for e in E.values() if not e.oneway and e.lanes_f is not None and e.lanes_b is not None and e.lanes_f + e.lanes_b != e.lanes and e.lanes > 1], ["e404024418_0_0"])
 
     def test_default_lane_rule_on_synthetic_edges(self):
         # 같은 규칙을 합성 엣지로 (지금 데이터에 없는 꼴): 게임의 WorldDrive.Road.LaneModel.Rules 가 같은 값을 본다. 차로 폭 3.5 m
@@ -683,6 +692,8 @@ class NetworkSurfaceTest(unittest.TestCase):
                             self.assertAlmostEqual(o, inner + 0.5, places=9, msg=msg)
         self.assertEqual(count, 210)
 
+    TURN_LANE_NOT_KEPT = [("e382195347_0_0", False), ("e406467527_0_0", False), ("e406467544_0_0", False), ("e406467545_0_0", False), ("e42851427_0_0", False)]
+
     def test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists(self):
         # 차로 이음의 유지 폭은 직진 가능한 차로만으로 (WD-054) — 다만 회전 전용 차로를 빼는 것은 **그 노드에 그 회전의 출구가 있을 때만** (CONSULT-050).
         nw, E = self.s.nw, self.s.nw.edges
@@ -708,16 +719,26 @@ class NetworkSurfaceTest(unittest.TestCase):
         self.assertEqual(rs.keep_lane_index(nw, colo, False), 0)
         self.assertAlmostEqual(rs.keep_lane_offset(nw, colo, True), 8.75)       # f2: 경계 가정 5.25, 한가운데 가정 8.75
         self.assertAlmostEqual(rs.keep_lane_offset(nw, colo, False), 8.75)      # b4 의 넷째: 경계 가정 12.25 → 차도 안으로 8.75, 한가운데 가정 8.75
-        # 지금 데이터에서는 지키는 차로의 자리가 어디서나 WD-050 의 식(폭/2 − 차로 반 개)과 같다 — 충돌면의 약속이 줄어든 곳이 없다
+        # 지키는 차로의 자리가 WD-050 의 식(폭/2 − 차로 반 개)보다 안쪽인 곳 = 충돌면의 약속이 줄어든 곳. WD-080(넓힘) 전에는 없었다.
+        # 지금은 우회전 전용 차로가 따로 있는 5차로 길 다섯 방향이다(7.0 → 5.25 m): 그 차로로 우회전하지 않고 곧장 건너면 길 밖의 땅으로 나간다.
         changed = [(e.id, fwd) for e in E.values() for fwd in (True, False) if not (e.oneway and not fwd)
                    and abs(rs.keep_lane_offset(nw, e, fwd) - rs.rightmost_lane_offset(e)) > 1e-9]
-        self.assertEqual(changed, [])
-        # 건너뛴 곳은 모두 그 회전의 출구가 있는 교차로다 (지금 5개 방향)
+        changed.sort()
+        self.assertEqual(changed, self.TURN_LANE_NOT_KEPT)
+        # 그 다섯 방향을 뺀 모든 직진은 태그를 보지 않는 가장 오른쪽 차로로 가도 면 위에 남는다 (생성기의 정의를 쓰지 않는 검사 — CONSULT-050 재심 F)
+        saved = rs.keep_lane_offset
+        try:
+            rs.keep_lane_offset = lambda nw_, e, fwd: rs.rightmost_lane_offset(e)
+            off = rs.check_lane_keep(rs.Surface(self.doc), nw)["off"]
+        finally:
+            rs.keep_lane_offset = saved
+        self.assertEqual(sorted(o["edge_in"] for o in off), [e for e, _ in self.TURN_LANE_NOT_KEPT])
+        # 건너뛴 곳은 모두 그 회전의 출구가 있는 교차로다 (지금 10개 방향)
         skipped = [(e.id, fwd) for e in E.values() for fwd in (True, False) if not (e.oneway and not fwd) and rs.keep_lane_index(nw, e, fwd) > 0]
         for eid, fwd in skipped:
             self.assertTrue(rs.turn_exit_sides(nw, E[eid], fwd), eid)
             self.assertGreater(len(nw.inc[E[eid].b if fwd else E[eid].a]), 2, eid)
-        self.assertEqual(len(skipped), 5)
+        self.assertEqual(len(skipped), 10)
 
     def test_lane_keep_check_uses_the_rightmost_lane_at_degree_two_nodes(self):
         # 검사의 출발 차로는 차수 2 노드에서 생성기의 정의와 무관한 식(폭/2 − 차로 반 개)이다 (CONSULT-050):
@@ -746,8 +767,8 @@ class NetworkSurfaceTest(unittest.TestCase):
     def test_lane_table_exported(self):
         # 경로 목록의 lane_table: (엣지, 방향) 전부의 놓는 차로·지키는 차로 — 게임 시험이 RoadLaneModel 과 전부 대조한다
         table = rs.lane_table(self.s.nw)
-        self.assertEqual(len(table), 238)
-        self.assertEqual(len({(r["edge"], r["forward"]) for r in table}), 238)
+        self.assertEqual(len(table), 348)
+        self.assertEqual(len({(r["edge"], r["forward"]) for r in table}), 348)
         with open(esr.OUT, encoding="utf-8") as f:
             self.assertEqual(json.load(f)["lane_table"], [dict(r) for r in table])
         for r in table:
@@ -795,6 +816,43 @@ class NetworkSurfaceTest(unittest.TestCase):
         same = [rt for rt in rs.lane_keep_routes(nw0)
                 if abs(nw0.edges[rt["edge_in"]].width - nw0.edges[rt["edge_out"]].width) < 1e-9 and rt["angle_deg"] >= 175.0]
         self.assertGreater(len(same), 50)
+
+    def test_new_roads_twist_gently(self):
+        """새 길의 전이 (WD-080 수정 1차): 가로 기울기가 1 m 마다 0.125% 넘게 바뀌지 않는다. 고치기 전에는 e406467536 이 0.134% 였고
+        UE 에서 법선 속도 18.9~20.2 cm/s 가 나왔다(목표 17.4). 옛 길에는 새 규칙이 하나도 닿지 않는다."""
+        nw, an = Shared.nw, Shared.an
+        new = {e.id for e in nw.edges.values() if e.even}
+        self.assertEqual(len(new), 58)
+        self.assertEqual({n: round(d * 1000) for n, d in nw.leveled.items()}, {"123138343": -24, "123680670": -35})
+        self.assertEqual({c: (v[0].id, v[1].id) for c, v in an.carry.items()}, {
+            "4002816358": ("e384317314_0_0", "e397487932_0_0"), "4085338818": ("e406467535_0_0", "e1165372380_0_0"),
+            "4085338821": ("e406467527_0_0", "e406467551_0_0"), "4085338822": ("e406467541_0_0", "e406467551_0_0"),
+            "4085338823": ("e406467544_0_0", "e406467528_0_0")})
+        touched = [e.id for n in nw.leveled for e, _ in nw.inc[n]] + [e.id for v in an.carry.values() for e in v[:2]]
+        self.assertLessEqual(set(touched), new)
+        v = self.doc["vertices_mm"]
+        rates = {}
+        for r in self.doc["regions"]:
+            if r["kind"] != "transition" or r["edge"] not in new:
+                continue
+            tilt = [(v[3 * a + 2] - v[3 * b + 2]) / math.hypot(v[3 * a] - v[3 * b], v[3 * a + 1] - v[3 * b + 1]) for a, b in zip(r["left"], r["right"])]
+            st = r["stations_mm"]
+            rates[r["edge"]] = max([rates.get(r["edge"], 0.0)] + [abs(t1 - t0) / (s1 - s0) * 1e5 for t0, t1, s0, s1 in zip(tilt, tilt[1:], st, st[1:])])
+        self.assertGreater(len(rates), 30)
+        # 두 교차로 사이가 12 m 뿐인 한 곳은 늘일 자리가 없다 (UE 실측 16.3 cm/s — 목표 안)
+        self.assertLess(rates.pop("e1073985590_0_0"), 0.225)
+        self.assertLess(max(rates.values()), 0.125, max(rates, key=rates.get))
+
+    def test_leveling_has_a_limit(self):
+        """노드를 상한보다 많이 옮겨야 하면 만들지 않는다 (CONSULT-078 재심 P3-A: DEM 검사는 옮긴 양을 보지 못한다)."""
+        self.assertEqual(rs.EVEN_NODE_MAX_M, 0.05)
+        saved = rs.EVEN_NODE_MAX_M
+        try:
+            rs.EVEN_NODE_MAX_M = 0.03      # 지금 가장 많이 옮기는 곳은 35 mm
+            with self.assertRaisesRegex(rs.SurfaceError, "123680670"):
+                rs.Network()
+        finally:
+            rs.EVEN_NODE_MAX_M = saved
 
     def test_generation_ignores_legacy_role(self):
         # 통과 도로·가중은 도로 등급·폭·각도로 정한다. legacy_role 을 모두 지운 그래프에서도 같은 삼각망이 나와야 한다

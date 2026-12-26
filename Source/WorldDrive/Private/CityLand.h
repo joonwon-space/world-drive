@@ -112,8 +112,15 @@ namespace CityLand
 		/** 부두 다리가 땅에 닿은 자리에서 뺀 삼각형 */
 		int32 UnderBridge = 0;
 		int32 AddedTriangles = 0;
+		/** 차도 안에 홀로 솟은 작은 땅 조각을 차도로 바꾼 것: 자리(언리얼 cm)와 넓이(m², Z) */
+		TArray<FVector> Islands;
 	};
-	/** 자료의 면을 연석에 맞춰 다듬는다 (CityLandCurbs.cpp): 연석의 1 m 뒤가 차도면 그 구간을 차도로 잇고, 주차장의 좁은 틈을 메우고, 부두 다리 밑의 땅을 뺀다. */
+	/** 이보다 작고 사방이 차도인 솟은 땅은 차도로 본다 (m²). 실제의 교통섬은 이보다 훨씬 크다 */
+	constexpr double MinIslandM2 = 1.0;
+	/** 솟은 땅의 덩어리: 변을 함께 쓰는 면끼리 하나. 둘레가 모두 차도나 주행면이면 bEnclosed */
+	struct FIsland { TArray<TPair<int32, int32>> Faces; double AreaM2 = 0.0; FVector2D Mid = FVector2D::ZeroVector; bool bEnclosed = true; /** 가장 길게 맞닿은 차도의 종류 */ EKind Around = EKind::Service; };
+	TArray<FIsland> FindIslands(const FCityGround& Ground, const FCityLand& Land);
+	/** 자료의 면을 연석에 맞춰 다듬는다 (CityLandCurbs.cpp): 연석의 1 m 뒤가 차도면 그 구간을 차도로 잇고, 주차장의 좁은 틈을 메우고, 부두 다리 밑의 땅을 빼고, 차도 안에 홀로 솟은 1 m² 미만의 조각을 차도로 바꾼다. */
 	FRefined RefineForCurbs(const FCityGround& Ground, FCityLand& Land, TConstArrayView<FVector> SurfacePoints);
 
 	/**

@@ -195,8 +195,45 @@ namespace WorldDriveCityLand
 			});
 		}
 		Test.TestTrue(FString::Printf(TEXT("땅의 섹션이 구역 수 (%d) 를 넘지 않는다: %d"), Land.Tiles.Num(), GroundSections), GroundSections <= Land.Tiles.Num() && GroundSections > 160);
-		Test.TestTrue(FString::Printf(TEXT("전체 섹션 %d 가 한도(430) 안이다"), S.Sections), S.Sections <= 430);
-		Test.TestTrue(FString::Printf(TEXT("뒷면이 된 땅의 삼각형 %d 개는 연석 밑에서 뒤집힌 것(%d)뿐이고 물러난 폭보다 얇다 (최대 %.2f cm)"), Down, S.FoldedTriangles, WorstDown), Down <= S.FoldedTriangles && S.FoldedTriangles < 260 && WorstDown < 4.1);
+		// 섹션의 한도는 길의 양에서 셈한다 (WD-080): 노면·연석·도색은 주행면이 있는 구역마다 하나. 비용의 판정은 이 수가 아니라 RX 590 의 실측이다
+		{
+			TSet<FIntPoint> RoadTiles;
+			for (int32 i = 0; i + 2 < Data.Triangles.Num(); i += 3)
+			{
+				const FVector Mid = (SurfacePoints[Data.Triangles[i]] + SurfacePoints[Data.Triangles[i + 1]] + SurfacePoints[Data.Triangles[i + 2]]) / 3.0;
+				RoadTiles.Add(CityStreets::TileOf(FVector2D(Mid.X, Mid.Y)));
+			}
+			int32 BySlot[4] = { 0, 0, 0, 0 };
+			FString Extra;
+			for (const TPair<FIntPoint, TObjectPtr<UStaticMeshComponent>>& Pair : City.GetStreetTiles())
+			{
+				for (const FStaticMeshSection& Sec : Pair.Value->GetStaticMesh()->GetRenderData()->LODResources[0].Sections)
+				{
+					const FString Slot = Pair.Value->GetStaticMesh()->GetStaticMaterials()[Sec.MaterialIndex].MaterialSlotName.ToString();
+					const int32 Id = Slot.Len() == 5 ? Slot[4] - TEXT('0') : INDEX_NONE;
+					if (!Test.TestTrue(FString::Printf(TEXT("거리의 재질 칸 %s"), *Slot), Id >= 0 && Id < 4)) { continue; }
+					++BySlot[Id];
+					if (Id > 0 && !RoadTiles.Contains(Pair.Key)) { Extra += FString::Printf(TEXT(" 칸 %d (%d, %d)"), Id, Pair.Key.X * 200, Pair.Key.Y * 200); }
+				}
+			}
+			int32 Backdrop = 0;
+			for (const UStaticMeshComponent* Comp : City.GetBackdrop()) { Backdrop += Comp->GetStaticMesh()->GetRenderData()->LODResources[0].Sections.Num(); }
+			const int32 Pier = City.GetPier() ? City.GetPier()->GetStaticMesh()->GetRenderData()->LODResources[0].Sections.Num() : 0;
+			const int32 Far = S.Sections - BySlot[0] - BySlot[1] - BySlot[2] - BySlot[3] - Pier - Backdrop - S.ShellTiles;   // 자료 밖의 땅
+			const int32 Roads = RoadTiles.Num();
+			Log(Test, FString::Printf(TEXT("섹션 %d: 땅 %d · 부두 %d · 노면 %d · 연석 %d · 도색 %d · 껍데기 %d · 자료 밖의 땅 %d · 바다와 산 %d. 주행면이 있는 구역 %d, 그 밖의 구역에 있는 것 (남서 모서리의 동, 북 m):%s"),
+				S.Sections, BySlot[0], Pier, BySlot[1], BySlot[2], BySlot[3], S.ShellTiles, Far, Backdrop, Roads, *Extra));
+			Test.TestTrue(TEXT("땅과 부두의 섹션 ≤ 땅의 구역 + 1"), BySlot[0] + Pier <= Land.Tiles.Num() + 1);
+			Test.TestEqual(TEXT("노면의 섹션 = 주행면이 있는 구역"), BySlot[1], Roads);
+			// 연석은 변의 가운데가 있는 구역에 놓인다: 구역의 경계에 걸친 삼각형은 가운데가 이웃 구역이라, 연석만 있는 구역이 하나 있다
+			Test.TestTrue(TEXT("연석의 섹션 ≤ 주행면이 있는 구역 + 1"), BySlot[2] <= Roads + 1);
+			Test.TestTrue(TEXT("도색의 섹션 ≤ 주행면이 있는 구역"), BySlot[3] <= Roads);
+			Test.TestTrue(TEXT("껍데기의 섹션 ≤ 136"), S.ShellTiles <= 136);
+			Test.TestTrue(TEXT("자료 밖의 땅의 섹션 ≤ 4"), Far >= 0 && Far <= 4);
+			Test.TestEqual(TEXT("바다와 산의 섹션"), Backdrop, 2);
+			Test.TestTrue(FString::Printf(TEXT("전체 섹션 %d 가 450 을 넘지 않는다 (넘으면 구역을 합친다, TD-53)"), S.Sections), S.Sections <= 450);
+		}
+		Test.TestTrue(FString::Printf(TEXT("뒷면이 된 땅의 삼각형 %d 개는 연석 밑에서 뒤집힌 것(%d)뿐이고 물러난 폭보다 얇다 (최대 %.2f cm)"), Down, S.FoldedTriangles, WorstDown), Down <= S.FoldedTriangles && WorstDown < 4.1);
 		Test.TestEqual(TEXT("그린 면의 수 = 자료의 면의 수"), S.GroundTriangles, Land.NumTriangles);
 		FString Areas;
 		for (int32 k = 0; k < static_cast<int32>(EKind::NumInFile); ++k)
@@ -238,6 +275,7 @@ namespace WorldDriveCityLand
 		double BlockedM = 0.0;
 		TMap<FIntPoint, double> BlockedAt;
 		int32 BareSteps = 0;
+		constexpr double MinCurbRunCm = 149.0;   // 규칙은 150 cm. 자른 점을 반올림하는 만큼(변마다 1 mm 안팎)의 여유
 		TMap<int32, FVector> InDir, OutDir;
 		TMap<int32, int32> FromOf, ToOf;
 		for (const TArray<int32>* Edges : { &Data.BoundarySide, &Data.BoundaryEnd })
@@ -289,6 +327,64 @@ namespace WorldDriveCityLand
 					}
 				}
 			}
+		}
+		// 열린 두 끝 사이에 홀로 남은 연석의 길이. 가장자리는 닫힌 고리라 어느 열린 끝에서 떠나도 다음 열린 끝을 만난다 (WD-080: Lincoln Blvd 의 손바닥만 한 토막)
+		{
+			int32 Runs = 0, Stubs = 0;
+			double Shortest = 1.0e9;
+			for (const TPair<int32, int32>& Pair : ToOf)
+			{
+				const TArray<FVector2D>* First = Open.Find(TPair<int32, int32>(Pair.Key, Pair.Value));
+				for (int32 g = 0; First && g < First->Num(); ++g)
+				{
+					int32 From = Pair.Key, To = Pair.Value;
+					double Run = 0.0, At = (*First)[g].Y;
+					const FVector Begin = FMath::Lerp(Data.VertexCm(From), Data.VertexCm(To), At);
+					for (int32 n = 0, k = g + 1; n < 10000 && Run < 100000.0; ++n, k = 0)
+					{
+						const double Len = FVector::Dist2D(Data.VertexCm(From), Data.VertexCm(To));
+						const TArray<FVector2D>* Gaps = Open.Find(TPair<int32, int32>(From, To));
+						if (Gaps && Gaps->IsValidIndex(k))
+						{
+							Run += FMath::Max(0.0, (*Gaps)[k].X - At) * Len;
+							break;
+						}
+						Run += (1.0 - At) * Len;
+						At = 0.0;
+						From = To;
+						const int32* Then = ToOf.Find(From);
+						if (!Test.TestNotNull(TEXT("주행면의 가장자리가 닫힌 고리다"), Then)) { break; }
+						To = *Then;
+					}
+					if (Run < 2.0) { continue; }   // 맞닿은 두 구간
+					++Runs;
+					Shortest = FMath::Min(Shortest, Run);
+					if (Run < MinCurbRunCm)
+					{
+						++Stubs;
+						Log(Test, FString::Printf(TEXT("홀로 남은 연석: 동 %.1f 북 %.1f m 에서 %.0f cm"), Begin.X / 100.0, -Begin.Y / 100.0, Run));
+					}
+				}
+			}
+			Log(Test, FString::Printf(TEXT("열린 두 끝 사이의 연석 %d줄, 가장 짧은 것 %.0f cm"), Runs, Shortest));
+			Test.TestTrue(TEXT("열린 끝이 있다 (시험이 비어 있지 않다)"), Runs > 50);
+			Test.TestEqual(TEXT("열린 두 끝 사이에 1.5 m 못 되게 남은 연석"), Stubs, 0);
+		}
+		// 차도 안에 홀로 솟은 작은 땅: 연석이 없어도 연석 토막처럼 보인다 (WD-080, city_38)
+		{
+			int32 Small = 0, Enclosed = 0;
+			double Least = 1.0e9;
+			for (const CityLand::FIsland& Island : CityLand::FindIslands(Ground, Land))
+			{
+				if (!Island.bEnclosed) { continue; }
+				++Enclosed;
+				Least = FMath::Min(Least, Island.AreaM2);
+				Small += Island.AreaM2 < 1.0 ? 1 : 0;
+				if (Island.AreaM2 < 5.0) { Log(Test, FString::Printf(TEXT("차도로 둘러싸인 땅: 동 %.1f 북 %.1f m, %.2f m², 면 %d"), Island.Mid.X / 100.0, -Island.Mid.Y / 100.0, Island.AreaM2, Island.Faces.Num())); }
+			}
+			Log(Test, FString::Printf(TEXT("차도로 둘러싸인 땅 %d곳, 가장 작은 것 %.2f m²"), Enclosed, Least));
+			Test.TestTrue(TEXT("차도로 둘러싸인 땅이 있다 (시험이 비어 있지 않다)"), Enclosed > 10);
+			Test.TestEqual(TEXT("차도 안에 홀로 솟은 1 m² 미만의 땅"), Small, 0);
 		}
 		BlockedAt.ValueSort([](double X, double Y) { return X > Y; });
 		FString Where;
@@ -356,6 +452,9 @@ namespace WorldDriveCityLand
 		Test.TestTrue(FString::Printf(TEXT("연석 뒤의 땅은 연석의 높이다 (어긋남 최대 %.2f cm)"), WorstStep), WorstStep < 1.05);   // 1.0 = 폭의 단을 메운 보도(연석 + 0.2)의 점이 더 가까울 때
 		// 폭이 직각으로 바뀌는 곳은 연석을 비스듬히 옮겼으므로 원래 변 위에 없다
 		Test.TestTrue(FString::Printf(TEXT("나머지 가장자리의 연석은 그대로다 (없는 변 %d / %d)"), KeptBare, Kept), KeptBare < 60);
+		// 뒤집힌 면은 연석을 따라 생기므로 연석이 선 변의 수에 견준다 (WD-081 210 / 4,521 = 4.6%, WD-080 을 합친 판 283 / 6,445 = 4.4%)
+		const double FoldedShare = 100.0 * S.FoldedTriangles / FMath::Max(1, Kept);
+		Test.TestTrue(FString::Printf(TEXT("연석 밑에서 뒤집힌 면 %d 개는 연석이 선 변 %d 의 5.5%% 이하다 (%.2f%%)"), S.FoldedTriangles, Kept, FoldedShare), FoldedShare <= 5.5);
 		Log(Test, FString::Printf(TEXT("이음: 연석을 뺀 변 %d개 %.0f m, 남긴 변 %d개, 연석 뒤 땅의 물러남 최대 %.2f cm · 높이 어긋남 최대 %.2f cm, 비스듬히 옮긴 변 %d"), OpenEdges, OpenM, Kept, WorstGap, WorstStep, KeptBare));
 
 		// 부두: 바닥판 위의 건물이 뜨지 않는다

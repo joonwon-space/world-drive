@@ -146,8 +146,9 @@ namespace DriveMap
 	/** 두 글자가 닿는지 (돌아간 채로). */
 	WORLDDRIVEUI_API bool LabelsTouch(const FDriveMapLabel& A, const FDriveMapLabel& B);
 	/**
-	 * 길 이름을 놓는다: 주어진 순서대로(SortNames: 짧은 길부터 — 놓을 자리가 적다), 이름마다 한 번, 길을 따라 돌려서 길 옆에. 옆에 자리가 없으면 길이 끝나는 곳의 바깥에 이어서. 화면 밖으로 나가거나, 이미 놓은 글자(Reserved 포함)에 닿거나,
-	 * 화면에 보이는 길의 1.6배보다 긴 이름은 놓지 않는다. SideUnits: 길 가운데에서 글자 가장자리까지.
+	 * 길 이름을 놓는다: 주어진 순서대로(SortNames: 짧은 길부터 — 놓을 자리가 적다), 이름마다 한 번, 길을 따라 돌려서 길 옆에. 옆에 자리가 없으면 길이 끝나는 곳의 바깥에 이어서.
+	 * 그래도 없으면 먼저 놓은 이름 하나를 제 길의 다른 자리로 옮겨 본다(Reserved 는 옮기지 않는다).
+	 * 화면 밖으로 나가거나, 이미 놓은 글자(Reserved 포함)에 닿거나, 화면에 보이는 길의 1.6배보다 긴 이름은 놓지 않는다. SideUnits: 길 가운데에서 글자 가장자리까지.
 	 */
 	WORLDDRIVEUI_API TArray<FDriveMapLabel> PlaceRoadNames(const TArray<FDriveMapRoadName>& Names, const FDriveMapView& View, const FVector2D& ViewSize,
 		double SideUnits, TFunctionRef<FVector2D(const FString&)> Measure, TConstArrayView<FDriveMapLabel> Reserved);

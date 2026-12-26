@@ -221,6 +221,12 @@ void FDriveMapCamera::CenterOn(const FVector2D& World, const FBox2D& Bounds, con
 
 bool DriveMap::LabelsTouch(const FDriveMapLabel& A, const FDriveMapLabel& B)
 {
+	// 어느 쪽으로 돌려도 닿을 수 없는 거리면 더 보지 않는다.
+	const double Far = (FMath::Max(A.Size.X, A.Size.Y) + FMath::Max(B.Size.X, B.Size.Y)) * 0.5 + 3.0;
+	if (FVector2D::DistSquared(A.Center, B.Center) >= Far * Far)
+	{
+		return false;
+	}
 	// 글자를 높이만 한 원의 줄로 본다.
 	auto Dots = [](const FDriveMapLabel& L, TArray<FVector2D, TInlineAllocator<32>>& Out)
 	{
@@ -273,6 +279,17 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 	// 길 위에 체크포인트 점이 촘촘하면 바로 옆에는 자리가 없다 — 점을 피해 이만큼 더 떨어진 자리도 본다.
 	constexpr double SecondRow = 7.0;
 	TArray<FDriveMapLabel> Placed(Reserved.GetData(), Reserved.Num());
+	/** 놓인 이름마다 놓을 수 있던 자리들 (Placed 의 Reserved 뒤와 같은 차례). */
+	TArray<TArray<FDriveMapLabel>> Choices;
+	// 이 글자에 닿는 첫 글자의 번호. Ignore 는 없는 것으로 본다.
+	auto BlockerOf = [&Placed](const FDriveMapLabel& L, int32 Ignore)
+	{
+		for (int32 i = 0; i < Placed.Num(); ++i)
+		{
+			if (i != Ignore && LabelsTouch(L, Placed[i])) { return i; }
+		}
+		return static_cast<int32>(INDEX_NONE);
+	};
 	const FBox2D Frame(FVector2D::ZeroVector, ViewSize);
 	for (const FDriveMapRoadName& Name : Names)
 	{
@@ -341,24 +358,39 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 		{
 			if (!Ends[e].Out.IsZero()) { Spots.Add({ Ends[e].At + Ends[e].Out * (SideUnits + 4.0 + Label.Size.X * 0.5), Upright(Ends[e].Out), 0.0, true }); }
 		}
-		bool bDone = false;
-		for (int32 s = 0; s < Spots.Num() && !bDone; ++s)
+		// 화면 안에 들어오는 자리 전부, 좋은 것부터.
+		TArray<FDriveMapLabel> Mine;
+		const FBox2D Inner = Frame.ExpandBy(-Label.Size.Y);
+		for (const FSpot& Spot : Spots)
 		{
-			Label.AngleDeg = Spots[s].AngleDeg;
+			Label.AngleDeg = Spot.AngleDeg;
 			const FVector2D Half = FVector2D(Label.Size.X * 0.5, 0.0).GetRotated(Label.AngleDeg);
-			const FVector2D Up = FVector2D(0.0, -1.0).GetRotated(Label.AngleDeg) * (SideUnits + Spots[s].Extra + Label.Size.Y * 0.5);
+			const FVector2D Up = FVector2D(0.0, -1.0).GetRotated(Label.AngleDeg) * (SideUnits + Spot.Extra + Label.Size.Y * 0.5);
 			for (const double Side : { 1.0, -1.0 })
 			{
-				if (Spots[s].bBeyond && Side < 0.0) { break; }
-				Label.Center = Spots[s].bBeyond ? Spots[s].At : Spots[s].At + Up * Side;
-				const FBox2D Inner = Frame.ExpandBy(-Label.Size.Y);
-				if (Inner.IsInside(Label.Center - Half) && Inner.IsInside(Label.Center + Half)
-					&& !Placed.ContainsByPredicate([&Label](const FDriveMapLabel& Other) { return LabelsTouch(Label, Other); }))
-				{
-					Placed.Add(Label);
-					bDone = true;
-					break;
-				}
+				if (Spot.bBeyond && Side < 0.0) { break; }
+				Label.Center = Spot.bBeyond ? Spot.At : Spot.At + Up * Side;
+				if (Inner.IsInside(Label.Center - Half) && Inner.IsInside(Label.Center + Half)) { Mine.Add(Label); }
+			}
+		}
+		if (const FDriveMapLabel* Free = Mine.FindByPredicate([&](const FDriveMapLabel& L) { return BlockerOf(L, INDEX_NONE) == INDEX_NONE; }))
+		{
+			Placed.Add(*Free);
+			Choices.Add(MoveTemp(Mine));
+			continue;
+		}
+		// 자리가 없다: 먼저 놓인 이름 하나만 막고 있는 자리가 있으면, 그 이름을 제 길의 다른 자리로 옮기고 들어간다 (WD-080 — 길이 늘어 이름이 빽빽해졌다). 이름을 빼지는 않는다.
+		for (int32 m = 0; m < Mine.Num(); ++m)
+		{
+			const int32 Blocker = BlockerOf(Mine[m], INDEX_NONE);
+			if (Blocker < Reserved.Num() || BlockerOf(Mine[m], Blocker) != INDEX_NONE) { continue; }
+			const FDriveMapLabel* Moved = Choices[Blocker - Reserved.Num()].FindByPredicate([&](const FDriveMapLabel& L) { return !LabelsTouch(L, Mine[m]) && BlockerOf(L, Blocker) == INDEX_NONE; });
+			if (Moved)
+			{
+				Placed[Blocker] = *Moved;
+				Placed.Add(Mine[m]);
+				Choices.Add(MoveTemp(Mine));
+				break;
 			}
 		}
 	}

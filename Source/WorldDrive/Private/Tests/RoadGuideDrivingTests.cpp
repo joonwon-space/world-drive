@@ -185,11 +185,11 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("깨진 정의: 과제 없이 자유 주행, 주행면·시작 자세 그대로"), !Gm->GetCurrentDrill().IsValid() && !Gm->GetDriveRoute().IsValid() && Gm->GetDrillCount() == 0
 				&& Gm->GetNetworkRoadSurface() == Surface && Gm->GetNetworkStartTransform(After) && After.Equals(SurfaceStart) && Gm->GetNetworkLoopPlan() == nullptr);
 			// 기본 과제(A)는 멀쩡하고 다른 과제(B)만 깨진 정의: B 만 목록에서 빠지고 A 는 걸린다 (WD-059).
-			if (TestTrue(TEXT("한 바퀴 과제 둘과 열린 과제"), File.Loops.Num() == 3 && File.Loops[2].bOpen && File.Loops[1].Edges.Num() > 8))
+			if (TestTrue(TEXT("한 바퀴 과제 둘과 열린 과제, 링컨 한 바퀴"), File.Loops.Num() == 4 && File.Loops[2].bOpen && File.Loops[1].Edges.Num() > 8))
 			{
 				const FString BrokenB = Good.Replace(*FString::Printf(TEXT("\"%s\","), *File.Loops[1].Edges[7]), TEXT(""));
 				TestTrue(TEXT("B 만 깨진 정의 파일 쓰기"), BrokenB != Good && FFileHelper::SaveStringToFile(BrokenB, *BrokenPath, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM));
-				TestTrue(TEXT("B 만 깨진 정의: A 가 걸리고 목록은 [A, 열린 과제, 자유 주행]"), Gm->StartNetworkDrill(Why, BrokenPath) && Gm->GetCurrentDrill().Id == File.Loops[0].Id && Gm->GetDrillCount() == 3);
+				TestTrue(TEXT("B 만 깨진 정의: A 가 걸리고 목록은 [A, 열린 과제, 링컨, 자유 주행]"), Gm->StartNetworkDrill(Why, BrokenPath) && Gm->GetCurrentDrill().Id == File.Loops[0].Id && Gm->GetDrillCount() == 4);
 				TestFalse(TEXT("깨진 B 를 고르면 과제를 걸지 않는다 (A 로 바꿔 걸지 않는다)"), Gm->StartNetworkDrill(Why, BrokenPath, File.Loops[1].Id));
 				TestTrue(TEXT("깨진 B 를 고른 뒤: 과제 없음"), Gm->GetDrillCount() == 0 && !Gm->GetCurrentDrill().IsValid());
 			}
@@ -215,7 +215,7 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 	const FString LoopId = Plan->Def.Id;
 	TestTrue(TEXT("과제: 한 바퀴, 대기 상태, 닫힌 순환 루트"), Gm->GetCurrentDrill().Id == LoopId && Gm->IsNetworkLoopActive() && Gm->GetDriveRoute().IsValid()
 		&& Gm->GetDriveRoute().IsClosedLoop() && Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting);
-	TestTrue(TEXT("과제 목록: [한 바퀴 A, 한 바퀴 B, 열린 과제, 자유 주행]"), Gm->GetDrillCount() == 4 && Gm->GetDrillIndex() == 0);
+	TestTrue(TEXT("과제 목록: [한 바퀴 A, 한 바퀴 B, 열린 과제, 링컨 한 바퀴, 자유 주행]"), Gm->GetDrillCount() == 5 && Gm->GetDrillIndex() == 0);
 	FTransform Start;
 	FRoadSurfaceLocation Where;
 	const bool bStart = Gm->GetNetworkStartTransform(Start) && Surface->Locate(Start.GetLocation(), Where);
@@ -280,7 +280,7 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 		Log(*this, FString::Printf(TEXT("과제 %s: 길이 %.0f m, 체크포인트 %d개, 시작 자세 = 엣지 %s 진행거리 %.1f m, A 의 출발선에서 %.0f m, 가운데 선에서 오른쪽 %.2f m, 기록 id %s"), *LoopB, Plan->LengthCm / 100.0,
 			Gm->GetDriveRoute().GetCheckpointCount(), bStartB ? *Surface->GetEdgeId(WhereB.EdgeIndex) : TEXT("?"), WhereB.StationMm / 1000.0, FVector::Dist2D(StartB.GetLocation(), Start.GetLocation()) / 100.0,
 			FVector::DotProduct(StartB.GetLocation() - Plan->StartPoint, RoadLane::RightOf(Plan->StartDirection)) / 100.0, *Plan->RecordId()));
-		TestTrue(TEXT("한 바퀴 B: 과제 2/4, 대기 상태, 닫힌 루트"), LoopB == TEXT("downtown.loop.b") && Gm->IsNetworkLoopActive() && Gm->GetDrillIndex() == 1 && Gm->GetDrillCount() == 4
+		TestTrue(TEXT("한 바퀴 B: 과제 2/5, 대기 상태, 닫힌 루트"), LoopB == TEXT("downtown.loop.b") && Gm->IsNetworkLoopActive() && Gm->GetDrillIndex() == 1 && Gm->GetDrillCount() == 5
 			&& Gm->GetDriveRoute().IsClosedLoop() && Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting);
 		TestTrue(TEXT("한 바퀴 B: 경로·기록 id 가 A 와 다르다"), Plan->Def.Id == LoopB && Plan->RecordId() != RecordA && Plan->LengthCm > LengthA + 10000.0);
 		TestTrue(TEXT("한 바퀴 B: 차가 B 의 출발선에 진행 방향으로 선다"), FVector::Dist2D(Vehicle->GetActorLocation(), StartB.GetLocation()) < 1.0
@@ -294,7 +294,7 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 		}
 		double S = 0.0, Lateral = 0.0;
 		TestTrue(TEXT("한 바퀴 B: 시작 자세의 진행거리 ≈ 0"), Gm->GetDriveRoute().Project(StartB.GetLocation(), 0.0, 5000.0, S, Lateral) && S < 50.0);
-		TestTrue(FString::Printf(TEXT("한 바퀴 B 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 2/4 · 다운타운 한 바퀴 B\n")));
+		TestTrue(FString::Printf(TEXT("한 바퀴 B 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 2/5 · 다운타운 한 바퀴 B\n")));
 		TestTrue(TEXT("한 바퀴 B: 대기 줄"), Gm->DescribeDrill(WorldNow()).Line.StartsWith(TEXT("목적지: 다운타운 한 바퀴 B · ")));
 		TestTrue(TEXT("B 가 걸린 동안 A 의 기록은 받지 않는다"), Gm->SubmitRouteArrival(LoopId, LengthA, 0.0, 100.0).IsEmpty() && Gm->GetRouteRecords().Num() == 0);
 		PlaceVehicle(Vehicle, Elsewhere, StartForward.Rotation().Yaw);
@@ -311,32 +311,46 @@ bool FWorldDriveGuideNetworkDrillTest::RunTest(const FString& Parameters)
 		const FVector ForwardOpen = StartOpen.GetRotation().GetForwardVector().GetSafeNormal2D();
 		Log(*this, FString::Printf(TEXT("과제 %s: 길이 %.0f m, 체크포인트 %d개, 시작 자세 = 엣지 %s 진행거리 %.1f m, 가운데 선에서 오른쪽 %.2f m, 기록 id %s"), *Plan->Def.Id, Plan->LengthCm / 100.0, Gm->GetDriveRoute().GetCheckpointCount(),
 			bStartOpen ? *Surface->GetEdgeId(WhereOpen.EdgeIndex) : TEXT("?"), WhereOpen.StationMm / 1000.0, FVector::DotProduct(StartOpen.GetLocation() - Plan->StartPoint, RoadLane::RightOf(Plan->StartDirection)) / 100.0, *Plan->RecordId()));
-		TestTrue(TEXT("열린 과제: 과제 3/4, 대기 상태, 열린 루트"), Gm->GetCurrentDrill().Id == TEXT("ocean.northbound") && Gm->IsNetworkLoopActive() && Gm->GetDrillIndex() == 2 && Gm->GetDrillCount() == 4
+		TestTrue(TEXT("열린 과제: 과제 3/5, 대기 상태, 열린 루트"), Gm->GetCurrentDrill().Id == TEXT("ocean.northbound") && Gm->IsNetworkLoopActive() && Gm->GetDrillIndex() == 2 && Gm->GetDrillCount() == 5
 			&& !Gm->GetDriveRoute().IsClosedLoop() && Gm->GetDriveRoute().TracksCrossings() && Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting);
 		TestTrue(TEXT("열린 과제: 차가 그 출발선에 진행 방향으로 선다"), FVector::Dist2D(Vehicle->GetActorLocation(), StartOpen.GetLocation()) < 1.0 && FVector::DotProduct(Vehicle->GetActorForwardVector(), Plan->StartDirection) > 0.99);
 		TestTrue(TEXT("열린 과제: 출발 자세는 첫 엣지의 띠 위, 충돌면이 발자국을 받친다"), bStartOpen && WhereOpen.bOnSurface && WhereOpen.Kind != ERoadSurfaceRegionKind::Junction && WhereOpen.EdgeIndex == Plan->StartEdgeIndex
 			&& Surface->IsFootprintSupported(StartOpen.GetLocation(), ForwardOpen));
 		double S = 0.0, Lateral = 0.0;
 		TestTrue(TEXT("열린 과제: 시작 자세의 진행거리 ≈ 0"), Gm->GetDriveRoute().Project(StartOpen.GetLocation(), 0.0, 5000.0, S, Lateral) && S < 50.0);
-		TestTrue(FString::Printf(TEXT("열린 과제 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 3/4 · Ocean Ave 끝까지\n")));
+		TestTrue(FString::Printf(TEXT("열린 과제 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 3/5 · Ocean Ave 끝까지\n")));
 		TestTrue(TEXT("열린 과제: 대기 줄"), Gm->DescribeDrill(WorldNow()).Line == TEXT("목적지: Ocean Ave 끝까지 · 2.7 km — 출발하면 시간이 시작됩니다"));
 		TestTrue(TEXT("대기 중인 열린 과제에 넣은 값은 받지 않는다"), Gm->SubmitRouteArrival(Plan->Def.Id, Plan->LengthCm, 0.0, 100.0).IsEmpty() && Gm->GetRouteRecords().Num() == 0);
 	}
+	// 링컨 한 바퀴 (WD-080): 목록의 끝에 더했다 — 앞의 과제들의 순서와 기록은 그대로다.
+	PlaceVehicle(Vehicle, Elsewhere, StartForward.Rotation().Yaw);
+	TestTrue(TEXT("다음 과제: 링컨 한 바퀴로"), Gm->NextDrill(Vehicle));
+	Plan = Gm->GetNetworkLoopPlan();
+	FTransform StartLincoln;
+	if (TestNotNull(TEXT("링컨 한 바퀴의 경로"), Plan))
+	{
+		TestTrue(TEXT("링컨 한 바퀴: 과제 4/5, 대기 상태, 닫힌 루트"), Gm->GetCurrentDrill().Id == TEXT("downtown.loop.lincoln") && Gm->GetDrillIndex() == 3 && Gm->GetDriveRoute().IsClosedLoop()
+			&& Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting);
+		TestTrue(TEXT("링컨 한 바퀴: 차가 그 출발선에 진행 방향으로 선다"), Gm->GetNetworkStartTransform(StartLincoln) && FVector::Dist2D(Vehicle->GetActorLocation(), StartLincoln.GetLocation()) < 1.0
+			&& FVector::DotProduct(Vehicle->GetActorForwardVector(), Plan->StartDirection) > 0.99);
+		TestEqual(TEXT("링컨 한 바퀴의 기록 id"), Plan->RecordId(), FString(TEXT("downtown.loop.lincoln#c18-e652f514")));
+		TestTrue(FString::Printf(TEXT("링컨 한 바퀴 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 4/5 · 링컨 한 바퀴\n")));
+	}
 	PlaceVehicle(Vehicle, Elsewhere, StartForward.Rotation().Yaw);
 	TestTrue(TEXT("다음 과제: 자유 주행으로"), Gm->NextDrill(Vehicle));
-	TestTrue(TEXT("자유 주행: 루트 없음, 과제 4/4, 차는 옮기지 않는다"), !Gm->GetDriveRoute().IsValid() && Gm->GetCurrentDrill().Kind == EDriveDrillKind::FreeDrive && Gm->GetDrillIndex() == 3
-		&& Gm->GetDrillCount() == 4 && !Gm->IsNetworkLoopActive() && FVector::Dist(Vehicle->GetActorLocation(), Elsewhere) < 1.0);
-	TestTrue(FString::Printf(TEXT("자유 주행 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 4/4 · 자유 주행")) && Gm->GetScreenNotice().Contains(NameA));
+	TestTrue(TEXT("자유 주행: 루트 없음, 과제 5/5, 차는 옮기지 않는다"), !Gm->GetDriveRoute().IsValid() && Gm->GetCurrentDrill().Kind == EDriveDrillKind::FreeDrive && Gm->GetDrillIndex() == 4
+		&& Gm->GetDrillCount() == 5 && !Gm->IsNetworkLoopActive() && FVector::Dist(Vehicle->GetActorLocation(), Elsewhere) < 1.0);
+	TestTrue(FString::Printf(TEXT("자유 주행 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(TEXT("과제 5/5 · 자유 주행")) && Gm->GetScreenNotice().Contains(NameA));
 	TestTrue(TEXT("자유 주행: 화면의 루트 줄이 비어 있다"), Gm->DescribeDrill(WorldNow()).Line.IsEmpty() && !Gm->DescribeDrill(WorldNow()).bResult);
 	TestTrue(TEXT("자유 주행에서는 한 바퀴 기록도 받지 않는다"), Gm->SubmitRouteArrival(LoopId, LengthA, 0.0, 100.0).IsEmpty());
-	TestTrue(TEXT("자유 주행의 다시 시작 = 마지막으로 걸었던 과제(열린 과제)의 출발선"), Gm->RestartDriveRoute(Vehicle) && FVector::Dist2D(Vehicle->GetActorLocation(), StartOpen.GetLocation()) < 1.0
-		&& Gm->GetScreenNotice() == TEXT("\"Ocean Ave 끝까지\" 출발선으로 돌아왔습니다 (자유 주행)"));
+	TestTrue(TEXT("자유 주행의 다시 시작 = 마지막으로 걸었던 과제(링컨 한 바퀴)의 출발선"), Gm->RestartDriveRoute(Vehicle) && FVector::Dist2D(Vehicle->GetActorLocation(), StartLincoln.GetLocation()) < 1.0
+		&& Gm->GetScreenNotice() == TEXT("\"링컨 한 바퀴\" 출발선으로 돌아왔습니다 (자유 주행)"));
 	PlaceVehicle(Vehicle, Elsewhere, StartForward.Rotation().Yaw);
 	TestTrue(TEXT("다음 과제: 한 바퀴 A 로"), Gm->NextDrill(Vehicle));
 	Plan = Gm->GetNetworkLoopPlan();
 	TestTrue(TEXT("한 바퀴 A 로 돌아옴: 대기 상태, 차는 출발선, 경로·기록 id 가 처음과 같다"), Gm->IsNetworkLoopActive() && Gm->GetDrillIndex() == 0 && Gm->GetDriveRoute().GetState() == EDriveRouteState::Waiting
 		&& FVector::Dist2D(Vehicle->GetActorLocation(), Start.GetLocation()) < 1.0 && Plan->Def.Id == LoopId && Plan->LengthCm == LengthA && Plan->RecordId() == RecordA);
-	TestTrue(FString::Printf(TEXT("한 바퀴 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(FString::Printf(TEXT("과제 1/4 · %s"), *Plan->Def.Name)));
+	TestTrue(FString::Printf(TEXT("한 바퀴 안내: %s"), *Gm->GetScreenNotice()), Gm->GetScreenNotice().StartsWith(FString::Printf(TEXT("과제 1/5 · %s"), *Plan->Def.Name)));
 
 	// 5) 복귀 안내: 노면 아래로 떨어진 차를 되돌리면 "○○ 로 복귀했습니다".
 	{
@@ -1380,8 +1394,8 @@ bool FWorldDriveGuideSwitchDuringLapTest::RunTest(const FString& Parameters)
 			{
 				return Finish();
 			}
-			// A 로 돌아가 다음 경우 (B → 열린 과제 → 자유 주행 → A).
-			if (!TestTrue(TEXT("A 로 돌아감"), Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->GetCurrentDrill().Id == TEXT("downtown.loop.a") && Route.GetState() == EDriveRouteState::Waiting))
+			// A 로 돌아가 다음 경우 (B → 열린 과제 → 링컨 → 자유 주행 → A).
+			if (!TestTrue(TEXT("A 로 돌아감"), Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->GetCurrentDrill().Id == TEXT("downtown.loop.a") && Route.GetState() == EDriveRouteState::Waiting))
 			{
 				return Finish();
 			}
@@ -1634,8 +1648,8 @@ bool FWorldDriveGuideOpenDrillTest::RunTest(const FString& Parameters)
 					+ Events.FilterByPredicate([](const FString& E) { return E.StartsWith(TEXT("ARRIVED ")) && E.Contains(TEXT("excluded")); }).Num(), 22);
 				return Finish();
 			}
-			// 다음 과제로 한 바퀴 돌아온다: 자유 주행 → A → B → 열린 과제.
-			TestTrue(Tag + TEXT("다음 과제 = 자유 주행 (루트 없음, 차는 그 자리)"), Gm->NextDrill(V) && Gm->GetCurrentDrill().Kind == EDriveDrillKind::FreeDrive && !Gm->GetDriveRoute().IsValid());
+			// 다음 과제로 한 바퀴 돌아온다: 링컨 → 자유 주행 → A → B → 열린 과제.
+			TestTrue(Tag + TEXT("링컨 한 바퀴 다음 = 자유 주행 (루트 없음, 차는 그 자리)"), Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->GetCurrentDrill().Kind == EDriveDrillKind::FreeDrive && !Gm->GetDriveRoute().IsValid());
 			const FDriveRoute& Next = Gm->GetDriveRoute();
 			TestTrue(Tag + TEXT("그다음 = 한 바퀴 A: 놓침·기록 줄이 넘어오지 않는다"), Gm->NextDrill(V) && Gm->GetCurrentDrill().Id == TEXT("downtown.loop.a") && Next.IsClosedLoop() && !Next.TracksCrossings() && Next.GetMissedCount() == 0
 				&& !Next.HasSkippedAhead() && Gm->GetRouteRecordLine().IsEmpty() && Next.GetState() == EDriveRouteState::Waiting);
@@ -2337,7 +2351,7 @@ bool FWorldDriveGuideStaleAfterMoveTest::RunTest(const FString& Parameters)
 			{
 				TestTrue(TEXT("Backspace (한 바퀴)"), Gm->RestartDriveRoute(V));
 				CheckAfterRestart(TEXT("한 바퀴의 Backspace"));
-				TestTrue(TEXT("자유 주행으로"), Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->GetCurrentDrill().Kind == EDriveDrillKind::FreeDrive);
+				TestTrue(TEXT("자유 주행으로"), Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->NextDrill(V) && Gm->GetCurrentDrill().Kind == EDriveDrillKind::FreeDrive);
 				C->Phase = 1;
 				return false;
 			}

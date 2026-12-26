@@ -45,7 +45,8 @@ HALF_M = {"alley": 2.7, "driveway": 1.6, "drive-through": 1.8, "": 2.7, "parking
 PAVED_USES = ("commercial", "retail")
 TAPER_M = 8.0              # 주행면의 끝 폭에서 어림한 폭까지
 BLUFF_SLOPE = 0.5          # 땅의 삼각형이 이보다 가파르면 비탈면으로 적는다
-BORDER_LOST_M = (40.0, 5.0)    # 못 넣은 경계선의 길이의 한도: 모두 더해서, 하나가. 거의 모두 주행면의 가장자리에 붙은 선이다
+ON_SEAM_M = 0.01           # 선 전체가 주행면의 가장자리에서 이만큼 안이면 가장자리와 같은 선으로 본다
+BORDER_LOST_M = (10.0, 5.0)    # 못 넣은 경계선의 길이의 한도: 모두 더해서, 하나가. 주행면의 가장자리 앞에서 멈춘 선의 끝이다
 STOP_M = 0.2               # 주행면 가장자리의 변을 나누지 않도록 경계선은 그 앞에서 멈춘다
 GAP_SAND_M, GAP_PARK_M = 5.0, 14.0   # _fill()
 CROSS_STEP_M = 2.0
@@ -459,7 +460,8 @@ class Streets:
                         else:
                             x = (x[0] + (o[0] - x[0]) * STOP_M / n, x[1] + (o[1] - x[1]) * STOP_M / n)
                 p, q = (x, q) if side == 0 else (p, x)
-            if dist(p, q) > 0.02:
+            on_seam = (self.inp.seam.nearest((p[0] + (q[0] - p[0]) * k / 8, p[1] + (q[1] - p[1]) * k / 8), 0.5) for k in range(9))
+            if dist(p, q) > 0.02 and not all(x and x[0] < ON_SEAM_M for x in on_seam):     # 가장자리와 겹친 선은 이미 있는 선이다
                 lines.append((p, q))
         return lines
 

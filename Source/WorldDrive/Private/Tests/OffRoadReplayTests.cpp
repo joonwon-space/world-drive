@@ -25,6 +25,8 @@ namespace WorldDriveOffRoadReplay
 	{
 		double X, Y, Z, YawDeg, Kmh; // m, 도, km/h
 		int32 Steer;                 // -1 왼쪽, 0, 1 오른쪽
+		/** 면 밖에 섰을 때: false = 스스로 운전해 돌아온다, true = R */
+		bool bPressR = false;
 	};
 	static const FSpot Spots[] = {
 		{ -440.11, -469.69, 8.19, -132.1, 142.71, 0 },
@@ -36,14 +38,20 @@ namespace WorldDriveOffRoadReplay
 		{ -489.94, -521.65, 9.28, -98.6, 63.21, 1 },
 		{ -493.51, -525.26, 9.35, -100.9, 19.00, 1 },
 	};
+
+	class FReplayTestBase : public FAutomationTestBase
+	{
+	public:
+		using FAutomationTestBase::FAutomationTestBase;
+
+	protected:
+		/** Make 가 준 자리마다: 그 자세·속도로 놓고 1.5초 밟은 뒤 세우고, 도로로 돌아온다. bMustLeave 면 면 밖에 섰는지도 본다. */
+		bool Replay(const TCHAR* Title, TFunction<TArray<FSpot>(const ARoadNetworkSurfaceActor&)> Make, bool bMustLeave);
+	};
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveOffRoadReplayTest, "WorldDrive.Functional.OffRoad.EightSpots",
-	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
-
-bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
+bool WorldDriveOffRoadReplay::FReplayTestBase::Replay(const TCHAR* Title, TFunction<TArray<FSpot>(const ARoadNetworkSurfaceActor&)> Make, bool bMustLeave)
 {
-	using namespace WorldDriveOffRoadReplay;
 	struct FState
 	{
 		TSharedPtr<FContext> Drive;
@@ -51,6 +59,7 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 		int32 Spot = 0, Phase = 0, RecoveriesBefore = 0, Recovered = 0;
 		double PhaseStart = 0.0, FarthestCm = 0.0, FarAtStop = 0.0, LowestDz = 0.0, AirSeconds = 0.0, LongestAir = 0.0, LastNow = 0.0, StopSeconds = 0.0;
 		FVector Home = FVector::ZeroVector;
+		TArray<FSpot> Spots;
 	};
 	TSharedRef<FState> C = MakeShared<FState>();
 	C->Drive = Setup(*this);
@@ -66,8 +75,10 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 	{
 		return false;
 	}
+	C->Spots = Make(*C->Gm->GetNetworkRoadSurface());
+	TestTrue(TEXT("자리가 있다"), C->Spots.Num() > 0);
 
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Title, bMustLeave]()
 	{
 		AWorldDriveVehiclePawn* V = C->Drive->Vehicle.Get();
 		AWorldDriveGameMode* Gm = C->Gm.Get();
@@ -80,8 +91,8 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 		auto Finish = [&]()
 		{
 			C->Drive->Keys.ReleaseAll();
-			Log(*this, FString::Printf(TEXT("여덟 자리: 자동 복귀 %d회"), C->Recovered));
-			TestEqual(TEXT("여덟 자리에서 자동 복귀 0회"), C->Recovered, 0);
+			Log(*this, FString::Printf(TEXT("%s: 자동 복귀 %d회"), Title, C->Recovered));
+			TestEqual(FString::Printf(TEXT("%s에서 자동 복귀 0회"), Title), C->Recovered, 0);
 			Gm->StopNetworkRoadSurface();
 			for (TActorIterator<ATestTrackActor> It(V->GetWorld()); It; ++It)
 			{
@@ -97,15 +108,19 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 		double RoadZ = 0.0;
 		const bool bOnRoad = Index.FindTriangle(FVector2D(Local.X, Local.Y), Triangle, RoadZ);
 		const double OutCm = bOnRoad ? 0.0 : Index.DistanceToBoundaryCm(FVector2D(Local.X, Local.Y), 20000.0);
+		if (C->Spot >= C->Spots.Num())
+		{
+			return Finish();
+		}
 		auto Next = [&]()
 		{
 			C->Drive->Keys.ReleaseAll();
 			++C->Spot;
 			C->Phase = 0;
-			return C->Spot >= UE_ARRAY_COUNT(Spots) ? Finish() : false;
+			return C->Spot >= C->Spots.Num() ? Finish() : false;
 		};
 		const int32 Number = C->Spot + 1;
-		const FSpot& Spot = Spots[C->Spot];
+		const FSpot& Spot = C->Spots[C->Spot];
 		if (C->Phase > 0)
 		{
 			C->FarthestCm = FMath::Max(C->FarthestCm, OutCm);
@@ -114,7 +129,7 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 			C->LongestAir = FMath::Max(C->LongestAir, C->AirSeconds);
 			C->LastNow = Now;
 			const int32 Count = Gm->GetOffRoadRecovery().GetRecoveryCount() - C->RecoveriesBefore;
-			if (Count > 0)
+			if (Count > 0 && !(Spot.bPressR && C->Phase == 3)) // R 로 돌아온 것은 세지 않는다
 			{
 				C->Recovered += Count;
 				AddError(FString::Printf(TEXT("자리 %d (%.0f km/h): 떨어져 자동 복귀 — %.1f초 뒤, 가장자리에서 가장 멀리 %.1f m, 출발 높이보다 %.1f m 아래까지"), Number, Spot.Kmh, Now - C->PhaseStart, C->FarthestCm / 100.0, -C->LowestDz / 100.0));
@@ -163,6 +178,14 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 						}
 					}
 				}
+				if (bMustLeave)
+				{
+					TestTrue(FString::Printf(TEXT("자리 %d: 정말 면 밖에 섰다 (%.1f m)"), Number, OutCm / 100.0), !bOnRoad && OutCm > 100.0);
+				}
+				if (Spot.bPressR)
+				{
+					C->Drive->Keys.Set(Keys->ResetVehicle, true);
+				}
 				C->Phase = 3;
 			}
 			return false;
@@ -170,14 +193,18 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 		{
 			const double Took = Now - C->PhaseStart - C->StopSeconds;
 			const bool bBack = bOnRoad && V->AreAllWheelsInContact();
-			if (!bBack && Took < 40.0)
+			if (Spot.bPressR && !bBack && Took < 5.0)
+			{
+				return false;
+			}
+			if (!Spot.bPressR && !bBack && Took < 40.0)
 			{
 				DriveTowards(*C->Drive, C->Home, 25.0f);
 				return false;
 			}
-			Log(*this, FString::Printf(TEXT("자리 %d (%.0f km/h): 복귀 없음, 가장자리에서 가장 멀리 %.1f m, %.1f초에 멈춤(그 자리 %.1f m 밖), 네 바퀴가 다 뜬 가장 긴 시간 %.2f초, 높이 변화 %.1f m, 도로로 돌아오기까지 %.1f초"),
-				Number, Spot.Kmh, C->FarthestCm / 100.0, C->StopSeconds, C->FarAtStop / 100.0, C->LongestAir, C->LowestDz / 100.0, Took));
-			TestTrue(FString::Printf(TEXT("자리 %d: 스스로 도로로 돌아왔다"), Number), bBack);
+			Log(*this, FString::Printf(TEXT("자리 %d (%.0f km/h): 복귀 없음, 가장자리에서 가장 멀리 %.1f m, %.1f초에 멈춤(그 자리 %.1f m 밖), 네 바퀴가 다 뜬 가장 긴 시간 %.2f초, 높이 변화 %.1f m, 도로로 돌아오기까지 %.1f초%s"),
+				Number, Spot.Kmh, C->FarthestCm / 100.0, C->StopSeconds, C->FarAtStop / 100.0, C->LongestAir, C->LowestDz / 100.0, Took, Spot.bPressR ? TEXT(" (R)") : TEXT("")));
+			TestTrue(FString::Printf(TEXT("자리 %d: 도로로 돌아왔다"), Number), bBack);
 			TestTrue(FString::Printf(TEXT("자리 %d: 바로 서 있다"), Number), IsUpright(V));
 			TestTrue(FString::Printf(TEXT("자리 %d: 네 바퀴가 함께 뜬 시간 %.2f초 < 0.5초"), Number, C->LongestAir), C->LongestAir < 0.5);
 			return Next();
@@ -187,6 +214,60 @@ bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
 		}
 	}));
 	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveOffRoadReplayTest, WorldDriveOffRoadReplay::FReplayTestBase, "WorldDrive.Functional.OffRoad.EightSpots",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveOffRoadReplayTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveOffRoadReplay;
+	return Replay(TEXT("여덟 자리"), [](const ARoadNetworkSurfaceActor&) { return TArray<FSpot>(Spots, UE_ARRAY_COUNT(Spots)); }, false);
+}
+
+/**
+ * 링컨 한 바퀴의 모퉁이를 놓치고 곧장 가면 12 m 뒤에 길이 끝난다 (WD-080, CONSULT-078 P3-3). 노드 5 m 앞에서 40 · 65 km/h 로 곧장 나가 1.5초 더 밟고 세운다.
+ * 떨어지지 않고(자동 복귀 0회), 스스로 운전해서도 R 로도 도로로 돌아와야 한다.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveOffRoadMissedTurnTest, WorldDriveOffRoadReplay::FReplayTestBase, "WorldDrive.Functional.OffRoad.LincolnMissedTurns",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveOffRoadMissedTurnTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveOffRoadReplay;
+	return Replay(TEXT("놓친 모퉁이"), [this](const ARoadNetworkSurfaceActor& Net)
+	{
+		// 앞 교차로 → 모퉁이: 7th × Wilshire → Lincoln × Wilshire, Arizona × Lincoln → Santa Monica Blvd × Lincoln
+		static const TCHAR* Turns[][2] = { { TEXT("123138338"), TEXT("122925012") }, { TEXT("122925014"), TEXT("122925016") } };
+		TArray<FSpot> Out;
+		const FRoadSurfaceBundle& Bundle = Net.GetBundle();
+		for (const auto& Turn : Turns)
+		{
+			const FRoadGraphNode* A = Bundle.Graph.FindNode(Turn[0]);
+			const FRoadGraphNode* B = Bundle.Graph.FindNode(Turn[1]);
+			if (!TestTrue(TEXT("모퉁이의 노드"), A && B))
+			{
+				continue;
+			}
+			const FVector From = RoadSurfaceGeo::LonLatHeightToUnrealCm(Bundle.Surface.OriginLonLatHeight, A->LonLatHeight), To = RoadSurfaceGeo::LonLatHeightToUnrealCm(Bundle.Surface.OriginLonLatHeight, B->LonLatHeight);
+			const FVector D = (To - From).GetSafeNormal2D(), P = To - D * 500.0 + FVector(-D.Y, D.X, 0.0) * 350.0;
+			int32 Triangle = INDEX_NONE;
+			double Z = 0.0;
+			if (!TestTrue(TEXT("출발 자리는 면 위"), Net.GetIndex().FindTriangle(FVector2D(P.X, P.Y), Triangle, Z)))
+			{
+				continue;
+			}
+			for (const double Kmh : { 40.0, 65.0 })
+			{
+				for (const bool bPressR : { false, true })
+				{
+					Out.Add({ P.X / 100.0, P.Y / 100.0, Z / 100.0, D.Rotation().Yaw, Kmh, 0, bPressR });
+				}
+			}
+		}
+		TestEqual(TEXT("모퉁이 둘 × 속도 둘 × 돌아오는 방법 둘"), Out.Num(), 8);
+		return Out;
+	}, true);
 }
 
 #endif

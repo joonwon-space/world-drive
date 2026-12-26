@@ -17,7 +17,7 @@
 #   5. 차량 설정(WD-015)이 패키지에서도 읽히는지: 4의 실행이 설정을 거부하지 않아야 하고, 실행 인자(-ini:)로 토크를
 #      바꾼 실행은 그 값이 적용돼야 한다(양성 대조). 사용자 폴더의 Saved/Config 는 건드리지 않는다 — 그 경로의 확인은
 #      사람이 따로 한다 (docs/management/DEVELOPMENT_RESULTS.md WD-017).
-#   6. (선택) WD_PKG_STREET_CAPTURE=1 이면 거리 견본(WD-076) 15장, WD_PKG_CITY_CAPTURE=1 이면 구역 도시(WD-078) 22장을 같은 패키지에서 화면을 켜고 찍는다. 기본은 하지 않는다.
+#   6. (선택) WD_PKG_STREET_CAPTURE=1 이면 거리 견본(WD-076) 15장, WD_PKG_CITY_CAPTURE=1 이면 구역 도시(WD-078) 31장을 같은 패키지에서 화면을 켜고 찍는다. 기본은 하지 않는다.
 # 검사 자체가 실패하면(파일을 못 읽음, 목록을 못 만듦 등) "없음" 으로 보지 않고 실패로 끝낸다.
 #
 # 사본: $TMPDIR/worlddrive-package (고정. 이 스크립트가 만들고 표식 파일로 자기 것임을 확인한 폴더만 쓴다 — 다른 폴더를
@@ -339,5 +339,5 @@ capture_scene() {
   echo "  $2: 패키지에서 사진 ${SHOT_COUNT}장, 엔진 ensure 0건 ($SHOTS)"
 }
 [ "${WD_PKG_STREET_CAPTURE:-0}" != "1" ] || capture_scene street "거리 견본" "StreetSample=1" WorldDrive.Capture.StreetSample "-WDCaptureStreet" 15 "거리 견본 (WD-076)"
-[ "${WD_PKG_CITY_CAPTURE:-0}" != "1" ] || capture_scene city "구역 도시" "CityDistrict=1" WorldDrive.Capture.CityDistrict "-WDCaptureCity -WDCityNoCost" 22 "구역 도시 (WD-078)"
+[ "${WD_PKG_CITY_CAPTURE:-0}" != "1" ] || capture_scene city "구역 도시" "CityDistrict=1" WorldDrive.Capture.CityDistrict "-WDCaptureCity -WDCityNoCost" 31 "구역 도시 (WD-078)"
 echo "RESULT: PASS"

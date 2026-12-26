@@ -46,6 +46,9 @@ P = {
     "min_body_m": 2.0,                   # 절단 뒤 남는 엣지 몸통이 이보다 짧으면 엣지를 통째로 교차로 면에 흡수
     "min_link_m": 8.0,                   # 전이가 필요한 두 노드 사이 몸통이 이보다 짧으면 흡수 (두 교차로를 한 군집으로)
     "transition_m": 20.0,                # 전이 구간 길이 (자문 권고 15~25 m)
+    "even_transition_m": 30.0,           # 높이를 거리 평균으로 고른 엣지(height_smoothing, WD-080 의 새 길)의 전이 길이. 가로 기울기가 풀리는 비틀림이 20 m 의 절반이 된다
+    "even_node_fit_m": 10.0,             # 갈래가 모두 새 길인 노드의 높이를 이 거리 안의 중심선에 맞춘 평면과 견준다 (도로망의 노드는 고르지 않은 원래 값이다)
+    "even_node_tol_m": 0.02,             # 그 평면에서 이보다 많이 튀면 평면의 높이로 옮긴다
     "transition_step_m": 1.0,            # 전이 구간 단면 간격 하한
     "transition_step_width_ratio": 0.1,  # 넓은 도로는 간격 = 폭 × 이 값 (얇은 삼각형 방지: atan(0.1) = 5.7°)
     "transition_overshoot_m": 0.02,      # 전이가 양 끝 높이 범위를 벗어나는 양의 상한: 넘으면 코어 쪽 끝의 기울기 맞춤을 줄인다 (검사 기준 0.03 m 보다 작게)
@@ -80,6 +83,10 @@ P = {
 
 KIND_STRIP, KIND_TRANSITION, KIND_JUNCTION = 0, 1, 2
 KIND_NAMES = ("strip", "transition", "junction")
+
+
+# 새 길의 노드를 옮기는 양의 상한 (_level_nodes). 결과를 바꾸는 값이 아니라 넘으면 실패시키는 안전장치라 P(파일에 적히는 생성 파라미터)에 넣지 않는다
+EVEN_NODE_MAX_M = 0.05
 
 
 class SurfaceError(RuntimeError):
@@ -241,6 +248,7 @@ class Edge:
         self.width = e["width_m"]
         self.half = e["width_m"] * 0.5 + P["shoulder_m"]
         self.main = e.get("legacy_role") == "main"  # v1 과의 비교(compare_surface_v1)에만 쓴다. 생성 규칙은 이 값을 보지 않는다
+        self.even = "height_smoothing" in e  # 높이를 거리 평균으로 고른 새 길 (WD-080). 전이를 길게 잡는 데에만 쓴다
         self.name = e.get("name", "")
         self.highway = e.get("highway", "")
         self.rank = class_rank(self.highway)
@@ -564,6 +572,7 @@ class Network:
         for nid in self.inc:
             # 노드를 도는 반시계 순서 (같은 각이면 id 순)
             self.inc[nid].sort(key=lambda it: (math.atan2(it[0].end_dir(it[1])[1], it[0].end_dir(it[1])[0]), it[0].id))
+        self._level_nodes()
         self._inherit_lanes()
         self.excluded = []
         for e in dropped:
@@ -631,6 +640,42 @@ class Network:
             for nid in (e.a, e.b):
                 self.inc[nid] = [(new if g is e else g, at) for g, at in self.inc[nid]]
         self.lane_overrides.sort(key=lambda x: x["edge"])
+
+    def _level_nodes(self):
+        """새 길끼리 만나는 노드의 높이. 도로망은 엣지의 가운데만 거리 평균으로 고르고 양 끝은 원래 값을 둔다. 그래서 볼록한
+        교차로에서는 노드 하나만 둘레의 고른 선 위로 솟아 면에 턱이 생긴다 (7th × Arizona 3.5 cm — UE 실측 21.5 cm/s, WD-080).
+        둘레 중심선에 맞춘 평면에서 even_node_tol_m 넘게 튀는 노드만 그 평면의 높이로 옮긴다. 옛 길이 닿는 노드는 보지 않는다.
+        **측정 잡음을 지우는 것이 아니다**: 두 곳 모두 USGS 격자에서 실제로 볼록한 땅이고, 매끄럽게 달리려고 실제보다 3.5 · 2.7 cm
+        낮춘 것이다 (CONSULT-078). DEM 검사는 옮긴 뒤의 높이와 견주므로 이 차이를 보지 못한다 — 그래서 EVEN_NODE_MAX_M 을 넘으면 만들지 않는다."""
+        self.leveled = {}
+        for nid, arms in sorted(self.inc.items()):
+            if len(arms) < 3 or not all(e.even for e, _ in arms):
+                continue
+            x0, y0, h0 = self.pos[nid]
+            m = [[0.0] * 4 for _ in range(3)]
+            for e, at_a in arms:
+                for k in range(int(min(P["even_node_fit_m"], e.L)) + 1):
+                    c = e.section(e.from_node(at_a, float(k)))[0]
+                    row = (1.0, c[0] - x0, c[1] - y0, c[2] - h0)
+                    for i in range(3):
+                        for j in range(4):
+                            m[i][j] += row[i] * row[j]
+            for i in range(3):          # 세 갈래 이상이 만나는 노드라 언제나 풀린다
+                for j in range(3):
+                    if j != i:
+                        f = m[j][i] / m[i][i]
+                        m[j] = [a - f * b for a, b in zip(m[j], m[i])]
+            d = m[0][3] / m[0][0]
+            if abs(d) > EVEN_NODE_MAX_M:
+                raise SurfaceError("노드 %s 의 높이를 %.0f mm 옮겨야 한다 (상한 %.0f mm): 언덕마루 같은 실제 지형을 깎게 된다"
+                                   % (nid, d * 1000, EVEN_NODE_MAX_M * 1000))
+            if abs(d) > P["even_node_tol_m"]:
+                self.leveled[nid] = d
+        for nid, d in self.leveled.items():
+            self.pos[nid] = (self.pos[nid][0], self.pos[nid][1], self.pos[nid][2] + d)
+            for e, at_a in self.inc[nid]:
+                i = 0 if at_a else len(e.pts) - 1
+                e.pts[i] = (e.pts[i][0], e.pts[i][1], e.pts[i][2] + d)
 
     def joint_angle(self, nid):
         """차수 2 노드의 두 갈래 사이 각 (180° = 직선)."""
@@ -997,6 +1042,7 @@ class Analysis:
         self._resolve_tapers()
         self._planes()
         self._through()
+        self._carries()
 
     def _resolve_tapers(self):
         """차로 이음(Network._tapers 의 후보)을 적용한다. 넓힌 띠 때문에 흡수되는 엣지나 군집의 구성이 달라지거나 절단 단면이
@@ -1279,6 +1325,55 @@ class Analysis:
             tp.k_nodes = [(s_, self._cross_grade(tp, s_, nid)) for s_, nid in tp.node_s]
             self.through[c] = tp
 
+    def _carries(self):
+        """새 길(height_smoothing)에서 교차로와 단순 이음 사이의 몸통이 짧으면, 전이가 이음을 지나 다음 엣지까지 간다.
+        OSM 은 곧은 길을 차로 수가 바뀌는 자리마다 끊는다. 이음에서 가로 기울기를 0 으로 맞추면 12~15 m 안에 비틀려 거칠다
+        (UE 실측 18 cm/s, WD-080). 이음을 지나는 동안에도 높이 = 중심선 + 가로 기울기 × 횡단 거리 × (1 → 0 으로 가는 Hermite)."""
+        self.carry = {}  # 단순 이음의 군집 → (안쪽 엣지, 바깥 엣지, 안쪽 몸통 길이, 전체 길이, 안쪽 엣지 기준 횡단 기울기, 바깥 엣지 기준)
+        T = P["even_transition_m"]
+        for c in sorted(self.members):
+            if self.kind[c] != "fold":
+                continue
+            nid = self.members[c][0]
+            pair = self.nw.inc[nid]
+            if not all(e.even for e, _ in pair):
+                continue
+            for (x, x_at_a), (y, y_at_a) in (pair, pair[::-1]):
+                far = x.b if x_at_a else x.a
+                if self.end_kind(far) not in ("plane", "blend") or not self.is_through_arm(x, far):
+                    continue
+                d = self.cut[(x.id, nid)] + self.cut[(y.id, nid)]
+                inner = x.L - self.cut[(x.id, nid)] - self.cut[(x.id, far)]
+                y_far = y.b if y_at_a else y.a
+                rest = T - inner - d
+                room = y.L - self.cut[(y.id, nid)] - self.cut[(y.id, y_far)] - max(P["min_strip_m"], station_gap(y))
+                if self.end_kind(y_far) in ("plane", "blend"):
+                    room -= P["transition_m"]
+                elif self.end_kind(y_far) == "fold":
+                    room *= 0.5  # 반대쪽 이음에서도 들어올 수 있다
+                rest = min(rest, room)
+                if inner >= T or rest < 2.0 * P["transition_step_m"]:
+                    continue
+                # 전이가 끝나는 단면은 표본점 옆을 피해 조금 옮겨진다 (edge_plan 과 같은 셈) — 거기서 정확히 0 이 되게 한다
+                s0, s1 = self.cut[(y.id, y.a)], y.L - self.cut[(y.id, y.b)]
+                rest = clear_of_samples(y, s0 + rest, 1.0) - s0 if y_at_a else s1 - clear_of_samples(y, s1 - rest, -1.0)
+                tp = self.through[self.cluster_of[far]]
+                k = tp.k(tp.station(x, self.cut[(x.id, far)] if not x_at_a else x.L - self.cut[(x.id, far)]))
+                fwd = tp.legs[tp.edge_ids.index(x.id)][1]
+                kx = k if fwd else -k
+                # 안쪽 엣지의 방향으로 이음을 지나면 바깥 엣지는 (이음이 x.b 이고 y.a 이면) 같은 방향이다
+                ky = kx if x_at_a != y_at_a else -kx
+                self.carry[c] = (x, y, inner, inner + d + rest, kx, ky)
+                break
+
+    def carry_at(self, c, e, s):
+        """이음 c 를 지나는 전이에서 엣지 e 의 진행거리 s 의 횡단 기울기 (왼쪽이 높으면 +)."""
+        x, y, inner, total, kx, ky = self.carry[c]
+        nid = self.members[c][0]
+        d = s if e.a == nid else e.L - s
+        u = inner + self.cut[(x.id, nid)] + (-d if e is x else d)
+        return (kx if e is x else ky) * hermite(max(0.0, min(total, u)), 0.0, 1.0, 0.0, total, 0.0, 0.0)
+
     def _cross_grade(self, tp, s_node, nid):
         """통과 도로의 노드에서 횡단 기울기 k (왼쪽이 높으면 +). 통과 도로가 아닌 갈래 j 의 바깥 방향 d_j 와 종단 경사 g_j 에 대해
         (통과 도로 종단 경사 g_t·t̂ + k·n̂)·d_j = g_j 의 가중 최소제곱 해. 상한 through_cross_slope_max 로 자른다."""
@@ -1421,7 +1516,9 @@ class Analysis:
                         c = e.section(s)[0]
                         dist = math.hypot(x - c[0], y - c[1])
                         if best is None or dist < best[0] - 1e-9:
-                            best = (dist, c[2])
+                            best = (dist, c[2], e, s, (vx * (y - c[1]) - vy * (x - c[0])) / math.hypot(vx, vy))
+                if cluster in self.carry:
+                    return best[1] + best[4] * self.carry_at(cluster, best[2], best[3])
                 return best[1]
             return zf
         raise SurfaceError("차수 1 노드에는 교차로 면이 없다")
@@ -2119,14 +2216,37 @@ def build_core(mesh, an, cluster):
     mesh.regions.append({"kind": KIND_NAMES[KIND_JUNCTION], "group": gi, "tri_first": first, "tri_count": len(mesh.tris) - first})
 
 
+def transition_length(e, body, ends):
+    """전이 하나의 길이. 새 길(height_smoothing)은 even_transition_m 까지, 몸통이 짧으면 띠를 남기는 데까지 — 어느 쪽도 transition_m 보다 짧지 않다."""
+    base = P["transition_m"]
+    if not e.even or not ends:
+        return base
+    room = (body - 2.0 * max(P["min_strip_m"], station_gap(e))) / ends
+    return max(base, min(P["even_transition_m"], room))
+
+
+def carry_length(an, c):
+    """이음을 지나온 전이가 바깥 엣지에서 차지하는 길이."""
+    x, y, inner, total, _, _ = an.carry[c]
+    nid = an.members[c][0]
+    return total - inner - an.cut[(x.id, nid)] - an.cut[(y.id, nid)]
+
+
 def edge_plan(an, e):
     """엣지 몸통(양쪽 절단 사이)의 구간 계획: [(s0, s1, 종류, 전이 정보)]. 전이 정보 = (코어 쪽 끝이 s0 인가, 군집) 목록."""
     ca, cb = an.cluster_of[e.a], an.cluster_of[e.b]
     ka, kb = an.end_kind(e.a), an.end_kind(e.b)
     s0, s1 = an.cut[(e.id, e.a)], e.L - an.cut[(e.id, e.b)]
-    ta = P["transition_m"] if ka in ("plane", "blend") else 0.0
-    tb = P["transition_m"] if kb in ("plane", "blend") else 0.0
     body = s1 - s0
+    length = transition_length(e, body, (ka in ("plane", "blend")) + (kb in ("plane", "blend")))
+    ta = length if ka in ("plane", "blend") else 0.0
+    tb = length if kb in ("plane", "blend") else 0.0
+    if ca in an.carry and an.carry[ca][1] is e:
+        ta = carry_length(an, ca)
+    if cb in an.carry and an.carry[cb][1] is e:
+        tb = carry_length(an, cb)
+    if any(c in an.carry and an.carry[c][0] is e for c in (ca, cb)):
+        return [(s0, s1, KIND_TRANSITION, (ca if ta else None, cb if tb else None))]  # 이음 너머까지 가는 전이의 안쪽: 몸통 전체
     if ta + tb == 0.0:
         return [(s0, s1, KIND_STRIP, None)]
     ea = clear_of_samples(e, s0 + ta, 1.0) if ta else s0
@@ -2195,6 +2315,11 @@ def build_body(mesh, an, e, lo, hi, open_lo, open_hi):
     for (p0, p1, kind, info) in plan:
         if kind != KIND_TRANSITION:
             continue
+        joint = next((c for c, at in ((an.cluster_of[e.a], p0 == s_cut_a), (an.cluster_of[e.b], p1 == s_cut_b))
+                      if at and c in an.carry and e in an.carry[c][:2]), None)
+        if joint is not None:
+            herm[(p0, p1)] = joint
+            continue
         # 주행면의 끝(차수 1)까지 일반 띠 없이 가는 짧은 몸통: 전이를 그 길이로 줄이지 않는다(급하게 비틀린다).
         # 전이 길이는 그대로 두고 끝에서 자른다 — 끝 단면에 코어와의 차가 조금 남는다. 띠 높이에 더하는 방식으로만 가능하다.
         v0, v1 = p0, p1
@@ -2223,6 +2348,10 @@ def build_body(mesh, an, e, lo, hi, open_lo, open_hi):
     def heights(s, seg):
         p0, p1, kind, info = seg
         lxy, rxy = side_xy(s)
+        if kind == KIND_TRANSITION and isinstance(herm[(p0, p1)], str):
+            c, k = e.section(s)[0], an.carry_at(herm[(p0, p1)], e, s)
+            half = 0.5 * math.hypot(lxy[0] - rxy[0], lxy[1] - rxy[1]) / 1000.0
+            return c[2] + k * half, c[2] - k * half
         if kind == KIND_TRANSITION:
             additive, v0, v1, hl, hr = herm[(p0, p1)]
             base = e.z(s) if additive else 0.0
@@ -2258,7 +2387,7 @@ def build_body(mesh, an, e, lo, hi, open_lo, open_hi):
                       math.sqrt(point_seg_dist2(e.right[k], e.right[k - 1], e.right[k + 1])))
             zdev = abs(e.pts[k][2] - (e.pts[k - 1][2] + (e.pts[k + 1][2] - e.pts[k - 1][2])
                                       * (e.cum[k] - e.cum[k - 1]) / (e.cum[k + 1] - e.cum[k - 1])))
-            if dev > P["simplify_tol_m"] or ((kind != KIND_TRANSITION or herm[(p0, p1)][0]) and zdev > 0.005):
+            if dev > P["simplify_tol_m"] or ((kind != KIND_TRANSITION or isinstance(herm[(p0, p1)], str) or herm[(p0, p1)][0]) and zdev > 0.005):
                 fixed.append(c)
         fixed.append(b)
         stations = []
@@ -2359,7 +2488,7 @@ def build_network(an):
         plan = edge_plan(an, e)
         s0, s1 = plan[0][0], plan[-1][1]
         build_body(mesh, an, e, s0, s1, "end" if an.end_kind(e.a) == "end" else None, "end" if an.end_kind(e.b) == "end" else None)
-    return assemble(an, mesh, "santa_monica", "산타모니카 도로망 전체 (Ocean Ave 범위 + 다운타운 블록)", [], coverage, kind="network")
+    return assemble(an, mesh, "santa_monica", "산타모니카 도로망 전체 (Ocean Ave 범위 + 다운타운 블록 + 넓힌 범위)", [], coverage, kind="network")
 
 
 def assemble(an, mesh, name, title, seeds, coverage, kind="case"):
@@ -2401,6 +2530,9 @@ def assemble(an, mesh, name, title, seeds, coverage, kind="case"):
     doc["junction_groups"] = mesh.groups
     doc["boundary_edges"] = {"side": side, "end": end, "open": opn}
     doc["excluded_edges"] = [dict(x) for x in nw.excluded] if kind == "network" else []
+    if nw.leveled and kind == "network":
+        # 추가 필드 (WD-080): 도로망의 노드 높이에서 옮긴 만큼 (mm)
+        doc["leveled_nodes"] = {nid: q(d) for nid, d in sorted(nw.leveled.items())}
     # 추가 필드 (WD-054): 차로 모델. lane_width_m = 생성기가 차로 이음·차로 유지 검사에 쓴 차로 폭(런타임은 제 설정값을 쓴다).
     # overrides = 그래프의 값 대신 쓴 엣지의 차로 수·폭(차로 수 물려받기) — 런타임이 그래프를 읽은 뒤 이 값으로 덮어쓴다(있을 때만 적는다)
     if nw.lane_overrides:
@@ -3120,8 +3252,8 @@ def check_lane_keep(sf, nw):
     면 밖 표본이 하나라도 있는 경로를 off 에 적는다 — (노드, 들어오는 엣지, 나가는 엣지, 면 밖 표본 수, 처음 면 밖으로 나간 자리와
     노드를 지난 뒤의 거리). 국소 형태(case) 파일에는 쓰지 않는다 — 형태를 자른 곳 밖으로 나가는 경로가 있다."""
     # 출발 차로: 차수 2 노드는 생성기와 무관한 식, **차수 3 이상은 생성기의 정의(keep_lane_offset)로 출발한다** — 검사가 검사 대상의 정의를 쓴다.
-    # 지금은 모든 (엣지, 방향)에서 그 값이 독립 식(폭/2 − 차로 반 개)과 같다: test_road_surface.py 의 `changed == []` 단언
-    # (test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists). 그 단언이 깨지면 이 검사의 출발 차로를 다시 본다 (CONSULT-050 재심 F).
+    # 두 값이 다른 곳은 우회전 전용 차로가 따로 있는 다섯 방향뿐이다(WD-080 에서 생김). 나머지는 독립 식(폭/2 − 차로 반 개)으로 출발해도
+    # 면 위에 남는 것을 test_road_surface.py 의 test_keep_lane_skips_turn_only_lanes_only_where_the_turn_exists 가 본다 (CONSULT-050 재심 F).
     half = LIMITS["lane_keep_track_m"] * 0.5
     ds = LIMITS["lane_keep_step_m"]
     routes = lane_keep_routes(nw)
@@ -3193,6 +3325,17 @@ def check_dem(sf, nw):
     out = {k: [] for k in keys}
     worst_group = {}
     unsampled = {"endpoint": 0, "interior": 0}
+    v = doc["vertices_mm"]
+    rim = [((v[3 * p[i]], v[3 * p[i] + 1]), (v[3 * p[i + 1]], v[3 * p[i + 1] + 1])) for p in doc["boundary_edges"].values() for i in range(0, len(p), 2)]
+    missed_mm = []                                      # 못 읽은 끝마다 면의 경계까지의 거리
+
+    def to_rim(x, y):
+        best = float("inf")
+        for (ax, ay), (bx, by) in rim:
+            dx, dy = bx - ax, by - ay
+            t = min(1.0, max(0.0, ((x - ax) * dx + (y - ay) * dy) / ((dx * dx + dy * dy) or 1.0)))
+            best = min(best, math.hypot(x - ax - dx * t, y - ay - dy * t))
+        return best
 
     def sample(e, s0, s1, key, gid=None):
         if s1 - s0 < 1e-6:
@@ -3205,6 +3348,8 @@ def check_dem(sf, nw):
             z = sf.height(c[0], c[1])
             if z is None:
                 unsampled["endpoint" if k in (0, n) else "interior"] += 1
+                if k in (0, n):
+                    missed_mm.append(round(to_rim(c[0] * 1000.0, c[1] * 1000.0), 3))
                 continue
             d = (z - c[2]) * 1000.0
             out[key].append((d, (e.id, round(s_, 2))))
@@ -3255,6 +3400,7 @@ def check_dem(sf, nw):
     res = collections.OrderedDict((k, _dev_stats(out[k])) for k in keys)
     res["links"] = sorted(links, key=lambda x: (-abs(x["max_mm"]), x["edge"]))
     res["unsampled_endpoint"] = unsampled["endpoint"]
+    res["unsampled_endpoint_mm"] = sorted(missed_mm)
     res["unsampled_interior"] = unsampled["interior"]
     per = collections.defaultdict(dict)
     for (gid, key), d in worst_group.items():

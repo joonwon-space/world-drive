@@ -2,11 +2,12 @@
  "format": "worlddrive-road-network-v2",
  "attribution": [
   "Road geometry, lane counts, turn lanes, traffic controls and speed limits © OpenStreetMap contributors, ODbL 1.0, https://www.openstreetmap.org/copyright",
-  "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service), public domain"
+  "Elevation: U.S. Geological Survey 3DEP (Elevation Point Query Service, 3DEP elevation grid), public domain"
  ],
  "osm_base_timestamp": [
   "2026-12-21T15:18:08Z",
-  "2026-12-23T07:46:47Z"
+  "2026-12-23T07:46:47Z",
+  "2026-12-26T08:20:51Z"
  ],
  "osm_fetch": [
   {
@@ -27,6 +28,19 @@
    "requests": 1,
    "failed": 0,
    "bytes": 304528
+  },
+  {
+   "endpoint": "https://overpass-api.de/api/interpreter",
+   "query": "[out:json][timeout:90];(way[\"highway\"](34.0034,-118.5152,34.0284,-118.4871);node[\"highway\"](34.0034,-118.5152,34.0284,-118.4871);relation[\"type\"=\"restriction\"](34.0034,-118.5152,34.0284,-118.4871);way[\"natural\"](34.0034,-118.5152,34.0284,-118.4871);relation[\"natural\"](34.0034,-118.5152,34.0284,-118.4871);node[\"natural\"=\"tree\"](34.0034,-118.5152,34.0284,-118.4871);way[\"leisure\"](34.0034,-118.5152,34.0284,-118.4871);relation[\"leisure\"](34.0034,-118.5152,34.0284,-118.4871);way[\"landuse\"=\"grass\"](34.0034,-118.5152,34.0284,-118.4871);way[\"man_made\"=\"pier\"](34.0034,-118.5152,34.0284,-118.4871);relation[\"man_made\"=\"pier\"](34.0034,-118.5152,34.0284,-118.4871););out body geom;",
+   "bbox_swne": [
+    34.0034,
+    -118.5152,
+    34.0284,
+    -118.4871
+   ],
+   "requests": 1,
+   "bytes": 3056640,
+   "fetched_utc": "2026-12-26T08:22:24Z"
   }
  ],
  "sources": {
@@ -38,6 +52,10 @@
    {
     "file": "Data/Roads/santa_monica_downtown_osm.json",
     "sha256": "9a822951bae4c2b97d8800e8bf86b1fcc342d2254e53a4005db751b60e769e02"
+   },
+   {
+    "file": "Data/City/santa_monica_city_osm.json",
+    "sha256": "19597eaaefd82f565d452e75b17fb0a139f7197c0628ef90e556796d23032ced"
    }
   ],
   "elevation": [
@@ -48,10 +66,14 @@
    {
     "file": "Data/Roads/usgs_3dep_elevation_cache_downtown.json",
     "sha256": "402d47c2232dcce360d6350e958d2d1bfff7f325ec0d9409e720205ddc8b9492"
+   },
+   {
+    "file": "Data/Elevation/santa_monica_3dep_cm.bin",
+    "sha256": "651642d3858642d8a06451a8401621c28dc96673978c48632114eb80b416e9fc"
    }
   ]
  },
- "coverage_note": "① 범위(bbox [34.004, -118.509, 34.0235, -118.486]) 안 Ocean Avenue 전체 + 그 교차점에서 150 m 까지의 교차 도로 (WD-031) ② 다운타운 블록: Ocean Ave·Colorado Ave·4th St·Wilshire Blvd 네 모서리 교차로를 12 m 넓힌 다각형 안의 차량용 도로 (WD-042). coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다.",
+ "coverage_note": "① 범위(bbox [34.004, -118.509, 34.0235, -118.486]) 안 Ocean Avenue 전체 + 그 교차점에서 150 m 까지의 교차 도로 (WD-031) ② 다운타운 블록: Ocean Ave·Colorado Ave·4th St·Wilshire Blvd 네 모서리 교차로를 12 m 넓힌 다각형 안의 차량용 도로 (WD-042). ③ 넓힌 범위: Wilshire Blvd·Lincoln Blvd·Santa Monica Blvd·4th St 네 모서리 교차로의 같은 다각형 (WD-080). coverage_end 노드는 데이터 범위의 끝이지 실제 막다른 길이 아니다.",
  "coverage_polygon": [
   [
    -118.4949243,
@@ -70,28 +92,53 @@
    34.0137808
   ]
  ],
+ "coverage_polygon_extension": [
+  [
+   -118.4985129,
+   34.0191266
+  ],
+  [
+   -118.49454,
+   34.0223376
+  ],
+  [
+   -118.4911953,
+   34.0194905
+  ],
+  [
+   -118.4951748,
+   34.0162836
+  ]
+ ],
+ "height_rules": {
+  "default": "이웃 세 점의 평균 (넓히기 전의 범위에 있던 엣지. 고도는 EPQS 점 조회)",
+  "distance_mean_10m": "거리 ±10 m 의 평균. 양 끝은 원래 값 (WD-080 의 새 엣지. height_smoothing 이 적혀 있다)"
+ },
  "geoid_height_m": -35.756,
  "geoid_note": "NOAA NGS GEOID18 at 1550 Ocean Ave, applied to the whole area (approximation)",
  "sample_spacing_m": 10.0,
  "shoulder_m": 1.0,
  "summary": {
-  "node_count": 124,
-  "edge_count": 132,
+  "node_count": 171,
+  "edge_count": 187,
   "node_kinds": {
-   "coverage_end": 17,
-   "joint": 53,
-   "junction": 36,
+   "coverage_end": 25,
+   "joint": 80,
+   "junction": 48,
    "open_end": 18
   },
-  "total_length_m": 9460.8,
+  "total_length_m": 12695.0,
   "oneway_edges": 24,
   "suspect_dem_edges": 1,
-  "maxspeed_missing_edges": 14,
+  "maxspeed_missing_edges": 25,
   "road_names": [
    "",
    "2nd Street",
    "3rd Street",
    "4th Street",
+   "5th Street",
+   "6th Street",
+   "7th Street",
    "Alta Avenue",
    "Arizona Avenue",
    "Bay Street",
@@ -103,6 +150,7 @@
    "East Ocean Avenue",
    "Georgina Avenue",
    "Idaho Avenue",
+   "Lincoln Boulevard",
    "Main Street",
    "Marguerita Avenue",
    "Montana Avenue",
@@ -122,10 +170,10 @@
    "Wilshire Boulevard"
   ],
   "components_undirected": 1,
-  "cycle_rank": 9,
-  "largest_component_nodes": 124,
+  "cycle_rank": 17,
+  "largest_component_nodes": 171,
   "strong_components_directed": 15,
-  "largest_strong_component_nodes": 106,
+  "largest_strong_component_nodes": 153,
   "max_overlap_step_m_at_junctions": 0.423,
   "bbox": [
    34.0052419,
@@ -166,6 +214,23 @@
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
    "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "10264350734",
+   "osm_node_id": 10264350734,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4925605,
+   "lat": 34.0189192,
+   "height_m": 30.815,
+   "ellipsoid_height_m": -4.941,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": 179.2,
+   "overlap_step_m": 0.1,
    "traffic_control": null,
    "all_way_stop": false,
    "traffic_control_osm_nodes": []
@@ -580,6 +645,120 @@
    "traffic_control_osm_nodes": []
   },
   {
+   "id": "122925012",
+   "osm_node_id": 122925012,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4945424,
+   "lat": 34.0221852,
+   "height_m": 38.893,
+   "ellipsoid_height_m": 3.137,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.2,
+   "overlap_step_m": 0.198,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122925012
+   ]
+  },
+  {
+   "id": "122925014",
+   "osm_node_id": 122925014,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.492949,
+   "lat": 34.0208315,
+   "height_m": 35.96,
+   "ellipsoid_height_m": 0.204,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 87.6,
+   "overlap_step_m": 0.177,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122925014
+   ]
+  },
+  {
+   "id": "122925016",
+   "osm_node_id": 122925016,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4913791,
+   "lat": 34.0194926,
+   "height_m": 31.95,
+   "ellipsoid_height_m": -3.806,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.3,
+   "overlap_step_m": 0.249,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    122925016
+   ]
+  },
+  {
+   "id": "123138338",
+   "osm_node_id": 123138338,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.495479,
+   "lat": 34.0214248,
+   "height_m": 37.204,
+   "ellipsoid_height_m": 1.448,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 89.3,
+   "overlap_step_m": 0.294,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123138338
+   ]
+  },
+  {
+   "id": "123138340",
+   "osm_node_id": 123138340,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4964322,
+   "lat": 34.0206524,
+   "height_m": 35.331,
+   "ellipsoid_height_m": -0.425,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 89.2,
+   "overlap_step_m": 0.195,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123138340
+   ]
+  },
+  {
+   "id": "123138343",
+   "osm_node_id": 123138343,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4973962,
+   "lat": 34.0198761,
+   "height_m": 33.93,
+   "ellipsoid_height_m": -1.826,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 89.3,
+   "overlap_step_m": 0.244,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123138343
+   ]
+  },
+  {
    "id": "123138346",
    "osm_node_id": 123138346,
    "kind": "junction",
@@ -634,6 +813,120 @@
    "all_way_stop": false,
    "traffic_control_osm_nodes": [
     123244029
+   ]
+  },
+  {
+   "id": "123261710",
+   "osm_node_id": 123261710,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4957859,
+   "lat": 34.0185211,
+   "height_m": 29.815,
+   "ellipsoid_height_m": -5.941,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 89.0,
+   "overlap_step_m": 0.142,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123261710
+   ]
+  },
+  {
+   "id": "123261712",
+   "osm_node_id": 123261712,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4942369,
+   "lat": 34.0171998,
+   "height_m": 27.143,
+   "ellipsoid_height_m": -8.613,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.9,
+   "overlap_step_m": 0.204,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123261712
+   ]
+  },
+  {
+   "id": "123519175",
+   "osm_node_id": 123519175,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.493288,
+   "lat": 34.0179661,
+   "height_m": 28.708,
+   "ellipsoid_height_m": -7.048,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 87.1,
+   "overlap_step_m": 0.198,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123519175
+   ]
+  },
+  {
+   "id": "123519178",
+   "osm_node_id": 123519178,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4923327,
+   "lat": 34.0187292,
+   "height_m": 30.326,
+   "ellipsoid_height_m": -5.43,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 88.9,
+   "overlap_step_m": 0.199,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123519178
+   ]
+  },
+  {
+   "id": "123635188",
+   "osm_node_id": 123635188,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 4,
+   "lon": -118.4948367,
+   "lat": 34.0192737,
+   "height_m": 32.428,
+   "ellipsoid_height_m": -3.328,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 89.5,
+   "overlap_step_m": 0.094,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123635188
+   ]
+  },
+  {
+   "id": "123680670",
+   "osm_node_id": 123680670,
+   "kind": "junction",
+   "degree": 4,
+   "osm_way_count": 2,
+   "lon": -118.4938828,
+   "lat": 34.0200445,
+   "height_m": 34.109,
+   "ellipsoid_height_m": -1.647,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 89.6,
+   "overlap_step_m": 0.108,
+   "traffic_control": "traffic_signals",
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": [
+    123680670
    ]
   },
   {
@@ -949,6 +1242,74 @@
    "junction_radius_m": 9.75,
    "min_angle_deg": 179.2,
    "overlap_step_m": 0.173,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4002816355",
+   "osm_node_id": 4002816355,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4917196,
+   "lat": 34.019789,
+   "height_m": 32.887,
+   "ellipsoid_height_m": -2.869,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.2,
+   "overlap_step_m": 0.196,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4002816358",
+   "osm_node_id": 4002816358,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4926997,
+   "lat": 34.0206195,
+   "height_m": 35.437,
+   "ellipsoid_height_m": -0.319,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.186,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4002816360",
+   "osm_node_id": 4002816360,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4932745,
+   "lat": 34.02112,
+   "height_m": 36.62,
+   "ellipsoid_height_m": 0.864,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.4,
+   "overlap_step_m": 0.136,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4002816362",
+   "osm_node_id": 4002816362,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4941664,
+   "lat": 34.0218757,
+   "height_m": 38.118,
+   "ellipsoid_height_m": 2.362,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.4,
+   "overlap_step_m": 0.112,
    "traffic_control": null,
    "all_way_stop": false,
    "traffic_control_osm_nodes": []
@@ -1294,6 +1655,278 @@
    "traffic_control_osm_nodes": []
   },
   {
+   "id": "4063040876",
+   "osm_node_id": 4063040876,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4979539,
+   "lat": 34.019417,
+   "height_m": 33.142,
+   "ellipsoid_height_m": -2.614,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.099,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040877",
+   "osm_node_id": 4063040877,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4977211,
+   "lat": 34.0196064,
+   "height_m": 33.532,
+   "ellipsoid_height_m": -2.224,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.109,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040879",
+   "osm_node_id": 4063040879,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4970352,
+   "lat": 34.0201628,
+   "height_m": 34.457,
+   "ellipsoid_height_m": -1.299,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.107,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040880",
+   "osm_node_id": 4063040880,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4967914,
+   "lat": 34.0203588,
+   "height_m": 34.843,
+   "ellipsoid_height_m": -0.913,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.105,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040881",
+   "osm_node_id": 4063040881,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4960535,
+   "lat": 34.0209587,
+   "height_m": 36.193,
+   "ellipsoid_height_m": 0.437,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.212,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040882",
+   "osm_node_id": 4063040882,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4958263,
+   "lat": 34.0211428,
+   "height_m": 36.676,
+   "ellipsoid_height_m": 0.92,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.129,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040884",
+   "osm_node_id": 4063040884,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.495136,
+   "lat": 34.0217033,
+   "height_m": 37.844,
+   "ellipsoid_height_m": 2.088,
+   "junction_radius_m": 11.5,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.152,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4063040885",
+   "osm_node_id": 4063040885,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4949056,
+   "lat": 34.0218903,
+   "height_m": 38.245,
+   "ellipsoid_height_m": 2.489,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.134,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338818",
+   "osm_node_id": 4085338818,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4944361,
+   "lat": 34.0170337,
+   "height_m": 26.616,
+   "ellipsoid_height_m": -9.14,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.5,
+   "overlap_step_m": 0.145,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338819",
+   "osm_node_id": 4085338819,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4938819,
+   "lat": 34.0174911,
+   "height_m": 27.792,
+   "ellipsoid_height_m": -7.964,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.4,
+   "overlap_step_m": 0.131,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338820",
+   "osm_node_id": 4085338820,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4936191,
+   "lat": 34.0177023,
+   "height_m": 28.238,
+   "ellipsoid_height_m": -7.518,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.104,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338821",
+   "osm_node_id": 4085338821,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4930597,
+   "lat": 34.0181452,
+   "height_m": 29.01,
+   "ellipsoid_height_m": -6.746,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.117,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338822",
+   "osm_node_id": 4085338822,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4924998,
+   "lat": 34.0185961,
+   "height_m": 29.962,
+   "ellipsoid_height_m": -5.794,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.128,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338823",
+   "osm_node_id": 4085338823,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4921392,
+   "lat": 34.0188885,
+   "height_m": 30.643,
+   "ellipsoid_height_m": -5.113,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.126,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338824",
+   "osm_node_id": 4085338824,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4919975,
+   "lat": 34.0190051,
+   "height_m": 30.884,
+   "ellipsoid_height_m": -4.872,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.106,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085338825",
+   "osm_node_id": 4085338825,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4917525,
+   "lat": 34.0191999,
+   "height_m": 31.26,
+   "ellipsoid_height_m": -4.496,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.118,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
    "id": "4085393325",
    "osm_node_id": 4085393325,
    "kind": "joint",
@@ -1306,6 +1939,23 @@
    "junction_radius_m": 6.25,
    "min_angle_deg": 180.0,
    "overlap_step_m": 0.088,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085393329",
+   "osm_node_id": 4085393329,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4945502,
+   "lat": 34.0174667,
+   "height_m": 27.701,
+   "ellipsoid_height_m": -8.055,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.121,
    "traffic_control": null,
    "all_way_stop": false,
    "traffic_control_osm_nodes": []
@@ -1345,6 +1995,23 @@
    "traffic_control_osm_nodes": []
   },
   {
+   "id": "4085393335",
+   "osm_node_id": 4085393335,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4954697,
+   "lat": 34.0182508,
+   "height_m": 29.277,
+   "ellipsoid_height_m": -6.479,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.8,
+   "overlap_step_m": 0.074,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
    "id": "4085393336",
    "osm_node_id": 4085393336,
    "kind": "joint",
@@ -1357,6 +2024,23 @@
    "junction_radius_m": 6.25,
    "min_angle_deg": 179.8,
    "overlap_step_m": 0.103,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "4085393337",
+   "osm_node_id": 4085393337,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4961182,
+   "lat": 34.0188002,
+   "height_m": 30.524,
+   "ellipsoid_height_m": -5.232,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.141,
    "traffic_control": null,
    "all_way_stop": false,
    "traffic_control_osm_nodes": []
@@ -1493,6 +2177,23 @@
    "junction_radius_m": 4.5,
    "min_angle_deg": 172.3,
    "overlap_step_m": 0.046,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "531760714",
+   "osm_node_id": 531760714,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.494704,
+   "lat": 34.0168142,
+   "height_m": 26.148,
+   "ellipsoid_height_m": -9.608,
+   "junction_radius_m": 8.0,
+   "min_angle_deg": 179.6,
+   "overlap_step_m": 0.113,
    "traffic_control": null,
    "all_way_stop": false,
    "traffic_control_osm_nodes": []
@@ -1772,6 +2473,23 @@
    "traffic_control_osm_nodes": []
   },
   {
+   "id": "660937625",
+   "osm_node_id": 660937625,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4943449,
+   "lat": 34.0196713,
+   "height_m": 33.182,
+   "ellipsoid_height_m": -2.574,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 179.9,
+   "overlap_step_m": 0.06,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
    "id": "6770915921",
    "osm_node_id": 6770915921,
    "kind": "joint",
@@ -1852,6 +2570,23 @@
    "junction_radius_m": 11.5,
    "min_angle_deg": 178.9,
    "overlap_step_m": 0.033,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "8041207944",
+   "osm_node_id": 8041207944,
+   "kind": "joint",
+   "degree": 2,
+   "osm_way_count": 2,
+   "lon": -118.4959557,
+   "lat": 34.0183865,
+   "height_m": 29.586,
+   "ellipsoid_height_m": -6.17,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": 180.0,
+   "overlap_step_m": 0.02,
    "traffic_control": null,
    "all_way_stop": false,
    "traffic_control_osm_nodes": []
@@ -2010,6 +2745,40 @@
    "traffic_control_osm_nodes": []
   },
   {
+   "id": "clip:1092250546:11.8",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4928575,
+   "lat": 34.0209054,
+   "height_m": 36.116,
+   "ellipsoid_height_m": 0.36,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:1122226491:12.4",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4922391,
+   "lat": 34.0186493,
+   "height_m": 30.077,
+   "ellipsoid_height_m": -5.679,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
    "id": "clip:13298169:150.0",
    "osm_node_id": null,
    "kind": "coverage_end",
@@ -2095,6 +2864,57 @@
    "traffic_control_osm_nodes": []
   },
   {
+   "id": "clip:13391120:825.8",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.497488,
+   "lat": 34.0199549,
+   "height_m": 34.006,
+   "ellipsoid_height_m": -1.75,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:13443193:825.6",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4965259,
+   "lat": 34.0207326,
+   "height_m": 35.431,
+   "ellipsoid_height_m": -0.325,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:170301028:12.9",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4931908,
+   "lat": 34.0178824,
+   "height_m": 28.446,
+   "ellipsoid_height_m": -7.31,
+   "junction_radius_m": 4.5,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
    "id": "clip:23113706:75.7",
    "osm_node_id": null,
    "kind": "coverage_end",
@@ -2105,23 +2925,6 @@
    "height_m": 18.062,
    "ellipsoid_height_m": -17.694,
    "junction_radius_m": 2.75,
-   "min_angle_deg": null,
-   "overlap_step_m": 0.0,
-   "traffic_control": null,
-   "all_way_stop": false,
-   "traffic_control_osm_nodes": []
-  },
-  {
-   "id": "clip:256206048:10.9",
-   "osm_node_id": null,
-   "kind": "coverage_end",
-   "degree": 1,
-   "osm_way_count": 1,
-   "lon": -118.4950874,
-   "lat": 34.0165046,
-   "height_m": 25.6,
-   "ellipsoid_height_m": -10.156,
-   "junction_radius_m": 8.0,
    "min_angle_deg": null,
    "overlap_step_m": 0.0,
    "traffic_control": null,
@@ -2146,15 +2949,83 @@
    "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:404024407:35.5",
+   "id": "clip:382195347:12.0",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
    "osm_way_count": 1,
-   "lon": -118.498232,
-   "lat": 34.0191967,
-   "height_m": 32.729,
-   "ellipsoid_height_m": -3.027,
+   "lon": -118.4912833,
+   "lat": 34.0195654,
+   "height_m": 32.15,
+   "ellipsoid_height_m": -3.606,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:397487916:12.0",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4912885,
+   "lat": 34.0194154,
+   "height_m": 31.649,
+   "ellipsoid_height_m": -4.107,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:397487920:17.6",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4946304,
+   "lat": 34.0222645,
+   "height_m": 38.982,
+   "ellipsoid_height_m": 3.226,
+   "junction_radius_m": 6.25,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:404024416:36.6",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4944495,
+   "lat": 34.0222606,
+   "height_m": 39.081,
+   "ellipsoid_height_m": 3.325,
+   "junction_radius_m": 9.75,
+   "min_angle_deg": null,
+   "overlap_step_m": 0.0,
+   "traffic_control": null,
+   "all_way_stop": false,
+   "traffic_control_osm_nodes": []
+  },
+  {
+   "id": "clip:406474421:12.8",
+   "osm_node_id": null,
+   "kind": "coverage_end",
+   "degree": 1,
+   "osm_way_count": 1,
+   "lon": -118.4941405,
+   "lat": 34.0171171,
+   "height_m": 26.98,
+   "ellipsoid_height_m": -8.776,
    "junction_radius_m": 8.0,
    "min_angle_deg": null,
    "overlap_step_m": 0.0,
@@ -2282,15 +3153,15 @@
    "traffic_control_osm_nodes": []
   },
   {
-   "id": "clip:863191264:11.5",
+   "id": "clip:758308649:201.7",
    "osm_node_id": null,
    "kind": "coverage_end",
    "degree": 1,
    "osm_way_count": 1,
-   "lon": -118.4966464,
-   "lat": 34.0178393,
-   "height_m": 28.658,
-   "ellipsoid_height_m": -7.098,
+   "lon": -118.4955714,
+   "lat": 34.021504,
+   "height_m": 37.37,
+   "ellipsoid_height_m": 1.614,
    "junction_radius_m": 4.5,
    "min_angle_deg": null,
    "overlap_step_m": 0.0,
@@ -3399,6 +4270,54 @@
    ]
   },
   {
+   "id": "e13391120_825_0",
+   "from": "clip:13391120:825.8",
+   "to": "123138343",
+   "osm_way_id": 13391120,
+   "name": "5th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.2,
+   "max_grade": 0.0079,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.497488,
+     34.0199549,
+     34.006,
+     -1.75
+    ],
+    [
+     -118.4974421,
+     34.0199155,
+     33.958,
+     -1.798
+    ],
+    [
+     -118.4973962,
+     34.0198761,
+     33.93,
+     -1.826
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e13426952_0_0",
    "from": "123244029",
    "to": "448454801",
@@ -3563,6 +4482,54 @@
      -11.301
     ]
    ]
+  },
+  {
+   "id": "e13443193_825_0",
+   "from": "clip:13443193:825.6",
+   "to": "123138340",
+   "osm_way_id": 13443193,
+   "name": "6th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.42,
+   "max_grade": 0.0087,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4965259,
+     34.0207326,
+     35.431,
+     -0.325
+    ],
+    [
+     -118.496479,
+     34.0206925,
+     35.377,
+     -0.379
+    ],
+    [
+     -118.4964322,
+     34.0206524,
+     35.331,
+     -0.425
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e13445478_0_0",
@@ -3969,6 +4936,522 @@
    ]
   },
   {
+   "id": "e42561996_0_0",
+   "from": "123138338",
+   "to": "123680670",
+   "osm_way_id": 42561996,
+   "name": "7th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 212.84,
+   "max_grade": 0.0285,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.495479,
+     34.0214248,
+     37.204,
+     1.448
+    ],
+    [
+     -118.4954272,
+     34.0213801,
+     37.008,
+     1.252
+    ],
+    [
+     -118.4953754,
+     34.0213354,
+     36.861,
+     1.105
+    ],
+    [
+     -118.4953091,
+     34.0212781,
+     36.707,
+     0.951
+    ],
+    [
+     -118.4952356,
+     34.0212146,
+     36.556,
+     0.8
+    ],
+    [
+     -118.4951622,
+     34.021151,
+     36.406,
+     0.65
+    ],
+    [
+     -118.4950888,
+     34.0210875,
+     36.269,
+     0.513
+    ],
+    [
+     -118.4950153,
+     34.021024,
+     36.138,
+     0.382
+    ],
+    [
+     -118.4949419,
+     34.0209605,
+     35.997,
+     0.241
+    ],
+    [
+     -118.4948684,
+     34.0208969,
+     35.851,
+     0.095
+    ],
+    [
+     -118.4947949,
+     34.0208334,
+     35.721,
+     -0.035
+    ],
+    [
+     -118.4947215,
+     34.0207699,
+     35.599,
+     -0.157
+    ],
+    [
+     -118.494648,
+     34.0207063,
+     35.471,
+     -0.285
+    ],
+    [
+     -118.4945746,
+     34.0206428,
+     35.346,
+     -0.41
+    ],
+    [
+     -118.4945012,
+     34.0205793,
+     35.232,
+     -0.524
+    ],
+    [
+     -118.4944277,
+     34.0205158,
+     35.115,
+     -0.641
+    ],
+    [
+     -118.4943543,
+     34.0204522,
+     34.991,
+     -0.765
+    ],
+    [
+     -118.4942808,
+     34.0203887,
+     34.865,
+     -0.891
+    ],
+    [
+     -118.4942074,
+     34.0203252,
+     34.741,
+     -1.015
+    ],
+    [
+     -118.4941339,
+     34.0202617,
+     34.623,
+     -1.133
+    ],
+    [
+     -118.4940605,
+     34.0201981,
+     34.509,
+     -1.247
+    ],
+    [
+     -118.493987,
+     34.0201346,
+     34.374,
+     -1.382
+    ],
+    [
+     -118.4939349,
+     34.0200895,
+     34.255,
+     -1.501
+    ],
+    [
+     -118.4938828,
+     34.0200445,
+     34.109,
+     -1.647
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e42561996_0_23",
+   "from": "123680670",
+   "to": "10264350734",
+   "osm_way_id": 42561996,
+   "name": "7th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 174.87,
+   "max_grade": 0.0239,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4938828,
+     34.0200445,
+     34.109,
+     -1.647
+    ],
+    [
+     -118.4938324,
+     34.0200018,
+     33.95,
+     -1.806
+    ],
+    [
+     -118.4938232,
+     34.019994,
+     33.924,
+     -1.832
+    ],
+    [
+     -118.493763,
+     34.019943,
+     33.759,
+     -1.997
+    ],
+    [
+     -118.4937028,
+     34.0198921,
+     33.603,
+     -2.153
+    ],
+    [
+     -118.4936426,
+     34.0198411,
+     33.461,
+     -2.295
+    ],
+    [
+     -118.4935706,
+     34.0197803,
+     33.302,
+     -2.454
+    ],
+    [
+     -118.4934987,
+     34.0197195,
+     33.143,
+     -2.613
+    ],
+    [
+     -118.4934267,
+     34.0196587,
+     32.966,
+     -2.79
+    ],
+    [
+     -118.4933547,
+     34.0195978,
+     32.781,
+     -2.975
+    ],
+    [
+     -118.4932827,
+     34.019537,
+     32.596,
+     -3.16
+    ],
+    [
+     -118.4932108,
+     34.0194762,
+     32.422,
+     -3.334
+    ],
+    [
+     -118.4931388,
+     34.0194154,
+     32.252,
+     -3.504
+    ],
+    [
+     -118.4930665,
+     34.0193534,
+     32.075,
+     -3.681
+    ],
+    [
+     -118.4929942,
+     34.0192914,
+     31.899,
+     -3.857
+    ],
+    [
+     -118.4929219,
+     34.0192293,
+     31.725,
+     -4.031
+    ],
+    [
+     -118.4928496,
+     34.0191673,
+     31.539,
+     -4.217
+    ],
+    [
+     -118.4927774,
+     34.0191053,
+     31.344,
+     -4.412
+    ],
+    [
+     -118.4927051,
+     34.0190432,
+     31.149,
+     -4.607
+    ],
+    [
+     -118.4926328,
+     34.0189812,
+     30.969,
+     -4.787
+    ],
+    [
+     -118.4925605,
+     34.0189192,
+     30.815,
+     -4.941
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e42562000_0_0",
+   "from": "123519175",
+   "to": "123635188",
+   "osm_way_id": 42562000,
+   "name": "6th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 203.98,
+   "max_grade": 0.0226,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.493288,
+     34.0179661,
+     28.708,
+     -7.048
+    ],
+    [
+     -118.4933289,
+     34.0180006,
+     28.796,
+     -6.96
+    ],
+    [
+     -118.4933697,
+     34.0180351,
+     28.918,
+     -6.838
+    ],
+    [
+     -118.4934427,
+     34.0180966,
+     29.13,
+     -6.626
+    ],
+    [
+     -118.4935158,
+     34.018158,
+     29.322,
+     -6.434
+    ],
+    [
+     -118.4935888,
+     34.0182195,
+     29.5,
+     -6.256
+    ],
+    [
+     -118.4936619,
+     34.0182809,
+     29.683,
+     -6.073
+    ],
+    [
+     -118.4937349,
+     34.0183424,
+     29.857,
+     -5.899
+    ],
+    [
+     -118.4938079,
+     34.0184039,
+     30.021,
+     -5.735
+    ],
+    [
+     -118.493881,
+     34.0184653,
+     30.185,
+     -5.571
+    ],
+    [
+     -118.493954,
+     34.0185268,
+     30.352,
+     -5.404
+    ],
+    [
+     -118.4940271,
+     34.0185882,
+     30.522,
+     -5.234
+    ],
+    [
+     -118.4941001,
+     34.0186497,
+     30.698,
+     -5.058
+    ],
+    [
+     -118.4941173,
+     34.0186642,
+     30.741,
+     -5.015
+    ],
+    [
+     -118.4941842,
+     34.0187205,
+     30.913,
+     -4.843
+    ],
+    [
+     -118.494207,
+     34.0187398,
+     30.974,
+     -4.782
+    ],
+    [
+     -118.4942511,
+     34.0187772,
+     31.091,
+     -4.665
+    ],
+    [
+     -118.494294,
+     34.0188136,
+     31.206,
+     -4.55
+    ],
+    [
+     -118.4943689,
+     34.0188771,
+     31.403,
+     -4.353
+    ],
+    [
+     -118.4944374,
+     34.0189352,
+     31.577,
+     -4.179
+    ],
+    [
+     -118.4945059,
+     34.0189933,
+     31.748,
+     -4.008
+    ],
+    [
+     -118.4945744,
+     34.0190513,
+     31.924,
+     -3.832
+    ],
+    [
+     -118.4946429,
+     34.0191094,
+     32.092,
+     -3.664
+    ],
+    [
+     -118.4947114,
+     34.0191675,
+     32.235,
+     -3.521
+    ],
+    [
+     -118.4947799,
+     34.0192256,
+     32.348,
+     -3.408
+    ],
+    [
+     -118.4948367,
+     34.0192737,
+     32.428,
+     -3.328
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e42562001_0_0",
    "from": "4085541599",
    "to": "123244025",
@@ -4268,6 +5751,82 @@
      -5.005
     ]
    ]
+  },
+  {
+   "id": "e42851427_0_0",
+   "from": "122925012",
+   "to": "4002816362",
+   "osm_way_id": 42851427,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 48.89,
+   "max_grade": 0.0204,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4945424,
+     34.0221852,
+     38.893,
+     3.137
+    ],
+    [
+     -118.49449,
+     34.022142,
+     38.754,
+     2.998
+    ],
+    [
+     -118.4944375,
+     34.0220988,
+     38.617,
+     2.861
+    ],
+    [
+     -118.4943697,
+     34.022043,
+     38.462,
+     2.706
+    ],
+    [
+     -118.4943019,
+     34.0219873,
+     38.345,
+     2.589
+    ],
+    [
+     -118.4942342,
+     34.0219315,
+     38.238,
+     2.482
+    ],
+    [
+     -118.4941664,
+     34.0218757,
+     38.118,
+     2.362
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e42896755_218_0",
@@ -5192,6 +6751,60 @@
    ]
   },
   {
+   "id": "e170301028_0_0",
+   "from": "123519175",
+   "to": "clip:170301028:12.9",
+   "osm_way_id": 170301028,
+   "name": "6th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.93,
+   "max_grade": 0.0206,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.493288,
+     34.0179661,
+     28.708,
+     -7.048
+    ],
+    [
+     -118.4932458,
+     34.0179298,
+     28.596,
+     -7.16
+    ],
+    [
+     -118.4932037,
+     34.0178935,
+     28.48,
+     -7.276
+    ],
+    [
+     -118.4931908,
+     34.0178824,
+     28.446,
+     -7.31
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e185735860_0_0",
    "from": "559225576",
    "to": "4011057257",
@@ -5517,6 +7130,66 @@
      -17.521
     ]
    ]
+  },
+  {
+   "id": "e197409447_0_0",
+   "from": "4085338824",
+   "to": "4085338825",
+   "osm_way_id": 197409447,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 31.33,
+   "max_grade": 0.0123,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4919975,
+     34.0190051,
+     30.884,
+     -4.872
+    ],
+    [
+     -118.4919309,
+     34.0190599,
+     30.991,
+     -4.765
+    ],
+    [
+     -118.4918644,
+     34.0191146,
+     31.095,
+     -4.661
+    ],
+    [
+     -118.4918085,
+     34.0191572,
+     31.178,
+     -4.578
+    ],
+    [
+     -118.4917525,
+     34.0191999,
+     31.26,
+     -4.496
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e197410040_0_0",
@@ -5847,9 +7520,69 @@
    ]
   },
   {
+   "id": "e244373190_0_0",
+   "from": "4063040885",
+   "to": "4063040884",
+   "osm_way_id": 244373190,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 29.75,
+   "max_grade": 0.0138,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4949056,
+     34.0218903,
+     38.245,
+     2.489
+    ],
+    [
+     -118.4949531,
+     34.0218517,
+     38.161,
+     2.405
+    ],
+    [
+     -118.4950006,
+     34.0218132,
+     38.077,
+     2.321
+    ],
+    [
+     -118.4950683,
+     34.0217582,
+     37.958,
+     2.202
+    ],
+    [
+     -118.495136,
+     34.0217033,
+     37.844,
+     2.088
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e256206048_0_0",
    "from": "122898686",
-   "to": "clip:256206048:10.9",
+   "to": "531760714",
    "osm_way_id": 256206048,
    "name": "Santa Monica Boulevard",
    "highway": "primary",
@@ -5868,8 +7601,8 @@
    "bridge": false,
    "tunnel": false,
    "layer": 0,
-   "length_m": 10.93,
-   "max_grade": 0.0256,
+   "length_m": 60.32,
+   "max_grade": 0.0142,
    "suspect_dem": false,
    "points": [
     [
@@ -5881,16 +7614,48 @@
     [
      -118.495099,
      34.0164952,
-     25.562,
-     -10.194
+     25.581,
+     -10.175
     ],
     [
-     -118.4950874,
-     34.0165046,
-     25.6,
-     -10.156
+     -118.4950332,
+     34.0165484,
+     25.643,
+     -10.113
+    ],
+    [
+     -118.4949673,
+     34.0166015,
+     25.711,
+     -10.045
+    ],
+    [
+     -118.4949015,
+     34.0166547,
+     25.808,
+     -9.948
+    ],
+    [
+     -118.4948357,
+     34.0167079,
+     25.918,
+     -9.838
+    ],
+    [
+     -118.4947698,
+     34.016761,
+     26.028,
+     -9.728
+    ],
+    [
+     -118.494704,
+     34.0168142,
+     26.148,
+     -9.608
     ]
-   ]
+   ],
+   "elevation_source": "usgs_3dep_grid+epqs",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e256206049_0_0",
@@ -7100,6 +8865,64 @@
    ]
   },
   {
+   "id": "e382195347_0_0",
+   "from": "122925016",
+   "to": "clip:382195347:12.0",
+   "osm_way_id": 382195347,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.99,
+   "max_grade": 0.0172,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4913791,
+     34.0194926,
+     31.95,
+     -3.806
+    ],
+    [
+     -118.4913342,
+     34.0195267,
+     32.047,
+     -3.709
+    ],
+    [
+     -118.4912894,
+     34.0195608,
+     32.14,
+     -3.616
+    ],
+    [
+     -118.4912833,
+     34.0195654,
+     32.15,
+     -3.606
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e382736102_0_0",
    "from": "122563590",
    "to": "9658330418",
@@ -7192,6 +9015,300 @@
      -21.203
     ]
    ]
+  },
+  {
+   "id": "e384313134_0_0",
+   "from": "123635188",
+   "to": "660937625",
+   "osm_way_id": 384313134,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 63.39,
+   "max_grade": 0.0152,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4948367,
+     34.0192737,
+     32.428,
+     -3.328
+    ],
+    [
+     -118.4947872,
+     34.0193137,
+     32.459,
+     -3.297
+    ],
+    [
+     -118.4947377,
+     34.0193537,
+     32.515,
+     -3.241
+    ],
+    [
+     -118.4946722,
+     34.0194066,
+     32.617,
+     -3.139
+    ],
+    [
+     -118.4946068,
+     34.0194596,
+     32.746,
+     -3.01
+    ],
+    [
+     -118.4945413,
+     34.0195125,
+     32.865,
+     -2.891
+    ],
+    [
+     -118.4944758,
+     34.0195654,
+     32.97,
+     -2.786
+    ],
+    [
+     -118.4944104,
+     34.0196184,
+     33.073,
+     -2.683
+    ],
+    [
+     -118.4943449,
+     34.0196713,
+     33.182,
+     -2.574
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e384313135_0_0",
+   "from": "660937625",
+   "to": "123680670",
+   "osm_way_id": 384313135,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 59.53,
+   "max_grade": 0.0212,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4943449,
+     34.0196713,
+     33.182,
+     -2.574
+    ],
+    [
+     -118.49427,
+     34.0197319,
+     33.311,
+     -2.445
+    ],
+    [
+     -118.4941951,
+     34.0197925,
+     33.434,
+     -2.322
+    ],
+    [
+     -118.4941203,
+     34.0198531,
+     33.562,
+     -2.194
+    ],
+    [
+     -118.4940454,
+     34.0199137,
+     33.704,
+     -2.052
+    ],
+    [
+     -118.4939705,
+     34.0199743,
+     33.873,
+     -1.883
+    ],
+    [
+     -118.4939604,
+     34.0199825,
+     33.898,
+     -1.858
+    ],
+    [
+     -118.4938828,
+     34.0200445,
+     34.109,
+     -1.647
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e384313135_0_7",
+   "from": "123680670",
+   "to": "122925014",
+   "osm_way_id": 384313135,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 122.9,
+   "max_grade": 0.0185,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4938828,
+     34.0200445,
+     34.109,
+     -1.647
+    ],
+    [
+     -118.4938381,
+     34.0200806,
+     34.066,
+     -1.69
+    ],
+    [
+     -118.4937934,
+     34.0201168,
+     34.124,
+     -1.632
+    ],
+    [
+     -118.4937869,
+     34.020122,
+     34.132,
+     -1.624
+    ],
+    [
+     -118.4937216,
+     34.0201748,
+     34.264,
+     -1.492
+    ],
+    [
+     -118.4936562,
+     34.0202276,
+     34.42,
+     -1.336
+    ],
+    [
+     -118.4935909,
+     34.0202804,
+     34.561,
+     -1.195
+    ],
+    [
+     -118.4935256,
+     34.0203332,
+     34.699,
+     -1.057
+    ],
+    [
+     -118.4934602,
+     34.020386,
+     34.838,
+     -0.918
+    ],
+    [
+     -118.4933949,
+     34.0204388,
+     34.977,
+     -0.779
+    ],
+    [
+     -118.4933268,
+     34.0204988,
+     35.126,
+     -0.63
+    ],
+    [
+     -118.4932586,
+     34.0205588,
+     35.28,
+     -0.476
+    ],
+    [
+     -118.4931905,
+     34.0206189,
+     35.439,
+     -0.317
+    ],
+    [
+     -118.4931223,
+     34.0206789,
+     35.6,
+     -0.156
+    ],
+    [
+     -118.4930542,
+     34.0207389,
+     35.743,
+     -0.013
+    ],
+    [
+     -118.4930016,
+     34.0207852,
+     35.848,
+     0.092
+    ],
+    [
+     -118.492949,
+     34.0208315,
+     35.96,
+     0.204
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e384314827_0_0",
@@ -7453,6 +9570,76 @@
    ]
   },
   {
+   "id": "e384317314_0_0",
+   "from": "122925014",
+   "to": "4002816358",
+   "osm_way_id": 384317314,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 32.96,
+   "max_grade": 0.0189,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492949,
+     34.0208315,
+     35.96,
+     0.204
+    ],
+    [
+     -118.4929084,
+     34.020797,
+     35.889,
+     0.133
+    ],
+    [
+     -118.4928678,
+     34.0207625,
+     35.816,
+     0.06
+    ],
+    [
+     -118.4928118,
+     34.0207148,
+     35.703,
+     -0.053
+    ],
+    [
+     -118.4927557,
+     34.0206672,
+     35.577,
+     -0.179
+    ],
+    [
+     -118.4926997,
+     34.0206195,
+     35.437,
+     -0.319
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e384809716_0_0",
    "from": "4011057263",
    "to": "122898686",
@@ -7542,6 +9729,66 @@
      -10.271
     ]
    ]
+  },
+  {
+   "id": "e384809717_0_0",
+   "from": "4085338819",
+   "to": "4085338820",
+   "osm_way_id": 384809717,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 33.77,
+   "max_grade": 0.0135,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4938819,
+     34.0174911,
+     27.792,
+     -7.964
+    ],
+    [
+     -118.4938184,
+     34.0175421,
+     27.902,
+     -7.854
+    ],
+    [
+     -118.493755,
+     34.0175931,
+     28.01,
+     -7.746
+    ],
+    [
+     -118.4936871,
+     34.0176477,
+     28.124,
+     -7.632
+    ],
+    [
+     -118.4936191,
+     34.0177023,
+     28.238,
+     -7.518
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e384961127_0_0",
@@ -8579,6 +10826,633 @@
      -3.508
     ]
    ]
+  },
+  {
+   "id": "e397487916_0_0",
+   "from": "122925016",
+   "to": "clip:397487916:12.0",
+   "osm_way_id": 397487916,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.99,
+   "max_grade": 0.0255,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4913791,
+     34.0194926,
+     31.95,
+     -3.806
+    ],
+    [
+     -118.491305,
+     34.0194295,
+     31.7,
+     -4.056
+    ],
+    [
+     -118.4912885,
+     34.0194154,
+     31.649,
+     -4.107
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e397487920_17_0",
+   "from": "clip:397487920:17.6",
+   "to": "122925012",
+   "osm_way_id": 397487920,
+   "name": "Lincoln Boulevard",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.0,
+   "max_grade": 0.0086,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4946304,
+     34.0222645,
+     38.982,
+     3.226
+    ],
+    [
+     -118.4945864,
+     34.0222249,
+     38.93,
+     3.174
+    ],
+    [
+     -118.4945424,
+     34.0221852,
+     38.893,
+     3.137
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e397487924_0_0",
+   "from": "4002816362",
+   "to": "4002816360",
+   "osm_way_id": 397487924,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 117.68,
+   "max_grade": 0.0145,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4941664,
+     34.0218757,
+     38.118,
+     2.362
+    ],
+    [
+     -118.4941106,
+     34.0218288,
+     38.033,
+     2.277
+    ],
+    [
+     -118.4940664,
+     34.0217916,
+     37.968,
+     2.212
+    ],
+    [
+     -118.4940223,
+     34.0217544,
+     37.902,
+     2.146
+    ],
+    [
+     -118.4939483,
+     34.0216916,
+     37.781,
+     2.025
+    ],
+    [
+     -118.4938742,
+     34.0216289,
+     37.661,
+     1.905
+    ],
+    [
+     -118.4938002,
+     34.0215661,
+     37.54,
+     1.784
+    ],
+    [
+     -118.4937261,
+     34.0215033,
+     37.415,
+     1.659
+    ],
+    [
+     -118.4936521,
+     34.0214406,
+     37.284,
+     1.528
+    ],
+    [
+     -118.4935781,
+     34.0213778,
+     37.156,
+     1.4
+    ],
+    [
+     -118.493504,
+     34.021315,
+     37.032,
+     1.276
+    ],
+    [
+     -118.49343,
+     34.0212522,
+     36.907,
+     1.151
+    ],
+    [
+     -118.4933559,
+     34.0211895,
+     36.771,
+     1.015
+    ],
+    [
+     -118.4932819,
+     34.0211267,
+     36.629,
+     0.873
+    ],
+    [
+     -118.4932745,
+     34.02112,
+     36.62,
+     0.864
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e397487931_0_0",
+   "from": "4002816360",
+   "to": "122925014",
+   "osm_way_id": 397487931,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 43.97,
+   "max_grade": 0.0188,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4932745,
+     34.02112,
+     36.62,
+     0.864
+    ],
+    [
+     -118.4932164,
+     34.0210685,
+     36.507,
+     0.751
+    ],
+    [
+     -118.4931584,
+     34.021017,
+     36.409,
+     0.653
+    ],
+    [
+     -118.4931003,
+     34.0209656,
+     36.307,
+     0.551
+    ],
+    [
+     -118.4930422,
+     34.0209141,
+     36.186,
+     0.43
+    ],
+    [
+     -118.4929956,
+     34.0208728,
+     36.078,
+     0.322
+    ],
+    [
+     -118.492949,
+     34.0208315,
+     35.96,
+     0.204
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e397487932_0_0",
+   "from": "4002816358",
+   "to": "4002816355",
+   "osm_way_id": 397487932,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 129.32,
+   "max_grade": 0.0209,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4926997,
+     34.0206195,
+     35.437,
+     -0.319
+    ],
+    [
+     -118.4926258,
+     34.0205569,
+     35.251,
+     -0.505
+    ],
+    [
+     -118.492552,
+     34.0204943,
+     35.054,
+     -0.702
+    ],
+    [
+     -118.4924781,
+     34.0204317,
+     34.855,
+     -0.901
+    ],
+    [
+     -118.4924042,
+     34.0203691,
+     34.662,
+     -1.094
+    ],
+    [
+     -118.4923303,
+     34.0203065,
+     34.471,
+     -1.285
+    ],
+    [
+     -118.4922564,
+     34.0202439,
+     34.284,
+     -1.472
+    ],
+    [
+     -118.4921826,
+     34.0201813,
+     34.098,
+     -1.658
+    ],
+    [
+     -118.4921087,
+     34.0201187,
+     33.914,
+     -1.842
+    ],
+    [
+     -118.4920852,
+     34.0200988,
+     33.858,
+     -1.898
+    ],
+    [
+     -118.4920178,
+     34.0200417,
+     33.688,
+     -2.068
+    ],
+    [
+     -118.4919503,
+     34.0199845,
+     33.511,
+     -2.245
+    ],
+    [
+     -118.4918829,
+     34.0199274,
+     33.325,
+     -2.431
+    ],
+    [
+     -118.4918579,
+     34.0199062,
+     33.256,
+     -2.5
+    ],
+    [
+     -118.4917939,
+     34.0198519,
+     33.084,
+     -2.672
+    ],
+    [
+     -118.4917196,
+     34.019789,
+     32.887,
+     -2.869
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e397487933_0_0",
+   "from": "4002816355",
+   "to": "122925016",
+   "osm_way_id": 397487933,
+   "name": "Lincoln Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 45.56,
+   "max_grade": 0.0213,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4917196,
+     34.019789,
+     32.887,
+     -2.869
+    ],
+    [
+     -118.4916618,
+     34.0197387,
+     32.724,
+     -3.032
+    ],
+    [
+     -118.4916014,
+     34.0196856,
+     32.552,
+     -3.204
+    ],
+    [
+     -118.491541,
+     34.0196324,
+     32.378,
+     -3.378
+    ],
+    [
+     -118.4914806,
+     34.0195793,
+     32.212,
+     -3.544
+    ],
+    [
+     -118.4914299,
+     34.0195359,
+     32.081,
+     -3.675
+    ],
+    [
+     -118.4913791,
+     34.0194926,
+     31.95,
+     -3.806
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e397489019_0_0",
+   "from": "123261710",
+   "to": "123635188",
+   "osm_way_id": 397489019,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 121.2,
+   "max_grade": 0.0236,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4957859,
+     34.0185211,
+     29.815,
+     -5.941
+    ],
+    [
+     -118.4957376,
+     34.0185593,
+     29.921,
+     -5.835
+    ],
+    [
+     -118.4956894,
+     34.0185975,
+     30.042,
+     -5.714
+    ],
+    [
+     -118.4956186,
+     34.0186535,
+     30.237,
+     -5.519
+    ],
+    [
+     -118.4955478,
+     34.0187096,
+     30.449,
+     -5.307
+    ],
+    [
+     -118.4954769,
+     34.0187656,
+     30.66,
+     -5.096
+    ],
+    [
+     -118.4954061,
+     34.0188217,
+     30.87,
+     -4.886
+    ],
+    [
+     -118.4953512,
+     34.0188654,
+     31.034,
+     -4.722
+    ],
+    [
+     -118.4952962,
+     34.0189091,
+     31.2,
+     -4.556
+    ],
+    [
+     -118.49522,
+     34.0189695,
+     31.423,
+     -4.333
+    ],
+    [
+     -118.4951438,
+     34.01903,
+     31.64,
+     -4.116
+    ],
+    [
+     -118.4950677,
+     34.0190904,
+     31.85,
+     -3.906
+    ],
+    [
+     -118.4949915,
+     34.0191509,
+     32.053,
+     -3.703
+    ],
+    [
+     -118.4949153,
+     34.0192113,
+     32.25,
+     -3.506
+    ],
+    [
+     -118.494876,
+     34.0192425,
+     32.351,
+     -3.405
+    ],
+    [
+     -118.4948367,
+     34.0192737,
+     32.428,
+     -3.328
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e397489020_0_0",
@@ -10212,6 +13086,158 @@
    ]
   },
   {
+   "id": "e404024404_0_0",
+   "from": "123138338",
+   "to": "4063040882",
+   "osm_way_id": 404024404,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 44.86,
+   "max_grade": 0.0161,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.495479,
+     34.0214248,
+     37.204,
+     1.448
+    ],
+    [
+     -118.4955221,
+     34.0213897,
+     37.173,
+     1.417
+    ],
+    [
+     -118.4955653,
+     34.0213547,
+     37.124,
+     1.368
+    ],
+    [
+     -118.4956306,
+     34.0213017,
+     37.038,
+     1.282
+    ],
+    [
+     -118.4956958,
+     34.0212487,
+     36.933,
+     1.177
+    ],
+    [
+     -118.495761,
+     34.0211958,
+     36.812,
+     1.056
+    ],
+    [
+     -118.4958263,
+     34.0211428,
+     36.676,
+     0.92
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024405_0_0",
+   "from": "4063040879",
+   "to": "123138343",
+   "osm_way_id": 404024405,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 46.13,
+   "max_grade": 0.0137,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4970352,
+     34.0201628,
+     34.457,
+     -1.299
+    ],
+    [
+     -118.4971009,
+     34.0201106,
+     34.345,
+     -1.411
+    ],
+    [
+     -118.4971666,
+     34.0200585,
+     34.23,
+     -1.526
+    ],
+    [
+     -118.4972323,
+     34.0200063,
+     34.117,
+     -1.639
+    ],
+    [
+     -118.497298,
+     34.0199541,
+     34.022,
+     -1.734
+    ],
+    [
+     -118.4973471,
+     34.0199151,
+     33.966,
+     -1.79
+    ],
+    [
+     -118.4973962,
+     34.0198761,
+     33.93,
+     -1.826
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e404024406_0_0",
    "from": "6338433233",
    "to": "4063040873",
@@ -10286,8 +13312,8 @@
    ]
   },
   {
-   "id": "e404024407_35_0",
-   "from": "clip:404024407:35.5",
+   "id": "e404024407_0_0",
+   "from": "4063040876",
    "to": "122898681",
    "osm_way_id": 404024407,
    "name": "Wilshire Boulevard",
@@ -10311,27 +13337,45 @@
    "bridge": false,
    "tunnel": false,
    "layer": 0,
-   "length_m": 12.02,
-   "max_grade": 0.0241,
+   "length_m": 47.51,
+   "max_grade": 0.0131,
    "suspect_dem": false,
    "points": [
     [
-     -118.498232,
-     34.0191967,
-     32.729,
-     -3.027
+     -118.4979539,
+     34.019417,
+     33.142,
+     -2.614
+    ],
+    [
+     -118.4980263,
+     34.0193597,
+     33.036,
+     -2.72
+    ],
+    [
+     -118.4980987,
+     34.0193024,
+     32.936,
+     -2.82
+    ],
+    [
+     -118.498171,
+     34.019245,
+     32.83,
+     -2.926
     ],
     [
      -118.4982434,
      34.0191877,
-     32.694,
-     -3.062
+     32.715,
+     -3.041
     ],
     [
      -118.4982862,
      34.0191562,
-     32.646,
-     -3.11
+     32.645,
+     -3.111
     ],
     [
      -118.4983289,
@@ -10339,7 +13383,9 @@
      32.584,
      -3.172
     ]
-   ]
+   ],
+   "elevation_source": "usgs_3dep_grid+epqs",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e404024408_0_0",
@@ -10386,6 +13432,439 @@
      -3.973
     ]
    ]
+  },
+  {
+   "id": "e404024410_0_0",
+   "from": "4063040881",
+   "to": "123138340",
+   "osm_way_id": 404024410,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 48.82,
+   "max_grade": 0.0208,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4960535,
+     34.0209587,
+     36.193,
+     0.437
+    ],
+    [
+     -118.4961279,
+     34.0208985,
+     35.994,
+     0.238
+    ],
+    [
+     -118.4962023,
+     34.0208384,
+     35.799,
+     0.043
+    ],
+    [
+     -118.4962766,
+     34.0207782,
+     35.621,
+     -0.135
+    ],
+    [
+     -118.496351,
+     34.020718,
+     35.467,
+     -0.289
+    ],
+    [
+     -118.4963916,
+     34.0206852,
+     35.391,
+     -0.365
+    ],
+    [
+     -118.4964322,
+     34.0206524,
+     35.331,
+     -0.425
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024411_0_0",
+   "from": "4063040884",
+   "to": "123138338",
+   "osm_way_id": 404024411,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 6,
+   "lanes_source": "osm:lanes",
+   "width_m": 21.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 44.3,
+   "max_grade": 0.0166,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.495136,
+     34.0217033,
+     37.844,
+     2.088
+    ],
+    [
+     -118.4952006,
+     34.0216509,
+     37.712,
+     1.956
+    ],
+    [
+     -118.4952651,
+     34.0215984,
+     37.573,
+     1.817
+    ],
+    [
+     -118.4953297,
+     34.021546,
+     37.437,
+     1.681
+    ],
+    [
+     -118.4953942,
+     34.0214936,
+     37.317,
+     1.561
+    ],
+    [
+     -118.4954366,
+     34.0214592,
+     37.25,
+     1.494
+    ],
+    [
+     -118.495479,
+     34.0214248,
+     37.204,
+     1.448
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024412_0_0",
+   "from": "123138343",
+   "to": "4063040877",
+   "osm_way_id": 404024412,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 42.43,
+   "max_grade": 0.0123,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4973962,
+     34.0198761,
+     33.93,
+     -1.826
+    ],
+    [
+     -118.4974583,
+     34.0198246,
+     33.884,
+     -1.872
+    ],
+    [
+     -118.4975202,
+     34.0197732,
+     33.822,
+     -1.934
+    ],
+    [
+     -118.4975822,
+     34.0197217,
+     33.743,
+     -2.013
+    ],
+    [
+     -118.4976441,
+     34.0196703,
+     33.65,
+     -2.106
+    ],
+    [
+     -118.4976826,
+     34.0196384,
+     33.588,
+     -2.168
+    ],
+    [
+     -118.4977211,
+     34.0196064,
+     33.532,
+     -2.224
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024413_0_0",
+   "from": "123138340",
+   "to": "4063040880",
+   "osm_way_id": 404024413,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 46.55,
+   "max_grade": 0.0119,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4964322,
+     34.0206524,
+     35.331,
+     -0.425
+    ],
+    [
+     -118.4964747,
+     34.0206177,
+     35.297,
+     -0.459
+    ],
+    [
+     -118.4965171,
+     34.020583,
+     35.246,
+     -0.51
+    ],
+    [
+     -118.4965857,
+     34.020527,
+     35.156,
+     -0.6
+    ],
+    [
+     -118.4966543,
+     34.0204709,
+     35.055,
+     -0.701
+    ],
+    [
+     -118.4967228,
+     34.0204148,
+     34.949,
+     -0.807
+    ],
+    [
+     -118.4967914,
+     34.0203588,
+     34.843,
+     -0.913
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024415_0_0",
+   "from": "122925012",
+   "to": "4063040885",
+   "osm_way_id": 404024415,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 4,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 46.91,
+   "max_grade": 0.0148,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4945424,
+     34.0221852,
+     38.893,
+     3.137
+    ],
+    [
+     -118.4945952,
+     34.0221424,
+     38.792,
+     3.036
+    ],
+    [
+     -118.494648,
+     34.0220995,
+     38.699,
+     2.943
+    ],
+    [
+     -118.4947124,
+     34.0220472,
+     38.581,
+     2.825
+    ],
+    [
+     -118.4947768,
+     34.0219949,
+     38.46,
+     2.704
+    ],
+    [
+     -118.4948412,
+     34.0219426,
+     38.347,
+     2.591
+    ],
+    [
+     -118.4949056,
+     34.0218903,
+     38.245,
+     2.489
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024416_36_0",
+   "from": "clip:404024416:36.6",
+   "to": "122925012",
+   "osm_way_id": 404024416,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.99,
+   "max_grade": 0.0163,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4944495,
+     34.0222606,
+     39.081,
+     3.325
+    ],
+    [
+     -118.4944959,
+     34.0222229,
+     38.983,
+     3.227
+    ],
+    [
+     -118.4945424,
+     34.0221852,
+     38.893,
+     3.137
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e404024417_0_0",
@@ -10460,6 +13939,799 @@
      -5.787
     ]
    ]
+  },
+  {
+   "id": "e404024418_0_0",
+   "from": "4063040877",
+   "to": "4063040876",
+   "osm_way_id": 404024418,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 30.1,
+   "max_grade": 0.0137,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4977211,
+     34.0196064,
+     33.532,
+     -2.224
+    ],
+    [
+     -118.4977895,
+     34.0195497,
+     33.41,
+     -2.346
+    ],
+    [
+     -118.4978579,
+     34.0194929,
+     33.294,
+     -2.462
+    ],
+    [
+     -118.4979059,
+     34.0194549,
+     33.217,
+     -2.539
+    ],
+    [
+     -118.4979539,
+     34.019417,
+     33.142,
+     -2.614
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024419_0_0",
+   "from": "4063040882",
+   "to": "4063040881",
+   "osm_way_id": 404024419,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 29.32,
+   "max_grade": 0.0203,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4958263,
+     34.0211428,
+     36.676,
+     0.92
+    ],
+    [
+     -118.4958653,
+     34.0211109,
+     36.601,
+     0.845
+    ],
+    [
+     -118.4959129,
+     34.0210724,
+     36.509,
+     0.753
+    ],
+    [
+     -118.4959605,
+     34.0210339,
+     36.413,
+     0.657
+    ],
+    [
+     -118.496007,
+     34.0209963,
+     36.314,
+     0.558
+    ],
+    [
+     -118.4960535,
+     34.0209587,
+     36.193,
+     0.437
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e404024421_0_0",
+   "from": "4063040880",
+   "to": "4063040879",
+   "osm_way_id": 404024421,
+   "name": "Wilshire Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 31.34,
+   "max_grade": 0.0135,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4967914,
+     34.0203588,
+     34.843,
+     -0.913
+    ],
+    [
+     -118.4968438,
+     34.020316,
+     34.754,
+     -1.002
+    ],
+    [
+     -118.4968961,
+     34.0202732,
+     34.662,
+     -1.094
+    ],
+    [
+     -118.4969656,
+     34.020218,
+     34.55,
+     -1.206
+    ],
+    [
+     -118.4970352,
+     34.0201628,
+     34.457,
+     -1.299
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467527_0_0",
+   "from": "123519175",
+   "to": "4085338821",
+   "osm_way_id": 406467527,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 29.02,
+   "max_grade": 0.0112,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.493288,
+     34.0179661,
+     28.708,
+     -7.048
+    ],
+    [
+     -118.4932122,
+     34.0180208,
+     28.798,
+     -6.958
+    ],
+    [
+     -118.493136,
+     34.018083,
+     28.899,
+     -6.857
+    ],
+    [
+     -118.4930597,
+     34.0181452,
+     29.01,
+     -6.746
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467528_0_0",
+   "from": "4085338823",
+   "to": "4085338824",
+   "osm_way_id": 406467528,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 18.42,
+   "max_grade": 0.0133,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4921392,
+     34.0188885,
+     30.643,
+     -5.113
+    ],
+    [
+     -118.4920683,
+     34.0189468,
+     30.762,
+     -4.994
+    ],
+    [
+     -118.4919975,
+     34.0190051,
+     30.884,
+     -4.872
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467535_0_0",
+   "from": "4085338818",
+   "to": "123261712",
+   "osm_way_id": 406467535,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 26.07,
+   "max_grade": 0.0223,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4944361,
+     34.0170337,
+     26.616,
+     -9.14
+    ],
+    [
+     -118.4943779,
+     34.0170823,
+     26.753,
+     -9.003
+    ],
+    [
+     -118.4943197,
+     34.0171308,
+     26.915,
+     -8.841
+    ],
+    [
+     -118.4942783,
+     34.0171653,
+     27.036,
+     -8.72
+    ],
+    [
+     -118.4942369,
+     34.0171998,
+     27.143,
+     -8.613
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467536_0_0",
+   "from": "4085338825",
+   "to": "122925016",
+   "osm_way_id": 406467536,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 47.43,
+   "max_grade": 0.0164,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4917525,
+     34.0191999,
+     31.26,
+     -4.496
+    ],
+    [
+     -118.4917003,
+     34.0192397,
+     31.36,
+     -4.396
+    ],
+    [
+     -118.4916264,
+     34.0192961,
+     31.477,
+     -4.279
+    ],
+    [
+     -118.4915525,
+     34.0193524,
+     31.599,
+     -4.157
+    ],
+    [
+     -118.4915123,
+     34.0193849,
+     31.675,
+     -4.081
+    ],
+    [
+     -118.4914721,
+     34.0194174,
+     31.756,
+     -4.0
+    ],
+    [
+     -118.4914256,
+     34.019455,
+     31.852,
+     -3.904
+    ],
+    [
+     -118.4913791,
+     34.0194926,
+     31.95,
+     -3.806
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467538_0_0",
+   "from": "4085338820",
+   "to": "123519175",
+   "osm_way_id": 406467538,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 42.38,
+   "max_grade": 0.0119,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4936191,
+     34.0177023,
+     28.238,
+     -7.518
+    ],
+    [
+     -118.4935559,
+     34.0177527,
+     28.335,
+     -7.421
+    ],
+    [
+     -118.4934926,
+     34.0178031,
+     28.43,
+     -7.326
+    ],
+    [
+     -118.4934293,
+     34.0178535,
+     28.524,
+     -7.232
+    ],
+    [
+     -118.4933661,
+     34.0179039,
+     28.611,
+     -7.145
+    ],
+    [
+     -118.493288,
+     34.0179661,
+     28.708,
+     -7.048
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467541_0_0",
+   "from": "4085338822",
+   "to": "123519178",
+   "osm_way_id": 406467541,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 3,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    "",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 21.38,
+   "max_grade": 0.018,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4924998,
+     34.0185961,
+     29.962,
+     -5.794
+    ],
+    [
+     -118.4924557,
+     34.0186314,
+     30.049,
+     -5.707
+    ],
+    [
+     -118.4924116,
+     34.0186666,
+     30.147,
+     -5.609
+    ],
+    [
+     -118.4923721,
+     34.0186979,
+     30.235,
+     -5.521
+    ],
+    [
+     -118.4923327,
+     34.0187292,
+     30.326,
+     -5.43
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467544_0_0",
+   "from": "123519178",
+   "to": "4085338823",
+   "osm_way_id": 406467544,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": 48.3,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 25.16,
+   "max_grade": 0.0143,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4923327,
+     34.0187292,
+     30.326,
+     -5.43
+    ],
+    [
+     -118.4922634,
+     34.0187862,
+     30.424,
+     -5.332
+    ],
+    [
+     -118.4922013,
+     34.0188373,
+     30.527,
+     -5.229
+    ],
+    [
+     -118.4921392,
+     34.0188885,
+     30.643,
+     -5.113
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467545_0_0",
+   "from": "123261712",
+   "to": "4085338819",
+   "osm_way_id": 406467545,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 5,
+   "lanes_source": "osm:lanes",
+   "width_m": 17.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    "right"
+   ],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 46.09,
+   "max_grade": 0.0148,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4942369,
+     34.0171998,
+     27.143,
+     -8.613
+    ],
+    [
+     -118.4941969,
+     34.0172326,
+     27.216,
+     -8.54
+    ],
+    [
+     -118.4941569,
+     34.0172654,
+     27.293,
+     -8.463
+    ],
+    [
+     -118.4940881,
+     34.0173218,
+     27.422,
+     -8.334
+    ],
+    [
+     -118.4940194,
+     34.0173783,
+     27.55,
+     -8.206
+    ],
+    [
+     -118.4939507,
+     34.0174347,
+     27.677,
+     -8.079
+    ],
+    [
+     -118.4938819,
+     34.0174911,
+     27.792,
+     -7.964
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406467551_0_0",
+   "from": "4085338821",
+   "to": "4085338822",
+   "osm_way_id": 406467551,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 72.03,
+   "max_grade": 0.0148,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4930597,
+     34.0181452,
+     29.01,
+     -6.746
+    ],
+    [
+     -118.4929972,
+     34.0181962,
+     29.108,
+     -6.648
+    ],
+    [
+     -118.4929347,
+     34.0182472,
+     29.201,
+     -6.555
+    ],
+    [
+     -118.4928722,
+     34.0182981,
+     29.308,
+     -6.448
+    ],
+    [
+     -118.4928097,
+     34.0183491,
+     29.424,
+     -6.332
+    ],
+    [
+     -118.4927322,
+     34.0184109,
+     29.571,
+     -6.185
+    ],
+    [
+     -118.4926547,
+     34.0184726,
+     29.704,
+     -6.052
+    ],
+    [
+     -118.4925773,
+     34.0185344,
+     29.834,
+     -5.922
+    ],
+    [
+     -118.4924998,
+     34.0185961,
+     29.962,
+     -5.794
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e406474402_0_0",
@@ -10806,6 +15078,589 @@
      -6.444
     ]
    ]
+  },
+  {
+   "id": "e406474417_0_0",
+   "from": "4085393337",
+   "to": "123138343",
+   "osm_way_id": 406474417,
+   "name": "5th Street",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 168.08,
+   "max_grade": 0.0255,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4961182,
+     34.0188002,
+     30.524,
+     -5.232
+    ],
+    [
+     -118.4961318,
+     34.0188117,
+     30.561,
+     -5.195
+    ],
+    [
+     -118.4961956,
+     34.0188654,
+     30.702,
+     -5.054
+    ],
+    [
+     -118.4962594,
+     34.0189192,
+     30.849,
+     -4.907
+    ],
+    [
+     -118.4963233,
+     34.018973,
+     30.999,
+     -4.757
+    ],
+    [
+     -118.4963871,
+     34.0190267,
+     31.15,
+     -4.606
+    ],
+    [
+     -118.4964509,
+     34.0190805,
+     31.295,
+     -4.461
+    ],
+    [
+     -118.4965147,
+     34.0191342,
+     31.44,
+     -4.316
+    ],
+    [
+     -118.4965768,
+     34.0191864,
+     31.584,
+     -4.172
+    ],
+    [
+     -118.496639,
+     34.0192387,
+     31.744,
+     -4.012
+    ],
+    [
+     -118.4967011,
+     34.0192909,
+     31.912,
+     -3.844
+    ],
+    [
+     -118.4967632,
+     34.0193431,
+     32.087,
+     -3.669
+    ],
+    [
+     -118.4968333,
+     34.0194022,
+     32.286,
+     -3.47
+    ],
+    [
+     -118.4969034,
+     34.0194612,
+     32.489,
+     -3.267
+    ],
+    [
+     -118.4969668,
+     34.0195146,
+     32.669,
+     -3.087
+    ],
+    [
+     -118.4970303,
+     34.019568,
+     32.848,
+     -2.908
+    ],
+    [
+     -118.4970937,
+     34.0196214,
+     33.025,
+     -2.731
+    ],
+    [
+     -118.4971572,
+     34.0196748,
+     33.2,
+     -2.556
+    ],
+    [
+     -118.4972206,
+     34.0197282,
+     33.378,
+     -2.378
+    ],
+    [
+     -118.4972587,
+     34.0197603,
+     33.488,
+     -2.268
+    ],
+    [
+     -118.4972967,
+     34.0197923,
+     33.605,
+     -2.151
+    ],
+    [
+     -118.4973465,
+     34.0198342,
+     33.763,
+     -1.993
+    ],
+    [
+     -118.4973962,
+     34.0198761,
+     33.93,
+     -1.826
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406474418_0_0",
+   "from": "4085393329",
+   "to": "4085393335",
+   "osm_way_id": 406474418,
+   "name": "5th Street",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 121.73,
+   "max_grade": 0.0155,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4945502,
+     34.0174667,
+     27.701,
+     -8.055
+    ],
+    [
+     -118.494615,
+     34.0175219,
+     27.831,
+     -7.925
+    ],
+    [
+     -118.4946797,
+     34.0175771,
+     27.957,
+     -7.799
+    ],
+    [
+     -118.4947445,
+     34.0176324,
+     28.084,
+     -7.672
+    ],
+    [
+     -118.4948092,
+     34.0176876,
+     28.209,
+     -7.547
+    ],
+    [
+     -118.494874,
+     34.0177428,
+     28.335,
+     -7.421
+    ],
+    [
+     -118.4949331,
+     34.0177935,
+     28.454,
+     -7.302
+    ],
+    [
+     -118.4949922,
+     34.0178442,
+     28.576,
+     -7.18
+    ],
+    [
+     -118.4950513,
+     34.017895,
+     28.696,
+     -7.06
+    ],
+    [
+     -118.4951104,
+     34.0179457,
+     28.803,
+     -6.953
+    ],
+    [
+     -118.4951498,
+     34.0179789,
+     28.867,
+     -6.889
+    ],
+    [
+     -118.4951892,
+     34.0180121,
+     28.924,
+     -6.832
+    ],
+    [
+     -118.4952364,
+     34.0180524,
+     28.988,
+     -6.768
+    ],
+    [
+     -118.4952837,
+     34.0180926,
+     29.047,
+     -6.709
+    ],
+    [
+     -118.4953457,
+     34.0181453,
+     29.122,
+     -6.634
+    ],
+    [
+     -118.4954077,
+     34.0181981,
+     29.196,
+     -6.56
+    ],
+    [
+     -118.4954697,
+     34.0182508,
+     29.277,
+     -6.479
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406474419_0_0",
+   "from": "123261710",
+   "to": "4085393337",
+   "osm_way_id": 406474419,
+   "name": "5th Street",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 43.65,
+   "max_grade": 0.0184,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4957859,
+     34.0185211,
+     29.815,
+     -5.941
+    ],
+    [
+     -118.4958318,
+     34.0185595,
+     29.926,
+     -5.83
+    ],
+    [
+     -118.4958777,
+     34.0185979,
+     30.024,
+     -5.732
+    ],
+    [
+     -118.4959378,
+     34.0186485,
+     30.15,
+     -5.606
+    ],
+    [
+     -118.495998,
+     34.0186991,
+     30.27,
+     -5.486
+    ],
+    [
+     -118.4960581,
+     34.0187496,
+     30.394,
+     -5.362
+    ],
+    [
+     -118.4961182,
+     34.0188002,
+     30.524,
+     -5.232
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406474420_0_0",
+   "from": "4085393335",
+   "to": "123261710",
+   "osm_way_id": 406474420,
+   "name": "5th Street",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 41.91,
+   "max_grade": 0.0176,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4954697,
+     34.0182508,
+     29.277,
+     -6.479
+    ],
+    [
+     -118.4955227,
+     34.0182962,
+     29.342,
+     -6.414
+    ],
+    [
+     -118.4955756,
+     34.0183415,
+     29.406,
+     -6.35
+    ],
+    [
+     -118.4956286,
+     34.0183869,
+     29.482,
+     -6.274
+    ],
+    [
+     -118.4956775,
+     34.0184286,
+     29.571,
+     -6.185
+    ],
+    [
+     -118.4957264,
+     34.0184703,
+     29.677,
+     -6.079
+    ],
+    [
+     -118.4957859,
+     34.0185211,
+     29.815,
+     -5.941
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406474421_0_0",
+   "from": "123261712",
+   "to": "clip:406474421:12.8",
+   "osm_way_id": 406474421,
+   "name": "5th Street",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 3,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    "",
+    ""
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.8,
+   "max_grade": 0.0205,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4942369,
+     34.0171998,
+     27.143,
+     -8.613
+    ],
+    [
+     -118.4941984,
+     34.0171668,
+     27.087,
+     -8.669
+    ],
+    [
+     -118.49416,
+     34.0171338,
+     27.033,
+     -8.723
+    ],
+    [
+     -118.4941405,
+     34.0171171,
+     26.98,
+     -8.776
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e406474422_0_0",
+   "from": "123261712",
+   "to": "4085393329",
+   "osm_way_id": 406474422,
+   "name": "5th Street",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 41.45,
+   "max_grade": 0.0146,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4942369,
+     34.0171998,
+     27.143,
+     -8.613
+    ],
+    [
+     -118.4942762,
+     34.0172331,
+     27.217,
+     -8.539
+    ],
+    [
+     -118.4943154,
+     34.0172665,
+     27.287,
+     -8.469
+    ],
+    [
+     -118.4943741,
+     34.0173165,
+     27.396,
+     -8.36
+    ],
+    [
+     -118.4944328,
+     34.0173666,
+     27.509,
+     -8.247
+    ],
+    [
+     -118.4944915,
+     34.0174167,
+     27.611,
+     -8.145
+    ],
+    [
+     -118.4945502,
+     34.0174667,
+     27.701,
+     -8.055
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e406492653_0_0",
@@ -12205,6 +17060,180 @@
    ]
   },
   {
+   "id": "e607246661_0_0",
+   "from": "123635188",
+   "to": "123138340",
+   "osm_way_id": 607246661,
+   "name": "6th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": null,
+   "maxspeed_source": "missing",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 212.67,
+   "max_grade": 0.0209,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4948367,
+     34.0192737,
+     32.428,
+     -3.328
+    ],
+    [
+     -118.4948893,
+     34.0193192,
+     32.574,
+     -3.182
+    ],
+    [
+     -118.494942,
+     34.0193647,
+     32.694,
+     -3.062
+    ],
+    [
+     -118.4950149,
+     34.0194277,
+     32.843,
+     -2.913
+    ],
+    [
+     -118.4950878,
+     34.0194907,
+     32.982,
+     -2.774
+    ],
+    [
+     -118.4951607,
+     34.0195537,
+     33.114,
+     -2.642
+    ],
+    [
+     -118.4952336,
+     34.0196166,
+     33.248,
+     -2.508
+    ],
+    [
+     -118.4953064,
+     34.0196796,
+     33.387,
+     -2.369
+    ],
+    [
+     -118.4953793,
+     34.0197426,
+     33.526,
+     -2.23
+    ],
+    [
+     -118.4954522,
+     34.0198056,
+     33.649,
+     -2.107
+    ],
+    [
+     -118.4955251,
+     34.0198686,
+     33.759,
+     -1.997
+    ],
+    [
+     -118.495598,
+     34.0199316,
+     33.879,
+     -1.877
+    ],
+    [
+     -118.4956709,
+     34.0199945,
+     34.008,
+     -1.748
+    ],
+    [
+     -118.4957438,
+     34.0200575,
+     34.136,
+     -1.62
+    ],
+    [
+     -118.4958167,
+     34.0201205,
+     34.267,
+     -1.489
+    ],
+    [
+     -118.4958896,
+     34.0201835,
+     34.397,
+     -1.359
+    ],
+    [
+     -118.4959625,
+     34.0202465,
+     34.516,
+     -1.24
+    ],
+    [
+     -118.4960353,
+     34.0203095,
+     34.635,
+     -1.121
+    ],
+    [
+     -118.4961082,
+     34.0203724,
+     34.759,
+     -0.997
+    ],
+    [
+     -118.4961811,
+     34.0204354,
+     34.886,
+     -0.87
+    ],
+    [
+     -118.496254,
+     34.0204984,
+     34.998,
+     -0.758
+    ],
+    [
+     -118.4963269,
+     34.0205614,
+     35.103,
+     -0.653
+    ],
+    [
+     -118.4963796,
+     34.0206069,
+     35.195,
+     -0.561
+    ],
+    [
+     -118.4964322,
+     34.0206524,
+     35.331,
+     -0.425
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e662724291_0_0",
    "from": "122738692",
    "to": "4003135364",
@@ -12792,9 +17821,57 @@
    ]
   },
   {
+   "id": "e758308649_201_0",
+   "from": "clip:758308649:201.7",
+   "to": "123138338",
+   "osm_way_id": 758308649,
+   "name": "7th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "estimate:highway",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.26,
+   "max_grade": 0.0138,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4955714,
+     34.021504,
+     37.37,
+     1.614
+    ],
+    [
+     -118.4955252,
+     34.0214644,
+     37.288,
+     1.532
+    ],
+    [
+     -118.495479,
+     34.0214248,
+     37.204,
+     1.448
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e863191264_0_0",
    "from": "122898683",
-   "to": "clip:863191264:11.5",
+   "to": "8041207944",
    "osm_way_id": 863191264,
    "name": "Arizona Avenue",
    "highway": "tertiary",
@@ -12813,8 +17890,8 @@
    "bridge": false,
    "tunnel": false,
    "layer": 0,
-   "length_m": 11.5,
-   "max_grade": 0.0233,
+   "length_m": 99.66,
+   "max_grade": 0.0166,
    "suspect_dem": false,
    "points": [
     [
@@ -12826,22 +17903,84 @@
     [
      -118.4966965,
      34.0177996,
-     28.618,
-     -7.138
+     28.616,
+     -7.14
     ],
     [
      -118.4966565,
      34.0178313,
-     28.628,
-     -7.128
+     28.676,
+     -7.08
     ],
     [
-     -118.4966464,
-     34.0178393,
-     28.658,
-     -7.098
+     -118.4965894,
+     34.0178845,
+     28.793,
+     -6.963
+    ],
+    [
+     -118.4965222,
+     34.0179377,
+     28.936,
+     -6.82
+    ],
+    [
+     -118.4964551,
+     34.0179909,
+     29.054,
+     -6.702
+    ],
+    [
+     -118.496388,
+     34.018044,
+     29.164,
+     -6.592
+    ],
+    [
+     -118.4963208,
+     34.0180972,
+     29.266,
+     -6.49
+    ],
+    [
+     -118.4962537,
+     34.0181504,
+     29.357,
+     -6.399
+    ],
+    [
+     -118.4962141,
+     34.0181816,
+     29.4,
+     -6.356
+    ],
+    [
+     -118.4961495,
+     34.0182328,
+     29.459,
+     -6.297
+    ],
+    [
+     -118.4960849,
+     34.018284,
+     29.507,
+     -6.249
+    ],
+    [
+     -118.4960203,
+     34.0183353,
+     29.551,
+     -6.205
+    ],
+    [
+     -118.4959557,
+     34.0183865,
+     29.586,
+     -6.17
     ]
-   ]
+   ],
+   "elevation_source": "usgs_3dep_grid+epqs",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e957616969_0_0",
@@ -13434,6 +18573,66 @@
    ]
   },
   {
+   "id": "e1073985590_0_0",
+   "from": "8041207944",
+   "to": "123261710",
+   "osm_way_id": 1073985590,
+   "name": "Arizona Avenue",
+   "highway": "tertiary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 21.68,
+   "max_grade": 0.0155,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4959557,
+     34.0183865,
+     29.586,
+     -6.17
+    ],
+    [
+     -118.495914,
+     34.0184196,
+     29.61,
+     -6.146
+    ],
+    [
+     -118.4958723,
+     34.0184526,
+     29.668,
+     -6.088
+    ],
+    [
+     -118.4958291,
+     34.0184869,
+     29.73,
+     -6.026
+    ],
+    [
+     -118.4957859,
+     34.0185211,
+     29.815,
+     -5.941
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
    "id": "e1086630683_0_0",
    "from": "6080382431",
    "to": "9956492667",
@@ -13550,6 +18749,228 @@
      -18.285
     ]
    ]
+  },
+  {
+   "id": "e1092250546_0_0",
+   "from": "122925014",
+   "to": "clip:1092250546:11.8",
+   "osm_way_id": 1092250546,
+   "name": "Arizona Avenue",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 2,
+   "lanes_source": "osm:lanes",
+   "width_m": 7.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 11.79,
+   "max_grade": 0.0153,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.492949,
+     34.0208315,
+     35.96,
+     0.204
+    ],
+    [
+     -118.4929032,
+     34.0208684,
+     36.026,
+     0.27
+    ],
+    [
+     -118.4928575,
+     34.0209054,
+     36.116,
+     0.36
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e1122226491_0_0",
+   "from": "123519178",
+   "to": "clip:1122226491:12.4",
+   "osm_way_id": 1122226491,
+   "name": "7th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 1,
+   "lanes_backward": 2,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [
+    "left",
+    ""
+   ],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 12.39,
+   "max_grade": 0.0204,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4923327,
+     34.0187292,
+     30.326,
+     -5.43
+    ],
+    [
+     -118.4922598,
+     34.018667,
+     30.129,
+     -5.627
+    ],
+    [
+     -118.4922391,
+     34.0186493,
+     30.077,
+     -5.679
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e1122226492_0_0",
+   "from": "10264350734",
+   "to": "123519178",
+   "osm_way_id": 1122226492,
+   "name": "7th Street",
+   "highway": "residential",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 3,
+   "lanes_source": "osm:lanes",
+   "width_m": 10.5,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": 2,
+   "lanes_backward": 1,
+   "turn_lanes_forward": [
+    "left",
+    ""
+   ],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 29.82,
+   "max_grade": 0.0194,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.4925605,
+     34.0189192,
+     30.815,
+     -4.941
+    ],
+    [
+     -118.492489,
+     34.0188595,
+     30.689,
+     -5.067
+    ],
+    [
+     -118.4924175,
+     34.0187997,
+     30.524,
+     -5.232
+    ],
+    [
+     -118.4923751,
+     34.0187645,
+     30.416,
+     -5.34
+    ],
+    [
+     -118.4923327,
+     34.0187292,
+     30.326,
+     -5.43
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
+  },
+  {
+   "id": "e1165372380_0_0",
+   "from": "531760714",
+   "to": "4085338818",
+   "osm_way_id": 1165372380,
+   "name": "Santa Monica Boulevard",
+   "highway": "primary",
+   "legacy_role": "extension",
+   "oneway": false,
+   "lanes": 4,
+   "lanes_source": "osm:lanes",
+   "width_m": 14.0,
+   "width_source": "estimate:lanes*3.5",
+   "lanes_forward": null,
+   "lanes_backward": null,
+   "turn_lanes_forward": [],
+   "turn_lanes_backward": [],
+   "maxspeed_kph": 40.2,
+   "maxspeed_source": "osm:maxspeed",
+   "bridge": false,
+   "tunnel": false,
+   "layer": 0,
+   "length_m": 34.76,
+   "max_grade": 0.0138,
+   "suspect_dem": false,
+   "points": [
+    [
+     -118.494704,
+     34.0168142,
+     26.148,
+     -9.608
+    ],
+    [
+     -118.494637,
+     34.0168691,
+     26.268,
+     -9.488
+    ],
+    [
+     -118.49457,
+     34.0169239,
+     26.382,
+     -9.374
+    ],
+    [
+     -118.4945031,
+     34.0169788,
+     26.496,
+     -9.26
+    ],
+    [
+     -118.4944361,
+     34.0170337,
+     26.616,
+     -9.14
+    ]
+   ],
+   "elevation_source": "usgs_3dep_grid",
+   "height_smoothing": "distance_mean_10m"
   },
   {
    "id": "e1177454791_0_0",

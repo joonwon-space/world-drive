@@ -205,6 +205,25 @@ bool FWorldDriveMapRoadNamesTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("길의 연장선 위, 길 끝의 바깥"), FMath::IsNearlyEqual(Beyond[0].Center.Y, View.ToScreen(FVector2D(0.0, 25000.0)).Y, 1.0e-6)
 			&& (Beyond[0].Center.X - 50.0 > View.ToScreen(FVector2D(40000.0, 0.0)).X || Beyond[0].Center.X + 50.0 < View.ToScreen(FVector2D(20000.0, 0.0)).X));
 	}
+
+	// 남은 자리를 먼저 놓인 이름이 막은 길: 그 이름이 비켜 주고 둘 다 놓인다 (WD-080).
+	FDriveMapRoads Two;
+	Two.AddNameLine(TEXT("짧은 길"), { FVector2D(20000.0, 25000.0), FVector2D(40000.0, 25000.0) });
+	Two.AddNameLine(TEXT("긴 길"), { FVector2D(-10000.0, 26250.0), FVector2D(70000.0, 26250.0) });
+	Two.SortNames();
+	// 긴 길은 아래쪽이 다 막혔고, 위쪽은 짧은 길의 이름이 먼저 앉는 가운데만 비어 있다.
+	const FVector2D Mid = View.ToScreen(FVector2D(30000.0, 25000.0));
+	const FDriveMapLabel Walls[] = { { FString(), Mid + FVector2D(0.0, 40.0), FVector2D(1400.0, 10.0), 0.0 },
+		{ FString(), Mid + FVector2D(-410.0, 3.0), FVector2D(600.0, 10.0), 0.0 }, { FString(), Mid + FVector2D(410.0, 3.0), FVector2D(600.0, 10.0), 0.0 } };
+	auto Hundred = [](const FString&) { return FVector2D(100.0, 18.0); };
+	const TArray<FDriveMapLabel> Alone = DriveMap::PlaceRoadNames({ Two.Names[0] }, View, Size, 8.0, Hundred, MakeArrayView(Walls));
+	const TArray<FDriveMapLabel> Both = DriveMap::PlaceRoadNames(Two.Names, View, Size, 8.0, Hundred, MakeArrayView(Walls));
+	if (TestEqual(TEXT("짧은 길만"), Alone.Num(), 1) && TestEqual(TEXT("둘 다 놓인다"), Both.Num(), 2))
+	{
+		TestTrue(TEXT("짧은 길의 이름이 비켰다"), Both[0].Text == TEXT("짧은 길") && !Both[0].Center.Equals(Alone[0].Center, 1.0));
+		TestFalse(TEXT("비킨 이름과 새 이름이 닿지 않음"), DriveMap::LabelsTouch(Both[0], Both[1]));
+		for (const FDriveMapLabel& Wall2 : Walls) { TestFalse(TEXT("막힌 자리에 닿지 않음"), DriveMap::LabelsTouch(Both[0], Wall2) || DriveMap::LabelsTouch(Both[1], Wall2)); }
+	}
 	return true;
 }
 

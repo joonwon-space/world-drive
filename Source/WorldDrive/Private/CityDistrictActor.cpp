@@ -228,12 +228,32 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	const CityLand::FRefined Refined = CityLand::RefineForCurbs(C.Ground, C.Land, C.Streets.V);
 	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시: 얇은 조각 뒤가 차도라 연석을 뺀 구간 %d개 %.1f m (직각 단 %d곳), 주차장의 좁은 틈을 메운 넓이 %.0f m², 부두 다리에 닿아 뺀 땅의 삼각형 %d, 나누며 는 삼각형 %d"),
 		Refined.Opened, Refined.OpenedM, Refined.StepsOpened, Refined.ParkingM2, Refined.UnderBridge, Refined.AddedTriangles);
+	{
+		FString Where;
+		double M2 = 0.0;
+		for (const FVector& Q : Refined.Islands)
+		{
+			M2 += Q.Z;
+			Where += FString::Printf(TEXT(" (%.0f, %.0f) %.2f"), Q.X / 100.0, -Q.Y / 100.0, Q.Z);
+		}
+		UE_LOG(LogWorldDrive, Display, TEXT("구역 도시: 차도 안에 홀로 솟은 땅 조각 %d개 %.2f m² 를 차도로 바꿈. 자리 (동, 북 m) 와 m²:%s"), Refined.Islands.Num(), M2, *Where);
+	}
 	const CityLand::FOpenings Open = CityLand::OpenSurfaceEdges(C.Ground, C.Land);
 	CityStreets::Append(C.Streets, Open, C.Street, Counts);
 	Stats.RoadTriangles = Counts.Road;
 	Stats.MarkingTriangles = Counts.Marking;
 	Stats.CurbTriangles = Counts.Curb;
 	Stats.CurbSteps = Counts.CurbSteps;
+	{
+		FString NoArrow;
+		int32 Drawn = 0;
+		for (const CityStreets::FLeftApproach& A : Counts.LeftApproaches)
+		{
+			Drawn += A.To.Num() > 0 ? 1 : 0;
+			NoArrow += A.To.Num() > 0 ? FString() : FString::Printf(TEXT(" %s(%s)"), *A.Edge, A.bForward ? TEXT("앞") : TEXT("뒤"));
+		}
+		UE_LOG(LogWorldDrive, Display, TEXT("구역 도시의 좌회전 화살표: 그린 진입로 %d, 왼쪽에 주행면이 없어 뺀 진입로 %d:%s"), Drawn, Counts.LeftApproaches.Num() - Drawn, *NoArrow);
+	}
 	Stats.OpenEdges = Counts.OpenEdges;
 	if (!AppendLand(C, OutError))
 	{

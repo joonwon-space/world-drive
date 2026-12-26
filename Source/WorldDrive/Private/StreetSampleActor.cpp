@@ -1,4 +1,5 @@
 #include "StreetSampleActor.h"
+#include "CityStreets.h"
 #include "StreetSampleMeshes.h"
 #include "StreetBuildings.h"
 #include "TrackAssets.h"
@@ -799,7 +800,13 @@ void AStreetSampleActor::BuildMarkings(FContext& C)
 					{
 						Ribbon(E, From, To, Side * Count * Lw, 12.0, White);
 					}
+					// 왼쪽에 주행면이 없으면 화살표를 그리지 않는다 (WD-080, 구역 도시와 같은 규칙)
+					TArray<FString> LeftExits;
 					if (bLeftPocket)
+					{
+						CityStreets::LeftTurnExits(C.Bundle, Pair.Key, Side > 0, LeftExits);
+					}
+					if (LeftExits.Num() > 0)
 					{
 						// 그 방향의 끝(진행이 끝나는 쪽) 앞 6 m 와 24 m
 						for (const double Back : { 7.0, 24.0 })

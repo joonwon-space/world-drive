@@ -224,6 +224,70 @@ bool FCityLand::FindSeamSpan(const FCityGround& Ground, int32 U, int32 V, FSeamS
 	return Along(Cu, Su, Out.T0) && Along(Cv, Sv, Out.T1) && Out.T0 != Out.T1;
 }
 
+TArray<CityLand::FIsland> CityLand::FindIslands(const FCityGround& Ground, const FCityLand& Land)
+{
+	struct FFace { int32 Tile; int32 Index; bool bDone; };
+	TArray<FFace> All;
+	TMultiMap<uint64, int32> ByEdge;
+	for (int32 b = 0; b < Land.Tiles.Num(); ++b)
+	{
+		for (int32 t = 0; t < Land.Tiles[b].Kinds.Num(); ++t)
+		{
+			const int32 Id = All.Add({ b, t, LevelOf(Land.Tiles[b].Kinds[t]) == ELevel::Flat });
+			for (int32 k = 0; k < 3; ++k) { ByEdge.Add(LandCutKey(Land.Tiles[b].Triangles[t * 3 + k], Land.Tiles[b].Triangles[t * 3 + (k + 1) % 3]), Id); }
+		}
+	}
+	auto At = [&](int32 i) { const FVector P = Land.VertexCm(Ground, i); return FVector2D(P.X, P.Y); };
+	TArray<FIsland> Out;
+	TArray<int32> Queue, Sides;
+	for (int32 First = 0; First < All.Num(); ++First)
+	{
+		if (All[First].bDone) { continue; }
+		All[First].bDone = true;
+		FIsland& Island = Out.Emplace_GetRef();
+		double Touch[static_cast<int32>(EKind::Num)] = {};
+		Queue = { First };
+		while (Queue.Num() > 0)
+		{
+			const FFace F = All[Queue.Pop(EAllowShrinking::No)];
+			const int32* T = &Land.Tiles[F.Tile].Triangles[F.Index * 3];
+			const FVector2D P[3] = { At(T[0]), At(T[1]), At(T[2]) };
+			const double M2 = FMath::Abs(FVector2D::CrossProduct(P[1] - P[0], P[2] - P[0])) * 0.5e-4;
+			Island.Faces.Emplace(F.Tile, F.Index);
+			Island.AreaM2 += M2;
+			Island.Mid += (P[0] + P[1] + P[2]) / 3.0 * M2;
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const int32 A = T[k], B = T[(k + 1) % 3];
+				Sides.Reset();
+				ByEdge.MultiFind(LandCutKey(A, B), Sides);
+				if (Sides.Num() < 2)
+				{
+					FCityLand::FSeamSpan Span;
+					Island.bEnclosed = Island.bEnclosed && Land.FindSeamSpan(Ground, A, B, Span);
+				}
+				for (const int32 Side : Sides)
+				{
+					const EKind Kind = Land.Tiles[All[Side].Tile].Kinds[All[Side].Index];
+					if (LevelOf(Kind) == ELevel::Flat) { Touch[static_cast<int32>(Kind)] += FVector2D::Distance(P[k], P[(k + 1) % 3]); }
+					else if (!All[Side].bDone)
+					{
+						All[Side].bDone = true;
+						Queue.Add(Side);
+					}
+				}
+			}
+		}
+		Island.Mid /= FMath::Max(Island.AreaM2, 1.0e-9);
+		double Most = 0.0;
+		for (int32 k = 0; k < static_cast<int32>(EKind::Num); ++k)
+		{
+			if (Touch[k] > Most) { Most = Touch[k]; Island.Around = static_cast<EKind>(k); }
+		}
+	}
+	return Out;
+}
+
 CityLand::FRefined CityLand::RefineForCurbs(const FCityGround& Ground, FCityLand& Land, TConstArrayView<FVector> SurfacePoints)
 {
 	FRefined Out;
@@ -367,11 +431,12 @@ CityLand::FRefined CityLand::RefineForCurbs(const FCityGround& Ground, FCityLand
 	}
 	// 폭이 직각으로 바뀌는 단인데 이웃한 연석이 없어진 곳: 비스듬히 이을 상대가 없으므로 단도 연다. 뒤로 22 cm 만 낮춰 보도의 옆면이 바로 선다
 	auto Turn = [](const FVector2D& A, const FVector2D& B) { return FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(A, B), FVector2D::DotProduct(A, B))); };
+	// (일부만 열린 단도 본다: Lincoln Blvd 의 깊이 1 m 단은 앞 20 cm 만 열려 나머지 80 cm 가 서 있었다, WD-080)
 	for (int32 e = 0; e < Edges.Num(); ++e)
 	{
 		const int32 Prev = Edges[e].Prev, Next = Edges[e].Next;
 		const double Len = FVector2D::Distance(Xy(Edges[e].A), Xy(Edges[e].B));
-		if (Prev == INDEX_NONE || Next == INDEX_NONE || Len < 30.0 || Len > 300.0 || Marks[e].State.ContainsByPredicate([](uint8 S) { return S != 0; })) { continue; }
+		if (Prev == INDEX_NONE || Next == INDEX_NONE || Len < 30.0 || Len > 300.0 || !Marks[e].State.Contains(uint8(0))) { continue; }
 		const double T0 = Turn(Dir(Prev), Dir(e)), T1 = Turn(Dir(e), Dir(Next));
 		const bool bPrev = Marks[Prev].State.Last() != 0, bNext = Marks[Next].State[0] != 0;
 		if (FMath::Abs(T0) < 60.0 || FMath::Abs(T1) < 60.0 || T0 * T1 > 0.0 || FMath::Abs(T0 + T1) > 25.0 || (!bPrev && !bNext)) { continue; }
@@ -448,6 +513,16 @@ CityLand::FRefined CityLand::RefineForCurbs(const FCityGround& Ground, FCityLand
 			{
 				Cutter.Cut({ FVector2D(Corner[0]), FVector2D(Corner[1]), FVector2D(Corner[2]), FVector2D(Corner[3]) }, [&](EKind&) { ++Out.UnderBridge; return false; });
 			}
+		}
+	}
+	// ---- 차도 안에 홀로 솟은 작은 조각 (WD-080: Lincoln Blvd 의 진입로 앞. 주행면과 진입로 사이에 남은 실 같은 땅이 15 cm 솟아 연석 토막처럼 보였다).
+	// 연석도 충돌도 없는 자리다: 밟는 땅은 노면의 가장자리에서 턱 없이 이어지므로 낮추면 보이는 것이 밟는 것에 가까워진다
+	for (const CityLand::FIsland& Island : CityLand::FindIslands(Ground, Land))
+	{
+		if (Island.bEnclosed && Island.AreaM2 < CityLand::MinIslandM2)
+		{
+			for (const TPair<int32, int32>& Face : Island.Faces) { Land.Tiles[Face.Key].Kinds[Face.Value] = Island.Around; }
+			Out.Islands.Emplace(Island.Mid.X, Island.Mid.Y, Island.AreaM2);
 		}
 	}
 	Land.NumTriangles = 0;

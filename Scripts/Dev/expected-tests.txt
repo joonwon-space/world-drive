@@ -12,6 +12,7 @@ WorldDrive.Capture.MapLookVariants
 WorldDrive.Capture.MapSpots
 WorldDrive.Capture.NetworkGuide
 WorldDrive.Capture.NetworkMap
+WorldDrive.Capture.NetworkMapLincoln
 WorldDrive.Capture.StreetSample
 WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
@@ -24,6 +25,7 @@ WorldDrive.Capture.TestTrackVehicleCloseups
 WorldDrive.City.FailureReopensTrack
 WorldDrive.City.GroundData
 WorldDrive.City.LandData
+WorldDrive.City.LeftArrows
 WorldDrive.City.OfflineWorld
 WorldDrive.City.OptionDefaultOff
 WorldDrive.City.ShellLooks
@@ -46,6 +48,7 @@ WorldDrive.Functional.DriveLog
 WorldDrive.Functional.Guide.LoopBFullDrive
 WorldDrive.Functional.Guide.LoopFirstLeg
 WorldDrive.Functional.Guide.LoopFullDrive
+WorldDrive.Functional.Guide.LoopLincolnFullDrive
 WorldDrive.Functional.Guide.LoopRecordAndWarnings
 WorldDrive.Functional.Guide.MissedCheckpoint
 WorldDrive.Functional.Guide.NetworkDrill
@@ -73,6 +76,7 @@ WorldDrive.Functional.MapSpots.List
 WorldDrive.Functional.OffRoad.EightSpots
 WorldDrive.Functional.OffRoad.GroundEnd
 WorldDrive.Functional.OffRoad.LapRecordRule
+WorldDrive.Functional.OffRoad.LincolnMissedTurns
 WorldDrive.Functional.OffRoad.ReturnNotice
 WorldDrive.Functional.OffRoad.SeamCrossing
 WorldDrive.Functional.OffRoad.SteepSeams

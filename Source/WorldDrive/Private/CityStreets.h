@@ -45,7 +45,17 @@ namespace CityStreets
 		explicit FContext(const FRoadSurfaceBundle& InBundle);
 	};
 
-	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; /** 비스듬히 고친 폭의 단 (AppendCurbs) */ int32 CurbSteps = 0; /** 보이는 차도 앞이라 연석을 세우지 않은 가장자리 변 */ int32 OpenEdges = 0; };
+	/** 좌회전 화살표가 있는 진입로 하나: 엣지와 진행 방향(앞 = from → to), 왼쪽으로 돌아 들어갈 수 있는 엣지들 (비면 그리지 않았다). */
+	struct FLeftApproach { FString Edge; bool bForward = true; TArray<FString> To; };
+
+	/**
+	 * 이 엣지를 그 방향으로 달려 다음 교차로에서 왼쪽으로 돌아 들어갈 수 있는 엣지들 (WD-080). 주행면이 있고 일방통행을 거스르지 않는 것만.
+	 * 차로 표시는 OSM 의 실제 길을 따르므로 주행면이 아직 없는 길을 가리킬 수 있다 — 그런 화살표는 그리지 않는다.
+	 * 같은 길이 이어지는 이음매(가지 둘, 꺾임 30도 미만)는 지나서 본다. 도로망에는 회전 금지가 없어 여기서 보지 못한다 (길 자료의 turn_restrictions 와는 손으로 대조했다: 그린 화살표에 걸리는 것 없음).
+	 */
+	void LeftTurnExits(const FRoadSurfaceBundle& Bundle, const FString& Edge, bool bForward, TArray<FString>& Out);
+
+	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; /** 비스듬히 고친 폭의 단 (AppendCurbs) */ int32 CurbSteps = 0; /** 좌회전 전용 차로가 있는 진입로 (화살표를 그린 것과 뺀 것) */ TArray<FLeftApproach> LeftApproaches; /** 보이는 차도 앞이라 연석을 세우지 않은 가장자리 변 */ int32 OpenEdges = 0; };
 	/** Open: 가장자리 변마다 연석을 세우지 않는 구간 0~1 (CityLand::OpenSurfaceEdges) — 보이는 차도가 주행면과 맞닿은 곳 */
 	void Append(const FContext& C, const TMap<TPair<int32, int32>, TArray<FVector2D>>& Open, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
 }
