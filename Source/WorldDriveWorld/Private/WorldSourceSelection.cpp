@@ -208,6 +208,17 @@ const TCHAR* WorldSourceSelection::ToString(EWorldSource Source)
 	}
 }
 
+bool WorldSourceSelection::UsesGoogleTiles(EWorldSource Source)
+{
+	switch (Source)
+	{
+	case EWorldSource::OfflineTestTrack: return false;
+	case EWorldSource::CesiumIonGoogleTiles: return true;
+	case EWorldSource::GoogleTilesDirect: return true;
+	}
+	return true;
+}
+
 bool WorldSourceSelection::IsCesiumPluginAvailable()
 {
 	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("CesiumForUnreal"));

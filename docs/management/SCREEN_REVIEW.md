@@ -50,6 +50,10 @@
 | 37_map_loading | `WorldDrive.Capture.NetworkGuide` | 실제 지도의 첫 타일을 기다리는 중(WD-070): 루트 줄 아래 주황 "지도를 불러오는 중입니다 · 잠시 기다려 주세요". 루트 줄에 "출발하면 시간이 시작됩니다" 가 없는 것이 맞다. 타일 상태는 시험이 만들어 넣은 것이라 바다·지형이 보인다 |
 | 38_map_no_response | `WorldDrive.Capture.NetworkGuide` | 지도 서버의 무응답(WD-070): "지도 서버의 응답이 없습니다 · 인터넷 연결을 확인하고 게임을 다시 켜세요". 상태와 시간(5초)은 시험용이다 |
 | 27_network_end_warning | `WorldDrive.Capture.NetworkGuide` | 자유 주행으로 바꾸고 막다른 가지의 끝 약 70 m 앞에 시험이 놓은 뒤 끝을 향해 20 km/h 로 가는 중: 위 가운데에 "돌아가세요 · N m 앞에서 길이 끝납니다 (지도 범위 끝)" 한 줄(루트 줄 없음), 왼쪽 위에 그 길 이름·방위 |
+| 44_minimap | `WorldDrive.Capture.NetworkMap` | 미니맵 (WD-077). **Google 타일을 쓰지 않는 실행**의 화면이고 배경은 26 처럼 허공의 차뿐이다. 실제로 달려 첫 회전(Ocean Ave → Wilshire Blvd 우회전) 80 m 앞: 왼쪽 아래에 달리는 방향이 위인 미니맵, 주황 경로가 앞에서 오른쪽으로 꺾인다. 아래에 출처. `mac-capture.sh map` 은 44~47 만 찍는다(`WD_CAPTURE_SIZE=2560x1440`) |
+| 45_full_map | `WorldDrive.Capture.NetworkMap` | 같은 자리에서 `Tab`: 북쪽이 위이고 과제의 경로 전체와 내 차가 크게 보인다. 길 이름, 경로·출발·도착(글자가 경로를 덮지 않는다), 축척, 아래의 키 안내와 출처. 오른쪽 위 출처 표시가 그대로 보여야 한다 |
+| 46_full_map_zoom | `WorldDrive.Capture.NetworkMap` | 이어서 `C`(내 위치): 차가 가운데다 |
+| 47_full_map_network | `WorldDrive.Capture.NetworkMap` | 이어서 `F` 두 번(경로 → 도로망 전체): 도로망 전체가 보이고, 다운타운의 주요 길 이름 여덟(Ocean Ave · 2nd St · 4th St · Wilshire Blvd · Arizona Ave · Santa Monica Blvd · Broadway · Colorado Ave)이 모두 있다 |
 | 29_map_look_preset | `WorldDrive.Capture.TestTrackMapLookPreset` | **실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것** (WD-049). 실제 지도가 아니다 — 연습 코스의 화면에 프리셋(해 높이·그늘 밝기)을 시험이 잠깐 켜고 찍은 뒤 되돌린다 (`capture.log` 의 `[캡처] 29_map_look_preset` 줄). 건물·지형과의 어울림은 실제 지도 캡처에서만 확인된다 |
 
 과제 장면(20~24)은 기록 저장소를 시험만의 임시 경로로 바꿔 달리고 끝나면 되돌린다 (개인 기록 파일을 건드리지 않는다). 그래서 결과 화면의 기록 줄은 늘 "첫 기록" 쪽이다.

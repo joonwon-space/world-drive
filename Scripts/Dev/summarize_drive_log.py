@@ -588,20 +588,24 @@ def summarize(samples, events, bad, window, roads_path=ROADS_FILE, force_network
     dist = sum(abs(s["speed_kmh"]) / 3.6 * s["dt_s"] for s in samples)
     dts = [s["dt_s"] for s in samples if s["dt_s"] > 0]
     # 일시정지 시간은 PAUSE·RESUME 사건의 실제 시각으로 센다 (월드 시간과 실제 시간의 차이에는 프레임 지연 등 다른 것도 섞인다).
-    paused, pause_at = 0.0, None
+    # 전체 지도를 연 것은 PAUSE 의 text 가 map 이다 (WD-077. 그 전의 기록에는 지도가 없다).
+    paused, pause_at, on_map, map_opens, map_s = 0.0, None, False, 0, 0.0
     for e in events:
         if e["event"] == "PAUSE":
             pause_at = e["real_s"]
+            on_map = e["text"].strip() == "map"
+            map_opens += on_map
         elif e["event"] in ("RESUME", "END") and pause_at is not None:
             paused += e["real_s"] - pause_at  # 멈춘 채 끝냈으면 END 에서 닫는다
+            map_s += e["real_s"] - pause_at if on_map else 0.0
             pause_at = None
     start = [e for e in events if e["event"] == "START"]
     end = [e for e in events if e["event"] == "END"]
     if start and end:
         real = end[-1]["real_s"] - start[0]["real_s"]  # 멈춘 동안에는 프레임 줄이 없으므로 사건 시각으로 잰다
     out.append("주행 기록 요약%s" % (" — " + start[0]["text"] if start else ""))
-    out.append("  시간: 주행(월드) %s, 실제 %s, 그중 일시정지 %s, 프레임 %d줄%s"
-               % (clock(world), clock(real), clock(paused), len(samples), ", 읽지 못한 줄 %d" % bad if bad else ""))
+    out.append("  시간: 주행(월드) %s, 실제 %s, 그중 일시정지 %s%s, 프레임 %d줄%s"
+               % (clock(world), clock(real), clock(paused), " (전체 지도 %d회 %s)" % (map_opens, clock(map_s)) if map_opens else "", len(samples), ", 읽지 못한 줄 %d" % bad if bad else ""))
     speeds = [s["speed_kmh"] for s in samples]
     out.append("  거리 약 %.0f m, 최고 속도 %.0f km/h%s, 평균 %.0f km/h"
                % (dist, max(speeds), " (후진 최고 %.0f km/h)" % -min(speeds) if min(speeds) < -1.0 else "",
@@ -887,6 +891,10 @@ def self_test():
     paused = summarize(samples, [{"kind": "E", "world_s": 3.0, "real_s": 3.0, "event": "PAUSE", "text": ""},
                                  {"kind": "E", "world_s": 3.0, "real_s": 13.5, "event": "RESUME", "text": ""}], 0, 5.0)
     check("일시정지 시간은 사건의 실제 시각으로", "일시정지 00:10.5" in paused)
+    check("지도를 연 적이 없으면 적지 않는다", "전체 지도" not in paused)
+    maps = summarize(samples, [{"kind": "E", "world_s": float(w), "real_s": float(t), "event": n, "text": x} for w, t, n, x in (
+        (3, 3, "PAUSE", "map"), (3, 7, "RESUME", ""), (5, 9, "PAUSE", ""), (5, 11, "RESUME", ""), (6, 12, "PAUSE", "map"), (6, 13, "END", "samples=1200"))], 0, 5.0)
+    check("전체 지도와 메뉴를 나눠 센다", "일시정지 00:07.0 (전체 지도 2회 00:05.0)" in maps)
     back = summarize([s(0, -12, -1), s(1, -15, -1), s(2, 5, 1)], [], 0, 5.0)
     check("후진 최고 속도", "후진 최고 15 km/h" in back)
     text = summarize(samples, events, 0, 5.0)
