@@ -80,8 +80,8 @@ public:
 		}
 
 		// ── 경로: 남은 부분은 주황, 지나온 부분은 흐리게 ──
-		// 미니맵에서는 좁은 길(2nd St 약 10 단위)의 폭이 양옆으로 보이게 가늘다.
-		const double LineWidth = bFullMap ? 5.0 : 4.5, Border = bFullMap ? 3.0 : 1.5;
+		// 미니맵에서는 좁은 길(2nd St 약 8 단위)의 폭이 양옆으로 보이게 가늘다.
+		const double LineWidth = bFullMap ? 5.0 : 4.0, Border = bFullMap ? 3.0 : 1.0;
 		if (Route)
 		{
 			TArray<FVector2D> Passed, Ahead;
