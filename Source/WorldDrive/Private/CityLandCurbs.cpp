@@ -367,11 +367,12 @@ CityLand::FRefined CityLand::RefineForCurbs(const FCityGround& Ground, FCityLand
 	}
 	// 폭이 직각으로 바뀌는 단인데 이웃한 연석이 없어진 곳: 비스듬히 이을 상대가 없으므로 단도 연다. 뒤로 22 cm 만 낮춰 보도의 옆면이 바로 선다
 	auto Turn = [](const FVector2D& A, const FVector2D& B) { return FMath::RadiansToDegrees(FMath::Atan2(FVector2D::CrossProduct(A, B), FVector2D::DotProduct(A, B))); };
+	// (일부만 열린 단도 본다: Lincoln Blvd 의 깊이 1 m 단은 앞 20 cm 만 열려 나머지 80 cm 가 서 있었다, WD-080)
 	for (int32 e = 0; e < Edges.Num(); ++e)
 	{
 		const int32 Prev = Edges[e].Prev, Next = Edges[e].Next;
 		const double Len = FVector2D::Distance(Xy(Edges[e].A), Xy(Edges[e].B));
-		if (Prev == INDEX_NONE || Next == INDEX_NONE || Len < 30.0 || Len > 300.0 || Marks[e].State.ContainsByPredicate([](uint8 S) { return S != 0; })) { continue; }
+		if (Prev == INDEX_NONE || Next == INDEX_NONE || Len < 30.0 || Len > 300.0 || !Marks[e].State.Contains(uint8(0))) { continue; }
 		const double T0 = Turn(Dir(Prev), Dir(e)), T1 = Turn(Dir(e), Dir(Next));
 		const bool bPrev = Marks[Prev].State.Last() != 0, bNext = Marks[Next].State[0] != 0;
 		if (FMath::Abs(T0) < 60.0 || FMath::Abs(T1) < 60.0 || T0 * T1 > 0.0 || FMath::Abs(T0 + T1) > 25.0 || (!bPrev && !bNext)) { continue; }
