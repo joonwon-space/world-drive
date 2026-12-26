@@ -202,6 +202,9 @@ bool FWorldDriveHUDMapLabelTest::RunTest(const FString& Parameters)
 	UWorldDriveHUDWidget::FormatMapLabel(EWorldDriveMapFallback::StreetSample, FString(), Line, Detail);
 	TestEqual(TEXT("거리 견본 (WD-076)"), Line, FString(TEXT("맵: 직접 만든 거리 견본 (오프라인)")));
 	TestTrue(TEXT("거리 견본은 실패가 아니다"), Detail.IsEmpty());
+	UWorldDriveHUDWidget::FormatMapLabel(EWorldDriveMapFallback::StreetSampleFailed, FString(), Line, Detail);
+	TestEqual(TEXT("견본 실패: 연습 코스라고 말한다"), Line, FString(TEXT("맵: 연습 코스 (오프라인)")));
+	TestTrue(TEXT("견본 실패: 견본 탓이라고 말하고 지도·주행면 탓을 하지 않는다"), Detail.Contains(TEXT("거리 견본")) && !Detail.Contains(TEXT("지도")) && !Detail.Contains(TEXT("주행면")));
 
 	const TPair<E, const TCHAR*> Cases[] = {
 		{ E::NoCredentials, TEXT("지도 열쇠 없음") },

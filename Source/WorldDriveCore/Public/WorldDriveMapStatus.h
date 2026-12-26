@@ -34,4 +34,6 @@ enum class EWorldDriveMapFallback : uint8
 	RoadSurfaceFailed,
 	/** 직접 만든 거리 견본을 지정했다 (?StreetSample=1, WD-076). 실패가 아니므로 사유를 적지 않는다. */
 	StreetSample,
+	/** 거리 견본을 지정했지만 만들지 못해(건물 파일·재질·주행면) 연습 코스로 왔다. 실제 지도와는 무관하다. */
+	StreetSampleFailed,
 };

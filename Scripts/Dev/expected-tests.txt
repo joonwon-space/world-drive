@@ -173,6 +173,7 @@ WorldDrive.SteeringWheel.DirectionSelect
 WorldDrive.SteeringWheel.InputSourceFallback
 WorldDrive.SteeringWheel.NoDeviceFallback
 WorldDrive.Street.BuildingData
+WorldDrive.Street.FailureFallback
 WorldDrive.Street.OfflineWorld
 WorldDrive.Street.OptionDefaultOff
 WorldDrive.Street.Parts

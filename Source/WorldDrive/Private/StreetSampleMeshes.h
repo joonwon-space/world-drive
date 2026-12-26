@@ -47,7 +47,7 @@ enum class EStreetPart : uint8
 	WallBlank, WindowPunched, WindowPair, WindowWide, WindowArch, BalconyBars, BalconyGlass, CurtainBay, ParkingBay, ShopBay, ShopDoor,
 	Cornice, BeltCourse, Parapet, Pilaster, Awning, Fin,
 	RoofUnit, Lamp, SignalPole, SignalHead, Bench, Bin, Meter, Hydrant, Umbrella, CafeSet, FencePanel, SignPost, UtilityBox, Planter,
-	PalmFan, PalmDate, StreetTree, GrassTuft,
+	PalmFan, PalmDate, StreetTree, StreetTreeTall, StreetTreeWide, GrassTuft,
 	Num
 };
 
@@ -93,6 +93,11 @@ namespace StreetMesh
 	void BuildPart(EStreetPart Part, int32 Lod, FBuilder& Out);
 	/** 부품의 이름 (로그·시험용). */
 	const TCHAR* PartName(EStreetPart Part);
-	/** 두 단계의 세부를 가진 메시로 묶는다. Materials 는 EStreetSlot 의 순서. 실패하면 nullptr. */
-	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials);
+	/** 두 단계의 세부를 가진 메시로 묶는다. Materials 는 EStreetSlot 의 순서. 실패하면 nullptr. InOutHash 를 주면 모양의 해시를 잇는다. */
+	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials, uint32* InOutHash = nullptr);
+	/**
+	 * 값을 눈금(Step)으로 자른 정수. 플랫폼마다 삼각함수의 마지막 자리가 다르므로 배치·모양의 해시는 이것으로 만든다.
+	 * 눈금의 경계를 0 에서 비켜 놓아, 딱 떨어지는 값이 경계에 걸리지 않게 한다.
+	 */
+	inline int32 Quantize(double Value, double Step) { return static_cast<int32>(FMath::FloorToInt64(Value / Step + 0.3711)); }
 }

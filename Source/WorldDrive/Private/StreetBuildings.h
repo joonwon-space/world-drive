@@ -78,6 +78,23 @@ namespace StreetBuildings
 	/** 같은 건물은 언제나 같은 모습. 순수 함수. */
 	FStyle ChooseStyle(const FBuilding& B);
 
-	/** 층 나누기: 벽 높이(cm) → 층수와 세로 배율. 1층 높이 GroundFloorCm. 전체 높이는 데이터 그대로 남는다. */
-	void DivideFloors(double WallCm, double GroundFloorCm, int32 LevelsTag, int32& OutFloors, double& OutScale);
+	/** 층 하나를 늘이거나 줄일 수 있는 한도. 벗어나면 창과 문이 사람 크기로 보이지 않는다. */
+	inline constexpr double MinFloorScale = 0.75;
+	inline constexpr double MaxFloorScale = 1.35;
+	struct FFloors
+	{
+		int32 Count = 1;
+		double Scale = 1.0;
+		/** 맨 위층 위에 남는 민벽 (cm) */
+		double FillCm = 0.0;
+		/** 층수 태그가 높이와 맞지 않아 버렸다 */
+		bool bTagIgnored = false;
+		/** 한 층도 들어가지 않을 만큼 낮다: 창과 문 없이 민벽으로 */
+		bool bPlain = false;
+	};
+	/**
+	 * 층 나누기. 1층 높이 GroundFloorCm. 층수 태그를 쓰되, 그러면 배율이 한도를 벗어나는 건물은 태그를 버리고 높이로 정한다.
+	 * 전체 높이는 언제나 데이터 그대로다: (1층 + 나머지 층) × Scale + FillCm = WallCm.
+	 */
+	FFloors DivideFloors(double WallCm, double GroundFloorCm, int32 LevelsTag);
 }

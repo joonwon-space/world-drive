@@ -46,6 +46,7 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 
 	// 직접 만든 거리 견본 (WD-076, 기본 꺼짐): 켜면 오프라인을 강제한다 — 자격을 읽지 않고 타일을 만들지 않는다.
 	bStreetSampleRequested = AStreetSampleActor::IsRequested(Options);
+	StreetOptions = bStreetSampleRequested ? Options : FString();
 	const bool bForceOffline = bStreetSampleRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
 	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
@@ -56,10 +57,10 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	const FWorldDriveFallbackOptions Fallback = ParseFallbackOptions(Options);
 	if (bForceOffline && !Fallback.Http.IsEmpty())
 	{
-		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
+		Decision.Reason = WorldSourceSelection::DescribeFallbackReason(Fallback.Http, Fallback.bTimeout, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed, Fallback.bStreetFailed);
 		StartupFallbackReason = Decision.Reason;
 	}
-	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed);
+	MapFallback = ClassifyMapFallback(bForceOffline, !Fallback.Http.IsEmpty(), Fallback.bTimeout, Decision.Source, bCesiumAvailable, Fallback.bRequestStorm, Fallback.bPrepareFailed, Fallback.bSurfaceFailed, Fallback.bStreetFailed);
 	if (bStreetSampleRequested)
 	{
 		MapFallback = EWorldDriveMapFallback::StreetSample;
@@ -199,7 +200,7 @@ void AWorldDriveGameMode::BeginPlay()
 		if (!StartStreetSample(Error))
 		{
 			// 연습 코스로 다시 연다 (옵션 없이) — 견본이 뜬 척하지 않는다.
-			FallBackToOffline(TEXT("거리 견본을 만들지 못했습니다: ") + Error, 0, false, false, true);
+			ReopenOffline(TEXT("거리 견본을 만들지 못했습니다: ") + Error, ComposeFallbackOptions(0, false, false, false, false, true));
 		}
 	}
 	else
@@ -221,7 +222,7 @@ bool AWorldDriveGameMode::StartStreetSample(FString& OutError)
 		return false;
 	}
 	StreetSample = GetWorld()->SpawnActor<AStreetSampleActor>();
-	if (!StreetSample || !StreetSample->Build(*NetworkSurface, FStreetSampleScope(), OutError))
+	if (!StreetSample || !StreetSample->Build(*NetworkSurface, AStreetSampleActor::ScopeFromOptions(StreetOptions), OutError))
 	{
 		return false;
 	}
@@ -1775,7 +1776,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
-	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
+	EWorldSource Chosen, bool bCesiumAvailable, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed, bool bStreetFailed)
 {
 	if (bForcedOffline)
 	{
@@ -1783,6 +1784,10 @@ EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffl
 		if (!bHasFallbackHttp)
 		{
 			return EWorldDriveMapFallback::Requested;
+		}
+		if (bStreetFailed)
+		{
+			return EWorldDriveMapFallback::StreetSampleFailed;
 		}
 		if (bSurfaceFailed)
 		{
@@ -1855,16 +1860,18 @@ FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FStri
 	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
 	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
 	Out.bSurfaceFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackSurface")) == TEXT("1");
+	Out.bStreetFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStreet")) == TEXT("1");
 	return Out;
 }
 
-FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed)
+FString AWorldDriveGameMode::ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed, bool bSurfaceFailed, bool bStreetFailed)
 {
-	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s%s"), OfflineOption, HttpStatus,
+	return FString::Printf(TEXT("%s?WorldSourceFallbackHttp=%d%s%s%s%s%s"), OfflineOption, HttpStatus,
 		bStartupTimeout ? TEXT("?WorldSourceFallbackTimeout=1") : TEXT(""),
 		bRequestStorm ? TEXT("?WorldSourceFallbackStorm=1") : TEXT(""),
 		bPrepareFailed ? TEXT("?WorldSourceFallbackPrepare=1") : TEXT(""),
-		bSurfaceFailed ? TEXT("?WorldSourceFallbackSurface=1") : TEXT(""));
+		bSurfaceFailed ? TEXT("?WorldSourceFallbackSurface=1") : TEXT(""),
+		bStreetFailed ? TEXT("?WorldSourceFallbackStreet=1") : TEXT(""));
 }
 
 void AWorldDriveGameMode::PlanCesiumFailureFallback(EWorldDriveLoadFailureKind Kind, int32 HttpStatus, const FString& Message, FString& OutReason, FString& OutOptions)
@@ -1891,7 +1898,7 @@ void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Op
 	// 연습 코스로 대체할 때는 원래 빛으로 (다시 여는 맵은 어차피 새로 읽지만, 그 사이 한 틱도 프리셋으로 그리지 않게).
 	SetMapLookPresetActive(false);
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
-	UE_LOG(LogWorldDrive, Warning, TEXT("실제 지도 월드를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), *Reason);
+	UE_LOG(LogWorldDrive, Warning, TEXT("%s 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), bStreetSampleRequested ? TEXT("거리 견본을") : TEXT("실제 지도 월드를"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, LevelName, Options]()
 	{
