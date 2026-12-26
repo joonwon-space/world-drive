@@ -21,6 +21,7 @@
 #include "RenderTimer.h"
 #include "RenderingThread.h"
 #include "ShaderCompiler.h"
+#include "TestTrackActor.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
@@ -34,7 +35,7 @@
  * 판끼리의 차는 더할 수 없다(겹친다). 함께 쓸 값은 조합 판으로 잰다.
  * -WDGpuPictures 를 주면 재지 않고 같은 판들의 사진을 남긴다 (화질 비교, FMeasureGpu::Picture). 게임 시간을 초당 60프레임으로 고정해 모든 판이 같은 자리·같은 걸음으로 찍힌다:
  *   <자리>_<판>_still_1~4.png : 멈춘 카메라의 이어진 네 프레임 (깜박임)   <자리>_<판>_move_1~4.png : 길을 따라 시속 50 km 로 나아가는 이어진 네 프레임 (잔상). 마지막 것은 still 과 같은 자리다
- * -WDGpuMotion 은 이어진 64프레임이다 (2단계의 마지막 확인): 카메라 자리 둘은 멈춘 채와 시속 50 km 로, 견본에서는 차가 실제로 달리는 것을 추적 카메라로도(street_drive). 온 화면을 읽되 자른 자리(Crops)만 저장한다:
+ * -WDGpuMotion 은 이어진 64프레임이다 (2단계의 마지막 확인): 카메라 자리 둘은 멈춘 채와 시속 50 km 로, 견본(street_drive)과 연습 코스(track_fast 시속 100 km 이상의 직선, track_curve 반원)에서는 차가 실제로 달리는 것을 추적 카메라로. 온 화면을 읽되 자른 자리(Crops)만 저장한다:
  *   <자리>_<판>_move_<자른 자리>_01~64.png   <자리>_<판>_<still|move>_all.png (구간의 마지막 온 화면)   gpu-motion.csv : 프레임마다 앞 프레임과의 밝기 차(0~255),
  *   깜박임 = |지금 - 2 × 앞 + 앞의 앞| / 2 (고르게 흐르는 변화를 뺀 것), 이웃 화소의 차(선명함). 필름 그레인은 끈다. 두 번 찍은 "그대로"(base · base_end)의 차가 판과 무관한 차다
  * 범위 인자 (+ 로 잇는다. all = 전부. 없으면 아래의 기본 범위. 모르는 이름이면 재기 전에 실패한다):
@@ -49,27 +50,43 @@ namespace WorldDriveGpuCost
 	struct FSwitch { const TCHAR* Id; const TCHAR* What; const TCHAR* Set; ESurface Surface = ESurface::None; int32 Period = 16; };
 	const TCHAR* const DefaultSpots = TEXT("city_03+street_03");
 	const TCHAR* const PictureSpots = TEXT("city_03+city_11+street_03");
-	const TCHAR* const MotionSpots = TEXT("city_03+street_03+street_drive");
-	const TCHAR* const DefaultSwitches = TEXT("tsr_old+tsr_medium+tsr_low+cloud_34+cloud_24");
-	const TCHAR* const PictureSwitches = TEXT("tsr_old+tsr_medium+tsr_low+cloud_34");
-	/** 지금 값과 같은 쪽은 저절로 빠진다 — 설정을 바꾸기 전에도 뒤에도 옛 값과 새 값의 견줌이다 */
-	const TCHAR* const MotionSwitches = TEXT("tsr_old+tsr_low");
+	const TCHAR* const MotionSpots = TEXT("city_03+city_04+street_03+street_drive+track_fast+track_curve+track_stand");
+	const TCHAR* const DefaultSwitches = TEXT("tsr_2+tsr_1+tsr_0+cloud_34+cloud_24");
+	const TCHAR* const PictureSwitches = TEXT("tsr_2+tsr_1+tsr_0+cloud_34");
+	/** 지금 값과 같은 쪽은 저절로 빠진다. tsr_0 은 깜박임이 무너지는 본보기이기도 하다 (KI-64) — 도구가 그 결함을 여전히 잡는지 함께 본다 */
+	const TCHAR* const MotionSwitches = TEXT("tsr_2+tsr_0");
 	bool Motions() { return FParse::Param(FCommandLine::Get(), TEXT("WDGpuMotion")); }
 	bool Pictures() { return Motions() || FParse::Param(FCommandLine::Get(), TEXT("WDGpuPictures")); }
 	const TCHAR* SpotDefault() { return Motions() ? MotionSpots : Pictures() ? PictureSpots : DefaultSpots; }
 	const TCHAR* SwitchDefault() { return Motions() ? MotionSwitches : Pictures() ? PictureSwitches : DefaultSwitches; }
-	/** 견본의 카메라 자리 다음 번호: 차가 실제로 달리고 추적 카메라로 본다 (WDGpuMotion 만) */
-	constexpr int32 DriveSpot = UE_ARRAY_COUNT(StreetViews);
-	const TCHAR* const DriveSpotName = TEXT("street_drive");
+	/** 차가 실제로 달리고 추적 카메라로 보는 자리 (WDGpuMotion 만). 자리 번호는 DriveBase 부터. FromKmh 를 넘고 찍을 자리에 닿으면 찍는다. */
+	struct FDrive { const TCHAR* Map; const TCHAR* Name; float Kmh; float FromKmh; };
+	const FDrive Drives[] = {
+		{ TEXT("street"), TEXT("street_drive"), 50.0f, 44.0f },
+		// 연습 코스 (WD-079 후속): 아래 직선을 끝까지 밟는다 / 동쪽 반원의 가운데
+		{ TEXT("track"), TEXT("track_fast"), 140.0f, 100.0f },
+		{ TEXT("track"), TEXT("track_curve"), 50.0f, 40.0f },
+		// 출발 자리에 서 있는 차 (속도 0 = 달리지 않고 멈춘 화면만)
+		{ TEXT("track"), TEXT("track_stand"), 0.0f, 0.0f } };
+	constexpr int32 DriveBase = 1000;
 	/** 이어진 화면에서 숫자를 내고 그림을 남기는 자리. 화면에 대한 비율. */
 	struct FCrop { const TCHAR* Spot; const TCHAR* Name; double X, Y, W, H; };
 	const FCrop Crops[] = {
 		{ TEXT("city_03"), TEXT("lines"), 0.36, 0.50, 0.25, 0.25 },
 		{ TEXT("city_03"), TEXT("facade"), 0.62, 0.30, 0.25, 0.25 },
+		{ TEXT("city_03"), TEXT("crosswalk"), 0.62, 0.52, 0.16, 0.12 },
+		{ TEXT("city_04"), TEXT("crosswalk"), 0.50, 0.52, 0.25, 0.14 },
 		{ TEXT("street_03"), TEXT("palms"), 0.10, 0.33, 0.25, 0.25 },
 		{ TEXT("street_03"), TEXT("lines"), 0.38, 0.45, 0.25, 0.25 },
+		{ TEXT("street_07"), TEXT("rail"), 0.80, 0.40, 0.16, 0.16 },
 		{ TEXT("street_drive"), TEXT("car"), 0.34, 0.45, 0.32, 0.40 },
-		{ TEXT("street_drive"), TEXT("palms"), 0.05, 0.28, 0.25, 0.25 } };
+		{ TEXT("street_drive"), TEXT("palms"), 0.05, 0.28, 0.25, 0.25 },
+		{ TEXT("track_"), TEXT("car"), 0.34, 0.45, 0.32, 0.40 },
+		{ TEXT("track_stand"), TEXT("far"), 0.32, 0.32, 0.36, 0.22 },
+		{ TEXT("track_fast"), TEXT("left"), 0.05, 0.28, 0.25, 0.25 },
+		{ TEXT("track_fast"), TEXT("right"), 0.70, 0.28, 0.25, 0.25 },
+		{ TEXT("track_curve"), TEXT("left"), 0.08, 0.36, 0.25, 0.25 },
+		{ TEXT("track_curve"), TEXT("right"), 0.72, 0.40, 0.25, 0.25 } };
 	// 하늘빛 캡처의 주기 (ReflectionEnvironmentRealTimeCapture.cpp:1317~1450): 하늘 여섯 면 + 구름 여섯 면을 한 프레임에 면 N 개씩(지금 2) + 나머지 열 단계 = 3 + 3 + 10 = 16. 면 하나씩이면 6 + 6 + 10 = 22.
 	// 구름의 표본 수 = 상한 × 지나는 거리 / DistanceToSampleMaxCount (VolumetricCloud.usf:710). 상한은 min(96 × 맵의 배율, ViewRaySampleMaxCount) (VolumetricCloudRendering.cpp:1773).
 	// 구름의 해상도: 지금(Mode 0)은 1/4 로 쫓고 절반으로 되짓는다. 배율(Scale)은 Mode 2 에서만 듣는다 — Mode 2 와 0.5 면 1/8 로 쫓고 절반으로 되짓는다. Mac 에서는 오히려 비쌌다(건물 뒤의 구름까지 쫓는 것으로 읽힌다) (VolumetricRenderTarget.cpp:33·43·139~147·585~592).
@@ -94,16 +111,25 @@ namespace WorldDriveGpuCost
 		// r.ShadowQuality=0 은 쓰지 않는다: 앞 프레임의 그림자 패스가 작업 스레드에서 아직 도는 사이 값이 0 이 되면 엔진의 check 로 죽는다 (ShadowRendering.cpp:693·1690).
 		// 보기 플래그는 프레임을 만들 때 한 번 정해져 그 프레임 끝까지 간다.
 		{ TEXT("no_shadow"), TEXT("그림자 모두 끔"), TEXT("ShowFlag.DynamicShadows=0") },
-		// TSR 을 싸게: 우리 Low·Medium 은 엔진의 안티에일리어싱 단계 0 이다 (Config/DefaultGame.ini 의 sg.AntiAliasingQuality=0, 값은 BaseScalability.ini. WD-079 2단계 전에는 1 과 2). 지금 값과 같은 판은 재지 않고 넘어간다. 읽는 곳은 TemporalSuperResolution.cpp:1853~1877.
+		// TSR: tsr_0·1·2 는 엔진의 안티에일리어싱 단계(sg.AntiAliasingQuality, 값은 BaseScalability.ini)의 TSR 값 모두. 우리 낮음은 1, 중간은 2 다. 지금 값과 같은 판은 재지 않고 넘어간다.
+		// 2026-12-26 까지의 증거 폴더에서는 tsr_low = tsr_0, tsr_medium = tsr_1, tsr_old = tsr_2, add_* = tsr_0_*, old_no_flicker = tsr_2_no_flicker 다. 읽는 곳은 TemporalSuperResolution.cpp:1853~1877.
 		// 넣지 않은 것: r.TSR.History.ScreenPercentage 는 이미 가장 싼 100 이고 그 아래는 없다(2059 에서 100~200 으로 자른다). r.TSR.RejectionAntiAliasingQuality 는 1 아래로 내려가지 않는다(1968) — 갱신 품질 0 일 때만 꺼진다(1969).
 		{ TEXT("tsr_update_1"), TEXT("TSR 기록 갱신 품질 1"), TEXT("r.TSR.History.UpdateQuality=1") },
 		{ TEXT("tsr_update_0"), TEXT("TSR 기록 갱신 품질 0 (거부 때의 안티에일리어싱도 꺼진다)"), TEXT("r.TSR.History.UpdateQuality=0") },
 		{ TEXT("tsr_flicker_0"), TEXT("TSR 깜박임 억제 끔"), TEXT("r.TSR.ShadingRejection.Flickering=0") },
 		{ TEXT("tsr_field_0"), TEXT("TSR 재투영 장 끔"), TEXT("r.TSR.ReprojectionField=0") },
 		{ TEXT("tsr_resurrect_0"), TEXT("TSR 되살리기 끔"), TEXT("r.TSR.Resurrection=0") },
-		{ TEXT("tsr_medium"), TEXT("TSR 엔진 단계 1 의 값 모두"), TEXT("r.TSR.History.UpdateQuality=1;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
-		{ TEXT("tsr_old"), TEXT("TSR 엔진 단계 2 의 값 모두 (WD-079 2단계 전의 중간)"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=1;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
-		{ TEXT("tsr_low"), TEXT("TSR 엔진 단계 0 의 값 모두"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_1"), TEXT("TSR 엔진 단계 1 의 값 모두 (우리 낮음)"), TEXT("r.TSR.History.UpdateQuality=1;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
+		// 엔진 단계 0 에 하나씩 도로 켠다 (KI-64: 억제가 없으면 멈춘 화면에서 먼 횡단보도가 흰 덩어리가 된다). 지금 설정과 무관하게 네 값을 모두 적는다
+		{ TEXT("tsr_0_flicker"), TEXT("TSR 단계 0 + 깜박임 억제"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_0_field"), TEXT("TSR 단계 0 + 재투영 장"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=1;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_0_resurrect"), TEXT("TSR 단계 0 + 되살리기"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_0_reject"), TEXT("TSR 단계 0 + 거부 안티에일리어싱 (갱신 품질 0 이면 엔진이 무시한다)"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0;r.TSR.RejectionAntiAliasingQuality=1") },
+		{ TEXT("tsr_0_flicker_field"), TEXT("TSR 단계 0 + 깜박임 억제와 재투영 장"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=0") },
+		{ TEXT("tsr_0_flicker_resurrect"), TEXT("TSR 단계 0 + 깜박임 억제와 되살리기"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=1;r.TSR.ReprojectionField=0;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_2_no_flicker"), TEXT("TSR 단계 2 에서 깜박임 억제만 끔"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=0;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_2"), TEXT("TSR 엔진 단계 2 의 값 모두 (우리 중간)"), TEXT("r.TSR.History.UpdateQuality=2;r.TSR.ShadingRejection.Flickering=1;r.TSR.RejectionAntiAliasingQuality=1;r.TSR.ReprojectionField=1;r.TSR.Resurrection=1") },
+		{ TEXT("tsr_0"), TEXT("TSR 엔진 단계 0 의 값 모두 (깜박임 억제 없음. 4fecfea~888eb6e 의 낮음·중간)"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
 		// TAA 는 확대까지 함께 한다 (r.TemporalAA.Upsampling 기본 1, SceneView.cpp:337·1049). 품질 1 은 엔진 단계 1·2 의 값이고(단계 0 은 0) 2 는 입력 거르기를 늘리고 움직이는 것의 잔상을 막는다 (TemporalAA.cpp:46~53·1029)
 		{ TEXT("taa"), TEXT("TSR 대신 TAA 업샘플 67%"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=1") },
 		{ TEXT("taa_q2"), TEXT("TAA 업샘플 67%, 품질 2"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=2") },
@@ -116,6 +142,12 @@ namespace WorldDriveGpuCost
 		{ TEXT("bloom"), TEXT("블룸 끔"), TEXT("r.BloomQuality=0") },
 		{ TEXT("motion_blur"), TEXT("모션 블러 끔"), TEXT("r.MotionBlurQuality=0") },
 		{ TEXT("local_exposure"), TEXT("국소 노출 끔"), TEXT("r.LocalExposure=0") },
+		// 차체의 점무늬가 어디서 오는지 (KI-63). 비용이 아니라 까닭을 찾는 판이다
+		{ TEXT("contact"), TEXT("접촉 그림자 끔"), TEXT("r.ContactShadows=0") },
+		{ TEXT("res_100"), TEXT("내부 해상도 100%"), TEXT("r.ScreenPercentage=100") },
+		{ TEXT("sharpen_0"), TEXT("톤매퍼 선명하게 끔"), TEXT("r.Tonemapper.Sharpen=0") },
+		{ TEXT("no_specular"), TEXT("반사광 끔"), TEXT("ShowFlag.Specular=0") },
+		{ TEXT("no_env"), TEXT("하늘빛 반사 끔"), TEXT("ShowFlag.ReflectionEnvironment=0") },
 		{ TEXT("road_plain"), TEXT("노면 재질 단색"), TEXT(""), ESurface::Road },
 		{ TEXT("all_plain"), TEXT("거리·건물 재질 모두 단색"), TEXT(""), ESurface::All } };
 	const TCHAR* const BaseIds[] = { TEXT("base"), TEXT("base_mid"), TEXT("base_end") };
@@ -129,13 +161,18 @@ namespace WorldDriveGpuCost
 		if (Text != TEXT("all")) { Text.ParseIntoArray(Out, TEXT("+")); }
 		return Out;
 	}
-	const TArray<FString> MapNames = { TEXT("city"), TEXT("street") };
+	TArray<FString> MapNames()
+	{
+		TArray<FString> Out = { TEXT("city"), TEXT("street") };
+		if (Motions()) { Out.Add(TEXT("track")); }
+		return Out;
+	}
 	TArray<FString> SpotNames(const FString& Map)
 	{
 		TArray<FString> Out;
 		if (Map == TEXT("city")) { for (const FCityView& V : CityViews) { if (V.bCost) { Out.Add(V.Name); } } }
-		else { for (const FStreetView& V : StreetViews) { if (V.bCost) { Out.Add(V.Name); } } }
-		if (Map == TEXT("street") && Motions()) { Out.Add(DriveSpotName); }
+		else if (Map == TEXT("street")) { for (const FStreetView& V : StreetViews) { if (V.bCost) { Out.Add(V.Name); } } }
+		if (Motions()) { for (const FDrive& D : Drives) { if (Map == D.Map) { Out.Add(D.Name); } } }
 		return Out;
 	}
 	bool Wants(const TArray<FString>& List, const FString& Name, bool bPart)
@@ -146,10 +183,10 @@ namespace WorldDriveGpuCost
 	bool CheckChoice(const TArray<FString>& Maps, FString& OutUnknown)
 	{
 		TArray<FString> Spots, Ids;
-		for (const FString& Map : MapNames) { Spots.Append(SpotNames(Map)); }
+		for (const FString& Map : MapNames()) { Spots.Append(SpotNames(Map)); }
 		Ids.Add(BaseIds[0]);
 		for (const FSwitch& S : AllSwitches) { Ids.Add(S.Id); }
-		for (const FString& X : Maps) { if (!MapNames.Contains(X)) { OutUnknown += TEXT(" ") + X; } }
+		for (const FString& X : Maps) { if (!MapNames().Contains(X)) { OutUnknown += TEXT(" ") + X; } }
 		for (const FString& X : Chosen(TEXT("WDGpuCostSpots="), SpotDefault())) { if (!Spots.ContainsByPredicate([&](const FString& N) { return N.Contains(X); })) { OutUnknown += TEXT(" ") + X; } }
 		for (const FString& X : Chosen(TEXT("WDGpuCostSwitches="), SwitchDefault())) { if (!Ids.Contains(X)) { OutUnknown += TEXT(" ") + X; } }
 		return OutUnknown.IsEmpty();
@@ -193,7 +230,7 @@ namespace WorldDriveGpuCost
 			if (Line.StartsWith(TEXT("EVENTS"), ESearchCase::IgnoreCase)) { Line.ParseIntoArray(Head, TEXT(","), false); }
 			else if (!Line.IsEmpty() && !Line.StartsWith(TEXT("["))) { Rows.Add(&Line); }
 		}
-		// 구간은 서로 겹치지 않으므로(안쪽 구간의 시간은 뺀 값) 더하면 그래픽 큐의 시간이다. 합이 0 인 줄은 GPU 결과가 아직 오지 않은 프레임이다
+		// 구간은 서로 겹치지 않으므로(안쪽 구간의 시간은 뺀 값) 더하면 그래픽 큐의 시간이다(다른 큐를 기다린 시간도 어느 구간엔가 든다 — 일한 시간만이 아니다). 합이 0 인 줄은 GPU 결과가 아직 오지 않은 프레임이다
 		TArray<int32> Columns;
 		for (int32 i = 0; i < Head.Num(); ++i)
 		{
@@ -320,12 +357,14 @@ namespace WorldDriveGpuCost
 		static constexpr int32 SettleFrames = 120;
 		static constexpr int32 ShotFrames = 4;
 		static constexpr int32 MoveFrames = 90;
-		/** m/s — 시속 50 km */
-		static constexpr double MoveSpeed = 13.9;
-		/** 이어진 화면: 한 구간의 프레임 수, 찍기 전에 나아가는 프레임 수, 달리는 차의 속도(km/h)와 찍기 시작하는 자리(견본 구간의 m) */
+		/** m/s. 카메라 자리가 나아가는 빠르기 (-WDGpuKmh, 기본 시속 50 km — 천천히는 5) */
+		double MoveSpeed = 50.0 / 3.6;
+		/** 고정 걸음의 초당 프레임 (-WDGpuFps, 기본 60). 엔진의 깜박임 억제는 60 fps 아래에서 약해진다 (TemporalSuperResolution.cpp:1929) */
+		double StepFps = 60.0;
+		/** 이어진 화면: 한 구간의 프레임 수, 찍기 전에 나아가는 프레임 수, 견본에서 찍기 시작하는 자리(m) */
 		static constexpr int32 RunFrames = 64;
+		static constexpr int32 StillSettleFrames = 480;
 		static constexpr int32 RunUpFrames = 30;
-		static constexpr float DriveKmh = 50.0f;
 		static constexpr double DriveFromM = 80.0;
 		struct FCell
 		{
@@ -340,7 +379,7 @@ namespace WorldDriveGpuCost
 		struct FOldMaterial { TWeakObjectPtr<UPrimitiveComponent> Comp; int32 Slot = 0; TStrongObjectPtr<UMaterialInterface> Material; };
 
 		int32 Cell(int32 InStep) const { return InStep < Cells.Num() ? InStep : 2 * Cells.Num() - 1 - InStep; }
-		FString SpotName(int32 Spot) const { return bCity ? CityViews[Spots[Spot]].Name : Spots[Spot] == DriveSpot ? DriveSpotName : StreetViews[Spots[Spot]].Name; }
+		FString SpotName(int32 Spot) const { return Spots[Spot] >= DriveBase ? Drives[Spots[Spot] - DriveBase].Name : bCity ? CityViews[Spots[Spot]].Name : StreetViews[Spots[Spot]].Name; }
 		static bool IsBase(const FSwitch& S) { return FCString::Strncmp(S.Id, TEXT("base"), 4) == 0; }
 		static TArray<TPair<FString, FString>> Sets(const FSwitch& S)
 		{
@@ -360,7 +399,8 @@ namespace WorldDriveGpuCost
 			UWorld* World = FindGameWorld();
 			AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
 			bCity = Map == TEXT("city");
-			AActor* Made = !Gm ? nullptr : bCity ? static_cast<AActor*>(Gm->GetCityDistrict()) : static_cast<AActor*>(Gm->GetStreetSample());
+			bTrack = Map == TEXT("track");
+			AActor* Made = !Gm ? nullptr : bTrack ? UGameplayStatics::GetActorOfClass(World, ATestTrackActor::StaticClass()) : bCity ? static_cast<AActor*>(Gm->GetCityDistrict()) : static_cast<AActor*>(Gm->GetStreetSample());
 			if (!Test.TestTrue(Map + TEXT(": 오프라인으로 열렸고 거리가 있다"), Made && Gm->WasForcedOffline() && !Gm->GetCesiumWorld()))
 			{
 				return false;
@@ -368,16 +408,21 @@ namespace WorldDriveGpuCost
 			Target = Made;
 			Plain.Reset(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
 			const TArray<FString> WantSpots = Chosen(TEXT("WDGpuCostSpots="), SpotDefault()), WantSwitches = Chosen(TEXT("WDGpuCostSwitches="), SwitchDefault());
-			for (int32 i = 0; i < (bCity ? UE_ARRAY_COUNT(CityViews) : UE_ARRAY_COUNT(StreetViews)); ++i)
+			for (int32 i = 0; i < (bTrack ? 0 : bCity ? UE_ARRAY_COUNT(CityViews) : UE_ARRAY_COUNT(StreetViews)); ++i)
 			{
 				if ((bCity ? CityViews[i].bCost : StreetViews[i].bCost) && Wants(WantSpots, bCity ? CityViews[i].Name : StreetViews[i].Name, true)) { Spots.Add(i); }
 			}
-			if (bMotions && !bCity && Wants(WantSpots, DriveSpotName, true))
+			for (int32 i = 0; bMotions && i < UE_ARRAY_COUNT(Drives); ++i)
 			{
-				Car = Setup(Test);
-				if (!Car) { return false; }
-				CarStart = Car->Vehicle->GetActorTransform();
-				Spots.Add(DriveSpot);
+				if (Map != Drives[i].Map || !Wants(WantSpots, Drives[i].Name, true)) { continue; }
+				if (!Car)
+				{
+					Car = Setup(Test);
+					if (!Car) { return false; }
+					CarStart = CarSpawn = Car->Vehicle->GetActorTransform();
+					if (bTrack) { Gm->ClearDriveRoute(); }	// 달리는 동안 과제가 끼어들지 않게. 시험이 끝나면 엔진도 끝난다
+				}
+				Spots.Add(DriveBase + i);
 			}
 			if (Spots.IsEmpty())
 			{
@@ -426,13 +471,18 @@ namespace WorldDriveGpuCost
 			Cells.SetNum(Spots.Num() * Kinds.Num());
 			if (bPictures)
 			{
-				// 같은 걸음: 그리기가 느리든 사진을 쓰느라 멈추든 한 프레임은 1/60 초다
+				// 같은 걸음: 그리기가 느리든 사진을 쓰느라 멈추든 한 프레임은 1/StepFps 초다
+				FParse::Value(FCommandLine::Get(), TEXT("WDGpuFps="), StepFps);
+				double Kmh = 50.0;
+				FParse::Value(FCommandLine::Get(), TEXT("WDGpuKmh="), Kmh);
+				MoveSpeed = Kmh / 3.6;
+				if (!Test.TestTrue(TEXT("WDGpuFps 15~240, WDGpuKmh 1~200"), StepFps >= 15.0 && StepFps <= 240.0 && Kmh >= 1.0 && Kmh <= 200.0)) { return false; }
 				bFixedBefore = FApp::UseFixedTimeStep();
 				FixedBefore = FApp::GetFixedDeltaTime();
-				FApp::SetFixedDeltaTime(1.0 / 60.0);
+				FApp::SetFixedDeltaTime(1.0 / StepFps);
 				FApp::SetUseFixedTimeStep(true);
 				bFixed = true;
-				Say(FString::Printf(TEXT("GPUPLAN %s: 화질 사진 — 자리 %d곳 × 판 %d × %d장"), *Map, Spots.Num(), Kinds.Num(), bMotions ? RunFrames : 2 * ShotFrames));
+				Say(FString::Printf(TEXT("GPUPLAN %s: 화질 사진 — 자리 %d곳 × 판 %d × %d장, 걸음 1/%.0f초, 카메라 %.0f km/h"), *Map, Spots.Num(), Kinds.Num(), bMotions ? RunFrames : 2 * ShotFrames, StepFps, Kmh));
 				// 필름 그레인은 프레임마다 화면 전체를 흔들어 깜박임의 숫자를 덮는다 (멈춘 화면에서 0.47/255, 두 판이 같다). 이어진 화면에서만 끈다
 				if (bMotions) { Keep(TEXT("r.FilmGrain"), TEXT("0"), Session); }
 				if (bMotions) { Captured = UGameViewportClient::OnScreenshotCaptured().AddRaw(this, &FMeasureGpu::OnFrame); }
@@ -525,9 +575,15 @@ namespace WorldDriveGpuCost
 				V.Ahead += Forward;
 				return PlaceCityCamera(V, Camera);
 			}
-			const AStreetSampleActor& Street = *CastChecked<AStreetSampleActor>(Target.Get());
-			if (Spots[SpotIndex] == DriveSpot)
+			if (Spots[SpotIndex] >= DriveBase)
 			{
+				if (bTrack && Drives[Spots[SpotIndex] - DriveBase].Kmh <= 0.0f) { CarStart = CarSpawn; }
+				else if (bTrack)
+				{
+					const ATestTrackActor& Track = *CastChecked<ATestTrackActor>(Target.Get());
+					const double From = FCString::Strcmp(Drives[Spots[SpotIndex] - DriveBase].Name, TEXT("track_fast")) == 0 ? -0.98 : 0.3;
+					CarStart = FTransform(Track.GetActorRotation(), Track.GetActorTransform().TransformPosition(FVector(Track.StraightHalfLength * From, -Track.CurveRadius, 80.0)));
+				}
 				if (!Car->Vehicle.IsValid() || !Car->Controller.IsValid()) { return false; }
 				Car->Keys.ReleaseAll();
 				PlaceVehicle(Car->Vehicle.Get(), CarStart.GetLocation() + FVector(0, 0, 5), CarStart.Rotator());
@@ -535,6 +591,7 @@ namespace WorldDriveGpuCost
 				Car->Controller->SetViewTarget(Car->Vehicle.Get());
 				return true;
 			}
+			const AStreetSampleActor& Street = *CastChecked<AStreetSampleActor>(Target.Get());
 			FStreetView V = StreetViews[Spots[SpotIndex]];
 			const double Along = Forward * 100.0 / FMath::Max(1.0, FVector::Dist(Street.GetHeroTransform(0.0, 0.0).GetLocation(), Street.GetHeroTransform(1.0, 0.0).GetLocation()));
 			V.A0 += Along;
@@ -587,7 +644,7 @@ namespace WorldDriveGpuCost
 			else if (Taken >= Still && Taken < All)
 			{
 				const int32 Left = All - 1 - Taken;
-				Place(Step / Kinds.Num(), -Left * MoveSpeed / 60.0);
+				Place(Step / Kinds.Num(), -Left * MoveSpeed / StepFps);
 				Phase = TEXT("move");
 				Shot = Left < ShotFrames ? ShotFrames - Left : 0;
 			}
@@ -602,7 +659,10 @@ namespace WorldDriveGpuCost
 		}
 		// ── 이어진 화면 (WDGpuMotion) ──────────────────────────────────────────────
 		/** 한 구간(판 × 자리 × 멈춤/움직임)에서 앞 프레임들의 밝기 */
-		struct FRegionStat { TArray<double> Change, Share, Flicker, Detail; };
+		struct FRegionStat { TArray<double> Change, Share, Flicker, Detail, Down; };
+		/** 온 화면을 TileCols x TileRows 칸으로 나눠 16 넘게 바뀐 화소를 센 것 — 화면의 어디가 떨리는지 (KI-64 같은 작은 자리는 온 화면의 평균에 묻힌다) */
+		static constexpr int32 TileCols = 32;
+		static constexpr int32 TileRows = 18;
 		FString PhaseName() const { return bStill ? TEXT("still") : TEXT("move"); }
 		TArray<FCrop> CropsOf(const FString& Spot) const
 		{
@@ -631,7 +691,10 @@ namespace WorldDriveGpuCost
 			for (const FCrop& C : CropsOf(Spot))
 			{
 				const int32 X0 = FMath::FloorToInt32(C.X * Width), Y0 = FMath::FloorToInt32(C.Y * Height), W = FMath::FloorToInt32(C.W * Width) & ~1, H = FMath::FloorToInt32(C.H * Height) & ~1;
-				int64 Change = 0, Big = 0, Flicker = 0, Detail = 0;
+				TArray<int64>* Tiles = C.W >= 1.0 && Got > 2 ? &Hot.FindOrAdd(FString::Printf(TEXT("%s %s|%s"), *Spot, *PhaseName(), S.Id)) : nullptr;
+				if (Tiles && Tiles->IsEmpty()) { Tiles->SetNumZeroed(TileCols * TileRows); }
+				TilePixels = Tiles ? static_cast<double>(W) * H / (TileCols * TileRows) : TilePixels;
+				int64 Change = 0, Big = 0, Flicker = 0, Detail = 0, Down = 0;
 				for (int32 Row = Y0; Row < Y0 + H; ++Row)
 				{
 					const uint8* A = &Y[Row * Width];
@@ -642,8 +705,10 @@ namespace WorldDriveGpuCost
 						const int32 Step1 = FMath::Abs(A[Col] - B[Col]);
 						Change += Step1;
 						Big += Step1 > 16 ? 1 : 0;
+						if (Tiles && Step1 > 16) { ++(*Tiles)[Row * TileRows / Height * TileCols + Col * TileCols / Width]; }
 						Flicker += FMath::Abs(A[Col] - 2 * B[Col] + D[Col]);
 						Detail += Col > X0 ? FMath::Abs(A[Col] - A[Col - 1]) : 0;
+						Down += Row > Y0 ? FMath::Abs(A[Col] - A[Col - Width]) : 0;
 					}
 				}
 				const double N = static_cast<double>(W) * H;
@@ -654,11 +719,12 @@ namespace WorldDriveGpuCost
 					R.Share.Add(100.0 * Big / N);
 					R.Flicker.Add(Flicker / (2.0 * N));
 					R.Detail.Add(Detail / N);
-					CostRows->Add(FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%.4f,%.4f,%.4f,%.4f"), *Map, *Spot, S.Id, *PhaseName(), C.Name, Got, Change / N, 100.0 * Big / N, Flicker / (2.0 * N), Detail / N));
+					R.Down.Add(Down / N);
+					CostRows->Add(FString::Printf(TEXT("%s,%s,%s,%s,%s,%d,%.4f,%.4f,%.4f,%.4f,%.4f"), *Map, *Spot, S.Id, *PhaseName(), C.Name, Got, Change / N, 100.0 * Big / N, Flicker / (2.0 * N), Detail / N, Down / N));
 				}
-				// 그림: 움직이는 구간의 자른 자리, 그리고 구간마다 온 화면 한 장. 둘째 "그대로" 는 숫자만
+				// 그림: 움직이는 구간의 자른 자리(멈춘 구간은 16프레임마다), 그리고 구간마다 온 화면 한 장. 둘째 "그대로" 는 숫자만
 				const bool bWhole = C.W >= 1.0;
-				if (FCString::Strcmp(S.Id, BaseIds[2]) != 0 && (bWhole ? Got == RunFrames : !bStill))
+				if (FCString::Strcmp(S.Id, BaseIds[2]) != 0 && (bWhole ? Got == RunFrames : (!bStill || Got % 16 == 0)))
 				{
 					TArray<FColor> Part;
 					Part.Reserve(W * H);
@@ -692,16 +758,17 @@ namespace WorldDriveGpuCost
 				return true;
 			}
 			const int32 Spot = Step < 0 ? 0 : Step / Kinds.Num();
-			const bool bDrive = Step >= 0 && Spots[Spot] == DriveSpot;
+			const bool bDrive = Step >= 0 && Spots[Spot] >= DriveBase;
+			const bool bStand = bDrive && Drives[Spots[Spot] - DriveBase].Kmh <= 0.0f;
 			if (Step >= 0 && (!Target.IsValid() || (bDrive && (!Car->Vehicle.IsValid() || !Car->Controller.IsValid()))))
 			{
 				Test.AddError(Map + TEXT(": 찍는 도중에 거리나 차가 사라졌습니다"));
 				RestoreAll();
 				return true;
 			}
-			if (Step < 0 || (!bStill && Got == RunFrames))
+			if (Step < 0 || ((!bStill || bStand) && Got == RunFrames))
 			{
-				if (bDrive) { Say(FString::Printf(TEXT("GPUDRIVE %s: 찍은 끝 %.1f m, %.1f km/h"), Kinds[Step % Kinds.Num()].Id, AlongM(), Car->Vehicle->GetForwardSpeedKmh())); }
+				if (bDrive) { Say(FString::Printf(TEXT("GPUDRIVE %s %s: 찍은 끝 %.1f km/h"), *SpotName(Spot), Kinds[Step % Kinds.Num()].Id, Car->Vehicle->GetForwardSpeedKmh())); }
 				StartRun(true);
 				if (++Step >= Cells.Num())
 				{
@@ -716,27 +783,32 @@ namespace WorldDriveGpuCost
 				RestoreAll();
 				return true;
 			}
-			if (Taken < SettleFrames)
+			// 멈춘 화면은 오래 쌓인 뒤에 드러나는 것이 있다 (KI-64) — 카메라 자리는 네 배로 기다린다
+			if (Taken < (bDrive && !bStand ? SettleFrames : StillSettleFrames))
 			{
 				Taken = GShaderCompilingManager && GShaderCompilingManager->IsCompiling() && FPlatformTime::Seconds() - CompileFrom < 120.0 ? 0 : Taken + 1;
 				return false;
 			}
 			++Taken;
+			if (bStand) { Shoot(); return false; }
 			if (bDrive)
 			{
 				if (bStill) { StartRun(false); }
-				const AStreetSampleActor& Street = *CastChecked<AStreetSampleActor>(Target.Get());
-				const FTransform Start = Street.GetHeroTransform(0.0, 0.0);
-				const double Length = FVector::Dist2D(Start.GetLocation(), Street.GetHeroTransform(1.0, 0.0).GetLocation());
-				DriveTowards(*Car, Street.GetHeroTransform((AlongM() + 30.0) * 100.0 / Length, Start.InverseTransformPosition(CarStart.GetLocation()).Y).GetLocation(), DriveKmh);
-				if (Asked == 0 && (AlongM() < DriveFromM || Car->Vehicle->GetForwardSpeedKmh() < DriveKmh - 6.0f))
+				const FDrive& D = Drives[Spots[Spot] - DriveBase];
+				const TCHAR* Id = Kinds[Step % Kinds.Num()].Id;
+				FVector Goal;
+				double At = 0.0, FromAt = 0.0, LastAt = 0.0;
+				DrivePlace(D, Goal, At, FromAt, LastAt);
+				DriveTowards(*Car, Goal, D.Kmh);
+				const float Kmh = Car->Vehicle->GetForwardSpeedKmh();
+				if (Asked == 0 && (At < FromAt || Kmh < D.FromKmh))
 				{
-					if (Taken < SettleFrames + 60 * 30) { return false; }
-					Test.AddError(FString::Printf(TEXT("차가 30초 안에 찍을 자리와 속도에 닿지 못했습니다 (%.1f m, %.1f km/h)"), AlongM(), Car->Vehicle->GetForwardSpeedKmh()));
+					if (Taken < SettleFrames + 60 * 30 && At < LastAt) { return false; }
+					Test.AddError(FString::Printf(TEXT("%s: 차가 찍을 자리와 속도에 닿지 못했습니다 (%.1f, %.1f km/h)"), D.Name, At, Kmh));
 					RestoreAll();
 					return true;
 				}
-				if (Asked == 0) { Say(FString::Printf(TEXT("GPUDRIVE %s: 찍기 시작 %.1f m, %.1f km/h"), Kinds[Step % Kinds.Num()].Id, AlongM(), Car->Vehicle->GetForwardSpeedKmh())); }
+				if (Asked == 0) { Say(FString::Printf(TEXT("GPUDRIVE %s %s: 찍기 시작 %.1f, %.1f km/h"), D.Name, Id, At, Kmh)); }
 				Shoot();
 				return false;
 			}
@@ -744,17 +816,54 @@ namespace WorldDriveGpuCost
 			{
 				if (Got < RunFrames) { Shoot(); return false; }
 				StartRun(false);
-				Taken = SettleFrames;
+				Taken = StillSettleFrames;
 			}
 			// 뒤에서부터 나아와 끝이 자리다. 앞의 RunUpFrames 는 찍지 않는다 — 자리를 옮긴 튐이 가라앉는다
-			const int32 Moved = Taken - SettleFrames;
-			Place(Spot, -(RunUpFrames + RunFrames - 1 - Moved) * MoveSpeed / 60.0);
+			const int32 Moved = Taken - StillSettleFrames;
+			Place(Spot, -(RunUpFrames + RunFrames - 1 - Moved) * MoveSpeed / StepFps);
 			if (Moved >= RunUpFrames) { Shoot(); }
 			return false;
 		}
-		double AlongM() const
+		/** 달리는 자리에서 지금 어디인지(견본·직선은 m, 곡선은 반원의 각도), 바라볼 앞의 점, 찍기 시작하는 곳과 그 안에 시작해야 하는 끝. */
+		void DrivePlace(const FDrive& D, FVector& Goal, double& At, double& FromAt, double& LastAt) const
 		{
-			return CastChecked<AStreetSampleActor>(Target.Get())->GetHeroTransform(0.0, 0.0).InverseTransformPosition(Car->Vehicle->GetActorLocation()).X / 100.0;
+			const FVector Now = Car->Vehicle->GetActorLocation();
+			if (!bTrack)
+			{
+				const AStreetSampleActor& Street = *CastChecked<AStreetSampleActor>(Target.Get());
+				const FTransform Start = Street.GetHeroTransform(0.0, 0.0);
+				const double Length = FVector::Dist2D(Start.GetLocation(), Street.GetHeroTransform(1.0, 0.0).GetLocation()) / 100.0;
+				At = Start.InverseTransformPosition(Now).X / 100.0;
+				FromAt = DriveFromM;
+				LastAt = Length - 20.0;
+				Goal = Street.GetHeroTransform((At + 30.0) / Length, Start.InverseTransformPosition(CarStart.GetLocation()).Y).GetLocation();
+				return;
+			}
+			const ATestTrackActor& Track = *CastChecked<ATestTrackActor>(Target.Get());
+			const double L = Track.StraightHalfLength, R = Track.CurveRadius;
+			const FVector Local = Track.GetActorTransform().InverseTransformPosition(Now);
+			FVector To(Local.X + 3000.0, -R, 0.0);
+			if (FCString::Strcmp(D.Name, TEXT("track_fast")) == 0)
+			{
+				At = (Local.X + L) / 100.0;
+				FromAt = 0.0;
+				LastAt = 2.0 * L / 100.0 - 60.0;
+			}
+			else
+			{
+				// 직선에서는 앞 20 m, 반원에서는 20도 앞의 중심선
+				const double Angle = Local.X < L ? -90.0 : FMath::RadiansToDegrees(FMath::Atan2(Local.Y, Local.X - L));
+				At = Angle;
+				FromAt = -45.0;
+				LastAt = 30.0;
+				if (Local.X + 2000.0 < L) { To = FVector(Local.X + 2000.0, -R, 0.0); }
+				else
+				{
+					const double Ahead = FMath::DegreesToRadians(Angle + 20.0);
+					To = FVector(L + R * FMath::Cos(Ahead), R * FMath::Sin(Ahead), 0.0);
+				}
+			}
+			Goal = Track.GetActorTransform().TransformPosition(To);
 		}
 		void ReportMotion()
 		{
@@ -763,7 +872,18 @@ namespace WorldDriveGpuCost
 				FString Where, Id;
 				P.Key.Split(TEXT("|"), &Where, &Id);
 				const FRegionStat& R = P.Value;
-				Say(FString::Printf(TEXT("GPUMOTION %s %s: 앞 프레임과의 밝기 차 %.3f (95%% %.3f), 16 넘게 바뀐 화소 %.2f%%, 깜박임 %.3f (95%% %.3f), 이웃 화소의 차 %.3f"), *Where, *Id, Mean(R.Change), Quantile(R.Change, 0.95), Mean(R.Share), Mean(R.Flicker), Quantile(R.Flicker, 0.95), Mean(R.Detail)));
+				Say(FString::Printf(TEXT("GPUMOTION %s %s: 앞 프레임과의 밝기 차 %.3f (95%% %.3f), 16 넘게 바뀐 화소 %.2f%%, 깜박임 %.3f (95%% %.3f), 이웃 화소의 차 가로 %.3f 세로 %.3f"), *Where, *Id, Mean(R.Change), Quantile(R.Change, 0.95), Mean(R.Share), Mean(R.Flicker), Quantile(R.Flicker, 0.95), Mean(R.Detail), Mean(R.Down)));
+			}
+			for (const TPair<FString, TArray<int64>>& P : Hot)
+			{
+				FString Where, Id, List;
+				P.Key.Split(TEXT("|"), &Where, &Id);
+				TArray<int32> Order;
+				for (int32 i = 0; i < P.Value.Num(); ++i) { Order.Add(i); }
+				Order.StableSort([&](int32 A, int32 B) { return P.Value[A] > P.Value[B]; });
+				for (int32 i = 0; i < 6; ++i) { List += FString::Printf(TEXT(" (%d,%d) %.2f%%"), Order[i] % TileCols, Order[i] / TileCols, 100.0 * P.Value[Order[i]] / (TilePixels * (RunFrames - 2))); }
+				Say(FString::Printf(TEXT("GPUHOT %s %s: 가장 많이 바뀐 칸 (32x18, 왼쪽 위부터)%s"), *Where, *Id, *List));
+				for (int32 i = 0; i < P.Value.Num(); ++i) { PassRows->Add(FString::Printf(TEXT("%s,%s,%d,%d,%.4f"), *Where.Replace(TEXT(" "), TEXT(",")), *Id, i % TileCols, i / TileCols, 100.0 * P.Value[i] / (TilePixels * (RunFrames - 2)))); }
 			}
 			Say(FString::Printf(TEXT("GPUSHOTALL %s: 자리 %d곳 × 판 %d, 이어진 %d프레임, 그림 %d장, 걸린 시간 %.1f분"), *Map, Spots.Num(), Kinds.Num(), RunFrames, Shots.Num(), (FPlatformTime::Seconds() - Opened) / 60.0));
 		}
@@ -950,10 +1070,12 @@ namespace WorldDriveGpuCost
 		const bool bPictures = Pictures();
 		const bool bMotions = Motions();
 		TSharedPtr<FContext> Car;
-		FTransform CarStart;
+		FTransform CarStart, CarSpawn;
 		FDelegateHandle Captured;
 		TArray<uint8> Before, Before2;
 		TMap<FString, FRegionStat> Stats;
+		TMap<FString, TArray<int64>> Hot;
+		double TilePixels = 1.0;
 		bool bStill = true;
 		int32 Asked = 0, Got = 0, Broken = 0;
 		uint64 LastFrame = 0;
@@ -964,6 +1086,7 @@ namespace WorldDriveGpuCost
 		TArray<FString> Shots;
 		int32 Taken = 0;
 		bool bCity = false;
+		bool bTrack = false;
 		bool bSampling = false;
 		double Opened = 0.0;
 		double Started = 0.0;
@@ -1003,25 +1126,26 @@ bool FWorldDriveGpuCostTest::RunTest(const FString& Parameters)
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
 	TSharedRef<TArray<FString>> Cost = MakeShared<TArray<FString>>(), Passes = MakeShared<TArray<FString>>();
-	Cost->Add(Motions() ? TEXT("map,spot,switch,phase,region,frame,change_mean,changed_over16_pct,flicker_mean,detail_mean") : TEXT("map,spot,switch,frame_p50,frame_p95,gpu_mean,gpu_p50,gpu_p95,cycle_p50,cycle_p95,delta_mean,delta_p50,delta_p95,delta_run1,delta_run2,noise_mean,noise_p50,noise_p95,gpu_mean_run1,gpu_mean_run2,gpu_minus_sum,above_noise,samples,csv_frames"));
-	Passes->Add(TEXT("map,spot,switch,pass,mean,p50,p95"));
-	for (const FString& Map : MapNames)
+	Cost->Add(Motions() ? TEXT("map,spot,switch,phase,region,frame,change_mean,changed_over16_pct,flicker_mean,detail_mean,detail_down_mean") : TEXT("map,spot,switch,frame_p50,frame_p95,gpu_mean,gpu_p50,gpu_p95,cycle_p50,cycle_p95,delta_mean,delta_p50,delta_p95,delta_run1,delta_run2,noise_mean,noise_p50,noise_p95,gpu_mean_run1,gpu_mean_run2,gpu_minus_sum,above_noise,samples,csv_frames"));
+	Passes->Add(Motions() ? TEXT("spot,phase,switch,tile_x,tile_y,changed_over16_pct") : TEXT("map,spot,switch,pass,mean,p50,p95"));
+	for (const FString& Map : MapNames())
 	{
 		if (!Wants(WantMaps, Map, false))
 		{
 			continue;
 		}
-		if (Map == TEXT("street"))
+		if (Map != TEXT("city"))
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FReopenMap(*this, TEXT("StreetSample=1")));
+			ADD_LATENT_AUTOMATION_COMMAND(FReopenMap(*this, Map == TEXT("street") ? TEXT("StreetSample=1") : TEXT("WorldSource=Offline")));
 		}
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(20.0f));
 		ADD_LATENT_AUTOMATION_COMMAND(FMeasureGpu(*this, Map, Dir, Cost, Passes));
 		if (Motions())
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dir, Cost]()
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dir, Cost, Passes]()
 			{
+				TestTrue(TEXT("gpu-motion-tiles.csv 를 썼다"), Passes->Num() > 1 && FFileHelper::SaveStringArrayToFile(*Passes, *(Dir / TEXT("gpu-motion-tiles.csv"))));
 				TestTrue(TEXT("gpu-motion.csv 를 썼다"), Cost->Num() > 1 && FFileHelper::SaveStringArrayToFile(*Cost, *(Dir / TEXT("gpu-motion.csv"))));
 				return true;
 			}));

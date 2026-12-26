@@ -13,9 +13,9 @@ REM     view and setting):
 REM       set WD_GPU_MAPS=city     set WD_GPU_SPOTS=pico+city_06     set WD_GPU_SWITCHES=cloud+bloom
 REM     Maps: city street. Spots: part of a view name. Switches: cloud cloud_34 cloud_24 cloud_dist cloud_half sky_capture
 REM     sky_slice sky_cloud_4 cloud_sky ssr dfao ssao df_shadow csm_2 csm_1024 csm_both no_shadow tsr_update_1 tsr_update_0
-REM     tsr_flicker_0 tsr_field_0 tsr_resurrect_0 tsr_medium tsr_low tsr_old taa taa_q2 taa_80 taa_100 no_aa res_50 vol_fog fog bloom
-REM     motion_blur local_exposure road_plain all_plain (base is always measured, three times). A setting that already has
-REM     the current value is skipped. tsr_old = the TSR values of Medium before WD-079 step 2 (engine level 2).
+REM     tsr_flicker_0 tsr_field_0 tsr_resurrect_0 tsr_0 tsr_1 tsr_2 taa taa_q2 taa_80 taa_100 no_aa res_50 vol_fog fog bloom
+REM     motion_blur local_exposure contact res_100 sharpen_0 no_specular no_env road_plain all_plain (base is always measured, three times). A setting that already has
+REM     the current value is skipped. tsr_0, tsr_1, tsr_2 = the TSR values of that engine level (Low is 1, Medium is 2).
 REM     Everything (spots and switches = all) takes about 100 minutes.
 REM     AMD runs part of the frame on the async compute queue, which the per-pass table does not show. Run once as it is (use
 REM     the differences of this run to decide), then once with   set WD_GPU_NO_ASYNC=1   to get a complete per-pass table.
@@ -24,10 +24,13 @@ REM     example 30 minutes for the default, and end only the process whose comma
 REM   Scripts\win-capture.bat gpu-quality [WIDTHxHEIGHT] pictures of the same settings, nothing is measured: 4 frames in a row standing
 REM                                                      still and 4 while moving at 50 km/h. 3 views.
 REM                                                      WD_GPU_* choose as above. Run on the RX 590 PC 2026-12-26
-REM   Scripts\win-capture.bat gpu-motion [WIDTHxHEIGHT]  64 frames in a row for the old and the new TSR values: 2 camera views and the chase
-REM                                                      camera of a car that really drives. Cropped PNG files and gpu-motion.csv
+REM   Scripts\win-capture.bat gpu-motion [WIDTHxHEIGHT]  64 frames in a row for the old and the new TSR values: 3 camera views and the chase
+REM                                                      camera of a car that really drives (street sample, and the practice
+REM                                                      track: a fast straight, a curve and a standing car; only the track: WD_GPU_MAPS=track). Cropped PNG files and gpu-motion.csv
 REM                                                      (brightness change between frames). Videos: copy the folder to the Mac and
-REM                                                      run Scripts/Dev/motion_videos.sh on it. NOT VERIFIED ON WINDOWS
+REM                                                      run Scripts/Dev/motion_videos.sh on it. Run on the RX 590 PC 2026-12-27
+REM     set WD_GPU_FPS=30        fixed step of gpu-quality and gpu-motion (default 60).   set WD_GPU_KMH=5   camera speed (default 50)
+REM     set WD_GPU_QUALITY=low   runs the three gpu modes at another quality level (default medium).
 REM   Default size of the city, gpu-cost, gpu-quality and gpu-motion modes: 2560x1440. Offline as well.
 REM -RenderOffscreen: no window is opened, so this also works from an SSH session (a normal window fails there with
 REM DXGI_ERROR_NOT_CURRENTLY_AVAILABLE because the session has no desktop). The pictures are what the GPU rendered.
@@ -60,12 +63,16 @@ set "SIZE=2560x1440"
 if not "%~2"=="" set "SIZE=%~2"
 set "URL=/Game/Maps/TestTrack?CityDistrict=1"
 set "FILTER=WorldDrive.Capture.GpuCost"
-set "EXTRA=-WDCaptureGpuCost -WDGraphics=medium -ForceRes"
+if not defined WD_GPU_QUALITY set "WD_GPU_QUALITY=medium"
+set "EXTRA=-WDCaptureGpuCost -ForceRes"
 if "%MODE%"=="gpu-quality" set "EXTRA=%EXTRA% -WDGpuPictures"
 if "%MODE%"=="gpu-motion" set "EXTRA=%EXTRA% -WDGpuMotion"
 REM Names only: letters, digits, _ and + (checked in PowerShell from the environment, so nothing in the value is executed)
-powershell -NoProfile -Command "foreach ($v in $env:WD_GPU_MAPS, $env:WD_GPU_SPOTS, $env:WD_GPU_SWITCHES) { if ($v -and $v -cnotmatch '\A[a-z0-9_+]+\z') { exit 1 } }; exit 0"
+powershell -NoProfile -Command "foreach ($v in $env:WD_GPU_MAPS, $env:WD_GPU_SPOTS, $env:WD_GPU_SWITCHES, $env:WD_GPU_QUALITY) { if ($v -and $v -cnotmatch '\A[a-z0-9_+]+\z') { exit 1 } }; foreach ($v in $env:WD_GPU_FPS, $env:WD_GPU_KMH) { if ($v -and $v -notmatch '\A[0-9]+\z') { exit 1 } }; if ($env:WD_GPU_QUALITY -cnotin 'low', 'medium', 'high') { exit 1 }; exit 0"
 if errorlevel 1 goto :bad_gpu
+set "EXTRA=%EXTRA% -WDGraphics=%WD_GPU_QUALITY%"
+if defined WD_GPU_FPS set "EXTRA=%EXTRA% -WDGpuFps=%WD_GPU_FPS%"
+if defined WD_GPU_KMH set "EXTRA=%EXTRA% -WDGpuKmh=%WD_GPU_KMH%"
 if defined WD_GPU_MAPS set "EXTRA=%EXTRA% -WDGpuCostMaps=%WD_GPU_MAPS%"
 if defined WD_GPU_SPOTS set "EXTRA=%EXTRA% -WDGpuCostSpots=%WD_GPU_SPOTS%"
 if defined WD_GPU_SWITCHES set "EXTRA=%EXTRA% -WDGpuCostSwitches=%WD_GPU_SWITCHES%"
@@ -161,7 +168,7 @@ echo RESULT: PASS
 exit /b 0
 
 :bad_gpu
-echo FAILED: WD_GPU_MAPS, WD_GPU_SPOTS and WD_GPU_SWITCHES take lower-case letters, digits, _ and + only
+echo FAILED: WD_GPU_MAPS, WD_GPU_SPOTS and WD_GPU_SWITCHES take lower-case letters, digits, _ and + only. WD_GPU_QUALITY: low, medium or high. WD_GPU_FPS and WD_GPU_KMH: digits
 echo RESULT: FAIL
 exit /b 2
 
