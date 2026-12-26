@@ -78,6 +78,12 @@ lines = {
     "street-failed": ["LogWorldDrive: Display: 월드 소스=OfflineTestTrack (강제) / 자격 증명: 읽지 않음",
                       "LogWorldDrive: Warning: 거리 견본을 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: 거리 견본을 만들지 못했습니다: ...",
                       "LogWorldDrive: Display: 월드 소스=OfflineTestTrack (거리 견본을 ...) / 자격 증명: 읽지 않음"],
+    "city": ["LogWorldDrive: Display: 월드 소스=OfflineTestTrack (강제) / 자격 증명: 읽지 않음",
+             "LogWorldDrive: Display: 구역 도시 (WD-078): 건물 2739채 가운데 2739채",
+             "LogWorldDrive: Display: 맵 표시: 직접 만든 다운타운 (산타모니카). 도로와"],
+    "city-failed": ["LogWorldDrive: Display: 월드 소스=OfflineTestTrack (강제) / 자격 증명: 읽지 않음",
+                    "LogWorldDrive: Warning: 구역 도시를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: 구역 도시를 만들지 못했습니다: ...",
+                    "LogWorldDrive: Display: 월드 소스=OfflineTestTrack (구역 도시를 ...) / 자격 증명: 읽지 않음"],
 }
 if scenario != "nolog":
     with open(log, "w", encoding="utf-8") as f:
@@ -97,7 +103,7 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 '''
 
 
-def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, network=True, label="abc123 win64 t", ok=True, surface_gen=3, street=True):
+def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, network=True, label="abc123 win64 t", ok=True, surface_gen=3, street=True, city=True):
     pkg = os.path.join(root, "Build", name)
     game = os.path.join(pkg, play_map.GAME_REL)
     os.makedirs(os.path.dirname(game))
@@ -117,6 +123,10 @@ def make_package(root, name="Win64-20261224-100000-1", marker=True, level=None, 
     if street:
         data = os.path.join(pkg, play_map.STREET_DATA_REL)
         os.makedirs(os.path.dirname(data))
+        put(data, "{}")
+    for rel in play_map.CITY_DATA_REL if city is True else play_map.CITY_DATA_REL[:1] if city == "no-ground" else ():
+        data = os.path.join(pkg, rel)
+        os.makedirs(os.path.dirname(data), exist_ok=True)
         put(data, "{}")
     if marker:
         ok_mark, _ = play_map.mark_package(pkg)
@@ -932,6 +942,66 @@ class RunTest(unittest.TestCase):
         for words in play_map.STREET_BUILDINGS_FAILED + (play_map.STREET_MATERIALS_FAILED, play_map.STREET_NO_SCREEN):
             self.assertIn(words, reasons)
 
+    def test_city_no_token_no_question(self):
+        """직접 만든 다운타운 (WD-078): street 와 같은 규칙 — 열쇠 파일을 읽지 않고, 묻지 않고, 바깥 환경의 열쇠도 넘기지 않는다."""
+        make_package(self.root, marker=False)
+        self.write_token()
+        real, asked = play_map.read_ion_token, []
+        play_map.read_ion_token = lambda _p: asked.append("token") or FAKE_TOKEN
+        try:
+            self.assertEqual(self.go(["city"], scenario="city", answer="n"), 0)
+        finally:
+            play_map.read_ion_token = real
+        self.assertEqual(asked, [])
+        self.assertEqual(get(os.path.join(self.run_dir(), "token-seen.txt")), "none")
+        args = get(os.path.join(self.run_dir(), "args.txt")).split("\n")
+        self.assertEqual(args[0], "/Game/Maps/TestTrack?CityDistrict=1")
+        self.assertIn("-windowed", args)
+        self.assertIn("you were on the self-made downtown", self.last())
+        self.assertIn("직접 만든 다운타운을 달렸습니다", self.last_ko)
+        self.assertTrue(any("Tab full map" in m for m in self.msgs))
+        self.assertFalse(any("quota" in m or "real map" in m for m in self.msgs))
+        self.assertTrue(os.path.isfile(os.path.join(self.run_dir(), "share", "drive.csv")))
+
+    def test_city_that_did_not_come_up(self):
+        make_package(self.root)
+        self.assertEqual(self.go(["city"], scenario="city-failed"), 3)
+        self.assertIn("so you were on the TEST TRACK (the self-made downtown could not be built)", self.last())
+        self.assertIn("연습 코스로 바뀌었습니다 (직접 만든 다운타운을 만들지 못함)", self.last_ko)
+        for scenario in ("offline", "street"):   # 옵션을 모르는 옛 게임, 견본만 지어진 게임
+            self.assertEqual(self.go(["city"], scenario=scenario), 5, scenario)
+            self.assertIn("did not show the self-made downtown. NEXT: run Scripts\\win-package.bat", self.last())
+        self.assertEqual(self.go(["street"], scenario="city"), 5)
+        self.assertEqual(self.go(["city"], scenario="map"), 4)
+        self.assertEqual(self.go(["city"], scenario="city", game_exit="7"), 7)
+
+    def test_city_failure_reasons(self):
+        head = "LogWorldDrive: Display: 월드 소스=OfflineTestTrack (강제)\nLogWorldDrive: Warning: 구역 도시를 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: 구역 도시를 만들지 못했습니다: "
+        for tail, want in (("땅 파일이 없습니다: /secret/path.json", play_map.WHY_CITY_DATA),
+                           ("건물 파일을 읽지 못했습니다: /secret/path.json", play_map.WHY_CITY_DATA),
+                           ("구역 도시의 재질이 없습니다: /Game/X", play_map.WHY_CITY_MATERIALS),
+                           ("화면 없는 패키지 실행에서는 구역 도시의 메시를 만들 수 없습니다.", play_map.WHY_CITY_NO_SCREEN),
+                           ("도로망에 Ocean Avenue 가 없습니다.", play_map.WHY_CITY)):
+            self.assertEqual(play_map.classify_log(head + tail, "city"), ("city_fell_back", 3, want), tail)
+            self.assertIn(want, play_map.WHY_KO)
+
+    def test_city_needs_a_package_that_has_it(self):
+        for kwargs in ({"city": False}, {"city": "no-ground"}, {"network": False}, {"surface_gen": 2}):
+            pkg = make_package(self.root, **kwargs)
+            self.assertEqual(self.go(["city"], scenario="city"), 1, kwargs)
+            self.assertIn("this package cannot be used. NEXT: run Scripts\\win-package.bat", self.last())
+            self.assertEqual(self.run_dir(), "", "아무것도 띄우지 않았다")
+            shutil.rmtree(pkg)
+
+    def test_city_lines_match_the_game(self):
+        src = os.path.join(os.path.dirname(os.path.dirname(HERE)), "Source", "WorldDrive", "Private")
+        actor, mode = get(os.path.join(src, "CityDistrictActor.cpp")), get(os.path.join(src, "WorldDriveGameMode.cpp"))
+        self.assertIn('TEXT("' + play_map.CITY_BUILT, actor)
+        self.assertIn('TEXT("' + play_map.CITY_SHOWN, mode)
+        self.assertIn('TEXT("구역 도시를")', mode)
+        for words in (play_map.CITY_MATERIALS_FAILED, play_map.CITY_NO_SCREEN, "땅 파일이 없습니다"):
+            self.assertIn(words, actor)
+
     def test_path_with_spaces_and_specials(self):
         sub = os.path.join(self.root, "dir with space & 100%!")
         os.makedirs(sub)
@@ -979,14 +1049,16 @@ class BatchFileTest(unittest.TestCase):
         street = self.read("PLAY_STREET.bat")
         self.assertEqual(street[-2:], ['call "%~dp0win-play-map.bat" street %*', "exit /b %ERRORLEVEL%"])
         self.assertEqual([ln.replace('" street %*', '" map %*') for ln in street], self.read("PLAY_REAL_MAP.bat"))
-        for name in ("PLAY_STREET.bat", "PLAY_REAL_MAP.bat", "win-play-map.bat"):
+        city = self.read("PLAY_CITY.bat")
+        self.assertEqual([ln.replace('" city %*', '" street %*') for ln in city], street)
+        for name in ("PLAY_CITY.bat", "PLAY_STREET.bat", "PLAY_REAL_MAP.bat", "win-play-map.bat"):
             with open(os.path.join(os.path.dirname(HERE), name), "rb") as f:
                 raw = f.read()
             self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"), name)
 
     def test_handout_tells_about_the_street(self):
         text = get(os.path.join(os.path.dirname(os.path.dirname(HERE)), "Packaging", "README_PLAY.txt"))
-        for word in ("PLAY_STREET.bat", "Tab", "건물은 통과", "Broadway", "Santa Monica Blvd"):
+        for word in ("PLAY_STREET.bat", "Tab", "건물은 통과", "Broadway", "Santa Monica Blvd", "PLAY_CITY.bat", "보이는 땅과 바퀴가 닿는 땅"):
             self.assertIn(word, text)
 
 

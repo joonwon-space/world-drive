@@ -4,6 +4,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "HAL/IConsoleManager.h"
+#include "Misc/ConfigCacheIni.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FGraphicsQualityParseTest, "WorldDrive.Graphics.QualityParse",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -104,6 +105,7 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 {
 	TArray<FString> MediumNames;
 	TMap<EWorldDriveGraphicsQuality, float> CloudSamples;
+	TMap<EWorldDriveGraphicsQuality, FString> TsrLevels;
 	for (const EWorldDriveGraphicsQuality Quality : { EWorldDriveGraphicsQuality::Medium, EWorldDriveGraphicsQuality::Low, EWorldDriveGraphicsQuality::High })
 	{
 		const FString Label = WorldDriveGraphics::QualityName(Quality);
@@ -125,6 +127,10 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 				const float Samples = FCString::Atof(*Entry.Value);
 				TestTrue(Label + TEXT(": 구름 샘플 상한이 2~96"), Samples >= 2.0f && Samples <= 96.0f);
 				CloudSamples.Add(Quality, Samples);
+			}
+			if (Entry.Name == TEXT("sg.AntiAliasingQuality"))
+			{
+				TsrLevels.Add(Quality, Entry.Value);
 			}
 			// Windows D3D12 의 Lumen 은 SM6 쿠킹이 필요하다(이 프로젝트는 SM5). 어느 단계도 Lumen 을 켜지 않는다(CONSULT-031 P1-01).
 			if (Entry.Name == TEXT("r.DynamicGlobalIlluminationMethod"))
@@ -156,6 +162,16 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 			// 단계를 바꿨을 때 앞 단계의 값이 남지 않게 세 단계가 같은 변수를 모두 적는다.
 			TestTrue(Label + TEXT(": Medium 과 같은 변수 목록"), Names == MediumNames);
 		}
+	}
+	// TSR (WD-079, D-28): 낮음·중간은 엔진 단계 0, 높음은 3. 단계 0 이 TSR 을 정말 싸게 하는 값인지도 엔진의 설정에서 본다 — 엔진을 올릴 때 바뀌면 여기서 안다.
+	TestEqual(TEXT("Low: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::Low), FString(TEXT("0")));
+	TestEqual(TEXT("Medium: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::Medium), FString(TEXT("0")));
+	TestEqual(TEXT("High: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::High), FString(TEXT("3")));
+	for (const TCHAR* Name : { TEXT("r.TSR.History.UpdateQuality"), TEXT("r.TSR.ShadingRejection.Flickering"), TEXT("r.TSR.ReprojectionField"), TEXT("r.TSR.Resurrection") })
+	{
+		FString Value;
+		TestTrue(FString(TEXT("엔진 단계 0 에 있다: ")) + Name, GConfig->GetString(TEXT("AntiAliasingQuality@0"), Name, Value, GScalabilityIni));
+		TestEqual(FString(TEXT("엔진 단계 0 의 값: ")) + Name, Value, FString(TEXT("0")));
 	}
 	// 단계가 실제로 다르다: 낮음 < 중간 < 높음
 	if (TestEqual(TEXT("세 단계 모두 구름 샘플 상한을 정한다"), CloudSamples.Num(), 3))
