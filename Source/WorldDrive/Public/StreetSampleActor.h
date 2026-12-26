@@ -38,6 +38,10 @@ struct FStreetSampleStats
 	/** 놓은 것 전부(종류·자리 1 cm·크기·방향)와 부품 모양(0.1 cm)의 해시. Mac 과 Windows 가 같은 거리를 짓는지 견준다. */
 	uint32 LayoutHash = 0;
 	uint32 MeshHash = 0;
+	/** 종류(EStreetPart, 끝의 Num 은 덤불)별 배치 해시와 도색 정점(1 cm)의 해시: 배치가 다를 때 무엇이 다른지 가른다. */
+	TMap<int32, uint32> KindHash;
+	uint32 MarkingHash = 0;
+	int32 MarkingRibbons = 0;
 	double HeroLengthM = 0.0;
 	double BuildSeconds = 0.0;
 };
