@@ -8,3 +8,19 @@
 - 이 데이터에서 만든 파생 데이터베이스도 ODbL 1.0 으로 제공한다. 화면에는 "© OpenStreetMap contributors (ODbL)" 를 표시한다.
 - Google 화면이나 타일을 보고 외벽을 맞추지 않는다.
 - 다시 받는 것은 새 외부 요청이므로 CEO 승인이 필요하다(`python3 Scripts/Data/fetch_buildings.py` 는 `--send` 없이는 요청하지 않는다).
+
+## 게임이 읽는 파일 (WD-076)
+
+`Content/WorldData/Buildings/<이름>.json` (형식 `worlddrive-buildings-v1`, OSM 파생 데이터베이스 → **ODbL 1.0**). 네트워크 없이 위 원본에서 만든다. 범위는 인자다.
+
+```bash
+python3 -I Scripts/Data/build_buildings.py --name ocean_ave_sample --center-nodes 122738692 122923740 --radius 430   # 거리 견본 (커밋된 파일)
+python3 -I Scripts/Data/build_buildings.py --name <이름> --bbox <남> <서> <북> <동>                                  # 다른 범위
+python3 -I Scripts/Data/test_buildings.py                                                                            # 검증 (원본 대조·재생성·겹침)
+```
+
+- 데이터 그대로: 외곽선(직선 위의 군더더기 점만 0.1 m 안에서 뺀다), 높이, 용도, 지은 해, 층수 태그.
+- 셈한 것: 주행면과 같은 원점의 ENU, 땅 높이(`ele` - `height`. 원본의 `ele` 는 지붕의 표고로 보인다 — 길가 건물에서 뺀 값이 노면 높이와 맞는다), 지붕 삼각형, 길가 변·이웃과 맞닿은 변.
+- 어림한 것: 높이 태그가 없는 건물의 높이(`height_source` 가 `levels`·`assumed`). 개수는 파일의 `stats` 에 있다.
+- 도로 위로 나온 건물은 빼거나 옮기지 않고 `road_overlap_m2`·`road_depth_m` 에 적고 실행할 때 목록을 출력한다.
+- **외벽의 모습은 데이터가 아니다.** 게임이 용도·높이·지은 해로 고르는 규칙(`Source/WorldDrive/Private/StreetBuildings.cpp`)으로 지어낸다.
