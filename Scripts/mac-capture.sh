@@ -124,12 +124,14 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed "-ResX=${SIZE%x*}" "-ResY=${SIZE#*x}" $FORCE_RES -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG $DRILL_ARG > "$LOG" 2>&1
 ENGINE_EXIT=$?
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \|)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+# 새 실행이므로 실제 지도 캡처에는 "[캡처] 받지 못한 타일" 요약 줄이 있어야 한다 (WD-074). 지도가 없는 연습에는 그 줄이 없다.
+LOST_ARG=""; case "$MODE" in cesium-*) LOST_ARG="--require-lost-summary" ;; esac
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 # 세밀도 비교는 자리 하나·주행 하나가 실패해도 나머지로 기준을 판정한다 — 시험이 실패한 실행에서도 판정 줄을 먼저 보인다 (실행은 그대로 실패로 끝난다).
 case "$MODE" in cesium-detail|detail-rehearsal)
   if ! grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"; then
     PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"; [ -x "$PYTHON" ] || PYTHON=python3
-    "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" || true
+    "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" $LOST_ARG || true
   fi ;;
 esac
 [ "$ENGINE_EXIT" = "0" ] || fail "엔진이 코드 $ENGINE_EXIT 로 끝났습니다."
@@ -157,7 +159,7 @@ fi
 if [ "$MODE" = "cesium-spots" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --min-spots 25 --lane-width-shots 18 $LOST_ARG || fail "자리 지정 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "자리 지정 캡처: $RUN"
   exit 0
 fi
@@ -165,7 +167,7 @@ fi
 if [ "$MODE" = "cesium-datum" ] || [ "$MODE" = "datum-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --datum || fail "수직 기준 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --datum $LOST_ARG || fail "수직 기준 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "수직 기준 비교: $RUN"
   exit 0
 fi
@@ -173,7 +175,7 @@ fi
 if [ "$MODE" = "cesium-contact" ] || [ "$MODE" = "contact-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --contact || fail "접지 확인 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --contact $LOST_ARG || fail "접지 확인 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "접지 확인: $RUN"
   exit 0
 fi
@@ -181,7 +183,7 @@ fi
 if [ "$MODE" = "cesium-detail" ] || [ "$MODE" = "detail-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" || fail "세밀도 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_spot_capture.py" "$RUN" --detail --set "$DETAIL_SET" --size "$SIZE" $LOST_ARG || fail "세밀도 비교 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "지도 세밀도 비교: $RUN"
   exit 0
 fi
@@ -189,12 +191,12 @@ fi
 if [ "$MODE" = "cesium-drive" ] || [ "$MODE" = "drive-rehearsal" ]; then
   PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"
   [ -x "$PYTHON" ] || PYTHON=python3
-  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" --drill "${DRILL:-downtown.loop.a}" || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_drive_capture.py" "$RUN" --drill "${DRILL:-downtown.loop.a}" $LOST_ARG || fail "주행 캡처의 결과가 기대와 다릅니다 (위의 FAILED 줄)."
   echo "주행 캡처: $RUN"
   exit 0
 fi
 # 개수가 아니라 이름으로 확인한다 (다른 장면이 그 자리를 채우지 않게).
-if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn 32_network_open_drill 33_network_open_arrived 34_network_stuck_notice 35_network_missed_checkpoint 36_network_missed_turn 37_map_loading 38_map_no_response"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
+if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn 32_network_open_drill 33_network_open_arrived 34_network_stuck_notice 35_network_missed_checkpoint 36_network_missed_turn 37_map_loading 38_map_no_response 39_settings_default 40_settings_changed 41_settings_volume_zero 42_settings_start_view 43_settings_save_failed"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
 # cesium_03~05 (WD-051): 같은 자리에서 실제 지도 화면 프리셋 off·v1·v2 를 차례로 찍은 것 (capture.log 의 "[캡처] 프리셋 판" 줄)
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
 [ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset"

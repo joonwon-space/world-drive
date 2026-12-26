@@ -24,10 +24,12 @@ WorldDrive.Core.Input.NormalizePedal
 WorldDrive.Core.Input.NormalizeSteering
 WorldDrive.Core.Input.Normalized
 WorldDrive.Core.Input.SelectActiveSource
+WorldDrive.Core.UserSettings.Text
 WorldDrive.DriveLog.Format
 WorldDrive.Functional.Drill.DriveLogGuard
 WorldDrive.Functional.Drill.LapTrack
 WorldDrive.Functional.Drill.RecordMigration
+WorldDrive.Functional.Drill.RecordRelocation
 WorldDrive.Functional.Drill.StopLine
 WorldDrive.Functional.Drill.StopLineMarkers
 WorldDrive.Functional.DriveLog
@@ -55,7 +57,9 @@ WorldDrive.Functional.MapSpots.DetailDryRun
 WorldDrive.Functional.MapSpots.DryRun
 WorldDrive.Functional.MapSpots.List
 WorldDrive.Functional.Pause.FreezeAndResume
+WorldDrive.Functional.Pause.HeldSteering
 WorldDrive.Functional.Pause.Menu
+WorldDrive.Functional.Pause.Settings
 WorldDrive.Functional.Pause.WheelDirectionKey
 WorldDrive.Functional.RealMap.OffRoadRecovery
 WorldDrive.Functional.RealMap.StartAndDrive
@@ -66,6 +70,7 @@ WorldDrive.Functional.Route.LateralAndRecovery
 WorldDrive.Functional.Route.RealRoadRoute
 WorldDrive.Functional.Route.RecordSaving
 WorldDrive.Functional.ScreenNotice
+WorldDrive.Functional.Settings.StartView
 WorldDrive.Functional.Stuck.BlockedOnNetwork
 WorldDrive.Functional.Stuck.NormalStartNetwork
 WorldDrive.Functional.Stuck.NormalStartTrack
@@ -104,6 +109,7 @@ WorldDrive.Graphics.QualityParse
 WorldDrive.Input.Keyboard.IdleIsZero
 WorldDrive.Input.Keyboard.InvalidDeltaTime
 WorldDrive.Input.Keyboard.RampAndRelease
+WorldDrive.MapCapture.LostTiles
 WorldDrive.MapDetail.Plan
 WorldDrive.MapDrive.FrameStats
 WorldDrive.Road.Drill.Catalog
@@ -134,6 +140,7 @@ WorldDrive.Road.LaneModel.RecoveryUsesReceivingEdge
 WorldDrive.Road.LaneModel.Rules
 WorldDrive.Road.LoadData
 WorldDrive.Road.OffRoadRecoveryLogic
+WorldDrive.Road.RecordLockCleanup
 WorldDrive.Road.RibbonGeometry
 WorldDrive.Road.RightLaneOffset
 WorldDrive.Road.Route.ExplicitCheckpoints
@@ -153,6 +160,11 @@ WorldDrive.Route.ClockStart
 WorldDrive.Route.Judgement
 WorldDrive.Route.Progress
 WorldDrive.Route.Text
+WorldDrive.Settings.Import
+WorldDrive.Settings.Isolation
+WorldDrive.Settings.Location
+WorldDrive.Settings.QualityAtStartup
+WorldDrive.Settings.Store
 WorldDrive.SteeringWheel.Calibration.ConfigRoundTrip
 WorldDrive.SteeringWheel.Calibration.G29Mapping
 WorldDrive.SteeringWheel.Calibration.Invalid
@@ -176,10 +188,13 @@ WorldDrive.UI.HUD.LayoutNoOverlap
 WorldDrive.UI.HUD.MapFallbackClassify
 WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp
+WorldDrive.UI.HUD.SettingsLayout
 WorldDrive.UI.PauseMenu.Commands
 WorldDrive.UI.PauseMenu.Navigation
 WorldDrive.UI.PauseMenu.QuitNeedsConfirm
+WorldDrive.UI.PauseMenu.Settings
 WorldDrive.Vehicle.Audio.Model
+WorldDrive.Vehicle.Audio.OutputGain
 WorldDrive.Vehicle.Audio.Synth
 WorldDrive.Vehicle.BrakeLightLevel
 WorldDrive.Vehicle.ShiftScheduler

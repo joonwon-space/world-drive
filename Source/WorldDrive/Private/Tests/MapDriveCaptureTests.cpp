@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "MapCaptureTestBase.h"
 #include "MapDriveCapture.h"
 #include "Internationalization/Regex.h"
 #include "Misc/CoreDelegates.h"
@@ -937,7 +938,7 @@ bool FWorldDriveMapDriveDryRunTest::RunTest(const FString& Parameters)
  * 타일셋의 로드 시작 횟수가 늘거나 요청 폭주 차단기가 발동하면 그 자리에서 실패로 끝낸다. 운전자가 완주하지 못하면 어디서 멈췄는지 적고 실패로 끝낸다.
  * 실제 지도로는 Windows 에서 과제 A 와 B 를 돌려 봤다 (2026-12-24, WD-055 · WD-056 · WD-059). Mac 의 cesium-drive 모드는 실제 지도로 돌려 보지 않았다.
  */
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDriveCaptureTest, "WorldDrive.Capture.MapDrive",
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FWorldDriveMapDriveCaptureTest, FMapCaptureTestBase, "WorldDrive.Capture.MapDrive",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
 bool FWorldDriveMapDriveCaptureTest::RunTest(const FString& Parameters)
@@ -993,6 +994,12 @@ bool FWorldDriveMapDriveCaptureTest::RunTest(const FString& Parameters)
 		S->Driver.Detach();
 		return false;
 	}
+	if (!BeginLostTiles(Dir))
+	{
+		S->Driver.Release();
+		S->Driver.Detach();
+		return false;
+	}
 	const int32 LoadStartsAtBegin = Cesium->GetRequestStormBreaker().GetTotalLoadStarts();
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 시작: 조향 보정 → %s → 복귀 자리 장면. 타일셋 로드 시작 %d회 (차단기 상한: %.0f초 안 %d회 · 합계 %d회) — 차가 달려도 이 수는 늘지 않아야 하고, 늘거나 차단기가 발동하면 멈춘다."),
 		*DriveWhat(Gm), LoadStartsAtBegin, Cesium->GetRequestStormBreaker().GetSettings().WindowSeconds, Cesium->GetRequestStormBreaker().GetSettings().MaxLoadStartsInWindow, Cesium->GetRequestStormBreaker().GetSettings().MaxTotalLoadStarts);
@@ -1022,8 +1029,9 @@ bool FWorldDriveMapDriveCaptureTest::RunTest(const FString& Parameters)
 	TSharedRef<FDriveCaptureSession> Session = MakeShared<FDriveCaptureSession>(*this, S, Options);
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Session]() { return Session->Tick(); }));
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cesium, LoadStartsAtBegin]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cesium, LoadStartsAtBegin]()
 	{
+		FinishLostTiles();
 		if (Cesium.IsValid())
 		{
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 주행 캡처 끝: 타일셋 로드 시작 %d회 (시작 때 %d회)"), Cesium->GetRequestStormBreaker().GetTotalLoadStarts(), LoadStartsAtBegin);

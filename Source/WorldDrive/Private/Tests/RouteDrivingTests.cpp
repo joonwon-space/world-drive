@@ -11,6 +11,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 #include "ProceduralMeshComponent.h"
 #include "RoadSurfaceActor.h"
 #include "TestTrackActor.h"
@@ -159,6 +160,7 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("체크포인트 6개"), C->Gm->GetDriveRoute().GetCheckpointCount(), 6);
 	// 최고 기록 (WD-026): 이 시험만의 임시 파일에 저장하게 한다 — 사람이 띄운 실행이 타는 경로(파일 저장)를 여기서 실제로 탄다.
 	const FString RecordsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("RouteRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const TSharedRef<FRecordLockCleanup> Locks = MakeShared<FRecordLockCleanup>(RecordsDir); // 아래 정리 단계가 붙들고 있다가 놓는다
 	const FString RecordsPath = RecordsDir / TEXT("route-best.tsv");
 	const FString PreviousRecordsPath = C->Gm->GetRouteRecordsPath();
 	C->Gm->SetRouteRecordsPath(RecordsPath);
@@ -321,7 +323,7 @@ bool FWorldDriveRouteDriveTest::RunTest(const FString& Parameters)
 		return true;
 	}));
 	// 기록 저장 위치를 되돌리고 임시 폴더를 지운다 (뒤따르는 시험과 사람이 쓰는 파일에 영향이 없게).
-	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, PreviousRecordsPath, RecordsDir]()
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, PreviousRecordsPath, RecordsDir, Locks]()
 	{
 		if (C->Gm.IsValid()) { C->Gm->SetRouteRecordsPath(PreviousRecordsPath); }
 		IFileManager::Get().DeleteDirectory(*RecordsDir, false, true);
@@ -354,6 +356,7 @@ bool FWorldDriveRouteRecordSavingTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("정책: 둘 다면 저장 안 함"), AWorldDriveGameMode::ShouldPersistRouteRecords(true, true));
 
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("RouteRecordSaving-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString Path = Dir / TEXT("route-best.tsv");
 	const FString Previous = Gm->GetRouteRecordsPath();
 	const FString Name = TEXT("시험 루트");

@@ -123,7 +123,10 @@ REM Whatever happened: the tiles this run saved are not kept.
 if "%MODE%"=="map" call :cache_after
 if not exist "%RUN%\capture.log" goto :no_log
 REM The verdict comes first, also when the test failed: the shots and drives that were made are still judged.
-"%PYTHON%" -I "%ROOT%\Scripts\Dev\check_spot_capture.py" "%RUN%" --detail --set %SET_NAME% --size 2560x1440
+REM A run on the real map must have counted the tiles it did not receive (WD-074). The rehearsal has no map and no such line.
+set "LOST_ARG="
+if "%MODE%"=="map" set "LOST_ARG=--require-lost-summary"
+"%PYTHON%" -I "%ROOT%\Scripts\Dev\check_spot_capture.py" "%RUN%" --detail --set %SET_NAME% --size 2560x1440 %LOST_ARG%
 set "VERDICT=%ERRORLEVEL%"
 if not "%RC%"=="0" goto :engine_failed
 findstr /C:"TEST COMPLETE. EXIT CODE: 0" "%RUN%\capture.log" >nul 2>&1

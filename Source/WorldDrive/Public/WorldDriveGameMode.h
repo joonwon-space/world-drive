@@ -14,6 +14,7 @@
 #include "WorldSourceSelection.h"
 #include "WorldDriveMapStatus.h"
 #include "WorldDriveMapLook.h"
+#include "WorldDriveUserData.h"
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
@@ -320,9 +321,14 @@ public:
 	/**
 	 * 최고 기록 (WD-026). 도착하면 같은 루트·같은 차량 설정의 지난 최고 기록과 비교한 한 줄이 생긴다(다시 시작하면 지워진다).
 	 * 경로를 주면 그 파일에서 읽고, 새 기록이 나올 때마다 거기에 쓴다. 빈 문자열이면 메모리에만 둔다.
-	 * 사람이 띄운 실행은 Saved/Records/drill-best-v2.tsv 를 쓴다(LegacyPath: 새 파일이 없을 때 한 번 옮겨 올 WD-026 의 route-best.tsv — 그 파일은 쓰지 않는다). 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
+	 * 사람이 띄운 실행은 사용자 데이터 폴더의 Records/drill-best-v2.tsv 를 쓴다(WorldDriveUserData, WD-073). 자동화·무인 실행은 파일을 쓰지 않는다(ShouldPersistRouteRecords).
+	 * LegacyPath: 한 번 옮겨 올 WD-026 의 route-best.tsv. PreviousPath: 위치를 옮기기 전의 drill-best-v2.tsv — 매 시작에 키마다 좋은 쪽을 합친다
+	 * (옛 판을 다시 켜서 거기에 새 기록을 남겼을 수 있다. 합치기는 되풀이해도 결과가 같다). 두 파일은 읽기만 한다.
+	 * Path 를 읽지 못하면 (다른 판 등) 이번 실행은 저장하지 않고, 옛 위치의 기록은 화면의 비교에만 쓴다.
 	 */
-	void SetRouteRecordsPath(const FString& Path, const FString& LegacyPath = FString());
+	void SetRouteRecordsPath(const FString& Path, const FString& LegacyPath = FString(), const FString& PreviousPath = FString());
+	/** 사람이 띄운 실행이 부르는 것 (BeginPlay). */
+	void OpenRouteRecords(const WorldDriveUserData::FRecordsPaths& Paths) { SetRouteRecordsPath(Paths.Path, Paths.First, Paths.Previous); }
 	/** 시험용: 기록 저장소 상태 전체 (경로·메모리 기록·결과 줄·미저장·읽기 실패·파일 동작). 시험이 개인 기록을 건드리지 않게 (CR-032-05). */
 	struct FRouteRecordsState
 	{
@@ -350,6 +356,9 @@ public:
 	const FString& SubmitStopLineResult(const FString& DrillId, double LineDistanceCm, double RemainingCm);
 	/** 시험용: 기록 파일 동작을 갈아 끼운다 (실패 주입). */
 	void SetRouteRecordFileOpsForTest(const FDriveRouteRecordFileOps& Ops) { RouteRecordFileOps = Ops; }
+	/** 시험용: 이 파일을 "사용자의 실제 기록" 으로 여긴다 (자동화 시험 중에는 쓰지 않는다). 기본값은 WorldDriveUserData::RealRecordsFiles. */
+	void SetRealRouteRecordsForTest(const TArray<FString>& Files) { RealRouteRecords = Files; }
+	const TArray<FString>& GetRealRouteRecords() const { return RealRouteRecords; }
 	bool HasUnsavedRouteRecords() const { return bRouteRecordsUnsaved; }
 	/** 기록을 가르는 차량 설정 식별자 (설정 값 전체의 해시 8자). */
 	static FString MakeVehicleRecordId();
@@ -405,6 +414,8 @@ private:
 	const TArray<FDriveDrill>* GetCurrentDrillList() const;
 	/** 새 기록이 있으면 저장을 시도하고, 파일에 남지 않으면 RouteRecordLine 에 알림을 붙인다. */
 	void PersistRouteRecords();
+	/** 기록 파일에 쓴다. 자동화 시험 중의 실제 파일이면 쓰지 않고 false. */
+	bool SaveRouteRecords() const;
 	/** 게임이 차를 옮겼다 (복귀·낙하·순간이동): 루트에 알리고, 정지선 과제의 접근 중 시도는 무효로 한다. */
 	void HandleVehicleMovedByGame(const TCHAR* Why, bool bRecovery = false);
 	/** 도로 복귀·낙하 복귀의 누적 횟수 (GetVehicleRecoveryCount). */
@@ -464,6 +475,7 @@ private:
 	FDriveRoute DriveRoute;
 	FDriveRouteRecordBook RouteRecords;
 	FString RouteRecordsPath;
+	TArray<FString> RealRouteRecords = WorldDriveUserData::RealRecordsFiles();
 	FString RouteRecordLine;
 	/** 파일에 아직 쓰지 못한 새 기록이 있다. */
 	bool bRouteRecordsUnsaved = false;

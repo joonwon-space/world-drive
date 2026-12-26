@@ -1,5 +1,6 @@
 #include "WorldDriveGraphicsSettings.h"
 #include "WorldDriveCore.h"
+#include "WorldDriveUserSettingsStore.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -10,21 +11,12 @@ namespace WorldDriveGraphics
 {
 	bool ParseQuality(const FString& Text, EWorldDriveGraphicsQuality& OutQuality)
 	{
-		const FString Trimmed = Text.TrimStartAndEnd();
-		if (Trimmed.Equals(TEXT("low"), ESearchCase::IgnoreCase)) { OutQuality = EWorldDriveGraphicsQuality::Low; return true; }
-		if (Trimmed.Equals(TEXT("medium"), ESearchCase::IgnoreCase)) { OutQuality = EWorldDriveGraphicsQuality::Medium; return true; }
-		if (Trimmed.Equals(TEXT("high"), ESearchCase::IgnoreCase)) { OutQuality = EWorldDriveGraphicsQuality::High; return true; }
-		return false;
+		return FWorldDriveUserSettings::ParseQuality(Text, OutQuality);
 	}
 
 	const TCHAR* QualityName(EWorldDriveGraphicsQuality Quality)
 	{
-		switch (Quality)
-		{
-		case EWorldDriveGraphicsQuality::Low: return TEXT("Low");
-		case EWorldDriveGraphicsQuality::High: return TEXT("High");
-		default: return TEXT("Medium");
-		}
+		return FWorldDriveUserSettings::QualityName(Quality);
 	}
 
 	FString ConfigSectionFor(EWorldDriveGraphicsQuality Quality)
@@ -32,7 +24,8 @@ namespace WorldDriveGraphics
 		return FString(TEXT("WorldDrive.Graphics.")) + QualityName(Quality);
 	}
 
-	FWorldDriveGraphicsChoice ResolveQuality(const FString& CommandLineValue, const FString& ConfigValue)
+	FWorldDriveGraphicsChoice ResolveQuality(const FString& CommandLineValue, const FString& ConfigValue,
+		const TOptional<EWorldDriveGraphicsQuality>& UserValue)
 	{
 		FWorldDriveGraphicsChoice Choice;
 		const bool bHasArg = !CommandLineValue.TrimStartAndEnd().IsEmpty();
@@ -42,9 +35,16 @@ namespace WorldDriveGraphics
 			if (ParseQuality(CommandLineValue, Choice.Quality))
 			{
 				Choice.Source = TEXT("실행 인자");
+				Choice.bFromCommandLine = true;
 				return Choice;
 			}
 			Choice.Warning = FString::Printf(TEXT("실행 인자 -WDGraphics=%s 는 알 수 없는 값입니다 (low, medium, high 중 하나)."), *CommandLineValue);
+		}
+		if (UserValue.IsSet())
+		{
+			Choice.Quality = UserValue.GetValue();
+			Choice.Source = TEXT("사용자 설정");
+			return Choice;
 		}
 		if (bHasConfig)
 		{
@@ -168,16 +168,43 @@ namespace WorldDriveGraphics
 		return Line;
 	}
 
-	void ApplyAtStartup()
+	namespace
+	{
+		FString ReadConfigQuality()
+		{
+			FString ConfigValue;
+			if (GConfig)
+			{
+				GConfig->GetString(TEXT("WorldDrive.Graphics"), TEXT("Quality"), ConfigValue, GGameIni);
+			}
+			return ConfigValue;
+		}
+
+		FWorldDriveGraphicsChoice StartupChoice;
+	}
+
+	const FWorldDriveGraphicsChoice& DecideAtStartup()
 	{
 		FString ArgValue;
 		FParse::Value(FCommandLine::Get(), TEXT("WDGraphics="), ArgValue);
-		FString ConfigValue;
-		if (GConfig)
-		{
-			GConfig->GetString(TEXT("WorldDrive.Graphics"), TEXT("Quality"), ConfigValue, GGameIni);
-		}
-		const FWorldDriveGraphicsChoice Choice = ResolveQuality(ArgValue, ConfigValue);
+		// 사용자 설정 파일은 보통 여기서 처음 읽는다 (무인·격리 실행이면 읽지 않고 기본값, WD-072).
+		StartupChoice = ResolveQuality(ArgValue, ReadConfigQuality(), FWorldDriveUserSettingsStore::Get().GetCurrent().Quality);
+		return StartupChoice;
+	}
+
+	const FWorldDriveGraphicsChoice& GetStartupChoice()
+	{
+		return StartupChoice;
+	}
+
+	EWorldDriveGraphicsQuality GetConfigQuality()
+	{
+		return ResolveQuality(FString(), ReadConfigQuality()).Quality;
+	}
+
+	void ApplyAtStartup()
+	{
+		const FWorldDriveGraphicsChoice& Choice = DecideAtStartup();
 		if (!Choice.Warning.IsEmpty())
 		{
 			UE_LOG(LogWorldDrive, Warning, TEXT("그래픽 품질: %s"), *Choice.Warning);

@@ -35,6 +35,18 @@ bool FGraphicsQualityParseTest::RunTest(const FString&)
 	TestEqual(TEXT("기본값 출처"), Choice.Source, FString(TEXT("기본값")));
 	TestTrue(TEXT("기본값 경고 없음"), Choice.Warning.IsEmpty());
 
+	// 사용자 설정 (WD-072): 실행 인자보다 뒤, 설정 파일보다 앞.
+	const TOptional<EWorldDriveGraphicsQuality> UserHigh(EWorldDriveGraphicsQuality::High);
+	Choice = WorldDriveGraphics::ResolveQuality(TEXT("low"), TEXT("Medium"), UserHigh);
+	TestTrue(TEXT("인자가 사용자 설정을 이긴다"), Choice.Quality == EWorldDriveGraphicsQuality::Low && Choice.bFromCommandLine);
+	Choice = WorldDriveGraphics::ResolveQuality(TEXT(""), TEXT("Low"), UserHigh);
+	TestTrue(TEXT("사용자 설정이 설정 파일을 이긴다"), Choice.Quality == EWorldDriveGraphicsQuality::High && !Choice.bFromCommandLine);
+	TestEqual(TEXT("사용자 설정 출처"), Choice.Source, FString(TEXT("사용자 설정")));
+	Choice = WorldDriveGraphics::ResolveQuality(TEXT("ultra"), TEXT("Low"), UserHigh);
+	TestTrue(TEXT("틀린 인자 → 사용자 설정, 경고"), Choice.Quality == EWorldDriveGraphicsQuality::High && Choice.Source == TEXT("사용자 설정") && Choice.Warning.Contains(TEXT("ultra")));
+	Choice = WorldDriveGraphics::ResolveQuality(TEXT(""), TEXT("best"), UserHigh);
+	TestTrue(TEXT("사용자 설정이 있으면 틀린 설정 파일은 보지 않음"), Choice.Quality == EWorldDriveGraphicsQuality::High && Choice.Warning.IsEmpty());
+
 	Choice = WorldDriveGraphics::ResolveQuality(TEXT("ultra"), TEXT("Low"));
 	TestTrue(TEXT("틀린 인자 → 설정 파일"), Choice.Quality == EWorldDriveGraphicsQuality::Low);
 	TestTrue(TEXT("틀린 인자 경고"), Choice.Warning.Contains(TEXT("ultra")));

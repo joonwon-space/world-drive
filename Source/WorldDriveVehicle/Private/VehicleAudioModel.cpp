@@ -189,3 +189,38 @@ void FVehicleAudioSynth::Render(float* OutMono, int32 NumFrames, const FVehicleA
 	if (Target.SkidVolume <= 0.0f && Current.SkidVolume < SilenceThreshold) { Current.SkidVolume = 0.0f; }
 	if (!FMath::IsFinite(SkidBand) || !FMath::IsFinite(SkidLow)) { SkidBand = SkidLow = 0.0f; }
 }
+
+float VehicleAudioModel::VolumePercentToGain(int32 Percent)
+{
+	return static_cast<float>(FMath::Clamp(Percent, 0, 100)) / 100.0f;
+}
+
+void FVehicleAudioOutputGain::Reset(float InSampleRate, float InitialGain)
+{
+	const float Rate = FMath::IsFinite(InSampleRate) && InSampleRate >= 1000.0f ? InSampleRate : 48000.0f;
+	StepPerSample = 1.0f / (RampSeconds * Rate);
+	CurrentGain = Finite01(InitialGain);
+}
+
+void FVehicleAudioOutputGain::Apply(float* Samples, int32 NumFrames, float TargetGain)
+{
+	if (!Samples || NumFrames <= 0)
+	{
+		return;
+	}
+	const float Target = Finite01(TargetGain);
+	int32 Index = 0;
+	for (; Index < NumFrames && CurrentGain != Target; ++Index)
+	{
+		CurrentGain = CurrentGain < Target ? FMath::Min(CurrentGain + StepPerSample, Target) : FMath::Max(CurrentGain - StepPerSample, Target);
+		Samples[Index] *= CurrentGain;
+	}
+	if (CurrentGain == 1.0f)
+	{
+		return;
+	}
+	for (; Index < NumFrames; ++Index)
+	{
+		Samples[Index] = CurrentGain > 0.0f ? Samples[Index] * CurrentGain : 0.0f;
+	}
+}

@@ -188,4 +188,17 @@ Windows 패키지 (저장소 체크아웃에서):
 
 ## 최고 기록 (WD-026)
 
-드라이브 루트에 도착하면 지난 최고 기록과의 차이가 도착 화면에 나온다. 출발 지점에서 바로 출발한 주행만 기록된다(천천히 굴러가다 가속하면 "기록 제외"). `--tune` 으로 차량 값을 바꾸면 별도의 기록이 된다. 기록은 `Saved/Records/drill-best-v2.tsv` 에 있다(패키지는 패키지 폴더의 `WorldDrive/Saved/Records/`). 예전 파일 `route-best.tsv` 는 처음 한 번 옮겨 올 때만 읽고 건드리지 않는다. 지우려면 `drill-best-v2.tsv` 와 그 `.bak` 을 함께 지운다.
+드라이브 루트에 도착하면 지난 최고 기록과의 차이가 도착 화면에 나온다. 출발 지점에서 바로 출발한 주행만 기록된다(천천히 굴러가다 가속하면 "기록 제외"). `--tune` 으로 차량 값을 바꾸면 별도의 기록이 된다.
+
+기록과 설정(소리 크기 · 화면 품질 · 시작 시점)은 게임 폴더 밖에 있어, 새 패키지로 바꿔도 이어진다 (WD-073).
+
+- Windows: `%LOCALAPPDATA%\WorldDrive\` (탐색기 주소창에 그대로 붙여 넣는다)
+- Mac 에서 `mac-play.sh` 로 달릴 때: `~/Library/Application Support/Epic/WorldDrive/`
+- Mac 패키지: `~/Library/Containers/com.YourCompany.WorldDrive/Data/Library/Application Support/Epic/WorldDrive/` (macOS 앱 샌드박스 안이라 다르다. 예전 `Saved/` 도 이 안에 있다)
+
+- 기록은 그 안의 `Records/drill-best-v2.tsv`, 설정은 `Settings/user-settings.txt` 다.
+- 예전에 쓰던 게임 폴더의 `Saved/`(패키지는 `WorldDrive/Saved/`)에 기록이 있으면 켤 때마다 더 좋은 것을 가져온다. 설정은 새 폴더에 없을 때만 가져온다. 예전 파일은 바꾸지 않는다.
+- 다른 패키지 폴더에 남은 기록은 저절로 오지 않는다. 그 패키지의 `WorldDrive/Saved/Records/` 안의 파일을 지금 패키지의 같은 자리에 복사하고 켜면 합쳐진다. (더 오래된 `route-best.tsv` 는 아직 한 번도 옮긴 적이 없을 때만 읽는다.)
+- **완전히 지우려면** 게임을 끄고 두 곳을 모두 지운다. 한쪽만 지우면 남거나 다시 돌아온다.
+  1. 위의 폴더에서 `Records/` 와 `Settings/`
+  2. 게임 폴더의 `Saved/` 에서 `Records/`(`drill-best-v2.tsv`, `route-best.tsv` 와 각각의 `.bak`)와 `Settings/`

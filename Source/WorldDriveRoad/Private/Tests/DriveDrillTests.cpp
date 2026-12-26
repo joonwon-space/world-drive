@@ -7,6 +7,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -832,6 +833,7 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 
 	// WD-026(v1) 형식 파일: 읽고, 알려진 루트는 과제 ID 키로 옮기고, 옛 줄은 그대로 둔다.
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString Path = Dir / TEXT("route-best.tsv");
 	const FString V1 = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n")
 		TEXT("테스트 트랙 직선 끝|180m|abcd1234|r1\t13.700\tbuild-x\n")
@@ -929,6 +931,45 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 		TestTrue(TEXT("잠금: 저장이 끝나면 뮤텍스를 놓는다"), Released.IsValid());
 	}
 
+	// 다음 판이 같은 v2 파일에 더한 것(주석 줄·단위·열)을 이 판이 저장해도 잃지 않는다 (WD-073: 여러 판이 한 파일을 함께 쓴다)
+	{
+		const FString Shared2 = Dir / TEXT("shared-newer.tsv");
+		const FString Head = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n");
+		const FString Note = TEXT("# next-version-note\n");
+		const FString Score = TEXT("track.drift|980m|v|r2\t1200.000\tnew\tpts\n");
+		const FString LapLine = TEXT("track.lap|980m|v|r2\t80.000\tnew\ts\tghost=7\tx\n");
+		const FString SprintLine = TEXT("track.sprint|180m|v|r2\t12.000\tnew\ts\tghost=8\n");
+		FFileHelper::SaveStringToFile(Head + Note + Score + LapLine + SprintLine, *Shared2, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		FDriveRouteRecordBook Mine;
+		TestTrue(TEXT("다음 판의 파일을 읽음"), Mine.Load(Shared2) && Mine.Num() == 2);
+		TestFalse(TEXT("모르는 단위의 값을 시간 기록으로 읽지 않음"), Mine.Find(TEXT("track.drift|980m|v|r2"), V));
+		Mine.Submit(TEXT("track.sprint|180m|v|r2"), 11.0, TEXT("mine"));
+		TestTrue(TEXT("저장 두 번"), Mine.Save(Shared2) && Mine.Save(Shared2));
+		FString Kept;
+		FFileHelper::LoadFileToString(Kept, *Shared2);
+		TestEqual(TEXT("모르는 줄·열은 남고, 새 기록이 난 줄의 옛 열만 없어짐"), Kept, Head + Note + Score + LapLine + TEXT("track.sprint|180m|v|r2\t11.000\tmine\ts\n"));
+		// 이 파일을 모르는 채로 시작한 실행이 저장해도 같다
+		FDriveRouteRecordBook Blind;
+		Blind.Submit(TEXT("track.lap|980m|v|r2"), 90.0, TEXT("blind"));
+		TestTrue(TEXT("모르는 채로 저장"), Blind.Save(Shared2));
+		FString KeptAgain;
+		FFileHelper::LoadFileToString(KeptAgain, *Shared2);
+		TestEqual(TEXT("모르는 채로 저장해도 그대로"), KeptAgain, Kept);
+
+		// 이 실행이 읽은 뒤 다음 판이 줄을 고치고 지우고, 같은 값의 줄에 열을 더했다: 디스크의 것이 남는다 (CONSULT-068 P3-1)
+		FDriveRouteRecordBook Stale;
+		TestTrue(TEXT("옛 내용을 기억하는 실행"), Stale.Load(Shared2));
+		const FString Edited = Head + TEXT("# note-2\n") + TEXT("track.lap|980m|v|r2\t80.000\tnew\ts\tghost=9\n") + TEXT("track.sprint|180m|v|r2\t11.000\tmine\ts\tghost=10\n");
+		FFileHelper::SaveStringToFile(Edited, *Shared2, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		TestTrue(TEXT("그 실행이 저장"), Stale.Save(Shared2));
+		FFileHelper::LoadFileToString(Kept, *Shared2);
+		TestEqual(TEXT("지운 줄이 되살아나지 않고, 같은 값의 추가 열은 디스크의 것"), Kept, Edited);
+		Stale.Submit(TEXT("track.lap|980m|v|r2"), 79.0, TEXT("mine"));
+		TestTrue(TEXT("더 좋은 기록을 저장"), Stale.Save(Shared2));
+		FFileHelper::LoadFileToString(Kept, *Shared2);
+		TestEqual(TEXT("더 좋은 기록의 줄만 바뀜"), Kept, Edited.Replace(TEXT("80.000\tnew\ts\tghost=9"), TEXT("79.000\tmine\ts")));
+	}
+
 	// v2 본 파일이 없고 .bak 만 남은 복구 상태에서 저장해도 .bak 의 기록을 잃지 않는다 (재심 2 신규 P1)
 	{
 		const FString Half = Dir / TEXT("half.tsv");
@@ -962,12 +1003,42 @@ bool FDriveDrillRecordsTest::RunTest(const FString&)
 	Second.Save(Locked, Spy);
 	TestTrue(*FString::Printf(TEXT("임시 파일 이름에 고유 부분 (%s)"), *FPaths::GetCleanFilename(TempSeen)), TempSeen.EndsWith(TEXT(".tmp")) && TempSeen != Locked + TEXT(".tmp"));
 
-	// 빈 파일·크기 한도: 읽기와 저장이 같은 규칙 (재심 4절)
-	const FString Empty = Dir / TEXT("empty.tsv");
-	FFileHelper::SaveStringToFile(FString(), *Empty);
+	// 쓰다 끊긴 모양 (비었거나 0 바이트 값뿐, CONSULT-068 P2-3): .bak 을 읽고, 저장할 때 옆으로 옮긴 뒤 쓴다. 옮기지 못하면 쓰지 않는다
 	FDriveRouteRecordBook E;
-	TestFalse(TEXT("빈 파일은 읽지 않음"), E.Load(Empty));
-	TestFalse(TEXT("빈 파일 위에는 저장하지 않음"), First.Save(Empty));
+	auto Count = [&Dir](const FString& Pattern) { TArray<FString> Found; IFileManager::Get().FindFiles(Found, *(Dir / Pattern), true, false); return Found.Num(); };
+	for (const int32 Zeros : { 0, 300 })
+	{
+		const FString Name = FString::Printf(TEXT("torn%d.tsv"), Zeros);
+		const FString Torn = Dir / Name;
+		TArray<uint8> Bytes;
+		Bytes.SetNumZeroed(Zeros);
+		TestTrue(TEXT("끊김: 준비 (.bak 에 90초)"), First.Save(Torn) && IFileManager::Get().Move(*(Torn + TEXT(".bak")), *Torn) && FFileHelper::SaveArrayToFile(Bytes, *Torn));
+		TestTrue(TEXT("끊김: .bak 에서 읽음"), E.Load(Torn) && E.WasTorn() && E.WasLoadedFromBackup() && E.Find(TEXT("track.lap|980m|v|r2"), V) && FMath::IsNearlyEqual(V, 90.0));
+		TestTrue(TEXT("끊김: 읽기만으로는 옮기지 않음"), IFileManager::Get().FileSize(*Torn) == Zeros && Count(Name + TEXT(".unreadable-*")) == 0);
+		FDriveRouteRecordFileOps NoAside = FDriveRouteRecordFileOps::Real();
+		NoAside.Move = [RealOps](const FString& To, const FString& From) { return !To.Contains(TEXT(".unreadable-")) && RealOps.Move(To, From); };
+		FDriveRouteRecordBook New;
+		New.Submit(TEXT("track.stopline|150m|v|r2"), 1.0, TEXT("new"), EDriveRecordUnit::Meters);
+		TestFalse(TEXT("끊김: 옆으로 옮기지 못하면 저장하지 않음"), New.Save(Torn, NoAside));
+		TestTrue(TEXT("끊김: 그때 두 파일은 그대로"), IFileManager::Get().FileSize(*Torn) == Zeros && E.Load(Torn) && E.Num() == 1);
+		TestTrue(TEXT("끊김: 저장"), New.Save(Torn));
+		TestTrue(TEXT("끊김: .bak 의 기록과 새 기록이 본 파일에"), E.Load(Torn) && !E.WasTorn() && !E.WasLoadedFromBackup() && E.Num() == 2);
+		TestEqual(TEXT("끊김: 끊긴 파일이 옆에 남음"), Count(Name + TEXT(".unreadable-*")), 1);
+		TestTrue(TEXT("끊김: 멀쩡한 .bak 을 끊긴 파일로 바꾸지 않음"), !FDriveRouteRecordFileOps::IsTorn(Torn + TEXT(".bak")) && IFileManager::Get().FileExists(*(Torn + TEXT(".bak"))));
+	}
+	// .bak 이 없거나 .bak 도 끊겼으면 빈 기록으로 이어 간다
+	for (const bool bBakToo : { false, true })
+	{
+		const FString Alone = Dir / FString::Printf(TEXT("alone%d.tsv"), bBakToo ? 1 : 0);
+		FFileHelper::SaveStringToFile(FString(), *Alone);
+		if (bBakToo) { FFileHelper::SaveStringToFile(FString(), *(Alone + TEXT(".bak"))); }
+		TestTrue(TEXT("끊김, 직전 판 없음: 빈 책"), E.Load(Alone) && E.Num() == 0 && E.WasTorn() && !E.WasFileRead());
+		TestTrue(TEXT("끊김, 직전 판 없음: 저장됨"), First.Save(Alone) && E.Load(Alone) && E.Num() == 1);
+	}
+	TestFalse(TEXT("내용이 있으면 끊긴 모양이 아님"), FDriveRouteRecordFileOps::IsTorn(Foreign));
+	TestFalse(TEXT("없는 파일은 끊긴 모양이 아님"), FDriveRouteRecordFileOps::IsTorn(Dir / TEXT("nowhere.tsv")));
+
+	// 크기 한도: 읽기와 저장이 같은 규칙 (재심 4절)
 	const FString Big = Dir / TEXT("big.tsv");
 	FString BigText = FString(TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n"));
 	BigText += FString::ChrN(1100 * 1024, TEXT('x'));

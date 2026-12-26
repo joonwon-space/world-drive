@@ -4,8 +4,11 @@
 #include "EnhancedInputSubsystems.h"
 #include "SteeringWheelDevice.h"
 #include "WorldDriveCore.h"
+#include "WorldDriveGraphicsSettings.h"
 #include "WorldDriveHUDWidget.h"
 #include "WorldDriveInputActions.h"
+#include "WorldDriveUserSettingsStore.h"
+#include "WorldDriveVehicleAudioComponent.h"
 #include "WorldDriveVehiclePawn.h"
 #include "WorldDriveGameMode.h"
 #include "Blueprint/UserWidget.h"
@@ -341,6 +344,27 @@ void AWorldDrivePlayerController::ReplaceWheelDevice(TUniquePtr<ISteeringWheelDe
 	WheelSource.SetDevice(WheelDevice.Get());
 }
 
+void AWorldDrivePlayerController::OnPossess(APawn* InPawn)
+{
+	Super::OnPossess(InPawn);
+	if (AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(InPawn))
+	{
+		// 시작 시점은 게임을 켤 때 읽은 값이다: 실행 중에 바꾼 값은 (맵을 다시 열어도) 다음에 켤 때부터.
+		Vehicle->SetStartCameraMode(FWorldDriveUserSettingsStore::Get().GetAtStart().StartView == EWorldDriveStartView::Driver
+			? EWorldDriveCameraMode::Driver : EWorldDriveCameraMode::Chase);
+	}
+	ApplyVolume(InPawn);
+}
+
+void AWorldDrivePlayerController::ApplyVolume(APawn* InPawn) const
+{
+	const AWorldDriveVehiclePawn* Vehicle = Cast<AWorldDriveVehiclePawn>(InPawn);
+	if (UWorldDriveVehicleAudioComponent* Audio = Vehicle ? Vehicle->GetVehicleAudio() : nullptr)
+	{
+		Audio->SetOutputGain(VehicleAudioModel::VolumePercentToGain(FWorldDriveUserSettingsStore::Get().GetCurrent().VolumePercent));
+	}
+}
+
 void AWorldDrivePlayerController::SetupInputComponent()
 {
 	Super::SetupInputComponent();
@@ -386,6 +410,8 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	// 일시정지 메뉴 (WD-037): 멈춘 동안에만 처리한다. 일시정지보다 먼저 바인딩해야(= 나중에 실행) 같은 프레임에 멈춘 뒤 메뉴가 그 프레임을 무시할 수 있다.
 	Eic->BindAction(InputActions->MenuUp, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuUp);
 	Eic->BindAction(InputActions->MenuDown, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuDown);
+	Eic->BindAction(InputActions->MenuLeft, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuLeft);
+	Eic->BindAction(InputActions->MenuRight, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuRight);
 	Eic->BindAction(InputActions->MenuConfirm, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnMenuConfirm);
 	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
 	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
@@ -547,6 +573,7 @@ void AWorldDrivePlayerController::OpenPauseMenu()
 	const AWorldDriveGameMode* Gm = GetWorld() ? GetWorld()->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
 	const bool bHasDrill = Gm && Gm->GetCurrentDrill().IsValid();
 	PauseMenu.Open(bHasDrill, bHasDrill && Gm->GetDrillCount() > 1);
+	FillSettingsView(false);
 	PauseMenuOpenedFrame = GFrameCounter;
 	RefreshPauseMenu();
 }
@@ -578,6 +605,58 @@ void AWorldDrivePlayerController::OnMenuDown()
 	{
 		RefreshPauseMenu();
 	}
+}
+
+void AWorldDrivePlayerController::OnMenuLeft()
+{
+	AdjustSetting(-1);
+}
+
+void AWorldDrivePlayerController::OnMenuRight()
+{
+	AdjustSetting(1);
+}
+
+void AWorldDrivePlayerController::AdjustSetting(int32 Delta)
+{
+	// 달리는 중의 A·D 는 조향이다 — 메뉴는 멈춘 동안에만 듣는다.
+	if (!AcceptsPauseMenuInput() || !PauseMenu.Adjust(Delta))
+	{
+		return;
+	}
+	const FWorldDriveSettingsView& View = PauseMenu.GetSettings();
+	FWorldDriveUserSettingsStore& Store = FWorldDriveUserSettingsStore::Get();
+	FWorldDriveUserSettings Changed = Store.GetCurrent();
+	switch (PauseMenu.GetSelectedSetting())
+	{
+	case EWorldDriveSettingItem::Volume: Changed.VolumePercent = View.VolumePercent; break;
+	// 품질은 사용자가 이 항목을 바꿨을 때만 정해진다 — 다른 항목을 바꿨다고 지금 품질을 파일에 못 박지 않는다.
+	case EWorldDriveSettingItem::Quality: Changed.Quality = View.Quality; break;
+	case EWorldDriveSettingItem::StartView: Changed.StartView = View.StartView; break;
+	default: break;
+	}
+	Store.Change(Changed);
+	ApplyVolume(GetPawn());
+	FillSettingsView(true);
+	RefreshPauseMenu();
+}
+
+void AWorldDrivePlayerController::FillSettingsView(bool bJustChanged)
+{
+	const FWorldDriveUserSettingsStore& Store = FWorldDriveUserSettingsStore::Get();
+	const FWorldDriveGraphicsChoice& Startup = WorldDriveGraphics::GetStartupChoice();
+	FWorldDriveSettingsView View;
+	View.VolumePercent = Store.GetCurrent().VolumePercent;
+	View.Quality = Store.GetCurrent().Quality.Get(WorldDriveGraphics::GetConfigQuality());
+	View.StartView = Store.GetCurrent().StartView;
+	View.ActiveQuality = Startup.Quality;
+	View.bQualityFromCommandLine = Startup.bFromCommandLine;
+	View.Save = !Store.HasUnsaved() ? (bJustChanged ? EWorldDriveSettingsSave::Saved : EWorldDriveSettingsSave::None)
+		: Store.WritesToFile() ? EWorldDriveSettingsSave::Failed : EWorldDriveSettingsSave::NotPersisted;
+	View.bUnsaved[static_cast<int32>(EWorldDriveSettingItem::Volume)] = Store.IsVolumeUnsaved();
+	View.bUnsaved[static_cast<int32>(EWorldDriveSettingItem::Quality)] = Store.IsQualityUnsaved();
+	View.bUnsaved[static_cast<int32>(EWorldDriveSettingItem::StartView)] = Store.IsStartViewUnsaved();
+	PauseMenu.SetSettings(View);
 }
 
 void AWorldDrivePlayerController::OnMenuConfirm()

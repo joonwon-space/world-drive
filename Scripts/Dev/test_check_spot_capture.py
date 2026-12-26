@@ -61,6 +61,185 @@ class SpotCaptureTest(unittest.TestCase):
         self.assertEqual(spots[0]["chase"], "cesium_spot_01_fork1_p05_chase.png")
         self.assertEqual(csc.main([run]), 0)
 
+    def lost_run(self, statuses=(), summary=True, limit=5, in_test=None, verdict=None, table=None, extra=(), encoding="utf-8"):
+        """받지 못한 타일이 있는 자리 캡처 (WD-074). 줄의 꼴은 WD-071 세션의 실제 503 줄이고, 주소와 키는 가짜다."""
+        url = "https://tiles.invalid/v1/3dtiles/datasets/x/files/y.glb?session=fake&key=FAKEKEY"
+        raw = "[2026.12.25-03.31.35:710][932]LogCesium: Error: [2026-12-25 12:31:35.710] [error] [TilesetJsonLoader.cpp:1098] Received status code %d for tile content " + url
+        lines = [raw % s for s in statuses]
+        lines += ["LogAutomationController: Warning: 타일을 받지 못했습니다: HTTP %d, 1번째 (상한 5건)" % s for s in statuses]
+        number = len(statuses) if in_test is None else in_test
+        if summary:
+            lines.append("[2026.12.25-05.40.01:123][100]LogWorldDrive: Display: [캡처] 받지 못한 타일 %d건%s · 상한 %d건 · 판정 %s"
+                         % (number, " (HTTP 503 %d건)" % number if number else "", limit, verdict or ("통과" if number <= limit else "실패")))
+        run, log = self.make(extra_lines=lines + list(extra), encoding=encoding)
+        if table != "":
+            with open(os.path.join(run, "lost-tiles.csv"), "w", encoding="utf-8", newline="\r\n") as f:
+                f.write(table or "http_status,tiles\n%stotal,%d\n" % ("503,%d\n" % number if number else "", number))
+        return run, log
+
+    def main_text(self, args):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = csc.main(args)
+        return code, out.getvalue()
+
+    def test_lost_tiles(self):
+        for encoding in ("utf-8", "utf-16"):
+            run, _ = self.lost_run((503,), encoding=encoding)
+            code, text = self.main_text([run])
+            self.assertEqual(code, 0)
+            self.assertIn("lost tiles (받지 못한 타일): 1 (HTTP 503 x1), .json 0, limit 5", text)
+            self.assertNotIn("FAKEKEY", text)
+        self.assertEqual(self.main_text([self.lost_run()[0]])[0], 0)
+        self.assertEqual(self.main_text([self.lost_run((503,) * 5)[0]])[0], 0)
+        code, text = self.main_text([self.lost_run((503,) * 6, in_test=5)[0]])   # 하나는 시험이 시작되기 전
+        self.assertEqual(code, 1)
+        self.assertIn("more than the limit of 5", text)
+        self.assertIn("NOTE: 1 of the lost tiles came before or after", text)
+        code, text = self.main_text([self.lost_run((503, 500), limit=1, in_test=1)[0]])   # 상한은 로그에서 읽는다
+        self.assertEqual(code, 1)
+        self.assertIn("(HTTP 500 x1, HTTP 503 x1), more than the limit of 1", text)
+
+    def test_lost_tiles_refused(self):
+        for status in (400, 401, 403, 429):
+            code, text = self.main_text([self.lost_run((status,), in_test=0)[0]])
+            self.assertEqual(code, 1)
+            self.assertIn("refused tiles (key or quota): HTTP %d x1" % status, text)
+
+    def test_lost_tiles_root_and_mismatch(self):
+        root = "LogCesium: Error: [2026-12-25 05:30:01.123] [error] [ErrorList.h:89] Errors when loading tileset:"
+        single = "LogCesium: Error: [2026-12-25 12:31:35.710] [error] [TilesetJsonLoader.cpp:1098] Received status code 503 for tile content https://tiles.invalid/v1/3dtiles/root.json?key=FAKEKEY"
+        for line in (root, single):
+            code, text = self.main_text([self.lost_run(extra=(line,))[0]])
+            self.assertEqual(code, 1)
+            self.assertIn("the root request of the map failed", text)
+            self.assertNotIn("FAKEKEY", text)
+        cases = (({"statuses": (503,), "summary": False}, "no '받지 못한 타일' summary line"), ({"in_test": 1}, "only 0 such error lines (주소 줄을 뺀 사본이면 원본 로그에서 판정하라)"), ({"statuses": (503,), "table": ""}, "missing: lost-tiles.csv"),
+                 ({"statuses": (503,), "table": "http_status,tiles\ntotal,0\n"}, "does not match the summary line"), ({"statuses": (503,), "verdict": "실패"}, "judged its lost tiles as failed"))
+        for kwargs, wanted in cases:
+            code, text = self.main_text([self.lost_run(**kwargs)[0]])
+            self.assertEqual(code, 1, wanted)
+            self.assertIn(wanted, text)
+        code, text = self.main_text([self.lost_run(summary=False, table="")[0]])   # 옛 판의 로그, 받지 못한 타일 없음
+        self.assertEqual(code, 0)
+        self.assertIn("NOTE: no '받지 못한 타일' summary line", text)
+
+    def test_lost_tiles_need_summary(self):
+        """새 실행은 요약 줄이 있어야 한다 — 유실이 없어도, 어느 캡처의 판정이어도."""
+        run = self.lost_run(summary=False, table="")[0]
+        code, text = self.main_text([run, "--require-lost-summary"])
+        self.assertEqual(code, 1)
+        self.assertIn("no '받지 못한 타일' summary line (--require-lost-summary)", text)
+        self.assertEqual(self.main_text([self.lost_run()[0], "--require-lost-summary"])[0], 0)
+        for mode in ("--datum", "--contact", "--detail"):
+            self.assertIn("(--require-lost-summary)", self.main_text([run, mode, "--require-lost-summary"])[1])
+        text = self.main_text([self.lost_run((503,), summary=False)[0], "--require-lost-summary"])[1]
+        self.assertIn("1 tiles were not received (HTTP 503 x1), but the log has no", text)
+
+    def place_run(self, events, count=None):
+        """진행 줄과 유실을 순서대로 둔 로그. 숫자 = 그 자리의 진행 줄, 글자 = 그대로, (상태, 내용의 이름) = 유실."""
+        lines = []
+        for event in events:
+            if isinstance(event, int):
+                lines.append(spot_line(event, "fork%d_p05" % event))
+                lines.append(spot_line(90 + event, "echo", prefix="LogAutomationController: Display: "))   # 제어기가 되적은 줄은 자리로 쓰지 않는다
+            elif isinstance(event, str):
+                lines.append("LogWorldDrive: Display: [캡처] " + event)
+            else:
+                lines.append("LogCesium: Error: [2026-12-25 12:31:35.710] [error] [TilesetJsonLoader.cpp:1098] Received status code %d for tile content https://tiles.invalid/files/%s?session=fake&key=FAKEKEY" % event)
+        number = sum(isinstance(e, tuple) for e in events)
+        lines.append("LogWorldDrive: Display: [캡처] 받지 못한 타일 %d건 · 상한 5건 · 판정 통과" % (number if count is None else count))
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log = os.path.join(tmp.name, "capture.log")
+        with open(log, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines) + "\n")
+        with open(os.path.join(tmp.name, "lost-tiles.csv"), "w", encoding="utf-8") as f:
+            f.write("http_status,tiles\ntotal,%d\n" % (number if count is None else count))
+        return csc.lost_tiles(tmp.name, log)
+
+    def test_lost_tiles_places(self):
+        """유실마다 바로 앞·바로 뒤의 진행 줄 사이로 적는다. 맨 끝의 경고에도 같은 자리가 있다."""
+        glb, sub = (503, "y.glb"), (500, "Sub.JSON")
+        problems, report, last = self.place_run([1, glb, glb, sub, 2, "주행 장면 03 turn1_after | 회전 1", glb, "출력 폴더 C:\\x", "주행 프레임 | 전체 | 표본 1", "주행 결과: 완주 1 | x"])
+        self.assertEqual(problems, [])
+        self.assertEqual(report, ["lost tiles (받지 못한 타일): 4 (HTTP 500 x1, HTTP 503 x3), .json 1, limit 5",
+                                  "  lost between (사이) 자리 01 fork1_p05 ~ 자리 02 fork2_p05: HTTP 503 x2",
+                                  "  lost between (사이) 자리 01 fork1_p05 ~ 자리 02 fork2_p05: HTTP 500 .json x1",
+                                  "  lost between (사이) 주행 장면 03 turn1_after ~ 주행 결과: 완주 1: HTTP 503 x1"])
+        self.assertEqual(len(last), 1)
+        for wanted in ("받지 못한 타일 4건 (그중 .json 1건", "구멍이 있을 수 있음", "자리 01 fork1_p05 ~ 자리 02 fork2_p05 x3; 주행 장면 03 turn1_after ~ 주행 결과: 완주 1.", "뒤의 자리에도 남을 수 있음"):
+            self.assertIn(wanted, last[0])
+        self.assertNotIn("tiles.invalid", "".join(report + last))
+        self.assertNotIn("FAKEKEY", "".join(report + last))
+        # 첫 진행 줄보다 앞, 마지막 진행 줄보다 뒤, 진행 줄이 아예 없음
+        self.assertIn("알 수 없음 ~ 자리 01 fork1_p05", self.place_run([glb, 1])[2][0])
+        self.assertIn("자리 01 fork1_p05 ~ 알 수 없음", self.place_run([1, glb])[2][0])
+        self.assertIn("알 수 없음 ~ 알 수 없음", self.place_run([glb])[2][0])
+        # 유실이 없으면 경고도 없다. 줄이 빠진 사본은 자리를 알 수 없다고 적는다
+        self.assertEqual(self.place_run([1, 2])[1:], (["lost tiles (받지 못한 타일): 0, .json 0, limit 5"], []))
+        self.assertIn("나머지의 자리는 알 수 없음", self.place_run([1, glb, 2], count=2)[2][-1])
+        # 주소의 물음표 뒤에 있는 .json 은 내용의 종류가 아니다
+        self.assertIn(".json 0", self.place_run([1, (503, "y.glb?from=a.json"), 2])[1][0])
+
+    @staticmethod
+    def lap(key, error, *lost, first=("주행 캡처: 처음 타일 로드 완료 (9초)", "주행 캡처: 조향 보정을 건너뜀 — 운전자가 이미 가진 표를 쓴다 (끝까지 꺾은 반경 4.4 m)")):
+        """세밀도의 주행 한 번이 남기는 줄의 순서 (WD-071 세션의 실제 로그와 같다). lost 는 출발과 결과 사이에 든다."""
+        return ["세밀도 주행 %s 시작: 구간 1, 기본 과제 0 m 부터 800 m, 화면 오차 %s · 캐시 256 MB" % (key, error), *first,
+                "주행 계획 메모: turn4_after: 나온 뒤 30 m 는 결승선(1484 m)을 넘는다 — 결승선 4 m 앞", "주행 계획: 과제 downtown.loop.a (다운타운 한 바퀴 A) 1484 m", "주행 출발: 타일 100% (출발선에서 2.0초 기다림). 네 바퀴 닿음 4, 시점 추적 카메라",
+                *lost, "주행 프레임 시간의 뜻: 게임 스레드", "주행 프레임 | 전체 | 표본 5008 | 중앙값 16.37 ms", "주행 결과: 완주 1 | 운전자 경로 800 / 1499 m", "주행 프레임 표: detail-drive-%s.csv (5008줄)" % key,
+                "주행 캡처: 차·카메라·입력 장치·기록을 시작 상태로 되돌림", "세밀도 주행 %s | 구간 1 · 첫 통과 0 | 화면 오차 %s · 캐시 256 MB" % (key, error)]
+
+    def test_lost_tiles_in_detail_drives(self):
+        """세밀도의 주행 도중이면 어느 주행인지 (CONSULT-069 재심). 주행들의 진행 줄은 서로 같아서 키가 없으면 구별되지 않고 합쳐진다."""
+        glb = (503, "y.glb")
+        end = "세밀도 주행 끝: 2번. 되돌린 값 화면 오차 16.0 · 캐시 256 MB"
+        in_b, in_a2 = "세밀도 주행 b (화면 오차 24.0) · 주행 출발: 타일 100% ~ 주행 결과: 완주 1", "세밀도 주행 a2 (화면 오차 16.0) · 주행 출발: 타일 100% ~ 주행 결과: 완주 1"
+        # 실제로 있었던 한 건: 주행 b 도중
+        _, report, last = self.place_run(self.lap("a", "16.0") + self.lap("b", "24.0", glb) + self.lap("a2", "16.0") + [end])
+        self.assertEqual(report[1:], ["  lost between (사이) %s: HTTP 503 x1" % in_b])
+        self.assertIn(": %s. 진행 줄은 찍은 뒤에 남으므로 사진은 뒤 진행 줄의 장면부터 본다." % in_b, last[0])
+        # 두 주행에서 한 건씩은 합쳐지지 않는다
+        _, report, last = self.place_run(self.lap("b", "24.0", glb) + self.lap("a2", "16.0", glb) + [end])
+        self.assertEqual(report[1:], ["  lost between (사이) %s: HTTP 503 x1" % p for p in (in_b, in_a2)])
+        self.assertIn(": %s; %s. " % (in_b, in_a2), last[0])
+        # 주행 밖의 자리에는 키가 붙지 않는다: 첫 주행 전, 끝난 뒤, 시작하지 못한 주행 뒤
+        _, report, _ = self.place_run([1, glb, 2] + self.lap("b", "24.0") + [end, glb, 3, glb, 4])
+        self.assertEqual(report[1:], ["  lost between (사이) %s: HTTP 503 x1" % p for p in ("자리 01 fork1_p05 ~ 자리 02 fork2_p05", "세밀도 주행 끝: 2번. 되돌린 값 화면 오차 16.0 · 캐시 256 MB ~ 자리 03 fork3_p05", "자리 03 fork3_p05 ~ 자리 04 fork4_p05")])
+        _, report, _ = self.place_run(self.lap("b", "24.0") + ["세밀도 주행 c 실패: 과제를 바꾸지 못함", glb] + self.lap("a_new", "16.0"))
+        self.assertTrue(report[1].startswith("  lost between (사이) 세밀도 주행 c 실패: 과제를 바꾸지 못함 ~ 세밀도 주행 a_new 시작"), report)
+
+    def test_lost_tiles_labels(self):
+        for text, wanted in (("접지 05 fork2_p28 left | 보정 0.68 m", "접지 05 fork2_p28 left"), ("기준 판 13 taper1_p25 a2 | 보정", "기준 판 13 taper1_p25 a2"),
+                             ("세밀도 도착 3 fork1_p05 | 차례 2 판 b | 화면 오차 24.0", "세밀도 도착 3 fork1_p05 차례 2 판 b"), ("세밀도 주행 a_new 시작: 구간 1 (첫 통과)", "세밀도 주행 a_new 시작: 구간 1"),
+                             ("자리 캡처: 처음 타일 로드 완료 (10초)", "자리 캡처: 처음 타일 로드 완료"), ("월드 소스 CesiumIonGoogleTiles", None), ("받지 못한 타일 1건 · 상한", None), ("주행 https://tiles.invalid/x", None)):
+            self.assertEqual(csc.progress_label("LogWorldDrive: Display: [캡처] " + text), wanted)
+
+    def test_lost_tiles_warning_is_the_last_line(self):
+        for statuses, code in (((503,), 0), ((503,) * 6, 1)):
+            got, text = self.main_text([self.lost_run(statuses)[0]])
+            self.assertEqual(got, code)
+            self.assertTrue(text.splitlines()[-1].startswith("*** 받지 못한 타일 %d건" % len(statuses)), text)
+        self.assertNotIn("***", self.main_text([self.lost_run()[0]])[1])
+
+    def test_wrappers_require_the_summary(self):
+        """실제 지도 캡처를 판정하는 래퍼는 모두 요약 줄을 요구하고, 지도가 없는 연습에는 요구하지 않는다."""
+        scripts = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(scripts, "mac-capture.sh"), encoding="utf-8") as f:
+            mac = f.read()
+        calls = [line for line in mac.splitlines() if '"$PYTHON" -I' in line and "_capture.py" in line]
+        self.assertEqual(len(calls), 6)
+        self.assertTrue(all(" $LOST_ARG ||" in line for line in calls), calls)
+        self.assertIn('LOST_ARG=""; case "$MODE" in cesium-*) LOST_ARG="--require-lost-summary" ;; esac', mac)
+        with open(os.path.join(scripts, "win-capture-detail.bat"), "rb") as f:
+            win = f.read()
+        self.assertEqual(win.count(b"\n"), win.count(b"\r\n"))
+        calls = [line for line in win.split(b"\r\n") if b"check_spot_capture.py" in line and not line.startswith(b"REM")]
+        self.assertTrue(calls and all(line.endswith(b" %LOST_ARG%") for line in calls), calls)
+        self.assertIn(b'set "LOST_ARG="\r\nif "%MODE%"=="map" set "LOST_ARG=--require-lost-summary"\r\n', win)
+
     def test_windows_log_encodings(self):
         for encoding in ("utf-8-sig", "utf-16"):
             run, log = self.make(encoding=encoding)

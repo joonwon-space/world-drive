@@ -1,4 +1,5 @@
 #include "VehicleAudioModel.h"
+#include "WorldDriveVehicleAudioComponent.h"
 #include "Misc/AutomationTest.h"
 #include <limits>
 
@@ -244,6 +245,126 @@ bool FWorldDriveVehicleAudioSynthTest::RunTest(const FString& Parameters)
 	float One = 123.0f;
 	Synth.Render(&One, 0, Compute(MakeInput(3000.0f, 1.0f, 100.0f)));
 	TestEqual(TEXT("NumFrames 0 이면 버퍼를 건드리지 않는다"), One, 123.0f);
+	return true;
+}
+
+/**
+ * 소리 크기 배율 (WD-072): 100 은 한 샘플도 바꾸지 않고, 0 은 정확히 무음이고, 그 사이는 모양을 그대로 두고 크기만 줄인다. 급히 바꿔도 튀지 않는다.
+ * 컴포넌트가 재생에 쓰는 합성기(CreateSoundGenerator)를 직접 돌려, 설정한 배율이 실제 출력에 걸리는지까지 본다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveVehicleAudioOutputGainTest, "WorldDrive.Vehicle.Audio.OutputGain",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveVehicleAudioOutputGainTest::RunTest(const FString& Parameters)
+{
+	using namespace VehicleAudioModel;
+	TestEqual(TEXT("100 → 1"), VolumePercentToGain(100), 1.0f);
+	TestEqual(TEXT("0 → 0"), VolumePercentToGain(0), 0.0f);
+	TestEqual(TEXT("50 → 0.5"), VolumePercentToGain(50), 0.5f);
+	TestTrue(TEXT("범위 밖은 자른다"), VolumePercentToGain(-10) == 0.0f && VolumePercentToGain(1000) == 1.0f);
+
+	// 보간: 1 이 이어지는 입력에 걸면 배율 자체가 보인다. 한 걸음은 1/(0.03초) 이하이고, 0.03초 뒤 목표와 정확히 같다
+	constexpr float SampleRate = 48000.0f;
+	const int32 RampFrames = FMath::CeilToInt32(FVehicleAudioOutputGain::RampSeconds * SampleRate) + 1;
+	FVehicleAudioOutputGain Gain;
+	Gain.Reset(SampleRate, 1.0f);
+	for (const float Target : { 0.0f, 1.0f, 0.3f, 0.7f })
+	{
+		float Last = Gain.GetCurrentGain();
+		TArray<float> Ones;
+		Ones.Init(1.0f, RampFrames);
+		Gain.Apply(Ones.GetData(), Ones.Num(), Target);
+		float MaxStep = 0.0f;
+		for (const float Value : Ones)
+		{
+			MaxStep = FMath::Max(MaxStep, FMath::Abs(Value - Last));
+			Last = Value;
+		}
+		TestTrue(FString::Printf(TEXT("목표 %.1f: 한 샘플의 변화가 작음 (%.5f)"), Target, MaxStep), MaxStep <= 1.01f / (FVehicleAudioOutputGain::RampSeconds * SampleRate));
+		TestTrue(FString::Printf(TEXT("목표 %.1f: 끝에서 목표와 정확히 같음"), Target), Last == Target && Gain.GetCurrentGain() == Target);
+	}
+	Gain.Apply(nullptr, 256, 1.0f);
+	const float NaN = FMath::Sqrt(-1.0f);
+	float Odd[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
+	Gain.Apply(Odd, 4, NaN);
+	TestTrue(TEXT("NaN 목표에도 유한하고 커지지 않음"), FMath::IsFinite(Odd[3]) && FMath::Abs(Odd[3]) <= 1.0f);
+
+	// 컴포넌트의 합성기: 같은 주행 상태, 배율만 다르게
+	FVehicleAudioInput Drive = MakeInput(4000.0f, 0.8f, 90.0f, true, 0.6f);
+	auto Render = [this, &Drive](UWorldDriveVehicleAudioComponent* Audio, ISoundGenerator& Generator, int32 NumChannels, int32 Blocks)
+	{
+		TArray<float> Out;
+		TArray<float> Block;
+		Block.SetNumZeroed(256 * NumChannels);
+		for (int32 Index = 0; Index < Blocks; ++Index)
+		{
+			TestEqual(TEXT("블록을 다 채움"), Generator.OnGenerateAudio(Block.GetData(), Block.Num()), Block.Num());
+			Out.Append(Block);
+		}
+		return Out;
+	};
+	auto MakeComponent = [&Drive](float InitialGain, bool bSetGain)
+	{
+		UWorldDriveVehicleAudioComponent* Audio = NewObject<UWorldDriveVehicleAudioComponent>(GetTransientPackage());
+		Audio->UpdateFromVehicle(Drive);
+		if (bSetGain) { Audio->SetOutputGain(InitialGain); }
+		return Audio;
+	};
+	for (const int32 NumChannels : { 1, 2 })
+	{
+		// 기준: 배율이 없던 때의 출력 = 합성기만
+		FVehicleAudioSynth Plain;
+		Plain.Reset(SampleRate);
+		TArray<float> Reference;
+		for (int32 Index = 0; Index < 40; ++Index)
+		{
+			float Mono[256];
+			Plain.Render(Mono, 256, Compute(Drive));
+			for (const float Sample : Mono) { for (int32 Channel = 0; Channel < NumChannels; ++Channel) { Reference.Add(Sample); } }
+		}
+		struct FCase { float InitialGain; bool bSetGain; };
+		for (const FCase& Case : { FCase{ 1.0f, false }, FCase{ 1.0f, true }, FCase{ 0.4f, true }, FCase{ 0.0f, true } })
+		{
+			UWorldDriveVehicleAudioComponent* Audio = MakeComponent(Case.InitialGain, Case.bSetGain);
+			ISoundGeneratorPtr Generator = Audio->CreateGeneratorForTest(SampleRate, NumChannels);
+			if (!TestTrue(TEXT("합성기"), Generator.IsValid())) { return false; }
+			const TArray<float> Out = Render(Audio, *Generator, NumChannels, 40);
+			bool bSame = Out.Num() == Reference.Num();
+			for (int32 Index = 0; bSame && Index < Out.Num(); ++Index) { bSame = Out[Index] == Reference[Index] * Case.InitialGain; }
+			TestTrue(FString::Printf(TEXT("채널 %d 배율 %.1f(설정 %d): 첫 샘플부터 지금 소리 × 배율과 정확히 같음"), NumChannels, Case.InitialGain, Case.bSetGain ? 1 : 0), bSame);
+		}
+	}
+	// 달리는 중에 100 → 0 → 100: 파라미터는 그대로, 튀지 않고, 0 에서는 정확히 무음, 돌아오면 원래 크기
+	{
+		Drive = MakeInput(3000.0f, 0.0f, 0.0f);
+		UWorldDriveVehicleAudioComponent* Audio = MakeComponent(1.0f, false);
+		ISoundGeneratorPtr Generator = Audio->CreateGeneratorForTest(SampleRate, 1);
+		FBufferStats Steady;
+		const TArray<float> Before = Render(Audio, *Generator, 1, 200);
+		Steady.Last = Before[0];
+		Steady.Add(Before.GetData(), Before.Num());
+		const FVehicleAudioParams ParamsBefore = Audio->GetLastParams();
+		Audio->SetOutputGain(0.0f);
+		TestTrue(TEXT("배율은 합성 파라미터를 바꾸지 않음"), Audio->GetLastParams().EngineVolume == ParamsBefore.EngineVolume && Audio->GetLastParams().EngineHz == ParamsBefore.EngineHz);
+		FBufferStats Down;
+		Down.Last = Before.Last();
+		const TArray<float> Fading = Render(Audio, *Generator, 1, 10); // 2560 샘플 = 53 ms
+		Down.Add(Fading.GetData(), Fading.Num());
+		TestTrue(FString::Printf(TEXT("끌 때 튀지 않음 (step %.4f, 평소 %.4f)"), Down.MaxStep, Steady.MaxStep), Down.MaxStep <= Steady.MaxStep * 1.1f + 0.001f);
+		FBufferStats Silent;
+		const TArray<float> Off = Render(Audio, *Generator, 1, 20);
+		Silent.Add(Off.GetData(), Off.Num());
+		TestEqual(TEXT("0 에서는 정확히 무음"), Silent.Peak, 0.0f);
+		Audio->SetOutputGain(1.0f);
+		const TArray<float> Rising = Render(Audio, *Generator, 1, 10);
+		FBufferStats Up;
+		Up.Add(Rising.GetData(), Rising.Num());
+		TestTrue(FString::Printf(TEXT("켤 때 튀지 않음 (step %.4f, 평소 %.4f)"), Up.MaxStep, Steady.MaxStep), Up.MaxStep <= Steady.MaxStep * 1.1f + 0.001f);
+		FBufferStats Back;
+		const TArray<float> Again = Render(Audio, *Generator, 1, 200);
+		Back.Add(Again.GetData(), Again.Num());
+		TestTrue(TEXT("다시 100 이면 원래 크기"), FMath::IsNearlyEqual(Back.Rms(), Steady.Rms(), Steady.Rms() * 0.1f));
+	}
 	return true;
 }
 

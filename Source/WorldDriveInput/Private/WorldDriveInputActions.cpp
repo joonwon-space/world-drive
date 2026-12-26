@@ -49,6 +49,11 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	A->MenuUp->bTriggerWhenPaused = true;
 	A->MenuDown = MakePressAction(A, TEXT("IA_MenuDown"));
 	A->MenuDown->bTriggerWhenPaused = true;
+	// 설정 화면의 값 바꾸기 (WD-072): 조향과 같은 키. 조향 액션은 멈춘 동안 발생하지 않으므로 차로 새지 않는다.
+	A->MenuLeft = MakePressAction(A, TEXT("IA_MenuLeft"));
+	A->MenuLeft->bTriggerWhenPaused = true;
+	A->MenuRight = MakePressAction(A, TEXT("IA_MenuRight"));
+	A->MenuRight->bTriggerWhenPaused = true;
 	A->MenuConfirm = MakePressAction(A, TEXT("IA_MenuConfirm"));
 	A->MenuConfirm->bTriggerWhenPaused = true;
 
@@ -74,6 +79,10 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->MenuUp, EKeys::Up);
 	Ctx->MapKey(A->MenuDown, EKeys::S);
 	Ctx->MapKey(A->MenuDown, EKeys::Down);
+	Ctx->MapKey(A->MenuLeft, EKeys::A);
+	Ctx->MapKey(A->MenuLeft, EKeys::Left);
+	Ctx->MapKey(A->MenuRight, EKeys::D);
+	Ctx->MapKey(A->MenuRight, EKeys::Right);
 	// 결정은 Enter 하나 (CONSULT-036 P1-01): Space 를 함께 묶으면 Space 로 푼 직후 누르고 있던 Space 가 핸드브레이크로 이어진다.
 	Ctx->MapKey(A->MenuConfirm, EKeys::Enter);
 	A->KeyboardContext = Ctx;

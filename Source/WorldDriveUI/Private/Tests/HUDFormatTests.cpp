@@ -50,7 +50,7 @@ bool FWorldDriveHUDPauseHelpTest::RunTest(const FString& Parameters)
 	auto DescOf = [&](const TCHAR* Key) { const int32 i = KeyLines.IndexOfByKey(FString(Key)); return DescLines.IsValidIndex(i) ? DescLines[i] : FString(); };
 	// 조작 방법 화면 (WD-037): 운전 키가 먼저, 메뉴는 Esc · P 로 연다
 	TestEqual(TEXT("첫 줄은 액셀"), KeyLines.Num() > 0 ? KeyLines[0] : FString(), FString(TEXT("W · ↑")));
-	TestEqual(TEXT("Esc · P = 일시정지 메뉴"), DescOf(TEXT("Esc · P")), FString(TEXT("일시정지 메뉴")));
+	TestTrue(TEXT("Esc · P = 일시정지 메뉴, 설정이 거기 있다고 적혀 있음 (WD-072)"), DescOf(TEXT("Esc · P")).StartsWith(TEXT("일시정지 메뉴")) && DescOf(TEXT("Esc · P")).Contains(TEXT("설정")));
 	TestTrue(TEXT("끝내는 다른 방법이 적혀 있음 (플랫폼의 키)"), DescOf(UWorldDriveHUDWidget::QuitKeyLabel()).Contains(TEXT("끝내기")));
 #if PLATFORM_MAC
 	TestEqual(TEXT("Mac 의 종료 키"), FString(UWorldDriveHUDWidget::QuitKeyLabel()), FString(TEXT("Cmd + Q")));

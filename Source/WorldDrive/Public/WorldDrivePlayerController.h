@@ -50,7 +50,7 @@ public:
 	bool IsGamePaused() const;
 
 	/**
-	 * 일시정지 메뉴 (WD-037): 계속하기 / 과제 다시 시작 / 다음 과제 / 조작 방법 / 게임 끝내기.
+	 * 일시정지 메뉴 (WD-037): 계속하기 / 과제 다시 시작 / 다음 과제 / 조작 방법 / 설정(WD-072) / 게임 끝내기.
 	 * 멈출 때마다 첫 항목으로 새로 열린다. 키: W·↑ / S·↓ 고르기, Enter 결정, Esc·P 뒤로(목록에서는 계속하기).
 	 * 멈춘 그 프레임에 함께 눌린 결정·이동은 듣지 않는다 (Esc 와 Enter 를 같이 눌러 바로 풀리지 않게).
 	 */
@@ -84,6 +84,8 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	/** 사용자 설정(WD-072)의 시작 시점과 소리 크기를 차에 넣는다. */
+	virtual void OnPossess(APawn* InPawn) override;
 	virtual void SetupInputComponent() override;
 	virtual void PlayerTick(float DeltaTime) override;
 	/** 일시정지 중에도 매 프레임 불린다 (PlayerTick 은 일시정지 중 돌지 않는다). */
@@ -101,7 +103,14 @@ private:
 	void OnTogglePause();
 	void OnMenuUp();
 	void OnMenuDown();
+	void OnMenuLeft();
+	void OnMenuRight();
 	void OnMenuConfirm();
+	/** 설정 화면에서 고른 항목의 값을 한 칸 바꾸고, 저장하고, 소리 크기는 바로 적용한다 (WD-072). */
+	void AdjustSetting(int32 Delta);
+	/** 저장소의 값을 설정 화면에 넣는다. bJustChanged 면 저장 결과도 말한다 (저장 실패는 늘 말한다). */
+	void FillSettingsView(bool bJustChanged);
+	void ApplyVolume(APawn* InPawn) const;
 	/** 메뉴 입력을 받을 때인가: 멈춰 있고, 메뉴가 이번 프레임에 열린 것이 아니다. */
 	bool AcceptsPauseMenuInput() const;
 	void OpenPauseMenu();

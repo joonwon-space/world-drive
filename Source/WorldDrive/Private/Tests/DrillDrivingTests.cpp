@@ -18,6 +18,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Guid.h"
 #include "Misc/Paths.h"
+#include "RecordLockCleanup.h"
 
 using namespace WorldDriveTest;
 
@@ -38,6 +39,7 @@ namespace
 		double FrontAtStop = 0.0;
 		// 기록 저장소 격리 (CR-032-05): 시험만의 임시 파일, 끝나면 이전 경로와 메모리 기록을 그대로 되돌린다.
 		FString RecordsDir, RecordsPath;
+		TUniquePtr<FRecordLockCleanup> Locks;
 		AWorldDriveGameMode::FRouteRecordsState PrevRecords;
 		bool bRecordsCaptured = false;
 		/** 주행 기록기: 이 시험이 직접 시작한 것만 끈다 (재심 6절 — 사람이 켜 둔 기록기를 끄지 않게). */
@@ -110,6 +112,7 @@ namespace
 		C->PrevRecords = C->Gm->CaptureRouteRecordsStateForTest();
 		C->bRecordsCaptured = true;
 		C->RecordsDir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRecords-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		C->Locks = MakeUnique<FRecordLockCleanup>(C->RecordsDir);
 		C->RecordsPath = C->RecordsDir / TEXT("drill-best-v2.tsv");
 		C->Gm->SetRouteRecordsPath(C->RecordsPath);
 		Test.TestEqual(TEXT("기록: 시험만의 빈 책"), C->Gm->GetRouteRecords().Num(), 0);
@@ -763,6 +766,7 @@ bool FWorldDriveDrillRecordMigrationTest::RunTest(const FString& Parameters)
 	}
 	const AWorldDriveGameMode::FRouteRecordsState Prev = Gm->CaptureRouteRecordsStateForTest();
 	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillMigration-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
 	const FString NewPath = Dir / TEXT("drill-best-v2.tsv");
 	const FString Legacy = Dir / TEXT("route-best.tsv");
 	const FString V1Header = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n");
@@ -798,6 +802,185 @@ bool FWorldDriveDrillRecordMigrationTest::RunTest(const FString& Parameters)
 	Gm->SetRouteRecordsPath(NewPath, Legacy);
 	TestTrue(TEXT("2) 다음 시작에 옮겨 옴"), Gm->GetRouteRecords().Find(SprintKey, V) && FMath::IsNearlyEqual(V, 13.7) && Gm->GetRouteRecords().IsLegacyImported());
 	TestTrue(TEXT("2) v2 의 기존 기록도 그대로"), Gm->GetRouteRecords().Find(FDriveRouteRecordBook::MakeKey(TEXT("track.lap"), 98000.0, AWorldDriveGameMode::MakeVehicleRecordId()), V) && FMath::IsNearlyEqual(V, 80.0));
+
+	Gm->RestoreRouteRecordsStateForTest(Prev);
+	Fm.DeleteDirectory(*Dir, false, true);
+	return true;
+}
+
+/**
+ * 옛 위치의 기록 (WD-073): 매 시작에 키마다 좋은 쪽을 합친다. 달라진 것이 없으면 쓰지 않고, 옛 파일은 바꾸지 않는다.
+ * route-best.tsv 에서 옮겨 오던 길도 함께 돈다. 자동화 시험 중의 실제 파일에는 쓰지 않는다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveDrillRecordRelocationTest, "WorldDrive.Functional.Drill.RecordRelocation",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveDrillRecordRelocationTest::RunTest(const FString& Parameters)
+{
+	UWorld* World = FindGameWorld();
+	AWorldDriveGameMode* Gm = World ? World->GetAuthGameMode<AWorldDriveGameMode>() : nullptr;
+	if (!TestNotNull(TEXT("게임모드"), Gm))
+	{
+		return false;
+	}
+	// 이 실행은 사람의 파일을 쓰지 않는다. 지키는 파일의 기본값은 새 위치와 옛 위치 (경로는 여기서 따로 적는다)
+	TestTrue(TEXT("이 실행: 기록 경로가 비어 있음"), Gm->GetRouteRecordsPath().IsEmpty());
+	const TArray<FString> RealBefore = Gm->GetRealRouteRecords();
+	const TArray<FString> RealExpected = { FString(FPlatformProcess::UserSettingsDir()) / TEXT("WorldDrive/Records/drill-best-v2.tsv"), FPaths::ProjectSavedDir() / TEXT("Records/drill-best-v2.tsv") };
+	TestTrue(TEXT("기본 보호 경로: 새 위치와 옛 위치"), RealBefore == RealExpected);
+
+	const AWorldDriveGameMode::FRouteRecordsState Prev = Gm->CaptureRouteRecordsStateForTest();
+	const FString Dir = FPaths::ProjectSavedDir() / TEXT("Automation") / TEXT("DrillRelocation-") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+	const FRecordLockCleanup Locks(Dir);
+	const FString NewPath = Dir / TEXT("new") / TEXT("drill-best-v2.tsv");
+	const FString Previous = Dir / TEXT("old") / TEXT("drill-best-v2.tsv");
+	const FString First = Dir / TEXT("old") / TEXT("route-best.tsv");
+	const FString Header = TEXT("# WORLD DRIVE drill best records v2 (key<TAB>value<TAB>context<TAB>unit s|m)\n");
+	const FString Lap = TEXT("track.lap|980m|abcd1234|r2");
+	const FString Sprint = TEXT("track.sprint|180m|abcd1234|r2");
+	const FString Stop = TEXT("track.stopline|150m|abcd1234|r2");
+	const FString OldText = Header + Lap + TEXT("\t80.000\told\ts\n") + Stop + TEXT("\t0.500\told\tm\n");
+	IFileManager& Fm = IFileManager::Get();
+	auto Text = [](const FString& Path) { FString Out; FFileHelper::LoadFileToString(Out, *Path); return Out; };
+	auto Is = [](const FDriveRouteRecordBook& Book, const FString& Key, double Expected) { double V = 0.0; return Book.Find(Key, V) && FMath::IsNearlyEqual(V, Expected); };
+	auto OnDisk = [&NewPath, &Is](const FString& Key, double Expected) { FDriveRouteRecordBook B; return B.Load(NewPath) && Is(B, Key, Expected); };
+	AddExpectedMessage(TEXT("옛 위치의 파일을 읽지 못해"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	AddExpectedMessage(TEXT("옮긴 기록을 저장하지 못했습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 2); // 쓰기 실패 · 시험 중의 실제 파일
+
+	// 1) 둘 다 없음: 아무것도 만들지 않는다
+	Gm->SetRouteRecordsPath(NewPath, First, Previous);
+	TestTrue(TEXT("1) 빈 책, 파일·폴더 없음"), Gm->GetRouteRecords().Num() == 0 && !Fm.DirectoryExists(*Dir));
+
+	// 2) 첫 이전: 옛 위치의 v2 와 route-best 를 모두 가져오고 새 위치에 저장한다
+	FFileHelper::SaveStringToFile(OldText, *Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	const FString FirstText = TEXT("# WORLD DRIVE route best times v1 (key<TAB>seconds<TAB>context)\n테스트 트랙 직선 끝|180m|abcd1234|r1\t13.700\tbuild-x\n");
+	FFileHelper::SaveStringToFile(FirstText, *First, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Gm->SetRouteRecordsPath(NewPath, First, Previous);
+	TestTrue(TEXT("2) 새 파일에 옛 기록 둘과 route-best 의 직선 기록"), OnDisk(Lap, 80.0) && OnDisk(Stop, 0.5) && OnDisk(Sprint, 13.7));
+	TestFalse(TEXT("2) 저장이 밀리지 않음"), Gm->HasUnsavedRouteRecords());
+
+	// 3) 되풀이 실행: 달라진 것이 없으면 쓰지 않는다
+	int32 Writes = 0;
+	FDriveRouteRecordFileOps Counting = FDriveRouteRecordFileOps::Real();
+	const FDriveRouteRecordFileOps RealOps = FDriveRouteRecordFileOps::Real();
+	Counting.Write = [&Writes, RealOps](const FString& InText, const FString& InPath) { ++Writes; return RealOps.Write(InText, InPath); };
+	Gm->SetRouteRecordFileOpsForTest(Counting);
+	Gm->SetRouteRecordsPath(NewPath, First, Previous);
+	TestTrue(TEXT("3) 되풀이 실행: 기록은 그대로, 쓰기 없음"), Writes == 0 && Is(Gm->GetRouteRecords(), Lap, 80.0));
+
+	// 4) 옛 판을 다시 켜서 옛 위치에 더 좋은 기록(한 바퀴)과 더 나쁜 기록(정지선)을 남김 → 키마다 좋은 쪽
+	const FString OldAgain = Header + Lap + TEXT("\t75.000\told\ts\n") + Stop + TEXT("\t0.900\told\tm\n");
+	FFileHelper::SaveStringToFile(OldAgain, *Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Gm->SetRouteRecordsPath(NewPath, First, Previous);
+	TestTrue(TEXT("4) 좋아진 것만 들어옴"), Writes == 1 && OnDisk(Lap, 75.0) && OnDisk(Stop, 0.5));
+	TestTrue(TEXT("4) 옛 파일 둘 다 그대로"), Text(Previous) == OldAgain && Text(First) == FirstText);
+
+	// 5) 다른 패키지의 옛 위치: 새 파일에 이미 기록이 있어도 합친다
+	const FString Other = Dir / TEXT("other") / TEXT("drill-best-v2.tsv");
+	FFileHelper::SaveStringToFile(Header + Lap + TEXT("\t70.000\tother\ts\n"), *Other, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Gm->SetRouteRecordsPath(NewPath, FString(), Other);
+	TestTrue(TEXT("5) 다른 패키지의 더 좋은 기록"), OnDisk(Lap, 70.0) && OnDisk(Stop, 0.5));
+
+	// 6) 옛 파일이 깨짐: 가져오지 않고 새 기록은 그대로 저장된다
+	FFileHelper::SaveStringToFile(FString(TEXT("not a record file\n")), *Previous);
+	Gm->SetRouteRecordsPath(NewPath, First, Previous);
+	TestTrue(TEXT("6) 깨진 옛 파일: 그대로 두고 새 위치의 기록을 씀"), Is(Gm->GetRouteRecords(), Lap, 70.0) && Gm->GetRouteRecordsPath() == NewPath && Text(Previous) == TEXT("not a record file\n"));
+
+	// 7) 저장 실패: 기록은 메모리에 있고 밀린 것으로 센다. 다음 시작에 다시 가져온다
+	const FString New7 = Dir / TEXT("new7") / TEXT("drill-best-v2.tsv");
+	FFileHelper::SaveStringToFile(OldText, *Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FDriveRouteRecordFileOps Broken = FDriveRouteRecordFileOps::Real();
+	Broken.Write = [](const FString&, const FString&) { return false; };
+	Gm->SetRouteRecordFileOpsForTest(Broken);
+	Gm->SetRouteRecordsPath(New7, FString(), Previous);
+	TestTrue(TEXT("7) 저장 실패: 메모리에는 있고 밀림"), Is(Gm->GetRouteRecords(), Lap, 80.0) && Gm->HasUnsavedRouteRecords() && !Fm.FileExists(*New7));
+	Gm->SetRouteRecordFileOpsForTest(FDriveRouteRecordFileOps::Real());
+	Gm->SetRouteRecordsPath(New7, FString(), Previous);
+	TestTrue(TEXT("7) 다음 시작에 저장됨"), !Gm->HasUnsavedRouteRecords() && Fm.FileExists(*New7));
+
+	// 8) 자동화 시험 중의 실제 파일에는 쓰지 않는다 ("실제 파일" 은 임시 폴더의 파일로 흉내 낸다)
+	const FString New8 = Dir / TEXT("new8") / TEXT("drill-best-v2.tsv");
+	Gm->SetRealRouteRecordsForTest({ New8 });
+	Gm->SetRouteRecordsPath(New8, FString(), Previous);
+	TestTrue(TEXT("8) 시험 중의 실제 파일: 쓰지 않음"), !Fm.FileExists(*New8) && Gm->HasUnsavedRouteRecords());
+	Gm->SetRealRouteRecordsForTest(RealBefore);
+
+	// 9) 게임이 켜질 때 넘기는 세 경로: 자리마다 뜻이 다른 글자 셋이라 이름과 실제 결과를 모두 본다
+	const FString Root = Dir / TEXT("root");
+	const FString OldRoot = Dir / TEXT("oldroot");
+	const WorldDriveUserData::FRecordsPaths Paths = WorldDriveUserData::RecordsPathsFor(Root, OldRoot);
+	TestEqual(TEXT("9) 읽고 쓰는 파일"), Paths.Path, Root / TEXT("Records/drill-best-v2.tsv"));
+	TestEqual(TEXT("9) 옛 위치의 기록"), Paths.Previous, OldRoot / TEXT("Records/drill-best-v2.tsv"));
+	TestEqual(TEXT("9) 옛 위치의 첫 기록"), Paths.First, OldRoot / TEXT("Records/route-best.tsv"));
+	const FString Note = TEXT("# next-version-note\n");
+	const FString OldWithNote = OldText + Note;
+	FFileHelper::SaveStringToFile(OldWithNote, *Paths.Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FFileHelper::SaveStringToFile(FirstText, *Paths.First, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Gm->OpenRouteRecords(Paths);
+	FDriveRouteRecordBook Opened;
+	TestTrue(TEXT("9) 새 파일에 셋 다"), Opened.Load(Paths.Path) && Is(Opened, Lap, 80.0) && Is(Opened, Stop, 0.5) && Is(Opened, Sprint, 13.7));
+	TestTrue(TEXT("9) 옛 두 파일은 그대로"), Text(Paths.Previous) == OldWithNote && Text(Paths.First) == FirstText);
+	TestTrue(TEXT("9) 첫 이전에는 모르는 줄도 옮김"), Text(Paths.Path).Contains(Note));
+	// 새 위치에 파일이 생긴 뒤에는 옛 위치의 모르는 줄을 섞지 않는다
+	FFileHelper::SaveStringToFile(Header + TEXT("# from-old\n") + Lap + TEXT("\t60.000\told\ts\n"), *Paths.Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Gm->OpenRouteRecords(Paths);
+	TestTrue(TEXT("9) 그 뒤에는 기록만"), Text(Paths.Path).Contains(TEXT("60.000")) && !Text(Paths.Path).Contains(TEXT("# from-old")) && Text(Paths.Path).Contains(Note));
+
+	// 10) 두 실행이 같은 새 위치로 처음 옮긴다: 이 실행이 새 위치가 빈 것을 본 뒤, 저장하기 전에 다른 실행이 먼저 옮겼다
+	const FString Shared = Dir / TEXT("race") / TEXT("drill-best-v2.tsv");
+	FFileHelper::SaveStringToFile(OldText, *Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	FDriveRouteRecordFileOps Raced = FDriveRouteRecordFileOps::Real();
+	const FString Theirs = TEXT("track.theirs|100m|abcd1234|r2");
+	Raced.TryLock = [RealOps, Lap, Theirs](const FString& InPath)
+	{
+		FDriveRouteRecordBook Rival;
+		Rival.Submit(Lap, 77.0, TEXT("rival"));
+		Rival.Submit(Theirs, 9.0, TEXT("rival"));
+		Rival.Save(InPath, RealOps);
+		return RealOps.TryLock(InPath);
+	};
+	Gm->SetRouteRecordFileOpsForTest(Raced);
+	Gm->SetRouteRecordsPath(Shared, FString(), Previous);
+	Gm->SetRouteRecordFileOpsForTest(FDriveRouteRecordFileOps::Real());
+	FDriveRouteRecordBook Both;
+	TestTrue(TEXT("10) 두 실행의 기록이 키마다 좋은 쪽으로"), Both.Load(Shared) && Is(Both, Lap, 77.0) && Is(Both, Stop, 0.5) && Is(Both, Theirs, 9.0));
+
+	// 11) 새 위치의 본 파일이 쓰다 끊겼다: .bak 이 있으면 그것으로, 없으면 옛 위치에서 이어 가고 저장도 된다
+	AddExpectedMessage(TEXT("본 파일이 비어 있습니다"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 3);
+	for (const bool bBak : { true, false })
+	{
+		const FString Torn = Dir / (bBak ? TEXT("torn-bak") : TEXT("torn")) / TEXT("drill-best-v2.tsv");
+		FFileHelper::SaveStringToFile(FString(), *Torn);
+		if (bBak)
+		{
+			FFileHelper::SaveStringToFile(Header + Lap + TEXT("\t72.000\tbak\ts\n"), *(Torn + TEXT(".bak")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		}
+		Gm->SetRouteRecordsPath(Torn, FString(), Previous);
+		FDriveRouteRecordBook Healed;
+		TestTrue(TEXT("11) 이어 감"), Gm->GetRouteRecordsPath() == Torn && !Gm->HasUnsavedRouteRecords());
+		TestTrue(TEXT("11) 본 파일이 다시 온전함"), Healed.Load(Torn) && !Healed.WasTorn() && Is(Healed, Lap, bBak ? 72.0 : 80.0) && Is(Healed, Stop, 0.5));
+	}
+	// 가져올 것이 하나도 없어도 켤 때 바로 고친다 — 멀쩡한 사본이 .bak 하나뿐인 채로 두지 않는다
+	{
+		const FString Torn = Dir / TEXT("torn-alone") / TEXT("drill-best-v2.tsv");
+		FFileHelper::SaveStringToFile(FString(), *Torn);
+		FFileHelper::SaveStringToFile(Header + Lap + TEXT("\t72.000\tbak\ts\n"), *(Torn + TEXT(".bak")), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		Gm->SetRouteRecordsPath(Torn);
+		FDriveRouteRecordBook Healed;
+		TestTrue(TEXT("11) 옛 위치 없이도 본 파일이 온전함"), Healed.Load(Torn) && !Healed.WasTorn() && Is(Healed, Lap, 72.0));
+	}
+
+	// 12) 새 위치가 다른 판의 파일: 건드리지 않고 저장하지 않지만, 옛 위치의 기록과는 견준다
+	AddExpectedMessage(TEXT("최고 기록 파일을 읽지 못해"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	const FString Newer = Dir / TEXT("newer") / TEXT("drill-best-v2.tsv");
+	const FString NewerText = TEXT("# WORLD DRIVE drill best records v3\nsomething\n");
+	FFileHelper::SaveStringToFile(NewerText, *Newer);
+	const FString MyLap = FDriveRouteRecordBook::MakeKey(TEXT("track.lap"), 98000.0, AWorldDriveGameMode::MakeVehicleRecordId());
+	FFileHelper::SaveStringToFile(Header + MyLap + TEXT("\t80.000\told\ts\n"), *Previous, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+	Gm->SetRouteRecordsPath(Newer, FString(), Previous);
+	TestTrue(TEXT("12) 저장 경로 없음"), Gm->GetRouteRecordsPath().IsEmpty());
+	TestEqual(TEXT("12) 옛 기록과 견주고, 저장되지 않는다고 말함"), Gm->SubmitRouteArrival(TEXT("track.lap"), 98000.0, 0.0, 79.0), FString(TEXT("최고 기록 80.0초 대비 -1.0초 · 새 기록 (저장 안 됨)")));
+	TestTrue(TEXT("12) 다른 판의 파일 그대로"), Text(Newer) == NewerText);
 
 	Gm->RestoreRouteRecordsStateForTest(Prev);
 	Fm.DeleteDirectory(*Dir, false, true);
