@@ -329,6 +329,8 @@ class StagedDataTest(unittest.TestCase):
             "Content/WorldData/Roads/santa_monica_surface.json": '{\n "format": "worlddrive-road-surface-v1",\n "generator_version": 3\n}',
             "Content/WorldData/Roads/santa_monica_drills.json": '{"format": "worlddrive-road-drills-v1"}',
             "Content/WorldData/Roads/README.md": "도로: © OpenStreetMap contributors, ODbL 1.0\n",
+            "Content/WorldData/Buildings/ocean_ave_sample.json": '{"format": "worlddrive-buildings-v1"}',
+            "Content/WorldData/Buildings/README.md": "건물: © OpenStreetMap contributors, ODbL 1.0\n",
             "Data/Roads/SurfaceCases/case1.json": '{"generator_version": 3}',
             "Data/Roads/SurfaceCases/case2.json": '{"generator_version": 3}',
             "Data/Roads/SurfaceCases/Routes/santa_monica_routes.json": '{"format": "worlddrive-surface-test-routes-v1"}',
@@ -358,7 +360,7 @@ class StagedDataTest(unittest.TestCase):
         problems, notes = self.check()
         self.assertEqual(problems, [])
         self.assertIn("default driving surface (source config): santa_monica_surface", notes)
-        self.assertIn("road data files identical to the source: 8 of 8", notes)
+        self.assertIn("road data files identical to the source: 10 of 10", notes)
 
     def test_default_read_from_the_right_section(self):
         self.assertEqual(play_map.read_default_surface(self.src), "santa_monica_surface")
@@ -390,10 +392,17 @@ class StagedDataTest(unittest.TestCase):
         self.assertIn("differs", problems[0])
 
     def test_notice_must_name_the_sources(self):
-        for base in (self.src, self.staged):
-            put(os.path.join(base, "Content", "WorldData", "Roads", "README.md"), "도로 데이터\n")
-        problems, _ = self.check()
-        self.assertTrue(any("ODbL" in p and "OpenStreetMap" in p for p in problems), problems)
+        for folder in ("Roads", "Buildings"):
+            rel = "Content/WorldData/%s/README.md" % folder
+            with open(self.staged_path(rel), "rb") as f:
+                keep = f.read()
+            for base in (self.src, self.staged):
+                put(os.path.join(base, *rel.split("/")), "데이터\n")
+            problems, _ = self.check()
+            self.assertEqual(len(problems), 1, problems)
+            self.assertTrue(rel in problems[0] and "ODbL" in problems[0] and "OpenStreetMap" in problems[0], problems)
+            for base in (self.src, self.staged):
+                put(os.path.join(base, *rel.split("/")), keep)
 
     def test_old_surface_is_a_problem(self):
         for base in (self.src, self.staged):

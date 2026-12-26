@@ -196,6 +196,7 @@ def check_package(package, mode):
 # ── 스테이징 검사 (패키징 스크립트: mac-package-check.sh · win-package.bat) ─────────────────────
 ROADS_REL = "Content/WorldData/Roads"
 CASES_REL = "Data/Roads/SurfaceCases"
+BUILDINGS_REL = "Content/WorldData/Buildings"
 # 낱개 파일로 실려야 하는 도로 데이터 (DefaultGame.ini DirectoriesToAlwaysStageAsNonUFS). 프로젝트 폴더 기준.
 STAGED_REQUIRED = (
     ROADS_REL + "/ocean_ave_roads.json",        # v1 (예전 한 길 — ?RoadSurface=v1 로 돌아갈 길)
@@ -203,9 +204,11 @@ STAGED_REQUIRED = (
     ROADS_REL + "/santa_monica_surface.json",   # 실제 지도의 기본 주행면 (WD-052)
     ROADS_REL + "/santa_monica_drills.json",    # 한 바퀴 과제 정의 (WD-048)
     ROADS_REL + "/README.md",                   # 도로 데이터의 출처·라이선스 고지 (ODbL)
+    BUILDINGS_REL + "/ocean_ave_sample.json",   # 거리 견본의 건물 외곽선 (WD-076, OSM 파생)
+    BUILDINGS_REL + "/README.md",               # 건물 데이터의 출처·라이선스 고지 (ODbL)
     CASES_REL + "/Routes/santa_monica_routes.json",   # 통합 시험의 경로 목록 (패키지 게임도 WorldDrive.* 시험을 돈다)
 )
-NOTICE_REL = ROADS_REL + "/README.md"
+NOTICES_REL = (ROADS_REL + "/README.md", BUILDINGS_REL + "/README.md")
 NOTICE_WORDS = ("ODbL", "OpenStreetMap")
 
 
@@ -262,12 +265,13 @@ def check_staged(staged, source):
             problems.append("staged file differs from the source: %s" % rel)
         else:
             same += 1
-    notice = os.path.join(staged, *NOTICE_REL.split("/"))
-    if _nonempty_file(notice):
-        text = _read_text(notice)
-        missing = [w for w in NOTICE_WORDS if w not in text]
-        if missing:
-            problems.append("the data notice %s does not name: %s" % (NOTICE_REL, ", ".join(missing)))
+    for rel in NOTICES_REL:
+        notice = os.path.join(staged, *rel.split("/"))
+        if _nonempty_file(notice):
+            text = _read_text(notice)
+            missing = [w for w in NOTICE_WORDS if w not in text]
+            if missing:
+                problems.append("the data notice %s does not name: %s" % (rel, ", ".join(missing)))
     level = surface_level(os.path.join(staged, *(ROADS_REL + "/" + NETWORK_SURFACE_NAME + ".json").split("/")))
     if level < NETWORK_SURFACE_LEVEL:
         problems.append("the staged network surface is not the current one (level %d, required %d)" % (level, NETWORK_SURFACE_LEVEL))
