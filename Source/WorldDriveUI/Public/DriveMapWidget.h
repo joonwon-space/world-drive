@@ -27,6 +27,9 @@ public:
 	/** 마지막에 그린 크기 (Slate 단위). 아직 없으면 0. */
 	FVector2D GetMapSize() const;
 
+	/** 전체 지도의 글자 자리: 출발·도착과 길 이름. 표시 점·내 차·축척 막대·북쪽 표시를 비워 둔다. */
+	static FDriveMapTexts PlaceTexts(const FDriveMapRoads& InRoads, const FDriveMapRoute* InRoute, const FDriveMapCar& InCar, const FDriveMapView& InView, const FVector2D& Size);
+
 	/** 미니맵에 세로로 보이는 거리 (cm). */
 	static constexpr double MinimapHeightCm = 32000.0;
 

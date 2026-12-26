@@ -74,6 +74,7 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	A->MapWheelIn = MakeMapAction(TEXT("IA_MapWheelIn"), true);
 	A->MapWheelOut = MakeMapAction(TEXT("IA_MapWheelOut"), true);
 	A->MapCenter = MakeMapAction(TEXT("IA_MapCenter"), true);
+	A->MapFit = MakeMapAction(TEXT("IA_MapFit"), true);
 
 	UInputMappingContext* Ctx = NewObject<UInputMappingContext>(A, TEXT("IMC_Keyboard"));
 	Ctx->MapKey(A->Throttle, EKeys::W);
@@ -117,6 +118,7 @@ UWorldDriveInputActions* UWorldDriveInputActions::Create(UObject* Outer)
 	Ctx->MapKey(A->MapWheelIn, EKeys::MouseScrollUp);
 	Ctx->MapKey(A->MapWheelOut, EKeys::MouseScrollDown);
 	Ctx->MapKey(A->MapCenter, EKeys::C);
+	Ctx->MapKey(A->MapFit, EKeys::F);
 	A->KeyboardContext = Ctx;
 	return A;
 }

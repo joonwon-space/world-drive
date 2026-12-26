@@ -3,15 +3,21 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "DriveMapSource.h"
+#include "DriveMapWidget.h"
 #include "DriveTestUtils.h"
 #include "EngineUtils.h"
 #include "GeoOrigin.h"
+#include "HAL/FileManager.h"
 #include "InputKeyEventArgs.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Guid.h"
+#include "Misc/Paths.h"
 #include "RoadGuide.h"
 #include "RoadNetworkSurfaceActor.h"
 #include "TestTrackActor.h"
 #include "WorldDriveGameMode.h"
 #include "WorldDriveHUDWidget.h"
+#include <limits>
 
 using namespace WorldDriveTest;
 
@@ -31,6 +37,7 @@ namespace WorldDriveMapTest
 		FVector CarAt = FVector::ZeroVector;
 		double WorldAt = 0.0;
 		FString Drill;
+		FString LogDir;
 		EWorldDriveCameraMode Camera = EWorldDriveCameraMode::Chase;
 		FDriveMapView View;
 
@@ -92,6 +99,11 @@ namespace WorldDriveMapTest
 		{
 			C.Pc()->CloseFullMap();
 			C.Pc()->SetPause(false);
+			if (!C.LogDir.IsEmpty())
+			{
+				C.Pc()->StopDriveLog();
+				IFileManager::Get().DeleteDirectory(*C.LogDir, false, true);
+			}
 		}
 		if (C.Gm.IsValid())
 		{
@@ -134,7 +146,7 @@ namespace WorldDriveMapTest
 		{
 			for (const TArray<FVector2D>& Line : Found->Lines) { for (const FVector2D& P : Line) { Sum += P; ++Count; } }
 		}
-		return Count > 0 ? Sum / Count : FVector2D(NAN, NAN);
+		return Count > 0 ? Sum / Count : FVector2D(std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::quiet_NaN());
 	}
 }
 
@@ -199,6 +211,94 @@ bool FWorldDriveMapHiddenOnGoogleTest::RunTest(const FString& Parameters)
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { End(*C); return true; }));
 	Expect(TEXT("도로망을 내린 뒤"), false);
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { End(*C); return true; }));
+	return true;
+}
+
+/**
+ * 실제 도로망의 글자 (CONSULT-072 P2-1): 전체 지도를 연 첫 화면(경로에 맞춤)과 도로망 전체에서 다운타운의 주요 길 이름이 모두 나오고, 서로·표시와 겹치지 않고,
+ * 출발·도착 글자가 경로를 덮지 않는다. 과제 셋 × 차가 출발에 있을 때와 경로 가운데에 있을 때 × 창 크기 셋, 그리고 자유 주행.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapStreetNamesTest, "WorldDrive.Functional.Map.StreetNames",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveMapStreetNamesTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveMapTest;
+	TSharedPtr<FMapCtx> C = Begin(*this);
+	if (!C)
+	{
+		return false;
+	}
+	auto Do = [this, C](TFunction<void()> Body) { ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Body]() { if (C->Alive(*this)) { Body(); } return true; })); };
+	auto Check = [this, C](const FString& Drill, bool bRoute)
+	{
+		FWorldDriveHUDData Data;
+		FDriveMapSource Source;
+		Source.Fill(*C->Gm, C->Car(), Data);
+		if (!TestTrue(Drill + TEXT(": 도로와 경로"), Data.MapRoads.IsValid() && Data.MapRoute.IsValid() == bRoute && (!bRoute || C->Gm->GetCurrentDrill().Id == Drill)))
+		{
+			return;
+		}
+		const FDriveMapRoute* Route = Data.MapRoute.Get();
+		TArray<FDriveMapCar> Cars = { Data.MapCar };
+		if (Route)
+		{
+			Cars.Add(Data.MapCar);
+			Cars.Last().At = Route->PointAt(Route->AlongCm.Last() * 0.5);
+		}
+		// 1920x1080 · 2560x1440 은 단위 크기가 같다 — 첫째가 그 지도 칸의 크기고, 나머지는 여유를 본다.
+		for (const FVector2D& Size : { FVector2D(1840.0, 890.0), FVector2D(1840.0, 860.0), FVector2D(1700.0, 880.0) })
+		{
+			for (int32 i = 0; i < Cars.Num(); ++i)
+			{
+				FDriveMapCamera Camera = FDriveMapCamera::Open(Route, Cars[i]);
+				for (int32 Turn = 0; Turn < (bRoute ? 2 : 1); ++Turn, Camera.ToggleFit())
+				{
+					const FDriveMapView View = Camera.Resolve(Data.MapRoads->Bounds, Size);
+					const FDriveMapTexts Texts = UDriveMapWidget::PlaceTexts(*Data.MapRoads, Route, Cars[i], View, Size);
+					const FString Where = FString::Printf(TEXT("%s %.0fx%.0f 차 %d %s"), *Drill, Size.X, Size.Y, i, bRoute && Turn == 0 ? TEXT("경로") : TEXT("전체"));
+					for (const TCHAR* Street : { TEXT("Ocean Ave"), TEXT("2nd St"), TEXT("4th St"), TEXT("Wilshire Blvd"), TEXT("Arizona Ave"), TEXT("Santa Monica Blvd"), TEXT("Broadway"), TEXT("Colorado Ave") })
+					{
+						TestTrue(FString::Printf(TEXT("%s: %s"), *Where, Street), Texts.Names.ContainsByPredicate([Street](const FDriveMapLabel& L) { return L.Text == Street; }));
+					}
+					TArray<FDriveMapLabel> All = Texts.Names;
+					All.Append(Texts.Ends);
+					TestEqual(Where + TEXT(": 출발·도착 글자"), Texts.Ends.Num(), !Route ? 0 : Route->bClosed ? 1 : 2);
+					int32 Touching = 0, OnRoute = 0;
+					for (int32 a = 0; a < All.Num(); ++a) { for (int32 b = a + 1; b < All.Num(); ++b) { Touching += DriveMap::LabelsTouch(All[a], All[b]) ? 1 : 0; } }
+					TestEqual(Where + TEXT(": 서로 닿는 글자"), Touching, 0);
+					if (Route)
+					{
+						for (const FDriveMapLabel& End : Texts.Ends)
+						{
+							const FBox2D Box(End.Center - End.Size * 0.5, End.Center + End.Size * 0.5);
+							for (double S = 0.0; S <= Route->AlongCm.Last(); S += 200.0) { OnRoute += Box.IsInside(View.ToScreen(Route->PointAt(S))) ? 1 : 0; }
+						}
+						for (const FDriveMapRoute::FCheckpoint& P : Route->Checkpoints)
+						{
+							const FDriveMapLabel Dot = { FString(), View.ToScreen(P.At), FVector2D(8.0, 8.0), 0.0 };
+							for (const FDriveMapLabel& L : Texts.Names) { OnRoute += DriveMap::LabelsTouch(L, Dot) ? 1 : 0; }
+						}
+					}
+					TestEqual(Where + TEXT(": 출발·도착 글자가 덮은 경로, 이름이 덮은 체크포인트"), OnRoute, 0);
+					Log(*this, FString::Printf(TEXT("%s: 배율 1 m = %.2f, 이름 %d개"), *Where, View.Scale * 100.0, Texts.Names.Num()));
+				}
+			}
+		}
+	};
+	Do([this, C]() { StartCity(*this, *C); });
+	for (const TCHAR* Id : { TEXT("downtown.loop.a"), TEXT("downtown.loop.b"), TEXT("ocean.northbound"), TEXT("") })
+	{
+		const FString Drill = *Id ? Id : TEXT("자유 주행");
+		const bool bRoute = *Id != 0;
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+		Do([C, Drill, bRoute, Check]()
+		{
+			Check(Drill, bRoute);
+			C->Gm->NextDrill(C->Car());
+		});
+	}
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { End(*C); return true; }));
 	return true;
 }
@@ -306,7 +406,7 @@ bool FWorldDriveMapRoutePlacesTest::RunTest(const FString& Parameters)
 
 /**
  * 전체 지도 열고 닫기와 일시정지: 모두 실제 키로. Tab 으로 열면 멈추고(메뉴 없음), Tab·Esc·P 로 닫으면 바로 이어서 달린다. 여는 동안 W·A·S·D 는 지도를 옮기고 차를 몰지 않으며,
- * C 는 카메라를, Enter 는 과제를 바꾸지 않는다. 메뉴가 떠 있으면 Tab 은 듣지 않는다.
+ * C 는 카메라를, Enter 는 과제를 바꾸지 않는다. 처음에는 경로에 맞고 F 가 도로망 전체와 오간다. 주행 기록에는 지도로 멈춘 것과 메뉴로 멈춘 것이 나뉜다. 메뉴가 떠 있으면 Tab 은 듣지 않는다.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapOpenCloseTest, "WorldDrive.Functional.Map.OpenClose",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -335,6 +435,11 @@ bool FWorldDriveMapOpenCloseTest::RunTest(const FString& Parameters)
 	Do([this, C]() { StartCity(*this, *C); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(0.5f));
 	State(TEXT("처음"), false, false);
+	Do([this, C]()
+	{
+		C->LogDir = FPaths::ConvertRelativePathToFull(FPaths::ProjectIntermediateDir() / TEXT("Tests") / FString::Printf(TEXT("MapDriveLog-%s"), *FGuid::NewGuid().ToString()));
+		TestTrue(TEXT("주행 기록 시작"), C->Pc()->StartDriveLog(C->LogDir));
+	});
 
 	// ── 액셀(W)을 누른 채 Tab ──
 	Key(EKeys::W, true, 20);
@@ -347,10 +452,19 @@ bool FWorldDriveMapOpenCloseTest::RunTest(const FString& Parameters)
 		C->Drill = C->Gm->GetCurrentDrill().Id;
 		C->Camera = C->Car()->GetCameraMode();
 		C->View = C->Hud()->GetFullMapView();
-		TestTrue(TEXT("처음에는 전체가 보인다: 열기 전부터 누르던 W 는 지도를 옮기지 않는다"), C->Hud()->GetFullMapCamera().bFit);
+		TestTrue(TEXT("처음에는 경로에 맞는다: 열기 전부터 누르던 W 는 지도를 옮기지 않는다"), C->Hud()->GetFullMapCamera().Fit == FDriveMapCamera::EFit::Route);
 	});
 	Key(EKeys::Tab, false);
 	Key(EKeys::W, false);
+
+	// ── F: 경로 ↔ 도로망 전체 ──
+	Click(EKeys::F);
+	Do([this, C]()
+	{
+		TestTrue(TEXT("F: 도로망 전체"), C->Hud()->GetFullMapCamera().Fit == FDriveMapCamera::EFit::Network && C->Hud()->GetFullMapView().Scale < C->View.Scale * 0.8);
+	});
+	Click(EKeys::F);
+	Do([this, C]() { TestTrue(TEXT("다시 F: 경로"), C->Hud()->GetFullMapView() == C->View); });
 
 	// ── 확대 · 이동 · 내 위치 ──
 	Key(EKeys::E, true, 30);
@@ -396,7 +510,7 @@ bool FWorldDriveMapOpenCloseTest::RunTest(const FString& Parameters)
 	{
 		Click(EKeys::Tab);
 		State(TEXT("다시 열기"), true, false);
-		Do([this, C]() { TestTrue(TEXT("다시 열면 전체가 보인다"), C->Hud()->GetFullMapCamera().bFit); });
+		Do([this, C]() { TestTrue(TEXT("다시 열면 경로에 맞는다"), C->Hud()->GetFullMapCamera().Fit == FDriveMapCamera::EFit::Route); });
 		Click(CloseKey);
 		State(*FString::Printf(TEXT("%s 로 닫기"), *CloseKey.ToString()), false, false);
 	}
@@ -422,6 +536,22 @@ bool FWorldDriveMapOpenCloseTest::RunTest(const FString& Parameters)
 	Do([C]() { C->Pc()->SetPause(false); });
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
 	State(TEXT("밖에서 풀린 뒤"), false, false);
+	Do([this, C]()
+	{
+		C->Pc()->StopDriveLog();
+		TArray<FString> Lines;
+		FFileHelper::LoadFileToStringArray(Lines, *(C->LogDir / TEXT("drive.csv")));
+		TArray<FString> Pauses;
+		for (const FString& Line : Lines)
+		{
+			TArray<FString> Cells;
+			Line.ParseIntoArray(Cells, TEXT(","), false);
+			if (Cells.Num() >= 2 && Cells[Cells.Num() - 2] == TEXT("PAUSE")) { Pauses.Add(Cells.Last()); }
+		}
+		// Tab 으로 연 것 다섯 번(처음, Esc·P 로 닫은 것, 함께 누른 것, 마지막)과 메뉴 한 번.
+		TestEqual(TEXT("기록: 멈춘 까닭의 차례"), FString::Join(Pauses, TEXT("|")), FString(TEXT("map|map|map|map||map")));
+		TestTrue(TEXT("시험의 기록 폴더 지우기"), IFileManager::Get().DeleteDirectory(*C->LogDir, false, true));
+	});
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { End(*C); return true; }));
 	return true;
 }

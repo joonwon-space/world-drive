@@ -148,6 +148,9 @@ if [ "$MODE" = "offline" ] || [ "$MODE" = "map" ] || [ "$MODE" = "drive-rehearsa
 else
   grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
   grep -a -q "오프라인 테스트 트랙으로 다시 엽니다" "$LOG" && fail "실행 중 오프라인으로 다시 열렸습니다."
+  # Google 타일 실행에는 미니맵·전체 지도가 없어야 한다 (WD-077, D-27). 자동화 시험은 판정만 바꿔 보므로 실제 실행은 여기서 확인된다.
+  PYTHON="$UE_ROOT/Engine/Binaries/ThirdParty/Python3/Mac/bin/python3"; [ -x "$PYTHON" ] || PYTHON=python3
+  "$PYTHON" -I "$ROOT/Scripts/Dev/check_no_map_on_google.py" "$LOG" || fail "Google 타일 실행에서 미니맵·전체 지도의 자료가 만들어졌습니다 (위의 FAILED 줄)."
   # 주행면 (WD-052): cesium 은 게임의 기본(다운타운 블록 도로망)으로, cesium-v1 은 예전 한 길로 열렸어야 한다.
   if [ "$MODE" != "cesium-v1" ]; then
     # (-q 를 파이프 가운데 쓰지 않는다: 먼저 끝나면 앞 단계가 SIGPIPE 로 실패해 pipefail 이 거짓 실패를 낸다)
@@ -203,8 +206,8 @@ fi
 if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn 32_network_open_drill 33_network_open_arrived 34_network_stuck_notice 35_network_missed_checkpoint 36_network_missed_turn 37_map_loading 38_map_no_response 39_settings_default 40_settings_changed 41_settings_volume_zero 42_settings_start_view 43_settings_save_failed"; else NAMES="cesium_01_chase cesium_02_driver cesium_03_look_off cesium_04_look_v1 cesium_05_look_v2"; fi
 # cesium_03~05 (WD-051): 같은 자리에서 실제 지도 화면 프리셋 off·v1·v2 를 차례로 찍은 것 (capture.log 의 "[캡처] 프리셋 판" 줄)
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
-[ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset 44_minimap 45_full_map 46_full_map_zoom"
-[ "$MODE" = "map" ] && NAMES="44_minimap 45_full_map 46_full_map_zoom"
+[ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset 44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
+[ "$MODE" = "map" ] && NAMES="44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
 COUNT=0
 for N in $NAMES; do
   [ -s "$RUN/$N.png" ] || fail "스크린샷이 없습니다: $N.png"

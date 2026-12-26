@@ -53,7 +53,7 @@ public:
 	/** 전체 지도 열고 닫기 (Tab, WD-077). 여는 동안 게임이 멈추므로 멈춘 동안에도 발생한다. */
 	UPROPERTY() TObjectPtr<UInputAction> ToggleMap;
 	/**
-	 * 전체 지도 안에서: 이동(W·A·S·D, 방향키 — 누르고 있는 동안), 축소·확대(Q·E, 마우스 휠), 내 위치(C). 주행 키와 같은 키가 섞여 있지만
+	 * 전체 지도 안에서: 이동(W·A·S·D, 방향키 — 누르고 있는 동안), 축소·확대(Q·E, 마우스 휠), 내 위치(C), 경로에 맞춤 ↔ 도로망 전체(F). 주행 키와 같은 키가 섞여 있지만
 	 * 컨트롤러가 지도를 연 동안에만 듣는다. Space 는 쓰지 않는다 (닫은 뒤 핸드브레이크로 이어진다).
 	 */
 	UPROPERTY() TObjectPtr<UInputAction> MapUp;
@@ -66,6 +66,7 @@ public:
 	UPROPERTY() TObjectPtr<UInputAction> MapWheelIn;
 	UPROPERTY() TObjectPtr<UInputAction> MapWheelOut;
 	UPROPERTY() TObjectPtr<UInputAction> MapCenter;
+	UPROPERTY() TObjectPtr<UInputAction> MapFit;
 	/** "여기 이상함" 표시 (M): 주행 기록에 표식 줄을 남긴다 (WD-019). */
 	UPROPERTY() TObjectPtr<UInputAction> MarkMoment;
 

@@ -2713,7 +2713,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 
 /**
  * 미니맵과 전체 지도 (WD-077). **Google 타일을 쓰지 않는 실행**의 화면이다: 연습 코스 위 500 m 에 새 주행면을 띄우고 한 바퀴 과제를 건다 (NetworkGuide 와 같은 방법).
- * 화면의 배경은 허공의 차뿐이고 맵 표시줄은 "연습 코스" 로 나온다 — 지도만 보는 장면이다. 44: 실제로 달려 첫 회전 80 m 앞, 45: 그 자리에서 Tab (Slate 키 이벤트로 — 창이 받는 경로 그대로), 46: 확대하고 내 위치로.
+ * 화면의 배경은 허공의 차뿐이고 맵 표시줄은 "연습 코스" 로 나온다 — 지도만 보는 장면이다. 44: 실제로 달려 첫 회전 80 m 앞, 45: 그 자리에서 Tab (Slate 키 이벤트로 — 창이 받는 경로 그대로. 경로에 맞춰 열린다), 46: C 로 내 위치, 47: F 두 번 — 경로로 돌아왔다가 도로망 전체.
  */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkMapCaptureTest, "WorldDrive.Capture.NetworkMap",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
@@ -2739,7 +2739,7 @@ bool FWorldDriveNetworkMapCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	const FString Dir = ResolveCaptureDir();
-	const TArray<FString> Files = { Dir / TEXT("44_minimap.png"), Dir / TEXT("45_full_map.png"), Dir / TEXT("46_full_map_zoom.png") };
+	const TArray<FString> Files = { Dir / TEXT("44_minimap.png"), Dir / TEXT("45_full_map.png"), Dir / TEXT("46_full_map_zoom.png"), Dir / TEXT("47_full_map_network.png") };
 	if (!CheckNoExistingFiles(*this, Files))
 	{
 		return false;
@@ -2769,7 +2769,7 @@ bool FWorldDriveNetworkMapCaptureTest::RunTest(const FString& Parameters)
 		return false;
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
-	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 44~46 미니맵·전체 지도: Google 타일을 쓰지 않는 실행. 오프라인에서 새 주행면을 연습 코스 위 500 m 에 띄운 장면이라 허공의 차만 보인다 — 지도만 본다."));
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 44~47 미니맵·전체 지도: Google 타일을 쓰지 않는 실행. 오프라인에서 새 주행면을 연습 코스 위 500 m 에 띄운 장면이라 허공의 차만 보인다 — 지도만 본다."));
 	TSharedRef<bool> bFailed = MakeShared<bool>(false);
 	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
 	TSharedRef<double> TargetS = MakeShared<double>(2000.0);
@@ -2839,8 +2839,24 @@ bool FWorldDriveNetworkMapCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot]()
 	{
 		if (*bFailed) { return true; }
-		if (!Alive() || C->Controller->GetHUDWidget()->GetFullMapCamera().bFit) { return Fail(TEXT("46: C 로 내 위치에 다가가지 않았습니다.")); }
+		if (!Alive() || C->Controller->GetHUDWidget()->GetFullMapCamera().Fit != FDriveMapCamera::EFit::None) { return Fail(TEXT("46: C 로 내 위치에 다가가지 않았습니다.")); }
 		Shoot(TEXT("46_full_map_zoom"));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	for (int32 i = 0; i < 2; ++i)
+	{
+		Press(EKeys::F, true);
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+		Press(EKeys::F, false);
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || C->Controller->GetHUDWidget()->GetFullMapCamera().Fit != FDriveMapCamera::EFit::Network) { return Fail(TEXT("47: F 로 도로망 전체가 되지 않았습니다.")); }
+		Shoot(TEXT("47_full_map_network"));
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
@@ -2850,7 +2866,7 @@ bool FWorldDriveNetworkMapCaptureTest::RunTest(const FString& Parameters)
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail]()
 	{
-		if (!*bFailed && (!Alive() || C->Controller->IsFullMapOpen() || C->Controller->IsGamePaused())) { return Fail(TEXT("46 뒤: Esc 로 닫히지 않았거나 멈춰 있습니다.")); }
+		if (!*bFailed && (!Alive() || C->Controller->IsFullMapOpen() || C->Controller->IsGamePaused())) { return Fail(TEXT("47 뒤: Esc 로 닫히지 않았거나 멈춰 있습니다.")); }
 		return true;
 	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));

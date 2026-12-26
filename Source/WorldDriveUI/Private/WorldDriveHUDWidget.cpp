@@ -234,6 +234,7 @@ TArray<FWorldDriveKeyHint> UWorldDriveHUDWidget::FullMapHintItems()
 		{ TEXT("W A S D"), TEXT("이동") },
 		{ TEXT("Q E"), TEXT("축소·확대 (마우스 휠)") },
 		{ TEXT("C"), TEXT("내 위치") },
+		{ TEXT("F"), TEXT("경로·전체 전환") },
 	};
 }
 
@@ -1086,7 +1087,7 @@ void UWorldDriveHUDWidget::SetFullMapVisible(bool bVisible)
 		return;
 	}
 	bFullMapVisible = bVisible;
-	FullMapCamera = FDriveMapCamera();
+	FullMapCamera = FDriveMapCamera::Open(MapRoute.Get(), MapCar);
 	if (FullMapView)
 	{
 		FullMapView->SetMap(MapRoads, MapRoute, MapCar);
@@ -1118,6 +1119,19 @@ void UWorldDriveHUDWidget::CenterFullMapOnCar()
 		return;
 	}
 	FullMapCamera.CenterOn(MapCar.At, MapRoads->Bounds, FullMapSize());
+	if (FullMapView)
+	{
+		FullMapView->SetCamera(FullMapCamera);
+	}
+}
+
+void UWorldDriveHUDWidget::ToggleFullMapFit()
+{
+	if (!bFullMapVisible || !HasMap())
+	{
+		return;
+	}
+	FullMapCamera.ToggleFit();
 	if (FullMapView)
 	{
 		FullMapView->SetCamera(FullMapCamera);

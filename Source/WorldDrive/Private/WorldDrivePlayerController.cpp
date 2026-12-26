@@ -424,6 +424,7 @@ void AWorldDrivePlayerController::SetupInputComponent()
 	Eic->BindActionValueLambda(InputActions->MapWheelIn, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->MoveFullMap(FVector2D::ZeroVector, MapZoomPerNotch); } });
 	Eic->BindActionValueLambda(InputActions->MapWheelOut, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->MoveFullMap(FVector2D::ZeroVector, 1.0 / MapZoomPerNotch); } });
 	Eic->BindActionValueLambda(InputActions->MapCenter, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->CenterFullMapOnCar(); } });
+	Eic->BindActionValueLambda(InputActions->MapFit, ETriggerEvent::Started, [this](const FInputActionValue&) { if (bFullMapOpen && HUDWidget) { HUDWidget->ToggleFullMapFit(); } });
 	Eic->BindAction(InputActions->ToggleMap, ETriggerEvent::Started, this, &AWorldDrivePlayerController::OnToggleMap);
 	// 일시정지는 마지막에 바인딩한다: 같은 프레임의 Started 는 나중에 바인딩한 것부터 실행되므로 일시정지가 먼저 걸리고,
 	// 다른 단발 명령은 IsGamePaused 를 보고 물러난다. 새 단발 명령은 이 줄 위에 넣는다.
@@ -831,7 +832,8 @@ void AWorldDrivePlayerController::PostProcessInput(const float DeltaTime, const 
 	if (DriveLog.IsRecording() && bDriveLogPaused != IsGamePaused())
 	{
 		bDriveLogPaused = IsGamePaused();
-		LogDriveEvent(bDriveLogPaused ? TEXT("PAUSE") : TEXT("RESUME"));
+		// 전체 지도로 멈춘 것은 "map" 을 적어 메뉴와 나눈다 (지도를 얼마나 썼는지 요약이 센다).
+		LogDriveEvent(bDriveLogPaused ? TEXT("PAUSE") : TEXT("RESUME"), bDriveLogPaused && bFullMapOpen ? FString(TEXT("map")) : FString());
 	}
 }
 

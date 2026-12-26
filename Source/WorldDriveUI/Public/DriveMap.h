@@ -39,6 +39,7 @@ struct WORLDDRIVEUI_API FDriveMapRoads
 	bool SetMesh(TArray<FVector2D> InPoints, TArray<int32> InTriangles, TArray<int32> InBoundary);
 	/** 이름 하나에 선을 더한다 (같은 이름은 모은다). 끝나면 SortNames. */
 	void AddNameLine(const FString& Text, TArray<FVector2D> Line);
+	/** 짧은 길부터 — 이름을 놓을 자리가 적은 것이 먼저 고른다. */
 	void SortNames();
 };
 
@@ -97,16 +98,24 @@ struct WORLDDRIVEUI_API FDriveMapView
 	static constexpr double MinimapCarDown = 0.68;
 };
 
-/** 전체 지도의 시점: 북쪽이 위로 고정, 확대와 이동만 있다. 처음에는 도로망 전체가 보인다. */
+/** 전체 지도의 시점: 북쪽이 위로 고정, 확대와 이동만 있다. 과제가 있으면 경로에, 없으면 도로망 전체에 맞춰 열린다. */
 struct WORLDDRIVEUI_API FDriveMapCamera
 {
-	bool bFit = true;
+	/** 무엇에 맞춰져 있나. 옮기거나 확대하면 None (Center·Scale 을 쓴다). */
+	enum class EFit : uint8 { None, Network, Route };
+	EFit Fit = EFit::Network;
+	/** 과제의 경로와 내 차를 담는 상자. 과제가 없으면 비어 있다. */
+	FBox2D RouteBox = FBox2D(ForceInit);
 	FVector2D Center = FVector2D::ZeroVector;
 	double Scale = 0.0;
 
 	/** 가장 가까이: 1 m = 3 단위. */
 	static constexpr double MaxScale = 0.03;
 	static constexpr double FitMargin = 60.0;
+	/** 여는 시점: 과제가 있으면 경로와 내 차가 함께 보이게. */
+	static FDriveMapCamera Open(const FDriveMapRoute* Route, const FDriveMapCar& Car);
+	/** 경로에 맞춤 ↔ 도로망 전체 (옮겨 놓았으면 경로부터). 과제가 없으면 늘 도로망 전체. */
+	void ToggleFit();
 	static double FitScale(const FBox2D& Bounds, const FVector2D& Size);
 	FDriveMapView Resolve(const FBox2D& Bounds, const FVector2D& Size) const;
 	/** 화면 단위로 옮긴다 (x 오른쪽, y 아래). 가운데가 도로망의 범위를 벗어나지 않는다. */
@@ -125,16 +134,29 @@ struct FDriveMapLabel
 	double AngleDeg = 0.0;
 };
 
+/** 전체 지도의 글자들. */
+struct FDriveMapTexts
+{
+	TArray<FDriveMapLabel> Ends;
+	TArray<FDriveMapLabel> Names;
+};
+
 namespace DriveMap
 {
 	/** 두 글자가 닿는지 (돌아간 채로). */
 	WORLDDRIVEUI_API bool LabelsTouch(const FDriveMapLabel& A, const FDriveMapLabel& B);
 	/**
-	 * 길 이름을 놓는다: 긴 길부터, 이름마다 한 번, 길을 따라 돌려서 길 옆에. 화면 밖으로 나가거나, 이미 놓은 글자(Reserved 포함)에 닿거나,
-	 * 화면에 보이는 길의 1.5배보다 긴 이름은 놓지 않는다. SideUnits: 길 가운데에서 글자 가장자리까지.
+	 * 길 이름을 놓는다: 주어진 순서대로(SortNames: 짧은 길부터 — 놓을 자리가 적다), 이름마다 한 번, 길을 따라 돌려서 길 옆에. 옆에 자리가 없으면 길이 끝나는 곳의 바깥에 이어서. 화면 밖으로 나가거나, 이미 놓은 글자(Reserved 포함)에 닿거나,
+	 * 화면에 보이는 길의 1.6배보다 긴 이름은 놓지 않는다. SideUnits: 길 가운데에서 글자 가장자리까지.
 	 */
 	WORLDDRIVEUI_API TArray<FDriveMapLabel> PlaceRoadNames(const TArray<FDriveMapRoadName>& Names, const FDriveMapView& View, const FVector2D& ViewSize,
 		double SideUnits, TFunctionRef<FVector2D(const FString&)> Measure, TConstArrayView<FDriveMapLabel> Reserved);
+	/**
+	 * 표시(출발·도착)의 글자 자리: 왼쪽·오른쪽·아래·위 가운데 경로와 비워 둔 자리를 덮지 않는 첫 곳. 다 막히면 화면 안에 드는 첫 곳.
+	 * RouteOnScreen: 화면에 놓인 경로의 점들.
+	 */
+	WORLDDRIVEUI_API FVector2D PlaceMarkName(const FVector2D& Mark, const FVector2D& TextSize, const FVector2D& ViewSize, const TArray<FVector2D>& RouteOnScreen,
+		TConstArrayView<FDriveMapLabel> Reserved);
 	/** 화면 안쪽 사각형(Inset 만큼 들인)의 가장자리로 끌어온 점. 안에 있으면 그대로이고 false. */
 	WORLDDRIVEUI_API bool ClampToEdge(const FVector2D& From, const FVector2D& Size, double Inset, FVector2D& InOutPoint);
 	/** 축척 막대의 길이 (m): 화면에서 MaxUnits 를 넘지 않는 1·2·5 × 10^n. */

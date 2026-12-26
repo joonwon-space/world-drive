@@ -71,7 +71,7 @@ void FDriveMapRoads::AddNameLine(const FString& Text, TArray<FVector2D> Line)
 
 void FDriveMapRoads::SortNames()
 {
-	Names.StableSort([](const FDriveMapRoadName& A, const FDriveMapRoadName& B) { return A.LengthCm > B.LengthCm; });
+	Names.StableSort([](const FDriveMapRoadName& A, const FDriveMapRoadName& B) { return A.LengthCm < B.LengthCm; });
 }
 
 // ---- 경로 -------------------------------------------------------------------------------------------------------------------
@@ -146,6 +146,23 @@ FDriveMapView FDriveMapView::HeadingUp(const FDriveMapCar& Car, const FVector2D&
 	return View;
 }
 
+FDriveMapCamera FDriveMapCamera::Open(const FDriveMapRoute* Route, const FDriveMapCar& Car)
+{
+	FDriveMapCamera Camera;
+	if (Route && Route->Points.Num() >= 2)
+	{
+		Camera.RouteBox = FBox2D(Route->Points);
+		if (Car.bValid) { Camera.RouteBox += Car.At; }
+		Camera.Fit = EFit::Route;
+	}
+	return Camera;
+}
+
+void FDriveMapCamera::ToggleFit()
+{
+	Fit = Fit == EFit::Route || !RouteBox.bIsValid ? EFit::Network : EFit::Route;
+}
+
 double FDriveMapCamera::FitScale(const FBox2D& Bounds, const FVector2D& Size)
 {
 	const FVector2D Extent = Bounds.bIsValid ? Bounds.GetSize() : FVector2D(100000.0, 100000.0);
@@ -157,9 +174,10 @@ FDriveMapView FDriveMapCamera::Resolve(const FBox2D& Bounds, const FVector2D& Si
 {
 	FDriveMapView View;
 	View.Anchor = Size * 0.5;
-	const double Fit = FitScale(Bounds, Size);
-	View.Center = bFit ? Bounds.GetCenter() : Center;
-	View.Scale = bFit ? Fit : FMath::Clamp(Scale, Fit, FMath::Max(Fit, MaxScale));
+	const double Whole = FitScale(Bounds, Size);
+	View.Center = Fit == EFit::None ? Center : (Fit == EFit::Route ? RouteBox : Bounds).GetCenter();
+	const double Wanted = Fit == EFit::None ? Scale : Fit == EFit::Route ? FitScale(RouteBox, Size) : Whole;
+	View.Scale = FMath::Clamp(Wanted, Whole, FMath::Max(Whole, MaxScale));
 	return View;
 }
 
@@ -170,7 +188,7 @@ void FDriveMapCamera::Pan(const FVector2D& Units, const FBox2D& Bounds, const FV
 		return;
 	}
 	const FDriveMapView View = Resolve(Bounds, Size);
-	bFit = false;
+	Fit = EFit::None;
 	Scale = View.Scale;
 	Center = Bounds.GetClosestPointTo(View.Center + Units / View.Scale);
 }
@@ -182,21 +200,21 @@ void FDriveMapCamera::Zoom(double Factor, const FBox2D& Bounds, const FVector2D&
 		return;
 	}
 	const FDriveMapView View = Resolve(Bounds, Size);
-	const double Fit = FitScale(Bounds, Size);
+	const double Whole = FitScale(Bounds, Size);
 	Center = View.Center;
-	Scale = FMath::Clamp(View.Scale * Factor, Fit, FMath::Max(Fit, MaxScale));
-	// 끝까지 축소하면 처음처럼 전체가 보인다.
-	bFit = Factor < 1.0 && Scale <= Fit;
+	Scale = FMath::Clamp(View.Scale * Factor, Whole, FMath::Max(Whole, MaxScale));
+	// 끝까지 축소하면 도로망 전체가 보인다.
+	Fit = Factor < 1.0 && Scale <= Whole ? EFit::Network : EFit::None;
 }
 
 void FDriveMapCamera::CenterOn(const FVector2D& World, const FBox2D& Bounds, const FVector2D& Size)
 {
 	const double Shown = Resolve(Bounds, Size).Scale;
-	const double Fit = FitScale(Bounds, Size);
-	bFit = false;
+	const double Whole = FitScale(Bounds, Size);
+	Fit = EFit::None;
 	Center = Bounds.GetClosestPointTo(World);
 	// 전체가 보이는 배율에서는 옮겨도 달라 보이는 것이 적다 — 차 둘레가 보이게 다가간다.
-	Scale = FMath::Min(FMath::Max(Shown, Fit * 3.0), FMath::Max(Fit, MaxScale));
+	Scale = FMath::Min(FMath::Max(Shown, Whole * 3.0), FMath::Max(Whole, MaxScale));
 }
 
 // ---- 글자 -------------------------------------------------------------------------------------------------------------------
@@ -238,16 +256,29 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 	{
 		FVector2D At;
 		double AngleDeg;
+		/** 길 옆으로 더 떨어뜨릴 거리. */
+		double Extra = 0.0;
+		/** 길이 끝나는 곳의 바깥: 길 옆이 아니라 길에 이어서 놓는다. */
+		bool bBeyond = false;
+	};
+	auto Upright = [](const FVector2D& Dir)
+	{
+		// 글자가 거꾸로 서지 않게.
+		const double Angle = FMath::RadiansToDegrees(FMath::Atan2(Dir.Y, Dir.X));
+		return Angle > 90.0 ? Angle - 180.0 : Angle <= -90.0 ? Angle + 180.0 : Angle;
 	};
 	constexpr double StepCm = 3000.0;
 	// 이름은 보이는 길보다 조금 길어도 어느 길인지 알 수 있다.
-	constexpr double MaxNamePerRoad = 1.5;
+	constexpr double MaxNamePerRoad = 1.6;
+	// 길 위에 체크포인트 점이 촘촘하면 바로 옆에는 자리가 없다 — 점을 피해 이만큼 더 떨어진 자리도 본다.
+	constexpr double SecondRow = 7.0;
 	TArray<FDriveMapLabel> Placed(Reserved.GetData(), Reserved.Num());
 	const FBox2D Frame(FVector2D::ZeroVector, ViewSize);
 	for (const FDriveMapRoadName& Name : Names)
 	{
 		TArray<FSpot> Spots;
 		double VisibleUnits = 0.0;
+		FBox2D Seen(ForceInit);
 		for (const TArray<FVector2D>& Line : Name.Lines)
 		{
 			double Next = StepCm * 0.5, Run = 0.0;
@@ -256,11 +287,8 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 				const FVector2D A = View.ToScreen(Line[i]), B = View.ToScreen(Line[i + 1]);
 				const double Cm = FVector2D::Distance(Line[i], Line[i + 1]);
 				if (Cm <= 0.0) { continue; }
-				if (Frame.IsInside((A + B) * 0.5)) { VisibleUnits += FVector2D::Distance(A, B); }
-				double Angle = FMath::RadiansToDegrees(FMath::Atan2(B.Y - A.Y, B.X - A.X));
-				// 글자가 거꾸로 서지 않게.
-				if (Angle > 90.0) { Angle -= 180.0; }
-				else if (Angle <= -90.0) { Angle += 180.0; }
+				if (Frame.IsInside((A + B) * 0.5)) { VisibleUnits += FVector2D::Distance(A, B); Seen += A; Seen += B; }
+				const double Angle = Upright(B - A);
 				for (; Next <= Run + Cm; Next += StepCm)
 				{
 					Spots.Add({ FMath::Lerp(A, B, (Next - Run) / Cm), Angle });
@@ -268,6 +296,8 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 				Run += Cm;
 			}
 		}
+		// 선은 교차로마다 끊겨 있다 — 보이는 부분의 끝에서 끝까지가 더 길면 그것이 길의 길이다.
+		if (Seen.bIsValid) { VisibleUnits = FMath::Max(VisibleUnits, Seen.GetSize().Size()); }
 		FDriveMapLabel Label;
 		Label.Text = Name.Text;
 		Label.Size = Measure(Name.Text);
@@ -279,15 +309,48 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 		FVector2D Middle = FVector2D::ZeroVector;
 		for (const FSpot& Spot : Spots) { Middle += Spot.At / Spots.Num(); }
 		Spots.StableSort([&Middle](const FSpot& A, const FSpot& B) { return FVector2D::DistSquared(A.At, Middle) < FVector2D::DistSquared(B.At, Middle); });
+		const int32 Beside = Spots.Num();
+		for (int32 s = 0; s < Beside; ++s)
+		{
+			FSpot Further = Spots[s];
+			Further.Extra = SecondRow;
+			Spots.Add(Further);
+		}
+		// 길 옆이 다 막혔을 때: 이름의 양 끝(가장 멀리 떨어진 두 끝점)에서 바깥으로.
+		struct FEnd
+		{
+			FVector2D At;
+			FVector2D Out;
+		};
+		TArray<FEnd> Ends;
+		for (const TArray<FVector2D>& Line : Name.Lines)
+		{
+			const FVector2D First = View.ToScreen(Line[0]), Last = View.ToScreen(Line.Last());
+			Ends.Add({ First, (First - View.ToScreen(Line[1])).GetSafeNormal() });
+			Ends.Add({ Last, (Last - View.ToScreen(Line[Line.Num() - 2])).GetSafeNormal() });
+		}
+		int32 Far[2] = { 0, 1 };
+		for (int32 a = 0; a < Ends.Num(); ++a)
+		{
+			for (int32 b = a + 1; b < Ends.Num(); ++b)
+			{
+				if (FVector2D::DistSquared(Ends[a].At, Ends[b].At) > FVector2D::DistSquared(Ends[Far[0]].At, Ends[Far[1]].At)) { Far[0] = a; Far[1] = b; }
+			}
+		}
+		for (const int32 e : Far)
+		{
+			if (!Ends[e].Out.IsZero()) { Spots.Add({ Ends[e].At + Ends[e].Out * (SideUnits + 4.0 + Label.Size.X * 0.5), Upright(Ends[e].Out), 0.0, true }); }
+		}
 		bool bDone = false;
 		for (int32 s = 0; s < Spots.Num() && !bDone; ++s)
 		{
 			Label.AngleDeg = Spots[s].AngleDeg;
 			const FVector2D Half = FVector2D(Label.Size.X * 0.5, 0.0).GetRotated(Label.AngleDeg);
-			const FVector2D Up = FVector2D(0.0, -1.0).GetRotated(Label.AngleDeg) * (SideUnits + Label.Size.Y * 0.5);
+			const FVector2D Up = FVector2D(0.0, -1.0).GetRotated(Label.AngleDeg) * (SideUnits + Spots[s].Extra + Label.Size.Y * 0.5);
 			for (const double Side : { 1.0, -1.0 })
 			{
-				Label.Center = Spots[s].At + Up * Side;
+				if (Spots[s].bBeyond && Side < 0.0) { break; }
+				Label.Center = Spots[s].bBeyond ? Spots[s].At : Spots[s].At + Up * Side;
 				const FBox2D Inner = Frame.ExpandBy(-Label.Size.Y);
 				if (Inner.IsInside(Label.Center - Half) && Inner.IsInside(Label.Center + Half)
 					&& !Placed.ContainsByPredicate([&Label](const FDriveMapLabel& Other) { return LabelsTouch(Label, Other); }))
@@ -301,6 +364,37 @@ TArray<FDriveMapLabel> DriveMap::PlaceRoadNames(const TArray<FDriveMapRoadName>&
 	}
 	Placed.RemoveAt(0, Reserved.Num());
 	return Placed;
+}
+
+FVector2D DriveMap::PlaceMarkName(const FVector2D& Mark, const FVector2D& TextSize, const FVector2D& ViewSize, const TArray<FVector2D>& RouteOnScreen,
+	TConstArrayView<FDriveMapLabel> Reserved)
+{
+	constexpr double Gap = 16.0;
+	const FVector2D Reach(Gap + TextSize.X * 0.5, Gap + TextSize.Y * 0.5);
+	const FVector2D Places[] = { FVector2D(-Reach.X, 0.0), FVector2D(Reach.X, 0.0), FVector2D(0.0, Reach.Y), FVector2D(0.0, -Reach.Y) };
+	const FBox2D Frame(FVector2D::ZeroVector, ViewSize);
+	TOptional<FVector2D> Fallback;
+	for (const FVector2D& Place : Places)
+	{
+		const FDriveMapLabel Label = { FString(), Mark + Place, TextSize, 0.0 };
+		const FBox2D Box = FBox2D(Label.Center - TextSize * 0.5, Label.Center + TextSize * 0.5).ExpandBy(4.0);
+		if (!Frame.IsInside(Box))
+		{
+			continue;
+		}
+		if (!Fallback) { Fallback = Label.Center; }
+		bool bFree = !Reserved.ContainsByPredicate([&Label](const FDriveMapLabel& Other) { return LabelsTouch(Label, Other); });
+		for (int32 i = 0; bFree && i + 1 < RouteOnScreen.Num(); ++i)
+		{
+			const FVector2D& A = RouteOnScreen[i];
+			const FVector2D& B = RouteOnScreen[i + 1];
+			if (!Box.Intersect(FBox2D(FVector2D::Min(A, B), FVector2D::Max(A, B)))) { continue; }
+			const int32 Steps = FMath::CeilToInt32(FMath::Min(FVector2D::Distance(A, B), 1.0e5) / 3.0);
+			for (int32 k = 0; bFree && k <= Steps; ++k) { bFree = !Box.IsInside(FMath::Lerp(A, B, static_cast<double>(k) / FMath::Max(1, Steps))); }
+		}
+		if (bFree) { return Label.Center; }
+	}
+	return Fallback.Get(Mark + Places[0]);
 }
 
 bool DriveMap::ClampToEdge(const FVector2D& From, const FVector2D& Size, double Inset, FVector2D& InOutPoint)

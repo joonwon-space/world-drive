@@ -50,6 +50,7 @@ WorldDrive.Functional.Guide.VoidedLapContinues
 WorldDrive.Functional.Map.HiddenOnGoogleTiles
 WorldDrive.Functional.Map.OpenClose
 WorldDrive.Functional.Map.RoutePlaces
+WorldDrive.Functional.Map.StreetNames
 WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan
 WorldDrive.Functional.MapDrive.PlanB

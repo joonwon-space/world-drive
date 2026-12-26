@@ -65,9 +65,48 @@ bool FWorldDriveMapProjectionTest::RunTest(const FString& Parameters)
 	Camera.Zoom(1.0e9, Bounds, Size);
 	TestEqual(TEXT("확대의 끝"), Camera.Resolve(Bounds, Size).Scale, FDriveMapCamera::MaxScale, 1.0e-12);
 	Camera.Zoom(1.0e-9, Bounds, Size);
-	TestTrue(TEXT("끝까지 축소하면 처음처럼 전체가 보인다"), Camera.Resolve(Bounds, Size) == Fit);
+	TestTrue(TEXT("끝까지 축소하면 전체가 보인다"), Camera.Resolve(Bounds, Size) == Fit);
 	Camera.CenterOn(Here + East * 10.0, Bounds, Size);
 	TestTrue(TEXT("내 위치: 그 자리가 화면 가운데, 다가간다"), Camera.Resolve(Bounds, Size).ToScreen(Here + East * 10.0).Equals(Size * 0.5, 1.0e-6) && Camera.Resolve(Bounds, Size).Scale > Fit.Scale);
+
+	// ── 여는 시점: 과제가 있으면 경로와 내 차가 함께 보이게, 단추 하나로 도로망 전체와 오간다 ──
+	FDriveMapRoute Route;
+	Route.Points = { Here + FVector2D(20000.0, 20000.0), Here + FVector2D(30000.0, 26000.0) };
+	Route.AlongCm = { 0.0, 11662.0 };
+	FDriveMapCar Away;
+	Away.bValid = true;
+	Away.At = Here + FVector2D(14000.0, 22000.0);
+	FDriveMapCamera Opened = FDriveMapCamera::Open(&Route, Away);
+	const FDriveMapView OnRoute = Opened.Resolve(Bounds, Size);
+	TestTrue(TEXT("과제가 있으면 전체보다 가깝다"), OnRoute.Scale > Fit.Scale * 1.2);
+	for (const FVector2D& P : { Route.Points[0], Route.Points[1], Away.At })
+	{
+		const FVector2D S = OnRoute.ToScreen(P);
+		TestTrue(TEXT("경로와 내 차가 여백을 두고 화면 안"), S.X >= FDriveMapCamera::FitMargin - 1.0 && S.Y >= FDriveMapCamera::FitMargin - 1.0 && S.X <= Size.X - FDriveMapCamera::FitMargin + 1.0 && S.Y <= Size.Y - FDriveMapCamera::FitMargin + 1.0);
+	}
+	Opened.ToggleFit();
+	TestTrue(TEXT("한 번 누르면 도로망 전체"), Opened.Resolve(Bounds, Size) == Fit);
+	Opened.ToggleFit();
+	TestTrue(TEXT("다시 누르면 경로"), Opened.Resolve(Bounds, Size) == OnRoute);
+	Opened.Pan(FVector2D(-20.0, 0.0), Bounds, Size);
+	TestEqual(TEXT("경로에서 옮겨도 배율은 그대로"), Opened.Resolve(Bounds, Size).Scale, OnRoute.Scale, 1.0e-12);
+	Opened.ToggleFit();
+	TestTrue(TEXT("옮긴 뒤에 누르면 경로로 돌아온다"), Opened.Resolve(Bounds, Size) == OnRoute);
+	FDriveMapCamera Free = FDriveMapCamera::Open(nullptr, Away);
+	TestTrue(TEXT("과제가 없으면 도로망 전체"), Free.Resolve(Bounds, Size) == Fit);
+	Free.CenterOn(Here, Bounds, Size);
+	Free.ToggleFit();
+	TestTrue(TEXT("과제가 없을 때의 단추도 도로망 전체"), Free.Resolve(Bounds, Size) == Fit);
+
+	// ── 출발·도착 글자: 경로가 없는 쪽 ──
+	const FVector2D Wide(600.0, 400.0), Mark(300.0, 200.0), Text(100.0, 24.0);
+	const FVector2D Left = DriveMap::PlaceMarkName(Mark, Text, Wide, { Mark, Mark + FVector2D(150.0, 0.0) }, {});
+	TestTrue(TEXT("경로가 오른쪽이면 왼쪽"), Left.X < Mark.X - 60.0 && Left.Y == Mark.Y);
+	const FVector2D Right = DriveMap::PlaceMarkName(Mark, Text, Wide, { Mark, Mark - FVector2D(150.0, 0.0) }, {});
+	TestTrue(TEXT("경로가 왼쪽이면 오른쪽"), Right.X > Mark.X + 60.0 && Right.Y == Mark.Y);
+	const FVector2D Below = DriveMap::PlaceMarkName(Mark, Text, Wide, { Mark - FVector2D(150.0, 0.0), Mark + FVector2D(150.0, 0.0) }, {});
+	TestTrue(TEXT("양쪽이 막히면 아래"), Below.X == Mark.X && Below.Y > Mark.Y + 20.0);
+	TestTrue(TEXT("왼쪽 가장자리에서는 오른쪽"), DriveMap::PlaceMarkName(FVector2D(20.0, 200.0), Text, Wide, {}, {}).X > 80.0);
 
 	// ── 가장자리로 끌어오기, 축척 막대 ──
 	FVector2D Inside(150.0, 100.0);
@@ -113,7 +152,7 @@ bool FWorldDriveMapRouteTest::RunTest(const FString& Parameters)
 	return true;
 }
 
-/** 길 이름: 겹치지 않고, 화면 안이고, 거꾸로 서지 않고, 긴 길이 먼저다. */
+/** 길 이름: 겹치지 않고, 화면 안이고, 거꾸로 서지 않고, 짧은 길이 먼저 자리를 고르고, 길 옆이 막히면 길 끝의 바깥에 놓인다. */
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveMapRoadNamesTest, "WorldDrive.UI.Map.RoadNames",
 	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
 
@@ -131,7 +170,7 @@ bool FWorldDriveMapRoadNamesTest::RunTest(const FString& Parameters)
 	Roads.AddNameLine(FString(), { FVector2D(0, 0), FVector2D(1000, 0) });
 	Roads.SortNames();
 	TestEqual(TEXT("이름 13개 (빈 이름 제외)"), Roads.Names.Num(), 13);
-	TestTrue(TEXT("긴 길이 먼저"), Roads.Names[0].LengthCm >= Roads.Names.Last().LengthCm && Roads.Names.Last().Text.StartsWith(TEXT("아주")));
+	TestTrue(TEXT("짧은 길이 먼저"), Roads.Names[0].LengthCm <= Roads.Names.Last().LengthCm && Roads.Names[0].Text.StartsWith(TEXT("아주")));
 
 	const FVector2D Size(1200.0, 1000.0);
 	FDriveMapView View;
@@ -154,6 +193,17 @@ bool FWorldDriveMapRoadNamesTest::RunTest(const FString& Parameters)
 		{
 			TestFalse(*FString::Printf(TEXT("%s 와 %s 가 닿지 않음"), *L.Text, *Labels[j].Text), DriveMap::LabelsTouch(L, Labels[j]));
 		}
+	}
+
+	// 길 옆이 모두 막힌 길: 끝의 바깥에 길과 나란히.
+	FDriveMapRoads One;
+	One.AddNameLine(TEXT("막힌 길"), { FVector2D(20000.0, 25000.0), FVector2D(40000.0, 25000.0) });
+	const FDriveMapLabel Wall = { FString(), View.ToScreen(FVector2D(30000.0, 25000.0)), FVector2D(300.0, 60.0), 0.0 };
+	const TArray<FDriveMapLabel> Beyond = DriveMap::PlaceRoadNames(One.Names, View, Size, 8.0, [](const FString& Text) { return FVector2D(100.0, 18.0); }, MakeArrayView(&Wall, 1));
+	if (TestEqual(TEXT("길 옆이 막혀도 놓인다"), Beyond.Num(), 1))
+	{
+		TestTrue(TEXT("길의 연장선 위, 길 끝의 바깥"), FMath::IsNearlyEqual(Beyond[0].Center.Y, View.ToScreen(FVector2D(0.0, 25000.0)).Y, 1.0e-6)
+			&& (Beyond[0].Center.X - 50.0 > View.ToScreen(FVector2D(40000.0, 0.0)).X || Beyond[0].Center.X + 50.0 < View.ToScreen(FVector2D(20000.0, 0.0)).X));
 	}
 	return true;
 }

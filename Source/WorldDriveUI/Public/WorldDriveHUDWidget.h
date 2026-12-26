@@ -355,12 +355,14 @@ public:
 	 */
 	bool HasMap() const { return MapRoads.IsValid(); }
 	bool IsMinimapVisible() const;
-	/** 자료가 없으면 켜지지 않는다. 켤 때마다 도로망 전체가 보이는 시점에서 시작한다. */
+	/** 자료가 없으면 켜지지 않는다. 켤 때마다 처음 시점에서 시작한다: 과제가 있으면 경로에 맞추고, 없으면 도로망 전체. */
 	void SetFullMapVisible(bool bVisible);
 	bool IsFullMapVisible() const { return bFullMapVisible; }
 	/** 화면 단위로 옮기고(x 오른쪽, y 아래) Zoom 배로 확대한다. */
 	void MoveFullMap(const FVector2D& PanUnits, double Zoom);
 	void CenterFullMapOnCar();
+	/** 경로에 맞춘 시점 ↔ 도로망 전체. 과제가 없으면 늘 도로망 전체. */
+	void ToggleFullMapFit();
 	const FDriveMapCamera& GetFullMapCamera() const { return FullMapCamera; }
 	/** 전체 지도의 지금 시점 (시험·확인용). 아직 그린 적이 없으면 기본 크기로 계산한다. */
 	FDriveMapView GetFullMapView() const;

@@ -97,6 +97,7 @@ TSharedPtr<const FDriveMapRoads> FDriveMapSource::BuildRoads(const ARoadNetworkS
 		Out->AddNameLine(RoadGuideText::ShortRoadName(Bundle.Graph.Edges[Chain.EdgeIndex].Name), MoveTemp(Line));
 	}
 	Out->SortNames();
+	// "지도: 도로 정점" 은 실제 지도 캡처의 판정이 찾는 문구다 (Google 타일 실행의 로그에 있으면 실패: Scripts/mac-capture.sh, Scripts/Dev/check_spot_capture.py). 바꾸면 함께 고친다.
 	UE_LOG(LogWorldDrive, Display, TEXT("지도: 도로 정점 %d, 삼각형 %d, 길 이름 %d개, 범위 %.0f x %.0f m (Google 타일을 쓰지 않는 실행)"),
 		Out->Points.Num(), Out->Triangles.Num() / 3, Out->Names.Num(), Out->Bounds.GetSize().X / 100.0, Out->Bounds.GetSize().Y / 100.0);
 	return Out;

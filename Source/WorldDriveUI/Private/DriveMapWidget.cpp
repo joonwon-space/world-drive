@@ -19,6 +19,14 @@ namespace
 		Font.OutlineSettings = FFontOutlineSettings(2, InkColor());
 		return Font;
 	}
+
+	FSlateFontInfo NameFont() { return MapFont(EWorldDriveHUDTextSize::Label, false); }
+	FSlateFontInfo MarkFont() { return MapFont(EWorldDriveHUDTextSize::Label, true); }
+	FVector2D Measure(const FString& Text, const FSlateFontInfo& Font)
+	{
+		const FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
+		return Renderer ? FVector2D(Renderer->GetFontMeasureService()->Measure(Text, Font)) : FVector2D(Text.Len() * 9.0, 18.0);
+	}
 }
 
 class SDriveMapView : public SLeafWidget
@@ -66,15 +74,20 @@ public:
 		UpdateRoadVertices(Geometry, View, Size);
 		DrawVertices(Out, Layer++, RoadVerts, RoadIndices);
 
+		if (bFullMap)
+		{
+			UpdateTexts(View, Size);
+		}
+
 		// ── 경로: 남은 부분은 주황, 지나온 부분은 흐리게 ──
-		const double LineWidth = bFullMap ? 5.0 : 7.0;
-		TArray<FDriveMapLabel> Marks;
+		// 미니맵에서는 좁은 길(2nd St 약 10 단위)의 폭이 양옆으로 보이게 가늘다.
+		const double LineWidth = bFullMap ? 5.0 : 4.5, Border = bFullMap ? 3.0 : 1.5;
 		if (Route)
 		{
 			TArray<FVector2D> Passed, Ahead;
 			Route->Split(Car.RouteAlongCm, Passed, Ahead);
-			DrawLine(Out, Layer, Geometry, View, Passed, InkColor(), LineWidth + 3.0);
-			DrawLine(Out, Layer, Geometry, View, Ahead, InkColor(), LineWidth + 3.0);
+			DrawLine(Out, Layer, Geometry, View, Passed, InkColor(), LineWidth + Border);
+			DrawLine(Out, Layer, Geometry, View, Ahead, InkColor(), LineWidth + Border);
 			DrawLine(Out, Layer + 1, Geometry, View, Passed, FLinearColor(FColor(0xA8, 0x6A, 0x43)), LineWidth);
 			DrawLine(Out, Layer + 1, Geometry, View, Ahead, Accent, LineWidth);
 			Layer += 2;
@@ -82,10 +95,9 @@ public:
 			{
 				DrawDisc(Out, Layer, Geometry, View.ToScreen(Route->Checkpoints[i].At), bFullMap ? 13.0 : 12.0, InkColor());
 				DrawDisc(Out, Layer + 1, Geometry, View.ToScreen(Route->Checkpoints[i].At), bFullMap ? 8.0 : 7.0, White);
-				Marks.Add({ FString(), View.ToScreen(Route->Checkpoints[i].At), FVector2D(13.0, 13.0), 0.0 });
 			}
 			Layer += 2;
-			DrawEnds(Out, Layer, Geometry, View, Size, Marks);
+			DrawEnds(Out, Layer, Geometry, View);
 			Layer += 3;
 			if (Route->Checkpoints.IsValidIndex(Car.NextCheckpoint))
 			{
@@ -106,8 +118,7 @@ public:
 
 		if (bFullMap)
 		{
-			UpdateNames(View, Size, Marks);
-			for (const FDriveMapLabel& Name : NameLabels)
+			for (const FDriveMapLabel& Name : Texts.Names)
 			{
 				DrawLabel(Out, Layer, Geometry, Name, NameFont(), White);
 			}
@@ -126,13 +137,6 @@ public:
 	}
 
 private:
-	static FSlateFontInfo NameFont() { return MapFont(EWorldDriveHUDTextSize::Label, false); }
-	static FSlateFontInfo MarkFont() { return MapFont(EWorldDriveHUDTextSize::Label, true); }
-	static FVector2D Measure(const FString& Text, const FSlateFontInfo& Font)
-	{
-		const FSlateRenderer* Renderer = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetRenderer() : nullptr;
-		return Renderer ? FVector2D(Renderer->GetFontMeasureService()->Measure(Text, Font)) : FVector2D(Text.Len() * 9.0, 18.0);
-	}
 	/** Center 를 가운데로 하는 상자. */
 	static FPaintGeometry At(const FGeometry& Geometry, const FVector2D& Center, const FVector2D& BoxSize)
 	{
@@ -230,32 +234,21 @@ private:
 		}
 	}
 
-	void UpdateNames(const FDriveMapView& View, const FVector2D& Size, const TArray<FDriveMapLabel>& Marks) const
+	void UpdateTexts(const FDriveMapView& View, const FVector2D& Size) const
 	{
-		// 차의 자리는 화면을 옮기지 않아도 비워 둔다 (전체 지도를 여는 동안 차는 서 있다).
-		TArray<FDriveMapLabel> Reserved = Marks;
-		if (Car.bValid)
-		{
-			Reserved.Add({ FString(), View.ToScreen(Car.At), FVector2D(34.0, 34.0), 0.0 });
-		}
-		// 왼쪽 아래 축척 막대와 오른쪽 위 북쪽 표시의 자리.
-		Reserved.Add({ FString(), FVector2D(110.0, Size.Y - 26.0), FVector2D(200.0, 44.0), 0.0 });
-		Reserved.Add({ FString(), FVector2D(Size.X - 26.0, 30.0), FVector2D(44.0, 44.0), 0.0 });
-		if (NamedRoads == Roads && NamedView == View && NamedSize == Size && NamedReserved == Reserved.Num() && NamedCar == Car.At)
+		if (PlacedRoads == Roads && PlacedRoute == Route && PlacedView == View && PlacedSize == Size && PlacedCar == Car.At)
 		{
 			return;
 		}
-		NamedRoads = Roads;
-		NamedView = View;
-		NamedSize = Size;
-		NamedReserved = Reserved.Num();
-		NamedCar = Car.At;
-		const FSlateFontInfo Font = NameFont();
-		const double Side = FMath::Max(7.0, Roads->TypicalWidthCm * View.Scale) * 0.5 + 1.0;
-		NameLabels = DriveMap::PlaceRoadNames(Roads->Names, View, Size, Side, [&Font](const FString& Text) { return Measure(Text, Font); }, Reserved);
+		PlacedRoads = Roads;
+		PlacedRoute = Route;
+		PlacedView = View;
+		PlacedSize = Size;
+		PlacedCar = Car.At;
+		Texts = UDriveMapWidget::PlaceTexts(*Roads, Route.Get(), Car, View, Size);
 	}
 
-	static void DrawLine(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FDriveMapView& View, const TArray<FVector2D>& Points, const FLinearColor& Color, double Width)
+	void DrawLine(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FDriveMapView& View, const TArray<FVector2D>& Points, const FLinearColor& Color, double Width) const
 	{
 		if (Points.Num() < 2)
 		{
@@ -269,9 +262,17 @@ private:
 			// 화면에서 반 단위도 떨어지지 않은 점은 선의 이음을 거칠게 만들기만 한다.
 			if (Line.IsEmpty() || FVector2f::DistSquared(Line.Last(), S) > 0.25f) { Line.Add(S); }
 		}
+		// 선은 토막마다 따로 그려져 꺾이는 곳의 바깥쪽이 벌어진다 — 같은 굵기의 원으로 메운다.
+		for (int32 i = 1; i + 1 < Line.Num(); ++i)
+		{
+			if (FVector2f::DotProduct((Line[i] - Line[i - 1]).GetSafeNormal(), (Line[i + 1] - Line[i]).GetSafeNormal()) < 0.995f)
+			{
+				DrawDisc(Out, Layer, Geometry, FVector2D(Line[i]), Width, Color);
+			}
+		}
 		if (Line.Num() >= 2)
 		{
-			FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), MoveTemp(Line), ESlateDrawEffect::None, Color, true, static_cast<float>(Width));
+			FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), MoveTemp(Line), ESlateDrawEffect::None, Color, true, static_cast<float>(Width * Geometry.Scale));   // MakeLines 의 굵기는 화면 픽셀이다 — 큰 창에서 가늘어지지 않게
 		}
 	}
 
@@ -287,38 +288,31 @@ private:
 		FSlateDrawElement::MakeText(Out, Layer, Where, Label.Text, Font, ESlateDrawEffect::None, Color);
 	}
 
-	/** 출발·도착: 도착은 흰 점 + 주황, 전체 지도에는 글자도. */
-	void DrawEnds(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FDriveMapView& View, const FVector2D& Size, TArray<FDriveMapLabel>& OutMarks) const
+	/** 출발·도착: 도착은 흰 점 + 주황, 전체 지도에는 글자도 (자리는 PlaceTexts). */
+	void DrawEnds(FSlateWindowElementList& Out, int32 Layer, const FGeometry& Geometry, const FDriveMapView& View) const
 	{
 		if (Route->Points.IsEmpty())
 		{
 			return;
 		}
 		const FLinearColor White = FWorldDriveHUDStyle::Color(EWorldDriveHUDTone::Text);
-		auto Mark = [&](const FVector2D& World, const TCHAR* Text, const FLinearColor& Middle)
+		auto Mark = [&](const FVector2D& World, const FLinearColor& Middle)
 		{
 			const FVector2D P = View.ToScreen(World);
 			DrawDisc(Out, Layer, Geometry, P, 22.0, InkColor());
 			DrawDisc(Out, Layer + 1, Geometry, P, 18.0, White);
 			DrawDisc(Out, Layer + 2, Geometry, P, 10.0, Middle);
-			if (bFullMap)
-			{
-				FDriveMapLabel Label;
-				Label.Text = Text;
-				Label.Size = Measure(Label.Text, MarkFont());
-				const double Reach = 16.0 + Label.Size.X * 0.5;
-				Label.Center = P + FVector2D(P.X + Reach * 2.0 < Size.X ? Reach : -Reach, 0.0);
-				DrawLabel(Out, Layer + 2, Geometry, Label, MarkFont(), White);
-				OutMarks.Add({ FString(), P, FVector2D(24.0, 24.0), 0.0 });
-				OutMarks.Add(Label);
-			}
 		};
 		const FLinearColor Accent = FWorldDriveHUDStyle::Color(EWorldDriveHUDTone::Accent);
 		if (!Route->bClosed)
 		{
-			Mark(Route->Points[0], TEXT("출발"), InkColor());
+			Mark(Route->Points[0], InkColor());
 		}
-		Mark(Route->Points.Last(), Route->bClosed ? TEXT("출발 · 도착") : TEXT("도착"), Accent);
+		Mark(Route->Points.Last(), Accent);
+		if (bFullMap)
+		{
+			for (const FDriveMapLabel& Label : Texts.Ends) { DrawLabel(Out, Layer + 2, Geometry, Label, MarkFont(), White); }
+		}
 	}
 
 	/** 내 차: 달리는 방향을 가리키는 흰 화살촉 (어두운 테두리). */
@@ -381,7 +375,7 @@ private:
 		const FLinearColor White = FWorldDriveHUDStyle::Color(EWorldDriveHUDTone::Text);
 		const float L = 14.0f, R = static_cast<float>(14.0 + Width), Y = static_cast<float>(Size.Y - 14.0);
 		TArray<FVector2f> Bar = { FVector2f(L, Y - 7.0f), FVector2f(L, Y), FVector2f(R, Y), FVector2f(R, Y - 7.0f) };
-		FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), MoveTemp(Bar), ESlateDrawEffect::None, White, true, 2.0f);
+		FSlateDrawElement::MakeLines(Out, Layer, Geometry.ToPaintGeometry(), MoveTemp(Bar), ESlateDrawEffect::None, White, true, 2.0f * Geometry.Scale);
 		FDriveMapLabel Text;
 		Text.Text = Meters >= 1000.0 ? FString::Printf(TEXT("%g km"), Meters / 1000.0) : FString::Printf(TEXT("%g m"), Meters);
 		Text.Size = Measure(Text.Text, NameFont());
@@ -403,14 +397,58 @@ private:
 	mutable TArray<FVector2D> Screen;
 	mutable TArray<int32> SolidIndex;
 	mutable TArray<int32> EdgeIndex;
-	// 길 이름의 자리도 마찬가지.
-	mutable TSharedPtr<const FDriveMapRoads> NamedRoads;
-	mutable FDriveMapView NamedView;
-	mutable FVector2D NamedSize = FVector2D::ZeroVector;
-	mutable FVector2D NamedCar = FVector2D::ZeroVector;
-	mutable int32 NamedReserved = INDEX_NONE;
-	mutable TArray<FDriveMapLabel> NameLabels;
+	// 글자의 자리도 마찬가지.
+	mutable TSharedPtr<const FDriveMapRoads> PlacedRoads;
+	mutable TSharedPtr<const FDriveMapRoute> PlacedRoute;
+	mutable FDriveMapView PlacedView;
+	mutable FVector2D PlacedSize = FVector2D::ZeroVector;
+	mutable FVector2D PlacedCar = FVector2D::ZeroVector;
+	mutable FDriveMapTexts Texts;
 };
+
+FDriveMapTexts UDriveMapWidget::PlaceTexts(const FDriveMapRoads& InRoads, const FDriveMapRoute* InRoute, const FDriveMapCar& InCar, const FDriveMapView& InView, const FVector2D& Size)
+{
+	FDriveMapTexts Out;
+	// 왼쪽 아래 축척 막대와 오른쪽 위 북쪽 표시의 자리, 그리고 차. 여는 동안 차는 서 있다.
+	TArray<FDriveMapLabel> Reserved = { { FString(), FVector2D(110.0, Size.Y - 26.0), FVector2D(200.0, 44.0), 0.0 }, { FString(), FVector2D(Size.X - 26.0, 30.0), FVector2D(44.0, 44.0), 0.0 } };
+	if (InCar.bValid)
+	{
+		Reserved.Add({ FString(), InView.ToScreen(InCar.At), FVector2D(34.0, 34.0), 0.0 });
+	}
+	if (InRoute && !InRoute->Points.IsEmpty())
+	{
+		for (int32 i = 0; i + 1 < InRoute->Checkpoints.Num(); ++i)
+		{
+			Reserved.Add({ FString(), InView.ToScreen(InRoute->Checkpoints[i].At), FVector2D(13.0, 13.0), 0.0 });
+		}
+		TArray<FVector2D> OnScreen;
+		OnScreen.Reserve(InRoute->Points.Num());
+		for (const FVector2D& P : InRoute->Points) { OnScreen.Add(InView.ToScreen(P)); }
+		TArray<FDriveMapLabel> Ends;
+		if (!InRoute->bClosed) { Ends.Add({ TEXT("출발"), OnScreen[0], FVector2D::ZeroVector, 0.0 }); }
+		Ends.Add({ InRoute->bClosed ? TEXT("출발 · 도착") : TEXT("도착"), OnScreen.Last(), FVector2D::ZeroVector, 0.0 });
+		for (const FDriveMapLabel& End : Ends)
+		{
+			Reserved.Add({ FString(), End.Center, FVector2D(24.0, 24.0), 0.0 });
+		}
+		const FBox2D Frame(FVector2D::ZeroVector, Size);
+		for (FDriveMapLabel& End : Ends)
+		{
+			// 표시가 화면 밖이면 글자만 남지 않게 적지 않는다.
+			if (Frame.IsInside(End.Center))
+			{
+				End.Size = Measure(End.Text, MarkFont());
+				End.Center = DriveMap::PlaceMarkName(End.Center, End.Size, Size, OnScreen, Reserved);
+				Out.Ends.Add(End);
+				Reserved.Add(End);
+			}
+		}
+	}
+	const FSlateFontInfo Font = NameFont();
+	const double Side = FMath::Max(7.0, InRoads.TypicalWidthCm * InView.Scale) * 0.5 + 1.0;
+	Out.Names = DriveMap::PlaceRoadNames(InRoads.Names, InView, Size, Side, [&Font](const FString& Text) { return Measure(Text, Font); }, Reserved);
+	return Out;
+}
 
 UDriveMapWidget::UDriveMapWidget(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
 {
