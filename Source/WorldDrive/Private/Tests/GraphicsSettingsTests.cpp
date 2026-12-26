@@ -105,7 +105,8 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 {
 	TArray<FString> MediumNames;
 	TMap<EWorldDriveGraphicsQuality, float> CloudSamples;
-	TMap<EWorldDriveGraphicsQuality, FString> TsrLevels;
+	TMap<EWorldDriveGraphicsQuality, FString> TsrLevels, TsrFlicker;
+	TMap<EWorldDriveGraphicsQuality, int32> TsrLevelAt, TsrFlickerAt;
 	for (const EWorldDriveGraphicsQuality Quality : { EWorldDriveGraphicsQuality::Medium, EWorldDriveGraphicsQuality::Low, EWorldDriveGraphicsQuality::High })
 	{
 		const FString Label = WorldDriveGraphics::QualityName(Quality);
@@ -131,6 +132,12 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 			if (Entry.Name == TEXT("sg.AntiAliasingQuality"))
 			{
 				TsrLevels.Add(Quality, Entry.Value);
+				TsrLevelAt.Add(Quality, Names.Num());
+			}
+			if (Entry.Name == TEXT("r.TSR.ShadingRejection.Flickering"))
+			{
+				TsrFlicker.Add(Quality, Entry.Value);
+				TsrFlickerAt.Add(Quality, Names.Num());
 			}
 			// Windows D3D12 의 Lumen 은 SM6 쿠킹이 필요하다(이 프로젝트는 SM5). 어느 단계도 Lumen 을 켜지 않는다(CONSULT-031 P1-01).
 			if (Entry.Name == TEXT("r.DynamicGlobalIlluminationMethod"))
@@ -167,6 +174,13 @@ bool FGraphicsConfigLevelsTest::RunTest(const FString&)
 	TestEqual(TEXT("Low: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::Low), FString(TEXT("0")));
 	TestEqual(TEXT("Medium: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::Medium), FString(TEXT("0")));
 	TestEqual(TEXT("High: TSR 단계"), TsrLevels.FindRef(EWorldDriveGraphicsQuality::High), FString(TEXT("3")));
+	// 깜박임 억제는 단계 0 에서도 켠다: 끄면 멈춘 화면에서 먼 횡단보도가 흰 덩어리가 됐다 풀렸다 한다 (KI-64). sg 단계가 이 변수도 바꾸므로 뒤에 적는다.
+	for (const EWorldDriveGraphicsQuality Quality : { EWorldDriveGraphicsQuality::Low, EWorldDriveGraphicsQuality::Medium, EWorldDriveGraphicsQuality::High })
+	{
+		const FString Label = WorldDriveGraphics::QualityName(Quality);
+		TestEqual(Label + TEXT(": TSR 깜박임 억제"), TsrFlicker.FindRef(Quality), FString(TEXT("1")));
+		TestTrue(Label + TEXT(": 깜박임 억제를 TSR 단계 뒤에 적는다"), TsrFlickerAt.FindRef(Quality) > TsrLevelAt.FindRef(Quality) && TsrLevelAt.FindRef(Quality) > 0);
+	}
 	for (const TCHAR* Name : { TEXT("r.TSR.History.UpdateQuality"), TEXT("r.TSR.ShadingRejection.Flickering"), TEXT("r.TSR.ReprojectionField"), TEXT("r.TSR.Resurrection") })
 	{
 		FString Value;

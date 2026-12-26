@@ -90,12 +90,18 @@ case "${1:-offline}" in
            [ "$MODE" != "city-cost" ] || SPOTS_ARG="-WDCaptureCity -WDGraphics=medium -WDCityCostOnly"
            [[ "$SIZE" =~ ^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$ ]] || { echo "거부: WD_CAPTURE_SIZE 는 2560x1440 꼴입니다: $SIZE"; exit 2; } ;;
   # gpu-quality: 재지 않고 같은 판들의 사진 — 멈춘 화면 네 장과 시속 50 km 로 나아가는 화면 네 장 (WD-079). 자리 셋. 고르는 법은 gpu-cost 와 같다
-  # gpu-motion: 이어진 64프레임 — 카메라 자리 둘과 차가 실제로 달리는 추적 카메라. 자른 자리의 그림과 프레임 사이의 밝기 변화(gpu-motion.csv). ffmpeg 가 있으면 영상도 만든다
+  # WD_GPU_QUALITY=low 로 품질 단계를 바꾼다(셋 모두). 그때 낮음의 옛 TSR 값(단계 1)은 WD_GPU_SWITCHES=tsr_medium 이다 — tsr_old 는 중간의 옛 값(단계 2)
+  # gpu-quality·gpu-motion: WD_GPU_FPS=30 고정 걸음(기본 60. TSR 깜박임 억제는 60 아래에서 약해진다), WD_GPU_KMH=5 카메라 자리가 나아가는 빠르기(기본 50)
+  # gpu-motion: 이어진 64프레임 — 카메라 자리 셋과 차가 실제로 달리는 추적 카메라(견본, 연습 코스의 빠른 직선과 곡선. 연습 코스만은 WD_GPU_MAPS=track). 자른 자리의 그림과 프레임 사이의 밝기 변화(gpu-motion.csv). ffmpeg 가 있으면 영상도 만든다
   gpu-cost|gpu-quality|gpu-motion) MODE="$1"; MAP_URL="/Game/Maps/TestTrack?CityDistrict=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
-           FILTER="WorldDrive.Capture.GpuCost"; SPOTS_ARG="-WDCaptureGpuCost -WDGraphics=medium"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
+           FILTER="WorldDrive.Capture.GpuCost"; SPOTS_ARG="-WDCaptureGpuCost -WDGraphics=${WD_GPU_QUALITY:-medium}"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
            [ "$MODE" != "gpu-quality" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuPictures"
            [ "$MODE" != "gpu-motion" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuMotion"
+           case "${WD_GPU_QUALITY:-medium}" in low|medium|high) ;; *) echo "거부: WD_GPU_QUALITY 는 low·medium·high 입니다: $WD_GPU_QUALITY"; exit 2 ;; esac
            for V in "${WD_GPU_MAPS:-}" "${WD_GPU_SPOTS:-}" "${WD_GPU_SWITCHES:-}"; do case "$V" in *[!a-z0-9_+]*) echo "거부: WD_GPU_* 는 소문자·숫자·_ 를 + 로 잇습니다: $V"; exit 2 ;; esac; done
+           for V in "${WD_GPU_FPS:-}" "${WD_GPU_KMH:-}"; do case "$V" in *[!0-9]*) echo "거부: WD_GPU_FPS·WD_GPU_KMH 는 숫자입니다: $V"; exit 2 ;; esac; done
+           [ -z "${WD_GPU_FPS:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuFps=$WD_GPU_FPS"
+           [ -z "${WD_GPU_KMH:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuKmh=$WD_GPU_KMH"
            [ -z "${WD_GPU_MAPS:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuCostMaps=$WD_GPU_MAPS"
            [ -z "${WD_GPU_SPOTS:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuCostSpots=$WD_GPU_SPOTS"
            [ -z "${WD_GPU_SWITCHES:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuCostSwitches=$WD_GPU_SWITCHES"
