@@ -231,6 +231,11 @@ public:
 	 */
 	FString GetStuckNotice() const;
 	const FStuckWatch& GetStuckWatch() const { return StuckWatch; }
+	/**
+	 * 도로 밖 안내 (WD-075): 네 바퀴가 모두 도로 밖인 채 OffRoadNoticeSeconds 가 지났을 때 돌아가는 방법. 아니면 빈 문자열. 자유 주행에서도 나온다.
+	 * 막힘 안내 다음, 회전·이탈 안내보다 먼저다. **차를 스스로 되돌리지 않는다.**
+	 */
+	FString GetOffRoadNotice() const;
 	/** 시험용: 정상 출발이 문턱에서 얼마나 떨어져 있는지 잴 때 값을 비운다. */
 	FStuckWatch& GetStuckWatchForTest() { return StuckWatch; }
 	/** 마지막 막힘이 시작될 때의 사실들 (주행 기록 STUCK 사건의 글자. 항목은 DriveLogRecorder.h). */
@@ -526,6 +531,8 @@ private:
 	FString RunOutLine;
 	bool bOffRoute = false;
 	double OffRouteSince = -1.0;
+	/** 네 바퀴가 모두 도로 밖인 채 이어진 시간 (월드 초, WD-075). */
+	double OffRoadSeconds = 0.0;
 	/** 마지막 복귀 안내와 그 시각 (한 바퀴 무효 안내와 한 줄로 합치려고). */
 	FString LastRecoveryNotice;
 	double LastRecoveryNoticeTime = -1.0e9;

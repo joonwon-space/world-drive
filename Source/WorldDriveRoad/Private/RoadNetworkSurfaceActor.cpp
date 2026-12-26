@@ -123,9 +123,9 @@ bool ARoadNetworkSurfaceActor::BuildOuterGround(const FRoadOuterGroundConfig& Co
 		}
 	}
 	const double End = FPlatformTime::Seconds();
-	UE_LOG(LogWorldDrive, Display, TEXT("바깥 땅 생성: 폭 %.0f m, 정점 %d(이음 %d), 삼각형 %d, 넓이 %.2f km², 가장 가파른 곳 %.0f%%, 높이 풀이 %d번. 기하 %.1f ms, 충돌 등록 %.1f ms. 화면 표시 안 함, 충돌만 (도로 가장자리 높이를 이은 것 — 실제 지형 아님)"),
-		Config.WidthCm / 100.0, Vertices.Num(), OuterGround.GetNumSeamVertices(), NumTriangles, OuterGround.GetAreaM2() * 1.0e-6, OuterGround.GetMaxSlope() * 100.0, OuterGround.GetSolveIterations(),
-		(CollisionStart - Start) * 1000.0, (End - CollisionStart) * 1000.0);
+	UE_LOG(LogWorldDrive, Display, TEXT("바깥 땅 생성: 폭 %.0f m, 정점 %d(이음 %d), 삼각형 %d, 넓이 %.2f km², 가장 가파른 곳 %.0f%%, 높이 풀이 %d번(눕힌 정점 %d). 기하 %.1f ms (%s), 충돌 등록 %.1f ms. 화면 표시 안 함, 충돌만 (도로 가장자리 높이를 이은 것 — 실제 지형 아님)"),
+		Config.WidthCm / 100.0, Vertices.Num(), OuterGround.GetNumSeamVertices(), NumTriangles, OuterGround.GetAreaM2() * 1.0e-6, OuterGround.GetMaxSlope() * 100.0, OuterGround.GetSolveIterations(), OuterGround.GetNumEased(),
+		(CollisionStart - Start) * 1000.0, *OuterGround.DescribeStages(), (End - CollisionStart) * 1000.0);
 	return true;
 }
 

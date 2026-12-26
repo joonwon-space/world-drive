@@ -52,10 +52,18 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 		OutError = TEXT("바깥 땅: ") + Why;
 		return false;
 	};
-	if (!Index.IsBuilt() || !(Config.WidthCm > 0.0 && Config.WidthCm <= MaxWidthCm) || !(Config.SpacingCm >= 200.0) || !(Config.MinGapCm > 0.0 && Config.MinGapCm < Config.WidthCm))
+	if (!Index.IsBuilt() || !(Config.WidthCm > 0.0 && Config.WidthCm <= MaxWidthCm) || !(Config.SpacingCm >= 200.0) || !(Config.FineCm >= Config.SpacingCm) || !(Config.MaxRise > 0.0) || !(Config.MinGapCm > 0.0 && Config.MinGapCm < Config.WidthCm))
 	{
 		return Fail(TEXT("주행면이 없거나 폭·간격 값을 쓸 수 없습니다."));
 	}
+
+	double StageStart = FPlatformTime::Seconds();
+	auto EndStage = [this, &StageStart](EStage Stage)
+	{
+		const double Now = FPlatformTime::Seconds();
+		StageMs[Stage] = (Now - StageStart) * 1000.0;
+		StageStart = Now;
+	};
 
 	// 1) 이음: 주행면의 경계 변을 그대로 쓴다.
 	const TArray<FVector>& Road = Index.GetVertices();
@@ -83,7 +91,7 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 		return Fail(TEXT("주행면에 경계 변이 없습니다."));
 	}
 
-	// 2) 바깥 점: 엇갈린 격자. 경계까지의 거리와 가장 가까운 경계의 높이(처음 값)를 변마다 둘레의 점에만 적는다.
+	// 2) 바깥 점: 엇갈린 격자, 도로에서 멀수록 성기게. 경계까지의 거리와 가장 가까운 경계 변(높이의 처음 값)을 변마다 둘레의 점에만 적는다.
 	const FBox& RoadBounds = Index.GetBounds();
 	const double RowCm = Config.SpacingCm * 0.8660254;
 	const FVector2D Origin(RoadBounds.Min.X - Config.WidthCm - Config.SpacingCm, RoadBounds.Min.Y - Config.WidthCm - Config.SpacingCm);
@@ -95,45 +103,105 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 	}
 	const int32 Nx = static_cast<int32>(CountX), Ny = static_cast<int32>(CountY);
 	auto GridPoint = [&Origin, &Config, RowCm](int32 x, int32 y) { return FVector2D(Origin.X + (x + (y & 1 ? 0.5 : 0.0)) * Config.SpacingCm, Origin.Y + y * RowCm); };
-	TArray<double> Distance, NearZ;
+	TArray<double> Distance;
+	TArray<int32> NearEdge;
 	Distance.Init(TNumericLimits<double>::Max(), Nx * Ny);
-	NearZ.Init(0.0, Nx * Ny);
-	for (const UE::Geometry::FIndex2i& Edge : SeamEdges)
+	NearEdge.Init(INDEX_NONE, Nx * Ny);
+	auto DistanceToEdge = [this, &SeamEdges](const FVector2D& P, int32 Edge, double& OutT) { return DistanceToSegment2D(P, Vertices[SeamEdges[Edge].A], Vertices[SeamEdges[Edge].B], OutT); };
+	// 엇갈린 격자의 점 (i, j) = i·(1, 0) + j·(½, 1) 가운데 i, j 가 모두 2^Level 의 배수인 것이 그 배만큼 성긴 같은 모양의 격자다. 성긴 격자만 멀리까지 잰다.
+	const int32 NumLevels = 3, CoarseStep = 1 << (NumLevels - 1);
+	const double Reach[NumLevels] = { Config.FineCm, FMath::Max(Config.FineCm, Config.MiddleCm), Config.WidthCm + 2.0 * CoarseStep * Config.SpacingCm };
+	for (int32 e = 0; e < SeamEdges.Num(); ++e)
 	{
-		const FVector& A = Vertices[Edge.A];
-		const FVector& B = Vertices[Edge.B];
-		const int32 X0 = FMath::Max(0, FMath::FloorToInt32((FMath::Min(A.X, B.X) - Config.WidthCm - Origin.X) / Config.SpacingCm) - 1);
-		const int32 X1 = FMath::Min(Nx - 1, FMath::CeilToInt32((FMath::Max(A.X, B.X) + Config.WidthCm - Origin.X) / Config.SpacingCm));
-		const int32 Y0 = FMath::Max(0, FMath::FloorToInt32((FMath::Min(A.Y, B.Y) - Config.WidthCm - Origin.Y) / RowCm));
-		const int32 Y1 = FMath::Min(Ny - 1, FMath::CeilToInt32((FMath::Max(A.Y, B.Y) + Config.WidthCm - Origin.Y) / RowCm));
-		for (int32 y = Y0; y <= Y1; ++y)
+		const FVector& A = Vertices[SeamEdges[e].A];
+		const FVector& B = Vertices[SeamEdges[e].B];
+		for (int32 Level = 0; Level < NumLevels; ++Level)
 		{
-			for (int32 x = X0; x <= X1; ++x)
+			const int32 Step = 1 << Level;
+			const int32 X0 = FMath::Max(0, FMath::FloorToInt32((FMath::Min(A.X, B.X) - Reach[Level] - Origin.X) / Config.SpacingCm) - 1);
+			const int32 X1 = FMath::Min(Nx - 1, FMath::CeilToInt32((FMath::Max(A.X, B.X) + Reach[Level] - Origin.X) / Config.SpacingCm));
+			const int32 Y0 = FMath::Max(0, FMath::FloorToInt32((FMath::Min(A.Y, B.Y) - Reach[Level] - Origin.Y) / RowCm));
+			const int32 Y1 = FMath::Min(Ny - 1, FMath::CeilToInt32((FMath::Max(A.Y, B.Y) + Reach[Level] - Origin.Y) / RowCm));
+			for (int32 y = ((Y0 + Step - 1) / Step) * Step; y <= Y1; y += Step)
 			{
-				double T = 0.0;
-				const double D = DistanceToSegment2D(GridPoint(x, y), A, B, T);
-				if (D < Distance[y * Nx + x])
+				// x = i + ⌊y / 2⌋ 이고 i 가 Step 의 배수인 첫 자리
+				const int32 Shift = y >> 1, First = X0 + ((Shift - X0) % Step + Step) % Step;
+				for (int32 x = First; x <= X1; x += Step)
 				{
-					Distance[y * Nx + x] = D;
-					NearZ[y * Nx + x] = FMath::Lerp(A.Z, B.Z, T);
+					double T = 0.0;
+					const double D = DistanceToEdge(GridPoint(x, y), e, T);
+					if (D < Distance[y * Nx + x])
+					{
+						Distance[y * Nx + x] = D;
+						NearEdge[y * Nx + x] = e;
+					}
 				}
 			}
 		}
 	}
+	// 바깥 끝의 띠는 다시 촘촘하게: 끝의 모양이 간격만큼만 들쭉날쭉하다. 거리는 둘레의 성긴 점들이 찾은 변으로 잰다 (참값보다 짧게 나오지 않는다).
+	const double BandCm = Config.WidthCm - 1.5 * Config.SpacingCm, Slack = 1.2 * CoarseStep * Config.SpacingCm;
+	TArray<int32> NearOf; // 안쪽 점 → 가장 가까운 이음의 변
+	auto AddPoint = [this, &DistanceToEdge, &SeamEdges, &Index, &Config, &NearOf](const FVector2D& P, double D, int32 Edge)
+	{
+		int32 OnRoad = INDEX_NONE;
+		double T = 0.0, RoadZ = 0.0;
+		if (D >= Config.MinGapCm && D <= Config.WidthCm && !Index.FindTriangle(P, OnRoad, RoadZ))
+		{
+			DistanceToEdge(P, Edge, T);
+			Vertices.Add(FVector(P.X, P.Y, FMath::Lerp(Vertices[SeamEdges[Edge].A].Z, Vertices[SeamEdges[Edge].B].Z, T)));
+			NearOf.Add(Edge);
+		}
+	};
 	for (int32 y = 0; y < Ny; ++y)
 	{
 		for (int32 x = 0; x < Nx; ++x)
 		{
-			const double D = Distance[y * Nx + x];
-			const FVector2D P = GridPoint(x, y);
-			int32 OnRoad = INDEX_NONE;
-			double RoadZ = 0.0;
-			if (D >= Config.MinGapCm && D <= Config.WidthCm && !Index.FindTriangle(P, OnRoad, RoadZ))
+			const int32 i = x - (y >> 1);
+			const double Known = Distance[y * Nx + x];
+			const bool bMiddle = ((i | y) & 1) == 0, bCoarse = ((i | y) & (CoarseStep - 1)) == 0;
+			if (Known <= Config.FineCm || (bMiddle && Known <= Config.MiddleCm) || bCoarse)
 			{
-				Vertices.Add(FVector(P.X, P.Y, NearZ[y * Nx + x]));
+				if (NearEdge[y * Nx + x] != INDEX_NONE)
+				{
+					AddPoint(GridPoint(x, y), Known, NearEdge[y * Nx + x]);
+				}
+				continue;
+			}
+			if (Known < BandCm)
+			{
+				continue; // 거리를 아는 중간 점: 띠가 아니다
+			}
+			const FVector2D P = GridPoint(x, y);
+			const int32 i0 = i & ~(CoarseStep - 1), j0 = y & ~(CoarseStep - 1);
+			double Best = TNumericLimits<double>::Max();
+			int32 BestEdge = INDEX_NONE;
+			for (const FIntPoint& Corner : { FIntPoint(i0, j0), FIntPoint(i0 + CoarseStep, j0), FIntPoint(i0, j0 + CoarseStep), FIntPoint(i0 + CoarseStep, j0 + CoarseStep) })
+			{
+				const int32 Cx = Corner.X + (Corner.Y >> 1);
+				if (Cx < 0 || Cx >= Nx || Corner.Y >= Ny)
+				{
+					continue;
+				}
+				const int32 At = Corner.Y * Nx + Cx;
+				if (NearEdge[At] == INDEX_NONE || Distance[At] < BandCm - 2.0 * Slack || Distance[At] > Config.WidthCm + 2.0 * Slack)
+				{
+					continue;
+				}
+				double T = 0.0;
+				if (const double D = DistanceToEdge(P, NearEdge[At], T); D < Best)
+				{
+					Best = D;
+					BestEdge = NearEdge[At];
+				}
+			}
+			if (BestEdge != INDEX_NONE && Best >= BandCm)
+			{
+				AddPoint(P, Best, BestEdge);
 			}
 		}
 	}
+	EndStage(Points);
 
 	// 3) 제약 들로네 삼각분할.
 	TArray<FVector2d> Flat;
@@ -149,6 +217,7 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 		return Fail(FString::Printf(TEXT("삼각분할 실패 (결과 %d)."), static_cast<int32>(Delaunay.GetResult())));
 	}
 	const TArray<UE::Geometry::FIndex3i> All = Delaunay.GetTriangles();
+	EndStage(Triangulate);
 
 	// 4) 도로 위의 삼각형을 뺀다: 이음을 넘지 않고 이어진 덩어리마다, 가장 큰 삼각형의 무게중심이 주행면 위인지로 가른다 (납작한 삼각형 하나하나를 묻지 않는다).
 	TMap<uint64, TPair<int32, int32>> Sides;
@@ -211,7 +280,7 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 			}
 		}
 	}
-	// 볼록 껍질을 채우느라 땅 끝의 오목한 곳을 가로지른 긴 삼각형도 버린다. 도로 가장자리에 붙은 삼각형은 언제나 남긴다.
+	// 볼록 껍질을 채우느라 땅 끝의 오목한 곳을 가로지른 삼각형도 버린다. 도로 가장자리에 붙은 삼각형은 언제나 남긴다.
 	const double LongCm = Config.SpacingCm * 2.5;
 	// 주행면과 같은 감는 방향으로 맞춘다 (충돌면의 앞뒤).
 	const double RoadSign = Cross2D(Road[Data.Triangles[0]], Road[Data.Triangles[1]], Road[Data.Triangles[2]]);
@@ -221,7 +290,18 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 		const double Cross = Cross2D(Vertices[V[0]], Vertices[V[1]], Vertices[V[2]]);
 		const bool bSeam = V[0] < NumSeamVertices || V[1] < NumSeamVertices || V[2] < NumSeamVertices;
 		const double Longest = FMath::Max3(FVector::Dist2D(Vertices[V[0]], Vertices[V[1]]), FVector::Dist2D(Vertices[V[1]], Vertices[V[2]]), FVector::Dist2D(Vertices[V[2]], Vertices[V[0]]));
-		if (Keep[t] < 0 || (!bSeam && Longest > LongCm) || FMath::Abs(Cross) <= 0.05 * Longest) // 폭 0.5 mm 가 안 되는 삼각형: 한 줄로 놓인 이음의 정점들
+		// 볼록 껍질이 땅 끝의 오목한 곳을 가로지른 삼각형: 길고, 무게중심이 폭 밖이다. 안쪽의 성긴 삼각형은 길어도 폭 안이다.
+		bool bBeyond = !bSeam && Longest > LongCm;
+		if (bBeyond)
+		{
+			const FVector Middle = (Vertices[V[0]] + Vertices[V[1]] + Vertices[V[2]]) / 3.0;
+			for (const int32 Corner : V)
+			{
+				double T = 0.0;
+				bBeyond = bBeyond && DistanceToEdge(FVector2D(Middle.X, Middle.Y), NearOf[Corner - NumSeamVertices], T) > Config.WidthCm;
+			}
+		}
+		if (Keep[t] < 0 || bBeyond || FMath::Abs(Cross) <= 0.05 * Longest) // 폭 0.5 mm 가 안 되는 삼각형: 한 줄로 놓인 이음의 정점들
 		{
 			continue;
 		}
@@ -235,6 +315,8 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 	{
 		return Fail(TEXT("삼각형이 하나도 남지 않았습니다."));
 	}
+
+	EndStage(Classify);
 
 	// 5) 높이: 이음의 정점은 고정, 나머지는 코탄젠트 가중 라플라스 방정식 (가중이 모두 양수라 값이 둘레의 최소~최대를 벗어나지 않는다).
 	TMap<uint64, double> Weights;
@@ -273,6 +355,7 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 		To[Next[B]] = A;
 		W[Next[B]++] = Weight;
 	}
+	EndStage(Weigh);
 	const int32 MaxIterations = 3000;
 	double Change = 0.0;
 	for (SolveIterations = 0; SolveIterations < MaxIterations; ++SolveIterations)
@@ -288,7 +371,7 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 			}
 			if (Total > 0.0)
 			{
-				const double Step = 1.93 * (Sum / Total - Vertices[v].Z);
+				const double Step = 1.9 * (Sum / Total - Vertices[v].Z);
 				Vertices[v].Z += Step;
 				Change = FMath::Max(Change, FMath::Abs(Step));
 			}
@@ -302,6 +385,48 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 	{
 		return Fail(FString::Printf(TEXT("높이가 %d번 안에 수렴하지 않았습니다 (마지막 변화 %.3f cm)."), MaxIterations, Change));
 	}
+
+	// 가장자리 옆에서 급하게 솟는 몫을 눕힌다: 이음에서 MaxRise 로 퍼지는 상한과 하한(그물의 변을 따라 잰 거리)을 구해 그 밖의 정점만 당긴다.
+	TArray<double> Upper, Lower;
+	Upper.Init(TNumericLimits<double>::Max(), Vertices.Num());
+	Lower.Init(TNumericLimits<double>::Lowest(), Vertices.Num());
+	for (int32 v = 0; v < NumSeamVertices; ++v)
+	{
+		Upper[v] = Lower[v] = Vertices[v].Z;
+	}
+	bool bMoved = true;
+	for (int32 Sweep = 0; bMoved && Sweep < 200; ++Sweep)
+	{
+		bMoved = false;
+		for (int32 n = NumSeamVertices; n < Vertices.Num(); ++n)
+		{
+			const int32 v = Sweep & 1 ? Vertices.Num() - 1 - (n - NumSeamVertices) : n;
+			for (int32 e = Start[v]; e < Start[v + 1]; ++e)
+			{
+				const double Rise = Config.MaxRise * FVector::Dist2D(Vertices[v], Vertices[To[e]]);
+				if (Upper[To[e]] + Rise < Upper[v] - 1.0e-6)
+				{
+					Upper[v] = Upper[To[e]] + Rise;
+					bMoved = true;
+				}
+				if (Lower[To[e]] - Rise > Lower[v] + 1.0e-6)
+				{
+					Lower[v] = Lower[To[e]] - Rise;
+					bMoved = true;
+				}
+			}
+		}
+	}
+	for (int32 v = NumSeamVertices; v < Vertices.Num(); ++v)
+	{
+		// 하한이 상한보다 높은 자리(높이가 많이 다른 두 길이 바짝 붙은 곳)는 그 기울기로 이을 수 없다: 풀이의 값을 그대로 둔다.
+		if (Lower[v] <= Upper[v] && (Vertices[v].Z > Upper[v] || Vertices[v].Z < Lower[v]))
+		{
+			Vertices[v].Z = FMath::Clamp(Vertices[v].Z, Lower[v], Upper[v]);
+			++NumEased;
+		}
+	}
+	EndStage(Solve);
 
 	// 6) 끝 변, 넓이, 기울기, 위치 찾기 격자.
 	TMap<uint64, int32> Uses;
@@ -355,7 +480,13 @@ bool FRoadOuterGround::Build(const FRoadSurfaceData& Data, const FRoadSurfaceInd
 	};
 	FillCells(Triangles.Num() / 3, CellsX * CellsY, [this, &BoxCells](int32 t, TFunctionRef<void(int32)> Visit) { BoxCells(&Triangles[t * 3], 3, Visit); }, TriStart, TriItems);
 	FillCells(Rim.Num() / 2, CellsX * CellsY, [this, &BoxCells](int32 r, TFunctionRef<void(int32)> Visit) { BoxCells(&Rim[r * 2], 2, Visit); }, RimStart, RimItems);
+	EndStage(Finish);
 	return true;
+}
+
+FString FRoadOuterGround::DescribeStages() const
+{
+	return FString::Printf(TEXT("점 %.1f · 삼각분할 %.1f · 도로 위 빼기 %.1f · 가중치 %.1f · 높이 풀이 %.1f · 마무리 %.1f"), StageMs[Points], StageMs[Triangulate], StageMs[Classify], StageMs[Weigh], StageMs[Solve], StageMs[Finish]);
 }
 
 bool FRoadOuterGround::FindHeight(const FVector2D& Point, double& OutZ, int32* OutTriangle) const

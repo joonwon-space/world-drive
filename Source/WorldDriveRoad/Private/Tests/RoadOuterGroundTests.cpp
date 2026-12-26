@@ -120,9 +120,9 @@ namespace RoadOuterGroundTest
 			}
 			WorstStep = FMath::Max(WorstStep, FMath::Abs(RoadHeight - GroundHeight));
 		}
-		const FString Text = FString::Printf(TEXT("%s: 폭 %.0f m, 정점 %d(이음 %d), 삼각형 %d, 넓이 %.2f km², 높이 %.1f ~ %.1f m (도로 가장자리 %.1f ~ %.1f), 가장 가파른 곳 %.1f%%, 풀이 %d번, %.0f ms. 빈틈 %d/%d, 이음 %d곳 가운데 끊김 %d·10 cm 사이의 높이 차 최대 %.2f cm"),
+		const FString Text = FString::Printf(TEXT("%s: 폭 %.0f m, 정점 %d(이음 %d), 삼각형 %d, 넓이 %.2f km², 높이 %.1f ~ %.1f m (도로 가장자리 %.1f ~ %.1f), 가장 가파른 곳 %.1f%%, 풀이 %d번(눕힌 정점 %d), %.0f ms (%s). 빈틈 %d/%d, 이음 %d곳 가운데 끊김 %d·10 cm 사이의 높이 차 최대 %.2f cm"),
 			*Name, Config.WidthCm / 100.0, V.Num(), Ground.GetNumSeamVertices(), T.Num() / 3, Ground.GetAreaM2() * 1.0e-6, LowestZ / 100.0, HighestZ / 100.0, RoadMin / 100.0, RoadMax / 100.0,
-			Ground.GetMaxSlope() * 100.0, Ground.GetSolveIterations(), Ms, Holes, Checked, Seams, SeamGap, WorstStep);
+			Ground.GetMaxSlope() * 100.0, Ground.GetSolveIterations(), Ground.GetNumEased(), Ms, *Ground.DescribeStages(), Holes, Checked, Seams, SeamGap, WorstStep);
 		UE_LOG(LogWorldDrive, Display, TEXT("[바깥땅시험] %s"), *Text);
 		Test.AddInfo(Text);
 		Test.TestEqual(FString::Printf(TEXT("%s: 이음의 정점은 도로 가장자리와 같다"), *Name), SeamWrong, 0);
@@ -132,7 +132,7 @@ namespace RoadOuterGroundTest
 		Test.TestEqual(FString::Printf(TEXT("%s: 이음이 끊긴 곳이 없다"), *Name), SeamGap, 0);
 		Test.TestTrue(FString::Printf(TEXT("%s: 이음의 높이 차 %.2f cm < 3 cm"), *Name, WorstStep), Seams > 0 && WorstStep < 3.0);
 		Test.TestTrue(FString::Printf(TEXT("%s: 높이가 둘레 도로의 최소~최대 안"), *Name), LowestZ > RoadMin - 1.0 && HighestZ < RoadMax + 1.0);
-		Test.TestTrue(FString::Printf(TEXT("%s: 가장 가파른 비탈 %.0f%% < 50%%"), *Name, Ground.GetMaxSlope() * 100.0), Ground.GetMaxSlope() < 0.5);
+		Test.TestTrue(FString::Printf(TEXT("%s: 가장 가파른 비탈 %.0f%% < 35%%"), *Name, Ground.GetMaxSlope() * 100.0), Ground.GetMaxSlope() < 0.35);
 		Test.TestTrue(FString::Printf(TEXT("%s: 만드는 시간 %.0f ms < 2000 ms"), *Name, Ms), Ms < 2000.0);
 	}
 }

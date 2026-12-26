@@ -894,12 +894,12 @@ FString AWorldDriveGameMode::DescribeStuck(const AWorldDriveVehiclePawn* Vehicle
 {
 	const FVector At = Vehicle->GetActorLocation();
 	const FRotator Pose = Vehicle->GetActorRotation();
-	// 노면 위 높이: 주행면이 있으면 그 노면, 연습 코스면 바닥. 어느 쪽도 아니면 적지 않는다.
+	// 노면 위 높이: 도로 밖의 땅 위면 그 땅(WD-075), 주행면이 있으면 가장 가까운 도로, 연습 코스면 바닥. 어느 쪽도 아니면 적지 않는다.
 	FString Above;
 	FOffRoadSample Road;
 	if (SampleVehicle(Vehicle, Road))
 	{
-		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - Road.NearestRoadPoint.Z) / 100.0);
+		Above = FString::Printf(TEXT(" above_m=%.2f"), (At.Z - (Road.bInsideGround ? Road.GroundZ : Road.NearestRoadPoint.Z)) / 100.0);
 	}
 	else if (TActorIterator<ATestTrackActor> It(GetWorld()); It && !It->IsHidden())
 	{
@@ -946,6 +946,19 @@ FString AWorldDriveGameMode::GetStuckNotice() const
 	const bool bRoad = IsValid(NetworkSurface) || IsValid(RoadSurface);
 	const bool bCanRestart = DriveRoute.IsValid() || (CurrentDrill.Kind == EDriveDrillKind::FreeDrive && IsValid(NetworkSurface) && bHasNetworkStart);
 	return StuckNoticeText::Compose(bRoad, bStuckWithWheel, bCanRestart, bStuckAgain);
+}
+
+FString AWorldDriveGameMode::GetOffRoadNotice() const
+{
+	const APlayerController* Pc = GetWorld()->GetFirstPlayerController();
+	const AWorldDriveVehiclePawn* Vehicle = Pc ? Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) : nullptr;
+	if (!Vehicle || !IsValid(NetworkSurface) || OffRoadSeconds <= 0.0 || OffRoadSeconds < RoadGuide.Config.OffRoadNoticeSeconds)
+	{
+		return FString();
+	}
+	// R(복귀)이 바퀴를 무효로 하는 것은 닫힌 한 바퀴를 달리는 중일 때뿐이다 (열린 과제는 이어지고, 이미 무효인 바퀴는 더 잃을 것이 없다).
+	const bool bVoidsLap = IsNetworkLoopActive() && DriveRoute.IsClosedLoop() && DriveRoute.GetState() == EDriveRouteState::Driving;
+	return RoadGuideText::OffRoadNotice(Vehicle->GetLastAppliedInput().Direction != EVehicleDriveDirection::Arcade, bVoidsLap);
 }
 
 const TCHAR* AWorldDriveGameMode::GetSurfaceTag() const
@@ -1142,6 +1155,13 @@ FDrillHudView AWorldDriveGameMode::DescribeDrillGuidance(double WorldSeconds) co
 	}
 	if (!IsValid(NetworkSurface))
 	{
+		return View;
+	}
+	// 도로 밖의 땅을 몇 초째 달린다 (WD-075): 회전·이탈·체크포인트의 말은 길 위에 있을 때의 것이라 돌아가는 방법 하나만 말한다. 저절로 되돌리지 않는다.
+	const FString OffRoadNotice = GetOffRoadNotice();
+	if (!OffRoadNotice.IsEmpty())
+	{
+		View.Notice = OffRoadNotice;
 		return View;
 	}
 	// 새 주행면의 안내 한 줄 (WD-048). 루트 줄 아래 한 줄만 쓴다 — 급한 것부터 (RoadGuideText::ComposeNotice):
@@ -1948,6 +1968,7 @@ FRoadGuideConfig AWorldDriveGameMode::LoadRoadGuideConfig()
 		GConfig->GetDouble(Section, TEXT("TurnAngleDeg"), Config.TurnAngleDeg, GGameIni);
 		GConfig->GetDouble(Section, TEXT("CompassHysteresisDeg"), Config.CompassHysteresisDeg, GGameIni);
 		GConfig->GetDouble(Section, TEXT("OffRouteSeconds"), Config.OffRouteSeconds, GGameIni);
+		GConfig->GetDouble(Section, TEXT("OffRoadNoticeSeconds"), Config.OffRoadNoticeSeconds, GGameIni);
 	}
 	if (Config.Sanitize())
 	{
@@ -1995,6 +2016,7 @@ void AWorldDriveGameMode::ClearNetworkDrills()
 	LastRecoveryNotice.Reset();
 	LastRecoveryNoticeTime = -1.0e9;
 	RoadGuide.Reset();
+	OffRoadSeconds = 0.0;
 }
 
 bool AWorldDriveGameMode::StartNetworkDrill(FString& OutError, const FString& DrillFilePath, const FString& DrillId)
@@ -2209,6 +2231,8 @@ void AWorldDriveGameMode::UpdateRoadGuide(const AWorldDriveVehiclePawn* Vehicle,
 	const FVector Forward = Vehicle->GetActorForwardVector();
 	const double ForwardKmh = FVector::DotProduct(Vehicle->GetVelocity(), Forward) * 0.036;
 	RoadGuide.Update(NetworkSurface->GetBundle(), Index, OnSurface, ForwardKmh < -2.0 ? -Forward : Forward, GetWorld()->GetDeltaSeconds());
+	// 네 바퀴가 모두 도로 밖인 시간 (WD-075 의 안내, 과제가 없어도 센다). 한 바퀴라도 도로에 닿거나 도로로 옮겨지면 처음부터.
+	OffRoadSeconds = AreAllWheelsOffRoad(Vehicle, OnSurface != nullptr) ? OffRoadSeconds + GetWorld()->GetDeltaSeconds() : 0.0;
 
 	// 경로 이탈 (안내만): 도로망의 과제를 달리는 중에(무효가 된 바퀴도, WD-058) 경로가 아닌 길의 띠 위에 OffRouteSeconds 넘게 있을 때. 교차로 안·면 밖에서는 그대로 둔다.
 	if (!IsNetworkLoopActive() || (DriveRoute.GetState() != EDriveRouteState::Driving && DriveRoute.GetState() != EDriveRouteState::Voided))

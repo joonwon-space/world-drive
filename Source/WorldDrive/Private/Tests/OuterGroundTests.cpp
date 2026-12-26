@@ -2,12 +2,17 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "Components/BoxComponent.h"
 #include "DriveTestUtils.h"
+#include "Engine/CollisionProfile.h"
 #include "EngineUtils.h"
 #include "GeoOrigin.h"
 #include "ProceduralMeshComponent.h"
+#include "RoadGuide.h"
 #include "RoadNetworkSurfaceActor.h"
 #include "TestTrackActor.h"
+#include "WorldDriveHUDWidget.h"
+#include "WorldDriveInputActions.h"
 #include "WorldDriveVehicleTuning.h"
 
 using namespace WorldDriveTest;
@@ -510,6 +515,532 @@ bool FWorldDriveOuterGroundRecordTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("새 시도는 다시 기록 대상"), !Gm->GetDriveRoute().HasCutOffRoad() && Gm->GetDriveRoute().GetOffRoadCm() == 0.0);
 			return Finish();
 		default:
+			return Finish();
+		}
+	}));
+	return true;
+}
+
+namespace WorldDriveOuterGroundTest
+{
+	/** 이음의 꺾임이 큰 자리 (WD-075 수정 1차, CONSULT-070 P2-1). 기울기는 바깥쪽으로 오르면 +. */
+	struct FSteepSpot
+	{
+		FVector Mid, Out;
+		double InDeg = 0.0, OutDeg = 0.0;
+		double BendDeg() const { return OutDeg - InDeg; }
+	};
+
+	/**
+	 * 도로 가장자리(옆과 막다른 끝)를 2 m 마다 재어 앞뒤 1.5 m 의 기울기 각 차가 큰 자리를 고른다. Named(cm) 마다 5 m 안에서 가장 꺾인 자리를 먼저 넣고, 남은 수는 큰 순으로 채운다 (5 m 안은 하나).
+	 * 조건은 안쪽 6 m 가 도로, 바깥 10 m 가 땅인 것 하나뿐이다. 그 때문에 빠진 자리 가운데 채운 것보다 많이 꺾인 것은 OutSkipped 에 넣는다 (숨기지 않게).
+	 */
+	static TArray<FSteepSpot> SteepSpots(const ARoadNetworkSurfaceActor* Net, const TArray<FVector2D>& Named, int32 Count, TArray<FSteepSpot>& OutSkipped)
+	{
+		TArray<FSteepSpot> All, Skipped;
+		const FRoadSurfaceIndex& Index = Net->GetIndex();
+		const FRoadSurfaceData& Data = Net->GetBundle().Surface;
+		for (const TArray<int32>* Pairs : { &Data.BoundarySide, &Data.BoundaryEnd, &Data.BoundaryOpen })
+		{
+			for (int32 i = 0; i + 1 < Pairs->Num(); i += 2)
+			{
+				const FVector &A = Index.GetVertices()[(*Pairs)[i]], &B = Index.GetVertices()[(*Pairs)[i + 1]];
+				const int32 Steps = FMath::Max(1, FMath::CeilToInt32(FVector::Dist2D(A, B) / 200.0));
+				for (int32 k = 0; k < Steps; ++k)
+				{
+					FSteepSpot Spot;
+					Spot.Mid = FMath::Lerp(A, B, (k + 0.5) / Steps);
+					Spot.Out = FVector(-(B.Y - A.Y), B.X - A.X, 0.0).GetSafeNormal();
+					int32 Triangle = INDEX_NONE;
+					double Z = 0.0, InZ = 0.0, OutZ = 0.0;
+					auto RoadAt = [&](double D, double& Height) { const FVector P = Spot.Mid + Spot.Out * D; return Index.FindTriangle(FVector2D(P.X, P.Y), Triangle, Height); };
+					auto GroundAt = [&](double D, double& Height) { const FVector P = Spot.Mid + Spot.Out * D; return !RoadAt(D, Height) && Net->GetOuterGround().FindHeight(FVector2D(P.X, P.Y), Height); };
+					if (RoadAt(20.0, Z))
+					{
+						Spot.Out = -Spot.Out;
+					}
+					if (Spot.Out.IsNearlyZero() || !RoadAt(-150.0, InZ) || !GroundAt(150.0, OutZ))
+					{
+						continue;
+					}
+					Spot.InDeg = FMath::RadiansToDegrees(FMath::Atan((Spot.Mid.Z - InZ) / 150.0));
+					Spot.OutDeg = FMath::RadiansToDegrees(FMath::Atan((OutZ - Spot.Mid.Z) / 150.0));
+					bool bRoom = true;
+					for (double D = 50.0; bRoom && D <= 1000.0; D += 50.0)
+					{
+						bRoom = GroundAt(D, Z) && (D > 600.0 || RoadAt(-D, Z));
+					}
+					(bRoom ? All : Skipped).Add(Spot);
+				}
+			}
+		}
+		auto Steeper = [](const FSteepSpot& L, const FSteepSpot& R) { return FMath::Abs(L.BendDeg()) > FMath::Abs(R.BendDeg()); };
+		All.Sort(Steeper);
+		Skipped.Sort(Steeper);
+		TArray<FSteepSpot> Picked;
+		auto AddNew = [](TArray<FSteepSpot>& To, const FSteepSpot& Spot)
+		{
+			if (!To.ContainsByPredicate([&Spot](const FSteepSpot& Other) { return FVector::Dist2D(Spot.Mid, Other.Mid) < 500.0 && FVector::DotProduct(Spot.Out, Other.Out) > 0.5; }))
+			{
+				To.Add(Spot);
+			}
+		};
+		for (const FVector2D& At : Named)
+		{
+			if (const FSteepSpot* Spot = All.FindByPredicate([&At](const FSteepSpot& Each) { return FVector2D::Distance(FVector2D(Each.Mid.X, Each.Mid.Y), At) < 500.0; }))
+			{
+				AddNew(Picked, *Spot);
+			}
+		}
+		double Least = 0.0;
+		for (int32 i = 0; i < All.Num() && Picked.Num() < Count; ++i)
+		{
+			AddNew(Picked, All[i]);
+			Least = FMath::Abs(All[i].BendDeg());
+		}
+		for (int32 i = 0; i < Skipped.Num() && OutSkipped.Num() < 12 && FMath::Abs(Skipped[i].BendDeg()) > Least; ++i)
+		{
+			AddNew(OutSkipped, Skipped[i]);
+		}
+		return Picked;
+	}
+}
+
+/**
+ * 이음의 꺾임이 가장 큰 열 자리(검토가 짚은 네 곳 포함, 막다른 끝도)를 실제 차량이 직각으로 넘나든다 (양방향, 20·60 km/h). SeamCrossing 은 깨끗하고 완만한 가장자리만 본다 (CONSULT-070 P2-1).
+ *
+ * 통과 기준은 돌려 보기 전에 정했다 (Saved/Evidence/WD-075/impl-fix1/steep-seam-criteria.txt, 결과를 본 뒤 바꾸지 않는다):
+ * 10초 안에 이음을 넘어 끝까지 간다 · 비탈로 잃는 몫을 뺀 속도 손실 12 km/h 이하(20 km/h 는 8) · 네 바퀴가 함께 뜬 시간 0.3초 이하 ·
+ * 차체 높이(네 바퀴 아래 면의 평균에서 잰 값)의 변화 25 cm 이하 · 끝에서 면과 차체의 기울기 차 15° 이하 · 자동 복귀 0회.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveOuterGroundSteepTest, "WorldDrive.Functional.OffRoad.SteepSeams",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveOuterGroundSteepTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveOuterGroundTest;
+	struct FCase
+	{
+		FVector Mid, Dir;
+		double Kmh = 0.0, Before = 0.0, After = 0.0;
+		bool bOutward = true;
+		FString Name;
+	};
+	struct FState
+	{
+		TSharedPtr<FContext> Drive;
+		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		TArray<FCase> Cases;
+		int32 Case = 0, Phase = -1, Bad = 0, RecoveriesBefore = 0;
+		double PhaseStart = 0.0, LastNow = 0.0, Air = 0.0, LongestAir = 0.0, RideMin = 0.0, RideMax = 0.0, Loss = 0.0, StartKmh = 0.0, StartZ = 0.0, MaxTilt = 0.0;
+		bool bOther = false;
+	};
+	TSharedRef<FState> C = MakeShared<FState>();
+	C->Drive = Setup(*this);
+	if (!C->Drive)
+	{
+		return false;
+	}
+	C->Gm = C->Drive->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (!Start(*this, C->Gm.Get()))
+	{
+		return false;
+	}
+	TArray<FSteepSpot> Skipped;
+	const TArray<FVector2D> NamedSpots = { FVector2D(16300.0, 30300.0), FVector2D(16800.0, 31100.0), FVector2D(35100.0, 52300.0), FVector2D(5900.0, 13300.0) }; // CONSULT-070 P2-1 (cm)
+	const TArray<FSteepSpot> Spots = SteepSpots(C->Gm->GetNetworkRoadSurface(), NamedSpots, 10, Skipped);
+	TestEqual(TEXT("꺾인 자리 열 곳"), Spots.Num(), 10);
+	for (const FSteepSpot& Spot : Skipped)
+	{
+		Log(*this, FString::Printf(TEXT("달릴 자리가 모자라 뺀 이음 (안쪽 6 m 도로·바깥 10 m 땅이 아님): (%.1f, %.1f) 꺾임 %+.1f° (도로 %+.1f° → 땅 %+.1f°)"), Spot.Mid.X / 100.0, Spot.Mid.Y / 100.0, Spot.BendDeg(), Spot.InDeg, Spot.OutDeg));
+	}
+	// 검토가 짚은 네 자리(m)가 고른 것 안에 있다: 자리를 바꿔 피하지 않게.
+	for (const FVector2D& Named : NamedSpots)
+	{
+		TestTrue(FString::Printf(TEXT("검토가 짚은 (%.0f, %.0f) 을 지난다"), Named.X / 100.0, Named.Y / 100.0), Spots.ContainsByPredicate([&Named](const FSteepSpot& Spot) { return FVector2D::Distance(FVector2D(Spot.Mid.X, Spot.Mid.Y), Named) < 500.0; }));
+	}
+	for (int32 i = 0; i < Spots.Num(); ++i)
+	{
+		Log(*this, FString::Printf(TEXT("자리 %d: (%.1f, %.1f) 꺾임 %+.1f° (도로 %+.1f° → 땅 %+.1f°)"), i + 1, Spots[i].Mid.X / 100.0, Spots[i].Mid.Y / 100.0, Spots[i].BendDeg(), Spots[i].InDeg, Spots[i].OutDeg));
+		for (const double Kmh : { 20.0, 60.0 })
+		{
+			for (const bool bOutward : { true, false })
+			{
+				FCase& Case = C->Cases.AddDefaulted_GetRef();
+				Case.Mid = Spots[i].Mid + Lift;
+				Case.Dir = bOutward ? Spots[i].Out : -Spots[i].Out;
+				Case.Kmh = Kmh;
+				Case.bOutward = bOutward;
+				Case.Before = bOutward ? 600.0 : 900.0;
+				Case.After = bOutward ? 1000.0 : 550.0;
+				Case.Name = FString::Printf(TEXT("자리 %d %s %.0f km/h"), i + 1, bOutward ? TEXT("도로→땅") : TEXT("땅→도로"), Kmh);
+			}
+		}
+	}
+	C->PhaseStart = WorldNow();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C]()
+	{
+		AWorldDriveVehiclePawn* V = C->Drive->Vehicle.Get();
+		AWorldDriveGameMode* Gm = C->Gm.Get();
+		const ARoadNetworkSurfaceActor* Net = Gm ? Gm->GetNetworkRoadSurface() : nullptr;
+		const UWorldDriveInputActions* A = C->Drive->Keys.Actions();
+		if (!V || !Net || !A)
+		{
+			AddError(TEXT("차량 또는 주행면이 사라졌습니다"));
+			return true;
+		}
+		const double Now = WorldNow();
+		if (C->Phase < 0)
+		{
+			// 주행면을 띄운 직후의 복귀가 끝난 뒤부터 센다.
+			if (Now - C->PhaseStart >= 1.5)
+			{
+				C->RecoveriesBefore = Gm->GetOffRoadRecovery().GetRecoveryCount();
+				C->Phase = 0;
+			}
+			return false;
+		}
+		if (C->Case >= C->Cases.Num())
+		{
+			C->Drive->Keys.ReleaseAll();
+			Log(*this, FString::Printf(TEXT("가파른 이음 %d번: 기준을 넘은 것 %d번, 자동 복귀 %d회"), C->Cases.Num(), C->Bad, Gm->GetOffRoadRecovery().GetRecoveryCount() - C->RecoveriesBefore));
+			TestEqual(TEXT("걸리거나 튄 통과 0"), C->Bad, 0);
+			TestEqual(TEXT("자동 복귀 0회"), Gm->GetOffRoadRecovery().GetRecoveryCount(), C->RecoveriesBefore);
+			End(Gm, V);
+			return true;
+		}
+		const FCase& Case = C->Cases[C->Case];
+		double Z = 0.0;
+		bool bRoad = false;
+		if (C->Phase == 0)
+		{
+			C->Drive->Keys.ReleaseAll();
+			const FVector From = Case.Mid - Case.Dir * Case.Before;
+			double Ahead = 0.0, Behind = 0.0;
+			if (!HeightAt(Net, From, Z, bRoad) || !HeightAt(Net, From + Case.Dir * 250.0, Ahead, bRoad) || !HeightAt(Net, From - Case.Dir * 250.0, Behind, bRoad))
+			{
+				AddError(FString::Printf(TEXT("%s: 놓을 면이 없습니다"), *Case.Name));
+				++C->Case;
+				return false;
+			}
+			PlaceVehicle(V, FVector(From.X, From.Y, Z + 60.0), FVector(Case.Dir.X * 500.0, Case.Dir.Y * 500.0, Ahead - Behind).Rotation());
+			C->Drive->Keys.Set(A->Handbrake, true); // 비탈에서 기다리는 동안 미끄러지지 않게
+			C->PhaseStart = Now;
+			C->Phase = 1;
+			return false;
+		}
+		// 네 바퀴 아래 면의 평균 높이
+		double Under = 0.0;
+		int32 Wheels = 0;
+		for (const UStaticMeshComponent* Wheel : V->GetWheelVisuals())
+		{
+			if (Wheel && HeightAt(Net, Wheel->GetComponentLocation(), Z, bRoad))
+			{
+				Under += Z;
+				++Wheels;
+			}
+		}
+		const double Ride = V->GetActorLocation().Z - (Wheels > 0 ? Under / Wheels : 0.0);
+		if (C->Phase == 1)
+		{
+			if (Now - C->PhaseStart >= 1.0)
+			{
+				C->Drive->Keys.Set(A->Handbrake, false);
+				V->GetMesh()->SetPhysicsLinearVelocity(V->GetActorForwardVector() * Case.Kmh / 0.036);
+				C->PhaseStart = C->LastNow = Now;
+				C->RideMin = C->RideMax = Ride;
+				C->Air = C->LongestAir = C->Loss = C->MaxTilt = 0.0;
+				C->StartKmh = Case.Kmh;
+				C->StartZ = V->GetActorLocation().Z;
+				C->bOther = false;
+				C->Phase = 2;
+			}
+			return false;
+		}
+		const FVector At = V->GetActorLocation();
+		const double Along = FVector::DotProduct(At - Case.Mid, Case.Dir);
+		const bool bFound = HeightAt(Net, At, Z, bRoad);
+		C->bOther |= bFound && bRoad != Case.bOutward;
+		C->RideMin = FMath::Min(C->RideMin, Ride);
+		C->RideMax = FMath::Max(C->RideMax, Ride);
+		C->Air = V->GetWheelsInContactCount() > 0 ? 0.0 : C->Air + (Now - C->LastNow);
+		C->LongestAir = FMath::Max(C->LongestAir, C->Air);
+		C->LastNow = Now;
+		// 비탈로 오르내린 높이를 되돌린 속도 (cm/s → km/h)
+		const double Energy = V->GetVelocity().SizeSquared() + 2.0 * 980.0 * (At.Z - C->StartZ);
+		C->Loss = FMath::Max(C->Loss, C->StartKmh - FMath::Sqrt(FMath::Max(0.0, Energy)) * 0.036);
+		// 면의 기울기와 차체의 기울기
+		double F = 0.0, B = 0.0, L = 0.0, R = 0.0, Tilt = 180.0;
+		bool bAny = false;
+		const FVector Fwd = V->GetActorForwardVector().GetSafeNormal2D(), Side(-Fwd.Y, Fwd.X, 0.0);
+		if (HeightAt(Net, At + Fwd * 140.0, F, bAny) && HeightAt(Net, At - Fwd * 140.0, B, bAny) && HeightAt(Net, At + Side * 80.0, R, bAny) && HeightAt(Net, At - Side * 80.0, L, bAny))
+		{
+			const FVector Normal = FVector::CrossProduct(Fwd * 280.0 + FVector(0.0, 0.0, F - B), Side * 160.0 + FVector(0.0, 0.0, R - L)).GetSafeNormal();
+			Tilt = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(FVector::DotProduct(Normal, V->GetActorUpVector()), -1.0, 1.0)));
+			C->MaxTilt = FMath::Max(C->MaxTilt, Tilt);
+		}
+		const bool bThere = Along >= Case.After;
+		if (!bThere && Now - C->PhaseStart < 10.0)
+		{
+			C->Drive->Keys.Set(A->Throttle, V->GetForwardSpeedKmh() < Case.Kmh);
+			return false;
+		}
+		const double Change = C->RideMax - C->RideMin, LossLimit = Case.Kmh > 40.0 ? 12.0 : 8.0;
+		const bool bGood = bThere && C->bOther && C->Loss <= LossLimit && C->LongestAir <= 0.3 && Change <= 25.0 && Tilt <= 15.0;
+		const FString Line = FString::Printf(TEXT("%s: %s (이음 뒤 %.1f m, %.1f초, %.0f km/h), 속도 손실 %.1f km/h, 뜬 시간 %.2f초, 차체 높이 변화 %.1f cm, 끝 기울기 차 %.1f° (지나는 동안 최대 %.1f°)"), *Case.Name,
+			bThere && C->bOther ? TEXT("넘음") : TEXT("넘지 못함"), Along / 100.0, Now - C->PhaseStart, V->GetForwardSpeedKmh(), C->Loss, C->LongestAir, Change, Tilt, C->MaxTilt);
+		Log(*this, Line);
+		if (!bGood)
+		{
+			++C->Bad;
+			AddError(TEXT("기준을 넘음 — ") + Line);
+		}
+		++C->Case;
+		C->Phase = 0;
+		return false;
+	}));
+	return true;
+}
+
+/**
+ * 도로 밖의 안내 (WD-075 수정 1차, CONSULT-070 P2-2). 자유 주행: 네 바퀴가 도로 밖인 채 3초가 지나면 돌아가는 방법을 말하고, 저절로 되돌리지 않으며, 스스로 돌아오거나 R 을 누르면 사라진다.
+ * 막혀 서면 막힘 안내가 먼저고, 그때 남기는 높이(above_m)는 가장 가까운 도로가 아니라 땅에서 잰다 (P3-4). 한 바퀴 과제: R 이 바퀴를 무효로 한다고 함께 말하고 실제로 그렇다.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveOuterGroundNoticeTest, "WorldDrive.Functional.OffRoad.ReturnNotice",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveOuterGroundNoticeTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveOuterGroundTest;
+	const FString Free = TEXT("도로 밖입니다 · R 을 누르면 도로로 돌아갑니다");
+	TestEqual(TEXT("문구"), RoadGuideText::OffRoadNotice(false, false), Free);
+	TestEqual(TEXT("문구: 한 바퀴"), RoadGuideText::OffRoadNotice(false, true), Free + TEXT(" (이번 바퀴는 무효)"));
+	TestEqual(TEXT("문구: 휠"), RoadGuideText::OffRoadNotice(true, false), FString(TEXT("도로 밖입니다 · 키보드 R 을 누르면 도로로 돌아갑니다")));
+	struct FState
+	{
+		TSharedPtr<FContext> Drive;
+		TWeakObjectPtr<AWorldDriveGameMode> Gm;
+		AWorldDriveGameMode::FRouteRecordsState Records;
+		TWeakObjectPtr<AActor> Block;
+		FDeadline Deadline;
+		FVector Mid, Out, At, Rest;
+		int32 Phase = 0, Recoveries = 0, Frames = 0;
+		double PhaseStart = 0.0, ShownAt = -1.0, OffAt = -1.0;
+	};
+	TSharedRef<FState> C = MakeShared<FState>();
+	C->Drive = Setup(*this);
+	if (!C->Drive)
+	{
+		return false;
+	}
+	C->Gm = C->Drive->Vehicle->GetWorld()->GetAuthGameMode<AWorldDriveGameMode>();
+	if (!Start(*this, C->Gm.Get()))
+	{
+		return false;
+	}
+	C->Records = C->Gm->CaptureRouteRecordsStateForTest();
+	C->Gm->SetRouteRecordsPath(FString());
+	// 가장자리에서 12 m 밖의 땅이 도로와 가장 많이 어긋난 깨끗한 자리 (땅에서 잰 높이와 도로에서 잰 높이가 다르게).
+	const ARoadNetworkSurfaceActor* StartNet = C->Gm->GetNetworkRoadSurface();
+	double Most = 0.0;
+	for (const FEdgeSpot& Spot : EdgeSpots(StartNet, 400))
+	{
+		double Z = 0.0;
+		bool bRoad = false;
+		const FVector Off = Spot.Mid + Spot.Out * 1200.0 + Lift;
+		if (HeightAt(StartNet, Off, Z, bRoad) && FMath::Abs(Z - Lift.Z - Spot.Mid.Z) > Most)
+		{
+			Most = FMath::Abs(Z - Lift.Z - Spot.Mid.Z);
+			C->Mid = Spot.Mid + Lift;
+			C->Out = Spot.Out;
+			C->At = FVector(Off.X, Off.Y, Z);
+		}
+	}
+	if (!TestTrue(FString::Printf(TEXT("땅과 도로의 높이가 0.5 m 넘게 다른 자리 (%.2f m)"), Most / 100.0), Most > 50.0))
+	{
+		End(C->Gm.Get(), C->Drive->Vehicle.Get());
+		C->Gm->RestoreRouteRecordsStateForTest(C->Records);
+		return false;
+	}
+	C->PhaseStart = WorldNow();
+
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Free]()
+	{
+		AWorldDriveVehiclePawn* V = C->Drive->Vehicle.Get();
+		AWorldDriveGameMode* Gm = C->Gm.Get();
+		AWorldDrivePlayerController* Pc = C->Drive->Controller.Get();
+		FVirtualKeyboard& Keys = C->Drive->Keys;
+		const UWorldDriveInputActions* A = Keys.Actions();
+		if (!V || !Gm || !Gm->GetNetworkRoadSurface() || !Pc || !A)
+		{
+			AddError(TEXT("차량 또는 주행면이 사라졌습니다"));
+			return true;
+		}
+		auto Finish = [&]()
+		{
+			Keys.ReleaseAll();
+			if (C->Block.IsValid())
+			{
+				C->Block->Destroy();
+			}
+			End(Gm, V);
+			Gm->ShowScreenNotice(FString());
+			Gm->RestoreRouteRecordsStateForTest(C->Records);
+			return true;
+		};
+		if (C->Deadline.Expired(180.0))
+		{
+			AddError(FString::Printf(TEXT("180초 안에 끝나지 않음 (단계 %d)"), C->Phase));
+			return Finish();
+		}
+		const double Now = WorldNow(), T = Now - C->PhaseStart;
+		auto Go = [&](int32 Phase) { C->Phase = Phase; C->PhaseStart = WorldNow(); C->Frames = 0; };
+		const FString Notice = Gm->GetOffRoadNotice(), Shown = Gm->DescribeDrill(Now).Notice;
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		switch (C->Phase)
+		{
+		case 0: // 주행면을 띄운 직후의 복귀가 끝난 뒤, 도로 쪽을 보고 땅에 놓는다
+			if (T < 1.5)
+			{
+				return false;
+			}
+			TestTrue(TEXT("자유 주행 (한 바퀴 과제 없음)"), !Gm->GetNetworkLoopPlan());
+			TestTrue(TEXT("도로 위에서는 없다"), Notice.IsEmpty());
+			PlaceVehicle(V, C->At + FVector(0.0, 0.0, 60.0), static_cast<float>((-C->Out).Rotation().Yaw));
+			Keys.Set(A->Handbrake, true);
+			C->Recoveries = Gm->GetVehicleRecoveryCount();
+			C->ShownAt = -1.0;
+			Go(1);
+			return false;
+		case 1: // 8초 서 있는다
+			if (!Notice.IsEmpty() && C->ShownAt < 0.0)
+			{
+				C->ShownAt = T;
+				C->Rest = V->GetActorLocation();
+				Log(*this, FString::Printf(TEXT("자유 주행: 도로 밖 %.2f초 뒤 \"%s\""), T, *Shown));
+				TestEqual(TEXT("자유 주행의 문구"), Notice, Free);
+				TestEqual(TEXT("안내 줄에 실린다"), Shown, Free);
+			}
+			if (T < 8.0)
+			{
+				return false;
+			}
+			TestTrue(FString::Printf(TEXT("3초가 지나서 뜬다 (%.2f초)"), C->ShownAt), C->ShownAt >= 2.9 && C->ShownAt <= 3.3);
+			TestEqual(TEXT("계속 떠 있다"), Notice, Free);
+			TestTrue(TEXT("저절로 되돌리지 않는다"), Gm->GetVehicleRecoveryCount() == C->Recoveries && FVector::Dist2D(V->GetActorLocation(), C->Rest) < 100.0);
+			if (const UWorldDriveHUDWidget* Hud = Pc->GetHUDWidget(); Hud && Hud->IsBuilt())
+			{
+				TestEqual(TEXT("화면(HUD)의 안내 줄"), Hud->GetRouteNoticeText(), Free);
+			}
+			Keys.Set(A->Handbrake, false);
+			Go(2);
+			return false;
+		case 2: // 스스로 도로로 돌아온다
+		{
+			DriveTowards(*C->Drive, C->Mid - C->Out * 1000.0, 20.0f);
+			double Z = 0.0;
+			bool bRoad = false;
+			HeightAt(Gm->GetNetworkRoadSurface(), V->GetActorLocation(), Z, bRoad);
+			if (!bRoad && T < 20.0)
+			{
+				return false;
+			}
+			TestTrue(TEXT("도로에 올라서면 사라진다 (복귀 없이)"), bRoad && Notice.IsEmpty() && Gm->GetVehicleRecoveryCount() == C->Recoveries);
+			Keys.ReleaseAll();
+			// 다시 땅에, 바깥을 보고, 앞 6 m 에 상자
+			AActor* Block = V->GetWorld()->SpawnActor<AActor>();
+			UBoxComponent* Box = NewObject<UBoxComponent>(Block, TEXT("StuckBlock"));
+			Box->SetBoxExtent(FVector(50.0, 200.0, 200.0));
+			Box->SetCollisionProfileName(UCollisionProfile::BlockAll_ProfileName);
+			Block->SetRootComponent(Box);
+			Box->RegisterComponent();
+			Block->SetActorLocationAndRotation(C->At + C->Out * 600.0, C->Out.Rotation());
+			C->Block = Block;
+			PlaceVehicle(V, C->At + FVector(0.0, 0.0, 60.0), static_cast<float>(C->Out.Rotation().Yaw));
+			Go(3);
+			return false;
+		}
+		case 3: // 상자를 밀어 막힌다
+		{
+			Keys.Set(A->Throttle, T > 1.0);
+			if (!Gm->GetStuckWatch().IsActive())
+			{
+				if (T < 20.0)
+				{
+					return false;
+				}
+				AddError(TEXT("땅 위에서 막혔는데 막힘 안내가 뜨지 않음"));
+				return Finish();
+			}
+			TestTrue(FString::Printf(TEXT("막힘 안내가 도로 밖 안내보다 먼저다 (\"%s\")"), *Shown), !Notice.IsEmpty() && !Gm->GetStuckNotice().IsEmpty() && Shown == Gm->GetStuckNotice());
+			double Z = 0.0;
+			bool bRoad = false;
+			HeightAt(Gm->GetNetworkRoadSurface(), V->GetActorLocation(), Z, bRoad);
+			const FString Detail = Gm->GetStuckDetail();
+			FString Value;
+			FParse::Value(*Detail, TEXT("above_m="), Value);
+			const double Above = FCString::Atod(*Value), Expected = (V->GetActorLocation().Z - Z) / 100.0;
+			Log(*this, FString::Printf(TEXT("땅 위에서 막힘: %s (땅에서 잰 높이 %.2f m, 가장자리 도로와 땅의 높이 차 %.2f m)"), *Detail, Expected, (Z - C->Mid.Z) / 100.0));
+			TestTrue(TEXT("above_m 은 땅에서 잰 높이"), !bRoad && !Value.IsEmpty() && FMath::Abs(Above - Expected) < 0.1);
+			Keys.ReleaseAll();
+			Keys.Set(A->ResetVehicle, true);
+			Go(4);
+			return false;
+		}
+		case 4: // R
+			if (++C->Frames < 3)
+			{
+				return false;
+			}
+			Keys.Set(A->ResetVehicle, false);
+			TestTrue(TEXT("R: 도로로 돌아가고 안내가 사라진다"), Notice.IsEmpty() && Gm->GetVehicleRecoveryCount() == C->Recoveries + 1);
+			C->Block->Destroy();
+			{
+				FString Error;
+				if (!TestTrue(FString::Printf(TEXT("한 바퀴 과제를 건다 (%s)"), *Error), Gm->StartNetworkDrill(Error)) || !TestTrue(TEXT("출발선에서 대기"), Gm->RestartDriveRoute(V)))
+				{
+					return Finish();
+				}
+			}
+			Gm->SetRouteRecordsPath(FString());
+			Go(5);
+			return false;
+		case 5: // 출발해서 40 m 간 뒤 오른쪽 땅으로 나가 계속 달린다
+		{
+			if (T < 2.0)
+			{
+				return false;
+			}
+			FVector Point, Dir;
+			float Half = 0.0f;
+			Route.PointAtS(Route.GetProgressS() + 1500.0, Point, Dir, Half);
+			const bool bLeave = Route.GetProgressS() > 4000.0;
+			DriveTowards(*C->Drive, Point + (bLeave ? FVector(-Dir.Y, Dir.X, 0.0) * 3000.0 : FVector::ZeroVector), bLeave ? 20.0f : 30.0f);
+			C->OffAt = Route.GetOffRoadCm() > 0.0 && C->OffAt < 0.0 ? Now : C->OffAt;
+			if (Notice.IsEmpty())
+			{
+				if (T < 60.0)
+				{
+					return false;
+				}
+				AddError(TEXT("한 바퀴 과제에서 도로 밖 안내가 뜨지 않음"));
+				return Finish();
+			}
+			Log(*this, FString::Printf(TEXT("한 바퀴: 도로 밖 %.2f초 (%.1f m) 뒤 \"%s\""), Now - C->OffAt, Route.GetOffRoadCm() / 100.0, *Shown));
+			TestTrue(TEXT("한 바퀴: 3초 뒤, 회전 안내 대신, R 이 바퀴를 무효로 한다고 함께"), C->OffAt > 0.0 && Now - C->OffAt >= 2.8 && Shown == Free + TEXT(" (이번 바퀴는 무효)"));
+			TestTrue(TEXT("한 바퀴: 아직 달리는 중"), Route.GetState() == EDriveRouteState::Driving && Route.GetAttemptResetCount() == 0);
+			Keys.ReleaseAll();
+			Keys.Set(A->ResetVehicle, true);
+			Go(6);
+			return false;
+		}
+		default:
+			if (++C->Frames < 3)
+			{
+				return false;
+			}
+			TestTrue(TEXT("한 바퀴: R 을 누르면 정말 무효가 되고 안내가 사라진다"), Route.GetAttemptResetCount() == 1 && Route.GetState() != EDriveRouteState::Driving && Notice.IsEmpty());
 			return Finish();
 		}
 	}));

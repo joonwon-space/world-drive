@@ -587,7 +587,7 @@ bool FWorldDriveConfigSectionsTest::RunTest(const FString& Parameters)
 	}
 	const TCHAR* const WorldKeys[] = { TEXT("MapConnectTimeoutSeconds"), TEXT("RequestStormMaxLoadStarts"), TEXT("RequestStormWindowSeconds"), TEXT("RequestStormMaxTotalLoadStarts"), TEXT("VerticalDatumCorrection") };
 	const TCHAR* const GuidanceKeys[] = { TEXT("EndWarningM"), TEXT("EndWarningHysteresisM"), TEXT("TurnAnnounceM"), TEXT("TurnAngleDeg"), TEXT("CompassHysteresisDeg"),
-		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds"), TEXT("LaneWidthM") };
+		TEXT("CheckpointAfterJunctionM"), TEXT("CheckpointMinGapM"), TEXT("StartMaxShiftM"), TEXT("OffRouteSeconds"), TEXT("OffRoadNoticeSeconds"), TEXT("LaneWidthM") };
 	const TSet<FString>* World = Keys.Find(TEXT("WorldDrive.World"));
 	const TSet<FString>* Guidance = Keys.Find(TEXT("WorldDrive.Guidance"));
 	const TCHAR* const StuckKeys[] = { TEXT("PedalMin"), TEXT("HoldSeconds"), TEXT("SpeedKmh"), TEXT("MoveM"), TEXT("GapSeconds"), TEXT("LingerSeconds") };
@@ -1914,6 +1914,8 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		double OffSince = -1.0;
 		int32 OffSamples = 0, OffShown = 0;
 		int32 Contrary = 0, LostEarly = 0, NoTurn = 0, Turning = 0, FinishNotices = 0;
+		/** ① 을 두 번 한다: 20 m 비켜 도로 밖을 길게 달린 바퀴, 그다음 가장자리만 살짝 넘어 15 m 안으로 비켜 간 바퀴 (WD-075). */
+		bool bShort = false;
 		FString FirstContrary, PrevScreenNotice;
 	};
 	TSharedRef<FState> C = MakeShared<FState>();
@@ -1959,7 +1961,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 		};
 		const FDriveRoute& Route = Gm->GetDriveRoute();
 		const FRoadLoopPlan* Plan = Gm->GetNetworkLoopPlan();
-		if (!Plan || C->Deadline.Expired(240.0))
+		if (!Plan || C->Deadline.Expired(400.0))
 		{
 			AddError(FString::Printf(TEXT("과제가 사라졌거나 끝나지 않음 (단계 %d, 통과 %d, 진행 %.0f m)"), C->Phase, Route.GetPassedCount(), Route.GetProgressS() / 100.0));
 			return Finish();
@@ -2035,8 +2037,16 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 				C->Phase = 1;
 				return false;
 			}
-			C->PuppetS += C->PuppetS < 400.0 ? 100.0 : 400.0;
-			const double Side = 2000.0 * FMath::Clamp(FMath::Min(C->PuppetS - (MissedS - 3000.0), MissedS + 3000.0 - C->PuppetS) / 1500.0, 0.0, 1.0);
+			C->PuppetS += C->PuppetS < 400.0 || (C->bShort && FMath::Abs(C->PuppetS - MissedS) < 1500.0) ? 100.0 : 400.0;
+			double Side = 2000.0 * FMath::Clamp(FMath::Min(C->PuppetS - (MissedS - 3000.0), MissedS + 3000.0 - C->PuppetS) / 1500.0, 0.0, 1.0);
+			if (C->bShort)
+			{
+				// 통과로 치지 않는 폭(반폭 + 3 m)을 0.5 m 넘게, 체크포인트의 앞뒤 1.5 m 만. 그 바깥 6 m 에 걸쳐 돌아온다.
+				FVector Unused, UnusedDir;
+				float Half = 0.0f;
+				Route.PointAtS(MissedS, Unused, UnusedDir, Half);
+				Side = (Half + Route.Config.LateralMarginCm + 50.0) * FMath::Clamp((750.0 - FMath::Abs(C->PuppetS - MissedS)) / 600.0, 0.0, 1.0);
+			}
 			PlaceOnRoute(FMath::Min(C->PuppetS, Total - 500.0), Side, 40.0, false);
 			return false;
 		}
@@ -2073,7 +2083,26 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 			if (Route.GetState() == EDriveRouteState::Arrived)
 			{
 				TestTrue(TEXT("① 되돌아가 지난 바퀴는 완주한다 (규칙 그대로)"), Route.GetPassedCount() == Route.GetCheckpointCount());
-				TestTrue(FString::Printf(TEXT("① 도로 밖으로 질러간 바퀴라 도착 줄이 기록 제외를 말한다 (\"%s\")"), *Gm->GetRouteRecordLine()), Route.HasCutOffRoad() && Gm->GetRouteRecordLine() == FDriveRouteRecordBook::FormatOffRoadLine(Route.GetOffRoadCm()));
+				Log(*this, FString::Printf(TEXT("① %s 비켜 갔다 되돌아가 완주: 도로 밖 %.1f m, 도착 줄 \"%s\", 기록 %d개"), C->bShort ? TEXT("짧게") : TEXT("20 m"), Route.GetOffRoadCm() / 100.0, *Gm->GetRouteRecordLine(), Gm->GetRouteRecords().Num()));
+				if (!C->bShort)
+				{
+					TestTrue(FString::Printf(TEXT("① 도로 밖으로 질러간 바퀴라 도착 줄이 기록 제외를 말한다 (\"%s\")"), *Gm->GetRouteRecordLine()), Route.HasCutOffRoad() && Gm->GetRouteRecordLine() == FDriveRouteRecordBook::FormatOffRoadLine(Route.GetOffRoadCm()));
+					TestEqual(TEXT("① 길게 비켜 간 바퀴는 기록하지 않는다"), Gm->GetRouteRecords().Num(), 0);
+					// 같은 것을 한 번 더: 도로 밖이 15 m 를 넘지 않게 비켜 갔다가 되돌아가 지난다.
+					if (!TestTrue(TEXT("① 짧게: 처음부터"), Gm->RestartDriveRoute(V)))
+					{
+						return Finish();
+					}
+					C->bShort = true;
+					C->PuppetS = 0.0;
+					C->Samples = C->Wrong = C->Contrary = C->LostEarly = C->NoTurn = C->Turning = 0;
+					C->FirstWrong.Reset();
+					C->FirstContrary.Reset();
+					C->Phase = 0;
+					return false;
+				}
+				TestTrue(FString::Printf(TEXT("① 짧게: 네 바퀴가 도로 밖이었지만 15 m 를 넘지 않았다 (%.1f m)"), Route.GetOffRoadCm() / 100.0), Route.GetOffRoadCm() > 0.0 && !Route.HasCutOffRoad());
+				TestEqual(TEXT("① 짧게: 되돌아가 완주한 바퀴는 기록된다"), Gm->GetRouteRecords().Num(), 1);
 				if (!TestTrue(TEXT("② 처음부터"), Gm->RestartDriveRoute(V)))
 				{
 					return Finish();
@@ -2167,8 +2196,7 @@ bool FWorldDriveGuideMissedCheckpointTest::RunTest(const FString& Parameters)
 				// 표본 기준 10: 넷째 길의 가운데에서 20 m 간 뒤부터 결승 5 m 앞까지가 약 65 m 뿐이라 한 틱 4 m 로 15개쯤이다 (①은 길어서 50).
 				TestTrue(TEXT("② 새 길에 올라선 뒤 내내 놓침과 할 일만 말한다 — 처음 다른 것: ") + C->FirstWrong, C->Samples > 10 && C->Wrong == 0);
 				TestEqual(FString::Printf(TEXT("② 놓친 채 결승선을 지나면 까닭을 한 번 알린다 (\"%s\")"), *C->PrevScreenNotice), C->FinishNotices, 1);
-				// ① 은 완주했지만 비켜 가느라 도로 밖을 15 m 넘게 달려 기록에서 빠진다 (WD-075, 그 전에는 기록 하나).
-				TestEqual(TEXT("② 기록은 하나도 없다"), Gm->GetRouteRecords().Num(), 0);
+				TestEqual(TEXT("② 기록은 ① 의 짧게 비켜 간 바퀴 하나뿐"), Gm->GetRouteRecords().Num(), 1);
 				return Finish();
 			}
 			C->PuppetS += 400.0;
