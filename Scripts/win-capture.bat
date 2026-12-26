@@ -5,14 +5,20 @@ REM First run on a real Windows PC: 2026-12-22 (WD-022).
 REM   Scripts\win-capture.bat
 REM   Scripts\win-capture.bat city [WIDTHxHEIGHT]        the self-made downtown (WD-078, ?CityDistrict=1): 13 pictures and the frame cost
 REM   Scripts\win-capture.bat city-cost [WIDTHxHEIGHT]   the frame cost only: 8 street views, median and 95 percent, material and shadow share
-REM   Scripts\win-capture.bat gpu-cost [WIDTHxHEIGHT]    where the GPU time goes (WD-079): per-pass times and one-switch-off runs, city and
+REM   Scripts\win-capture.bat gpu-cost [WIDTHxHEIGHT]    where the GPU time goes (WD-079): per-pass times and one-setting-changed runs, city and
 REM                                                      street sample. gpu-cost.csv and gpu-passes.csv. NOT VERIFIED ON WINDOWS
-REM     Default: 3 city views + 2 street views, 11 settings, about 10 minutes. To choose, set these first (names joined with +,
-REM     "all" = everything, unknown names fail before measuring; 8 seconds for each view and setting):
+REM     Default: 2 city views + 1 street view, 14 settings (3 of them unchanged = the noise), about 10 minutes. To choose, set
+REM     these first (names joined with +, "all" = everything, unknown names fail before measuring; about 12 seconds for each
+REM     view and setting):
 REM       set WD_GPU_MAPS=city     set WD_GPU_SPOTS=pico+city_06     set WD_GPU_SWITCHES=cloud+bloom
-REM     Maps: city street. Spots: part of a view name. Switches: cloud sky_capture ssr dfao ssao df_shadow csm_2 csm_1024
-REM     no_shadow taa no_aa res_50 vol_fog fog bloom motion_blur local_exposure road_plain all_plain (base is always measured).
-REM     Everything (spots and switches = all) takes about 35 minutes.
+REM     Maps: city street. Spots: part of a view name. Switches: cloud cloud_34 cloud_24 cloud_dist cloud_half sky_capture
+REM     sky_slice sky_cloud_4 cloud_sky ssr dfao ssao df_shadow csm_2 csm_1024 csm_both no_shadow taa no_aa res_50 vol_fog fog
+REM     bloom motion_blur local_exposure road_plain all_plain pack_low (base is always measured, three times).
+REM     Everything (spots and switches = all) takes about 80 minutes.
+REM     AMD runs part of the frame on the async compute queue, which the per-pass table does not show. Run once as it is (use
+REM     the differences of this run to decide), then once with   set WD_GPU_NO_ASYNC=1   to get a complete per-pass table.
+REM     No watchdog here: a crashed engine that stays open keeps this script waiting. Over SSH put a time limit around it, for
+REM     example 30 minutes for the default, and end only the process whose command line has this run's folder.
 REM   Default size of the city and gpu-cost modes: 2560x1440. Offline as well.
 REM -RenderOffscreen: no window is opened, so this also works from an SSH session (a normal window fails there with
 REM DXGI_ERROR_NOT_CURRENTLY_AVAILABLE because the session has no desktop). The pictures are what the GPU rendered.
@@ -29,6 +35,7 @@ set "SIZE=1280x720"
 set "URL=/Game/Maps/TestTrack?WorldSource=Offline"
 set "FILTER=WorldDrive.Capture"
 set "EXTRA="
+set "MODE_TAG="
 if "%~1"=="" goto :mode_ready
 if /I "%~1"=="city" goto :mode_city
 if /I "%~1"=="city-cost" goto :mode_cost
@@ -41,9 +48,14 @@ if not "%~2"=="" set "SIZE=%~2"
 set "URL=/Game/Maps/TestTrack?CityDistrict=1"
 set "FILTER=WorldDrive.Capture.GpuCost"
 set "EXTRA=-WDCaptureGpuCost -WDGraphics=medium -ForceRes"
+REM Names only: letters, digits, _ and + (checked in PowerShell from the environment, so nothing in the value is executed)
+powershell -NoProfile -Command "foreach ($v in $env:WD_GPU_MAPS, $env:WD_GPU_SPOTS, $env:WD_GPU_SWITCHES) { if ($v -and $v -cnotmatch '\A[a-z0-9_+]+\z') { exit 1 } }; exit 0"
+if errorlevel 1 goto :bad_gpu
 if defined WD_GPU_MAPS set "EXTRA=%EXTRA% -WDGpuCostMaps=%WD_GPU_MAPS%"
 if defined WD_GPU_SPOTS set "EXTRA=%EXTRA% -WDGpuCostSpots=%WD_GPU_SPOTS%"
 if defined WD_GPU_SWITCHES set "EXTRA=%EXTRA% -WDGpuCostSwitches=%WD_GPU_SWITCHES%"
+if "%WD_GPU_NO_ASYNC%"=="1" set "EXTRA=%EXTRA% -DisableAsyncCompute"
+if "%WD_GPU_NO_ASYNC%"=="1" set "MODE_TAG=-noasync"
 goto :mode_ready
 :mode_cost
 set "EXTRA=-WDCityCostOnly"
@@ -65,7 +77,7 @@ if errorlevel 1 goto :usage
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
 if "%STAMP%"=="" set "STAMP=run"
-set "RUN=%ROOT%\Saved\Screenshots\WorldDrive\%STAMP%-%RANDOM%-%MODE%"
+set "RUN=%ROOT%\Saved\Screenshots\WorldDrive\%STAMP%-%RANDOM%-%MODE%%MODE_TAG%"
 if not exist "%EDITOR%" goto :no_engine
 if exist "%RUN%" goto :run_exists
 mkdir "%RUN%"
@@ -112,6 +124,11 @@ if defined MISSING goto :no_gpu
 echo GPU cost: "%RUN%\gpu-cost.csv" and "%RUN%\gpu-passes.csv"
 echo RESULT: PASS
 exit /b 0
+
+:bad_gpu
+echo FAILED: WD_GPU_MAPS, WD_GPU_SPOTS and WD_GPU_SWITCHES take lower-case letters, digits, _ and + only
+echo RESULT: FAIL
+exit /b 2
 
 :no_gpu
 echo FAILED: GPU cost results are incomplete - see "%RUN%\capture.log"

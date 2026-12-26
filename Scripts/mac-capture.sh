@@ -64,7 +64,7 @@
 #   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열한 장, 위에서 두 장, 거리 8곳의 프레임·GPU·스레드 시간과 껍데기 재질·그림자의 몫. 오프라인. 1920x1080
 #     WD_CAPTURE_SIZE=2560x1440 으로 크기를 바꾼다. 시간만 재려면 'city-cost' (사진을 찍지 않는다)
 #   ./Scripts/mac-capture.sh gpu-cost # 화면 고정 비용 (WD-079): 도시·견본의 거리 자리에서 GPU 구간별 시간과 하나씩 끈 차. gpu-cost.csv · gpu-passes.csv. 사진은 없다. WD_CAPTURE_SIZE 를 받는다
-#     기본은 도시 3곳·견본 2곳 × 판 11 (약 10분). 바꾸려면(+ 로 잇는다, all = 전부): WD_GPU_MAPS=city  WD_GPU_SPOTS=pico+city_06(이름의 일부)  WD_GPU_SWITCHES=cloud+bloom — 자리 하나 × 판 하나에 8초. 전부면 도시 20분 + 견본 13분
+#     기본은 도시 2곳·견본 1곳 × 판 14 ("그대로" 셋 포함, 약 10분). 바꾸려면(+ 로 잇는다, all = 전부): WD_GPU_MAPS=city  WD_GPU_SPOTS=pico+city_06(이름의 일부)  WD_GPU_SWITCHES=cloud+bloom — 자리 하나 × 판 하나에 약 12초(두 번). "그대로" 는 늘 세 번 잰다. 전부면 도시 약 50분 + 견본 약 30분
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -146,7 +146,13 @@ fail() { echo "실패: $1"; echo "로그: $LOG"; exit 1; }
   -game -windowed "-ResX=${SIZE%x*}" "-ResY=${SIZE#*x}" $FORCE_RES -ExecCmds="Automation RunTests $FILTER; Quit" -unattended -nosplash -nosound -NoP4 -stdout \
   "-WDCaptureDir=$RUN" "-WDCaptureExpect=$EXPECT" $ACCESS_ARG $SPOTS_ARG $DRILL_ARG > "$LOG" 2>&1 &
 ENGINE_PID=$!
-trap 'kill "$ENGINE_PID" 2>/dev/null; exit 130' INT TERM
+# 이 스크립트가 띄운 그 프로세스만 끝낸다: 끝내 달라고 하고 10초까지 기다린 뒤, 그래도 있으면 강제로. (바로 나가면 남은 엔진이 다음 측정과 GPU 를 나눠 쓴다)
+stop_engine() {
+  kill "$ENGINE_PID" 2>/dev/null || return 0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$ENGINE_PID" 2>/dev/null || return 0; sleep 1; done
+  kill -9 "$ENGINE_PID" 2>/dev/null
+}
+trap 'trap "" INT TERM; stop_engine; exit 130' INT TERM
 # 엔진이 단언으로 죽고도 프로세스가 끝나지 않는 일이 있었다 (WD-079: 7분 넘게 멈춤). 그 줄이 나온 뒤 30초를 주고, 그래도 떠 있으면 이 스크립트가 띄운 그 프로세스만 끝낸다.
 CRASHED=0
 while kill -0 "$ENGINE_PID" 2>/dev/null; do
@@ -154,7 +160,7 @@ while kill -0 "$ENGINE_PID" 2>/dev/null; do
   if grep -a -q -E "appError called:|Error: === Critical error: ===" "$LOG"; then
     CRASHED=1
     for _ in $(seq 1 "${WD_CAPTURE_CRASH_WAIT:-30}"); do kill -0 "$ENGINE_PID" 2>/dev/null || break; sleep 1; done
-    kill "$ENGINE_PID" 2>/dev/null && { sleep 5; kill -9 "$ENGINE_PID" 2>/dev/null; }
+    stop_engine
     break
   fi
 done
@@ -167,7 +173,7 @@ if [ "$CRASHED" = "1" ]; then
 fi
 # 새 실행이므로 실제 지도 캡처에는 "[캡처] 받지 못한 타일" 요약 줄이 있어야 한다 (WD-074). 지도가 없는 연습에는 그 줄이 없다.
 LOST_ARG=""; case "$MODE" in cesium-*) LOST_ARG="--require-lost-summary" ;; esac
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|견본 장면|구역 도시|GPU(SKIP|SET|PLAN|BASE|PASS|SWITCH|COSTALL)|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|견본 장면|구역 도시|GPU(SKIP|SET|PLAN|ASYNC|WARM|NOISE|BASE|PASS|SWITCH|COSTALL)|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 # 세밀도 비교는 자리 하나·주행 하나가 실패해도 나머지로 기준을 판정한다 — 시험이 실패한 실행에서도 판정 줄을 먼저 보인다 (실행은 그대로 실패로 끝난다).
 case "$MODE" in cesium-detail|detail-rehearsal)
   if ! grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"; then

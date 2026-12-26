@@ -16,8 +16,10 @@
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
 #include "ProfilingDebugging/CsvProfiler.h"
+#include "RHIGlobals.h"
 #include "RenderTimer.h"
 #include "RenderingThread.h"
+#include "ShaderCompiler.h"
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
 #include "UObject/StrongObjectPtr.h"
@@ -25,9 +27,11 @@
 /**
  * 화면 전체의 비용이 어디에 드는지 (WD-079 1단계). 재기만 한다 — 값은 잰 뒤 모두 되돌린다.
  *   gpu-passes.csv : 자리 × 판마다 GPU 구간별 시간 (엔진의 CSV 프로파일러가 남긴 GPU 통계. 그래픽 큐만 — 비동기 컴퓨트는 들어가지 않는다)
- *   gpu-cost.csv   : 자리 × 판마다 프레임·GPU 시간과 "그대로" 와의 차
+ *   gpu-cost.csv   : 자리 × 판마다 프레임·GPU 시간, "그대로" 와의 차(1회·2회·합친 것), 그 자리의 잡음, GPU 평균 - 구간의 합
  *   raw/           : "그대로" 판의 프레임별 CSV 원본
- * 범위 인자 (+ 로 잇는다. all = 전부. 없으면 아래의 기본 범위 — 10분 안쪽. 모르는 이름이면 재기 전에 실패한다):
+ * "그대로" 는 판 목록의 처음·가운데·끝에서 세 번 잰다(base · base_2 · base_3). 견주는 값은 셋을 합친 것이고, 셋의 벌어짐이 잡음이다 — 그보다 작은 차는 "구분 안 됨".
+ * 판끼리의 차는 더할 수 없다(겹친다). 함께 쓸 값은 조합 판으로 잰다.
+ * 범위 인자 (+ 로 잇는다. all = 전부. 없으면 아래의 기본 범위. 모르는 이름이면 재기 전에 실패한다):
  *   -WDGpuCostMaps=city+street  -WDGpuCostSpots=wilshire_2nd+pico (자리 이름의 일부)  -WDGpuCostSwitches=cloud+csm_2 (base 는 늘 잰다)
  */
 namespace WorldDriveGpuCost
@@ -35,21 +39,32 @@ namespace WorldDriveGpuCost
 	using namespace WorldDriveTest;
 
 	enum class ESurface : uint8 { None, Road, All };
-	/** 하나씩 끄는 것. Set 은 "이름=값". 처음부터 그 값이면 재지 않고 로그에 적는다. */
-	struct FSwitch { const TCHAR* Id; const TCHAR* What; const TCHAR* Set; ESurface Surface = ESurface::None; };
-	const TCHAR* const DefaultSpots = TEXT("city_03+city_06+city_11+street_03+street_05");
-	const TCHAR* const DefaultSwitches = TEXT("cloud+sky_capture+csm_2+csm_1024+no_shadow+taa+res_50+ssao+ssr+dfao");
+	/** 한 판. Set 은 "이름=값" 을 ; 로 이은 것. 모두 처음부터 그 값이면 재지 않고 로그에 적는다. Period 는 하늘빛 캡처가 한 바퀴 도는 프레임 수 — 표본을 그 배수로 자른다. */
+	struct FSwitch { const TCHAR* Id; const TCHAR* What; const TCHAR* Set; ESurface Surface = ESurface::None; int32 Period = 16; };
+	const TCHAR* const DefaultSpots = TEXT("city_03+city_11+street_05");
+	const TCHAR* const DefaultSwitches = TEXT("cloud+cloud_34+cloud_half+sky_capture+sky_slice+csm_1024+csm_both+no_shadow+taa+res_50+pack_low");
+	// 하늘빛 캡처의 주기 (ReflectionEnvironmentRealTimeCapture.cpp:1317~1450): 하늘 여섯 면 + 구름 여섯 면을 한 프레임에 면 N 개씩(지금 2) + 나머지 열 단계 = 3 + 3 + 10 = 16. 면 하나씩이면 6 + 6 + 10 = 22.
+	// 구름의 표본 수 = 상한 × 지나는 거리 / DistanceToSampleMaxCount (VolumetricCloud.usf:710). 상한은 min(96 × 맵의 배율, ViewRaySampleMaxCount) (VolumetricCloudRendering.cpp:1773).
+	// 구름의 해상도: 지금(Mode 0)은 1/4 로 쫓고 절반으로 되짓는다. 배율(Scale)은 Mode 2 에서만 듣는다 — Mode 2 와 0.5 면 1/8 로 쫓고 절반으로 되짓는다 (VolumetricRenderTarget.cpp:33·43·139~147·585~592).
 	const FSwitch AllSwitches[] = {
-		{ TEXT("base"), TEXT("그대로"), TEXT("") },
 		{ TEXT("cloud"), TEXT("구름 끔"), TEXT("r.VolumetricCloud=0") },
-		{ TEXT("sky_capture"), TEXT("하늘빛 실시간 캡처 끔"), TEXT("r.SkyLight.RealTimeReflectionCapture=0") },
+		{ TEXT("cloud_34"), TEXT("구름 표본 58→34 (낮음의 값)"), TEXT("r.VolumetricCloud.ViewRaySampleMaxCount=34") },
+		{ TEXT("cloud_24"), TEXT("구름 표본 58→24"), TEXT("r.VolumetricCloud.ViewRaySampleMaxCount=24") },
+		{ TEXT("cloud_dist"), TEXT("구름 표본을 다 쓰는 거리 15→30 km"), TEXT("r.VolumetricCloud.DistanceToSampleMaxCount=30") },
+		{ TEXT("cloud_half"), TEXT("구름을 1/8 해상도로 쫓음"), TEXT("r.VolumetricRenderTarget.Mode=2;r.VolumetricRenderTarget.Scale=0.5") },
+		// 끄면 그때 한 번 잡고 더 갱신하지 않는다 (SkyLightComponent.cpp:100~121, GameEngine.cpp:1918) — "갱신을 멈추기" 가 이것이다. 잠깐 멈추는 변수는 따로 없다
+		{ TEXT("sky_capture"), TEXT("하늘빛 캡처를 한 번만 하고 갱신을 멈춤"), TEXT("r.SkyLight.RealTimeReflectionCapture=0") },
+		{ TEXT("sky_slice"), TEXT("하늘빛 캡처를 한 프레임에 면 하나씩"), TEXT("r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame=1"), ESurface::None, 22 },
+		{ TEXT("sky_cloud_4"), TEXT("하늘빛 캡처 속 구름의 해상도 1/2→1/4"), TEXT("r.SkyLight.RealTimeReflectionCapture.VolumetricCloudResolutionDivider=4") },
+		{ TEXT("cloud_sky"), TEXT("조합: 구름과 하늘빛 캡처 끔"), TEXT("r.VolumetricCloud=0;r.SkyLight.RealTimeReflectionCapture=0") },
 		{ TEXT("ssr"), TEXT("화면 공간 반사 끔"), TEXT("r.SSR.Quality=0") },
 		{ TEXT("dfao"), TEXT("거리장 AO 끔"), TEXT("r.DistanceFieldAO=0") },
 		{ TEXT("ssao"), TEXT("화면 공간 AO 끔"), TEXT("r.AmbientOcclusionLevels=0") },
 		{ TEXT("df_shadow"), TEXT("거리장 그림자 끔"), TEXT("r.DistanceFieldShadowing=0") },
-		{ TEXT("csm_2"), TEXT("그림자 단계 2"), TEXT("r.Shadow.CSM.MaxCascades=2") },
-		{ TEXT("csm_1024"), TEXT("그림자 해상도 1024"), TEXT("r.Shadow.MaxCSMResolution=1024") },
-		// r.ShadowQuality=0 은 쓰지 않는다: 그림자를 켠 채 이미 떠난 프레임을 렌더 스레드가 품질 0 으로 그리다 엔진의 check 로 죽었다 (ShadowRendering.cpp:693).
+		{ TEXT("csm_2"), TEXT("그림자 단계 4→2"), TEXT("r.Shadow.CSM.MaxCascades=2") },
+		{ TEXT("csm_1024"), TEXT("그림자 해상도 2048→1024"), TEXT("r.Shadow.MaxCSMResolution=1024") },
+		{ TEXT("csm_both"), TEXT("조합: 그림자 단계 2 와 해상도 1024"), TEXT("r.Shadow.CSM.MaxCascades=2;r.Shadow.MaxCSMResolution=1024") },
+		// r.ShadowQuality=0 은 쓰지 않는다: 앞 프레임의 그림자 패스가 작업 스레드에서 아직 도는 사이 값이 0 이 되면 엔진의 check 로 죽는다 (ShadowRendering.cpp:693·1690).
 		// 보기 플래그는 프레임을 만들 때 한 번 정해져 그 프레임 끝까지 간다.
 		{ TEXT("no_shadow"), TEXT("그림자 모두 끔"), TEXT("ShowFlag.DynamicShadows=0") },
 		{ TEXT("taa"), TEXT("TSR 대신 TAA"), TEXT("r.AntiAliasingMethod=2") },
@@ -61,7 +76,10 @@ namespace WorldDriveGpuCost
 		{ TEXT("motion_blur"), TEXT("모션 블러 끔"), TEXT("r.MotionBlurQuality=0") },
 		{ TEXT("local_exposure"), TEXT("국소 노출 끔"), TEXT("r.LocalExposure=0") },
 		{ TEXT("road_plain"), TEXT("노면 재질 단색"), TEXT(""), ESurface::Road },
-		{ TEXT("all_plain"), TEXT("거리·건물 재질 모두 단색"), TEXT(""), ESurface::All } };
+		{ TEXT("all_plain"), TEXT("거리·건물 재질 모두 단색"), TEXT(""), ESurface::All },
+		// 2단계의 후보를 함께 걸어 본다. 정한 것이 아니다. 그림자·구름은 이미 낮음 단계가 쓰는 값이다 (Config/DefaultGame.ini)
+		{ TEXT("pack_low"), TEXT("후보 묶음: 그림자 3단·1024, 구름 표본 34, 하늘빛 면 하나씩"), TEXT("r.Shadow.CSM.MaxCascades=3;r.Shadow.MaxCSMResolution=1024;r.VolumetricCloud.ViewRaySampleMaxCount=34;r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame=1"), ESurface::None, 22 } };
+	const TCHAR* const BaseIds[] = { TEXT("base"), TEXT("base_2"), TEXT("base_3") };
 
 	/** "a+b" 꼴의 인자. 없으면 Default. 빈 목록 = 전부 (all). */
 	TArray<FString> Chosen(const TCHAR* Argument, const TCHAR* Default)
@@ -89,6 +107,7 @@ namespace WorldDriveGpuCost
 	{
 		TArray<FString> Spots, Ids;
 		for (const FString& Map : MapNames) { Spots.Append(SpotNames(Map)); }
+		Ids.Add(BaseIds[0]);
 		for (const FSwitch& S : AllSwitches) { Ids.Add(S.Id); }
 		for (const FString& X : Maps) { if (!MapNames.Contains(X)) { OutUnknown += TEXT(" ") + X; } }
 		for (const FString& X : Chosen(TEXT("WDGpuCostSpots="), DefaultSpots)) { if (!Spots.ContainsByPredicate([&](const FString& N) { return N.Contains(X); })) { OutUnknown += TEXT(" ") + X; } }
@@ -107,12 +126,20 @@ namespace WorldDriveGpuCost
 		for (double X : V) { Sum += X; }
 		return V.Num() ? Sum / V.Num() : 0.0;
 	}
+	/** 이어진 Period 프레임씩의 평균. 하늘빛 캡처의 튐이 고르게 들어가므로 95% 가 튐의 경계에 걸리지 않는다. 표본은 Period 의 배수다. */
+	TArray<double> CycleMeans(const TArray<double>& V, int32 Period)
+	{
+		TArray<double> Out;
+		for (int32 i = 0; i + Period <= V.Num(); i += Period) { Out.Add(Mean(TArray<double>(V.GetData() + i, Period))); }
+		return Out;
+	}
 
 	/** 한 프레임의 구간을 모두 더한 것 */
 	const TCHAR* const SumName = TEXT("Sum");
 
-	/** 엔진 CSV 의 "GPU/…" 열을 구간마다 모은다. 열은 도중에 늘 수 있어 마지막 머리줄이 완전하다. 그 프레임에 없던 구간은 0. 읽은 프레임 수를 돌려준다. */
-	int32 ReadGpuColumns(const FString& File, TMap<FString, TArray<double>>& Out)
+	/** 엔진 CSV 의 "GPU/…" 열을 구간마다 모은다. 열은 도중에 늘 수 있어 마지막 머리줄이 완전하다. 그 프레임에 없던 구간은 0. 읽은 프레임 수를 돌려준다.
+	 *  Out 에 이미 Before 프레임이 있으면 잇는다 — 한쪽 재기에만 있는 구간은 모자란 프레임을 0 으로 채워 모든 구간의 길이가 같다. */
+	int32 ReadGpuColumns(const FString& File, int32 Before, TMap<FString, TArray<double>>& Out)
 	{
 		TArray<FString> Lines;
 		if (!FFileHelper::LoadFileToStringArray(Lines, *File))
@@ -152,8 +179,11 @@ namespace WorldDriveGpuCost
 		}
 		for (const TPair<FString, TArray<double>>& Pair : Found)
 		{
-			Out.FindOrAdd(Pair.Key).Append(Pair.Value);
+			TArray<double>& Into = Out.FindOrAdd(Pair.Key);
+			Into.SetNumZeroed(Before);
+			Into.Append(Pair.Value);
 		}
+		for (TPair<FString, TArray<double>>& Pair : Out) { Pair.Value.SetNumZeroed(Before + Count); }
 		return Count;
 	}
 
@@ -163,11 +193,15 @@ namespace WorldDriveGpuCost
 	public:
 		FMeasureGpu(FAutomationTestBase& InTest, const FString& InMap, const FString& InDir, TSharedRef<TArray<FString>> InCost, TSharedRef<TArray<FString>> InPasses)
 			: Test(InTest), Map(InMap), Dir(InDir), CostRows(InCost), PassRows(InPasses) {}
-		virtual ~FMeasureGpu() override { RestoreAll(); }
+		virtual ~FMeasureGpu() override
+		{
+			// 엔진이 끝나는 중이면 렌더 명령과 콘솔 변수를 건드리지 않는다 — 값은 프로세스와 함께 사라진다
+			if (!IsEngineExitRequested()) { RestoreAll(); }
+		}
 		virtual bool Update() override
 		{
 			const double Now = FPlatformTime::Seconds();
-			if (Step < 0 && !Begin())
+			if (Cells.IsEmpty() && !Begin())
 			{
 				RestoreAll();
 				return true;
@@ -175,8 +209,22 @@ namespace WorldDriveGpuCost
 			FCsvProfiler& Csv = *FCsvProfiler::Get();
 			if (Step < 0)
 			{
-				Next(Now);
-				return false;
+				// 데우기: 모든 판을 첫 자리에서 한 번씩 걸어 처음 쓰는 셰이더를 미리 만든다. 컴파일이 도는 동안은 넘어가지 않는다
+				if (Warm >= 0 && ((GShaderCompilingManager && GShaderCompilingManager->IsCompiling()) || Now - Started < WarmSeconds) && Now - Started < 120.0)
+				{
+					return false;
+				}
+				if (++Warm < Kinds.Num())
+				{
+					Started = Now;
+					if (Apply(0, Warm)) { return false; }
+					RestoreAll();
+					return true;
+				}
+				Say(FString::Printf(TEXT("GPUWARM %s: 판 %d개를 미리 걸었다, %.0f초"), *Map, Kinds.Num(), Now - Opened));
+				if (Next(Now)) { return false; }
+				RestoreAll();
+				return true;
 			}
 			if (!bSampling)
 			{
@@ -193,6 +241,7 @@ namespace WorldDriveGpuCost
 					File = FString::Printf(TEXT("%s_%s_%d"), *SpotName(Cell(Step) / Kinds.Num()), Kinds[Cell(Step) % Kinds.Num()].Id, Step < Cells.Num() ? 1 : 2);
 					Csv.BeginCapture(-1, Dir / TEXT("raw"), File + TEXT(".csv"));
 					bSampling = true;
+					Taken = 0;
 					Started = Last = Now;
 				}
 				else if (Now - Started > 60.0)
@@ -207,24 +256,50 @@ namespace WorldDriveGpuCost
 			C.Frame.Add((Now - Last) * 1000.0);
 			C.Gpu.Add(FPlatformTime::ToMilliseconds(RHIGetGPUFrameCycles()));
 			Last = Now;
-			if (Now - Started >= SampleSeconds)
+			++Taken;
+			if (Now - Started >= SampleSeconds && Taken % Kinds[Cell(Step) % Kinds.Num()].Period == 0)
 			{
 				Csv.EndCapture();
 				bSampling = false;
-				Next(Now);
+				if (!Next(Now))
+				{
+					RestoreAll();
+					return true;
+				}
 			}
 			return false;
 		}
 	private:
 		static constexpr double SettleSeconds = 2.0;
-		static constexpr double SampleSeconds = 2.0;
-		struct FCell { TArray<double> Frame, Gpu; int32 Second = 0; TMap<FString, TArray<double>> Passes; int32 CsvFrames = 0; };
+		static constexpr double SampleSeconds = 4.0;
+		static constexpr double WarmSeconds = 1.0;
+		struct FCell
+		{
+			TArray<double> Frame, Gpu;
+			int32 Second = 0;
+			/** 1회(0)·2회(1)만 */
+			TArray<double> Run(int32 Which) const { return Which == 0 ? TArray<double>(Gpu.GetData(), Second) : TArray<double>(Gpu.GetData() + Second, Gpu.Num() - Second); }
+			TMap<FString, TArray<double>> Passes;
+			int32 CsvFrames = 0;
+		};
 		struct FOldVar { IConsoleVariable* Var = nullptr; FString Value; };
 		struct FOldMaterial { TWeakObjectPtr<UPrimitiveComponent> Comp; int32 Slot = 0; TStrongObjectPtr<UMaterialInterface> Material; };
 
 		int32 Cell(int32 InStep) const { return InStep < Cells.Num() ? InStep : 2 * Cells.Num() - 1 - InStep; }
 		FString SpotName(int32 Spot) const { return bCity ? CityViews[Spots[Spot]].Name : StreetViews[Spots[Spot]].Name; }
-		static bool Split(const FSwitch& S, FString& Name, FString& Value) { return FString(S.Set).Split(TEXT("="), &Name, &Value); }
+		static bool IsBase(const FSwitch& S) { return FCString::Strncmp(S.Id, TEXT("base"), 4) == 0; }
+		static TArray<TPair<FString, FString>> Sets(const FSwitch& S)
+		{
+			TArray<TPair<FString, FString>> Out;
+			TArray<FString> Parts;
+			FString(S.Set).ParseIntoArray(Parts, TEXT(";"));
+			for (const FString& Part : Parts)
+			{
+				FString Name, Value;
+				if (Part.Split(TEXT("="), &Name, &Value)) { Out.Add({ Name, Value }); }
+			}
+			return Out;
+		}
 
 		bool Begin()
 		{
@@ -250,32 +325,48 @@ namespace WorldDriveGpuCost
 			}
 			for (const FSwitch& S : AllSwitches)
 			{
-				FString Name, Value;
-				if (FCString::Strcmp(S.Id, TEXT("base")) != 0 && !Wants(WantSwitches, S.Id, false))
+				if (!Wants(WantSwitches, S.Id, false))
 				{
 					continue;
 				}
-				if (Split(S, Name, Value))
+				bool bKnown = true, bSame = S.Surface == ESurface::None;
+				FString Was;
+				for (const TPair<FString, FString>& Set : Sets(S))
 				{
-					const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(*Name);
-					if (!Test.TestNotNull(TEXT("콘솔 변수 ") + Name, Var))
+					const IConsoleVariable* Var = IConsoleManager::Get().FindConsoleVariable(*Set.Key);
+					if (!Test.TestNotNull(TEXT("콘솔 변수 ") + Set.Key, Var))
 					{
+						bKnown = false;
 						continue;
 					}
-					if (FMath::IsNearlyEqual(Var->GetFloat(), FCString::Atof(*Value)))
-					{
-						Say(FString::Printf(TEXT("GPUSKIP %s %s (%s): 처음부터 그 값이라 재지 않는다 — 지금 드는 비용이 없다"), *Map, S.Id, S.Set));
-						continue;
-					}
-					Say(FString::Printf(TEXT("GPUSET %s %s: %s, 지금 값 %s"), *Map, S.Id, S.Set, *Var->GetString()));
+					bSame &= FMath::IsNearlyEqual(Var->GetFloat(), FCString::Atof(*Set.Value));
+					Was += TEXT(" ") + Var->GetString();
 				}
+				if (!bKnown)
+				{
+					continue;
+				}
+				if (bSame)
+				{
+					Say(FString::Printf(TEXT("GPUSKIP %s %s (%s): 처음부터 그 값이라 재지 않는다 — 지금 드는 비용이 없다"), *Map, S.Id, S.Set));
+					continue;
+				}
+				if (!Was.IsEmpty()) { Say(FString::Printf(TEXT("GPUSET %s %s: %s, 지금 값%s"), *Map, S.Id, S.Set, *Was)); }
 				Kinds.Add(S);
 			}
+			// "그대로" 를 처음·가운데·끝에
+			const int32 Middle = Kinds.Num() / 2;
+			Kinds.Insert({ BaseIds[1], TEXT("그대로 (가운데)"), TEXT("") }, Middle);
+			Kinds.Insert({ BaseIds[0], TEXT("그대로"), TEXT("") }, 0);
+			Kinds.Add({ BaseIds[2], TEXT("그대로 (끝)"), TEXT("") });
 			Cells.SetNum(Spots.Num() * Kinds.Num());
 			Keep(TEXT("r.VSync"), TEXT("0"), Session);
 			Keep(TEXT("r.GPUCsvStatsEnabled"), TEXT("1"), Session);
 			Opened = FPlatformTime::Seconds();
-			Say(FString::Printf(TEXT("GPUPLAN %s: 자리 %d곳 × 판 %d × 2번, 적어도 %.0f분"), *Map, Spots.Num(), Kinds.Num(), 2.0 * Cells.Num() * (SettleSeconds + SampleSeconds) / 60.0));
+			Say(FString::Printf(TEXT("GPUPLAN %s: 자리 %d곳 × 판 %d × 2번, 적어도 %.1f분"), *Map, Spots.Num(), Kinds.Num(), (Kinds.Num() * WarmSeconds + 2.0 * Cells.Num() * (SettleSeconds + SampleSeconds)) / 60.0));
+			const IConsoleVariable* TsrAsync = IConsoleManager::Get().FindConsoleVariable(TEXT("r.TSR.AsyncCompute"));
+			Say(FString::Printf(TEXT("GPUASYNC %s: 비동기 컴퓨트 %s, r.TSR.AsyncCompute %s%s"), *Map, GSupportsEfficientAsyncCompute ? TEXT("켜짐") : TEXT("꺼짐"), TsrAsync ? *TsrAsync->GetString() : TEXT("없음"),
+				GSupportsEfficientAsyncCompute ? TEXT(" — 컴퓨트 큐로 간 일은 구간표에 없다. 구간은 -DisableAsyncCompute 로 한 번 더 재서 보고, 결정은 이 실행의 차로 한다") : TEXT("")));
 			return Test.TestTrue(TEXT("견줄 단색 재질"), Plain.IsValid());
 		}
 		void Keep(const TCHAR* Name, const TCHAR* Value, TArray<FOldVar>& Into)
@@ -315,22 +406,36 @@ namespace WorldDriveGpuCost
 			RestoreSwitch();
 			Restore(Session);
 		}
-		void Next(double Now)
+		/** 다음 칸으로. 거리가 사라졌으면 오류를 남기고 false — 판을 걸지 않은 채 재지 않는다. */
+		bool Next(double Now)
 		{
 			++Step;
 			Started = Now;
-			// 날아가고 있는 프레임이 없을 때 바꾼다 — 렌더 스레드가 읽는 값이 프레임 한가운데서 바뀌지 않게
-			FlushRenderingCommands();
-			RestoreSwitch();
 			if (Step == Cells.Num())
 			{
 				for (FCell& C : Cells) { C.Second = C.Gpu.Num(); }
 			}
-			if (Step >= 2 * Cells.Num() || !Target.IsValid())
+			if (Step >= 2 * Cells.Num())
 			{
-				return;
+				FlushRenderingCommands();
+				RestoreSwitch();
+				return true;
 			}
-			const int32 Spot = Spots[Cell(Step) / Kinds.Num()];
+			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] GPUSTEP %d/%d %s %s"), Step + 1, 2 * Cells.Num(), *SpotName(Cell(Step) / Kinds.Num()), Kinds[Cell(Step) % Kinds.Num()].Id);
+			return Apply(Cell(Step) / Kinds.Num(), Cell(Step) % Kinds.Num());
+		}
+		/** 카메라를 자리에 두고 판을 건다. */
+		bool Apply(int32 SpotIndex, int32 Kind)
+		{
+			// 날아가고 있는 프레임이 없을 때 바꾼다 — 렌더 쪽 작업이 읽는 값이 프레임 한가운데서 바뀌지 않게
+			FlushRenderingCommands();
+			RestoreSwitch();
+			if (!Target.IsValid())
+			{
+				Test.AddError(FString::Printf(TEXT("%s: 재는 도중에 거리가 사라졌습니다 (단계 %d). 결과를 쓰지 않습니다"), *Map, Step + 1));
+				return false;
+			}
+			const int32 Spot = Spots[SpotIndex];
 			if (bCity)
 			{
 				Test.TestTrue(TEXT("카메라 자리"), PlaceCityCamera(CityViews[Spot], Camera));
@@ -339,13 +444,8 @@ namespace WorldDriveGpuCost
 			{
 				PlaceStreetCamera(StreetViews[Spot], *CastChecked<AStreetSampleActor>(Target.Get()), Camera);
 			}
-			const FSwitch& S = Kinds[Cell(Step) % Kinds.Num()];
-			FString Name, Value;
-			if (Split(S, Name, Value))
-			{
-				Keep(*Name, *Value, Changed);
-			}
-			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] GPUSTEP %d/%d %s %s"), Step + 1, 2 * Cells.Num(), *SpotName(Cell(Step) / Kinds.Num()), S.Id);
+			const FSwitch& S = Kinds[Kind];
+			for (const TPair<FString, FString>& Set : Sets(S)) { Keep(*Set.Key, *Set.Value, Changed); }
 			if (S.Surface != ESurface::None)
 			{
 				TInlineComponentArray<UPrimitiveComponent*> Comps(Target.Get());
@@ -363,6 +463,7 @@ namespace WorldDriveGpuCost
 				}
 				Test.TestTrue(FString::Printf(TEXT("%s: 바꾼 재질 칸이 있다"), S.Id), Materials.Num() > 0);
 			}
+			return true;
 		}
 		/** 막 닫힌 CSV 를 읽는다. "그대로" 의 원본만 남긴다. */
 		void Collect()
@@ -373,8 +474,8 @@ namespace WorldDriveGpuCost
 			}
 			const int32 Done = Cell(Step - 1);
 			const FString Path = Dir / TEXT("raw") / File + TEXT(".csv");
-			Cells[Done].CsvFrames += ReadGpuColumns(Path, Cells[Done].Passes);
-			if (Done % Kinds.Num() != 0)
+			Cells[Done].CsvFrames += ReadGpuColumns(Path, Cells[Done].CsvFrames, Cells[Done].Passes);
+			if (!IsBase(Kinds[Done % Kinds.Num()]))
 			{
 				IFileManager::Get().Delete(*Path);
 			}
@@ -385,59 +486,100 @@ namespace WorldDriveGpuCost
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] %s"), *Line);
 			Test.AddInfo(Line);
 		}
+		/** 평균·중앙값·95% */
+		struct FStat
+		{
+			double M = 0.0, P50 = 0.0, P95 = 0.0;
+			void Add(const FStat& X, double Weight) { M += X.M * Weight; P50 += X.P50 * Weight; P95 += X.P95 * Weight; }
+		};
+		static FStat Stat(const TArray<double>& V) { return { Mean(V), Quantile(V, 0.5), Quantile(V, 0.95) }; }
 		void Report()
 		{
 			const int32 K = Kinds.Num();
-			// 구간의 평균: 판마다 자리 평균
-			TArray<TMap<FString, double>> PassMean;
+			const double Share = 1.0 / Spots.Num();
+			TArray<TMap<FString, double>> PassMean;	// 판마다 구간의 자리 평균
+			TMap<FString, double> BasePass;			// 세 "그대로" 를 합친 것
+			TArray<FStat> Delta;					// 판마다 "그대로" 와의 차, 자리 평균
+			TArray<double> Runs[2];
+			FStat Noise;							// 자리마다의 잡음, 자리 평균
 			PassMean.SetNum(K);
-			TArray<double> DeltaMean, DeltaP95;
-			DeltaMean.SetNumZeroed(K);
-			DeltaP95.SetNumZeroed(K);
+			Delta.SetNum(K);
+			for (TArray<double>& Run : Runs) { Run.SetNumZeroed(K); }
 			int32 Empty = 0, Few = 0;
-			for (int32 i = 0; i < Cells.Num(); ++i)
+			for (int32 Spot = 0; Spot < Spots.Num(); ++Spot)
 			{
-				const FCell& C = Cells[i];
-				const FCell& B = Cells[i / K * K];
-				const FSwitch& S = Kinds[i % K];
-				const FString Spot = SpotName(i / K);
-				const double M = Mean(C.Gpu), P50 = Quantile(C.Gpu, 0.5), P95 = Quantile(C.Gpu, 0.95);
-				const double Dm = M - Mean(B.Gpu), D95 = P95 - Quantile(B.Gpu, 0.95);
-				DeltaMean[i % K] += Dm / Spots.Num();
-				DeltaP95[i % K] += D95 / Spots.Num();
-				Empty += C.CsvFrames == 0 ? 1 : 0;
-				Few += C.Gpu.Num() < 40 ? 1 : 0;
-				CostRows->Add(FString::Printf(TEXT("%s,%s,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%d"), *Map, *Spot, S.Id, Quantile(C.Frame, 0.5), Quantile(C.Frame, 0.95), M, P50, P95, Dm, P50 - Quantile(B.Gpu, 0.5), D95,
-					Mean(TArray<double>(C.Gpu.GetData(), C.Second)), Mean(TArray<double>(C.Gpu.GetData() + C.Second, C.Gpu.Num() - C.Second)), C.Gpu.Num(), C.CsvFrames));
-				for (const TPair<FString, TArray<double>>& Pass : C.Passes)
+				const FCell* Row = &Cells[Spot * K];
+				TArray<double> All, One[2];
+				double Low[3] = { MAX_dbl, MAX_dbl, MAX_dbl }, High[3] = { -MAX_dbl, -MAX_dbl, -MAX_dbl };
+				for (int32 k = 0; k < K; ++k)
 				{
-					// 어느 한쪽 재기의 CSV 에 열이 없었으면 그 프레임들은 0 이다
-					const double Average = Mean(Pass.Value) * Pass.Value.Num() / FMath::Max(1, C.CsvFrames);
-					PassMean[i % K].FindOrAdd(Pass.Key) += Average / Spots.Num();
-					PassRows->Add(FString::Printf(TEXT("%s,%s,%s,%s,%.4f,%.4f,%.4f"), *Map, *Spot, S.Id, *Pass.Key, Average, Quantile(Pass.Value, 0.5), Quantile(Pass.Value, 0.95)));
+					if (!IsBase(Kinds[k]))
+					{
+						continue;
+					}
+					All.Append(Row[k].Gpu);
+					for (int32 Run = 0; Run < 2; ++Run) { One[Run].Append(Row[k].Run(Run)); }
+					const FStat X = Stat(Row[k].Gpu);
+					const double Values[3] = { X.M, X.P50, X.P95 };
+					for (int32 i = 0; i < 3; ++i) { Low[i] = FMath::Min(Low[i], Values[i]); High[i] = FMath::Max(High[i], Values[i]); }
 				}
-				if (i % K == 0)
+				const FStat Base = Stat(All), Spread = { High[0] - Low[0], High[1] - Low[1], High[2] - Low[2] };
+				Noise.Add(Spread, Share);
+				Say(FString::Printf(TEXT("GPUNOISE %s %s: \"그대로\" 세 번의 벌어짐 평균 %.2f · 중앙 %.2f · 95%% %.2f ms, 1회와 2회의 차 %+.2f ms"), *Map, *SpotName(Spot), Spread.M, Spread.P50, Spread.P95, Mean(One[1]) - Mean(One[0])));
+				for (int32 k = 0; k < K; ++k)
 				{
-					Say(FString::Printf(TEXT("GPUBASE %s %s: 프레임 %.2f / 95%% %.2f ms | GPU 평균 %.2f · 중앙 %.2f / 95%% %.2f ms | 표본 %d, CSV 프레임 %d"), *Map, *Spot, Quantile(C.Frame, 0.5), Quantile(C.Frame, 0.95), M, P50, P95, C.Gpu.Num(), C.CsvFrames));
+					const FCell& C = Row[k];
+					const FSwitch& S = Kinds[k];
+					const FStat X = Stat(C.Gpu);
+					const FStat D = { X.M - Base.M, X.P50 - Base.P50, X.P95 - Base.P95 };
+					const FStat Cycle = Stat(CycleMeans(C.Gpu, S.Period));
+					const double Run1 = Mean(C.Run(0)), Run2 = Mean(C.Run(1));
+					const TArray<double>* Sum = C.Passes.Find(SumName);
+					const double Gap = Sum ? X.M - Mean(*Sum) : 0.0;
+					Delta[k].Add(D, Share);
+					Runs[0][k] += (Run1 - Mean(One[0])) * Share;
+					Runs[1][k] += (Run2 - Mean(One[1])) * Share;
+					Empty += C.CsvFrames == 0 ? 1 : 0;
+					Few += C.Gpu.Num() < 80 ? 1 : 0;
+					CostRows->Add(FString::Printf(TEXT("%s,%s,%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%s,%d,%d"), *Map, *SpotName(Spot), S.Id, Quantile(C.Frame, 0.5), Quantile(C.Frame, 0.95),
+						X.M, X.P50, X.P95, Cycle.P50, Cycle.P95, D.M, D.P50, D.P95, Run1 - Mean(One[0]), Run2 - Mean(One[1]), Spread.M, Spread.P50, Spread.P95, Run1, Run2, Gap,
+						IsBase(S) ? TEXT("base") : FMath::Abs(D.M) > Spread.M ? TEXT("yes") : TEXT("no"), C.Gpu.Num(), C.CsvFrames));
+					for (const TPair<FString, TArray<double>>& Pass : C.Passes)
+					{
+						const FStat P = Stat(Pass.Value);
+						PassMean[k].FindOrAdd(Pass.Key) += P.M * Share;
+						if (IsBase(S)) { BasePass.FindOrAdd(Pass.Key) += P.M * Share / UE_ARRAY_COUNT(BaseIds); }
+						PassRows->Add(FString::Printf(TEXT("%s,%s,%s,%s,%.4f,%.4f,%.4f"), *Map, *SpotName(Spot), S.Id, *Pass.Key, P.M, P.P50, P.P95));
+					}
+					if (IsBase(S))
+					{
+						Say(FString::Printf(TEXT("GPUBASE %s %s %s: 프레임 %.2f / 95%% %.2f ms | GPU 평균 %.2f · 중앙 %.2f / 95%% %.2f ms, %d프레임 평균의 95%% %.2f ms | GPU 평균 - 구간의 합 %+.2f ms | 표본 %d, CSV 프레임 %d"), *Map, *SpotName(Spot), S.Id,
+							Quantile(C.Frame, 0.5), Quantile(C.Frame, 0.95), X.M, X.P50, X.P95, S.Period, Cycle.P95, Gap, C.Gpu.Num(), C.CsvFrames));
+					}
 				}
 			}
 			TArray<TPair<FString, double>> Sorted;
-			for (const TPair<FString, double>& P : PassMean[0]) { Sorted.Add(P); }
+			for (const TPair<FString, double>& P : BasePass) { Sorted.Add(P); }
 			Sorted.Sort([](const TPair<FString, double>& A, const TPair<FString, double>& B) { return A.Value > B.Value; });
 			for (const TPair<FString, double>& P : Sorted)
 			{
 				if (P.Value >= 0.05) { Say(FString::Printf(TEXT("GPUPASS %s %s %.2f ms"), *Map, *P.Key, P.Value)); }
 			}
-			for (int32 k = 1; k < K; ++k)
+			Say(FString::Printf(TEXT("GPUNOISE %s 자리 평균: 평균 %.2f · 중앙 %.2f · 95%% %.2f ms — 이보다 작은 차는 구분 안 됨"), *Map, Noise.M, Noise.P50, Noise.P95));
+			for (int32 k = 0; k < K; ++k)
 			{
+				if (IsBase(Kinds[k]))
+				{
+					continue;
+				}
 				// 무엇이 줄었는지: 끄기가 실제로 들었는지를 구간의 변화로 확인한다
 				TArray<TPair<FString, double>> Moved;
 				TSet<FString> Names;
-				for (const TPair<FString, double>& P : PassMean[0]) { Names.Add(P.Key); }
+				for (const TPair<FString, double>& P : BasePass) { Names.Add(P.Key); }
 				for (const TPair<FString, double>& P : PassMean[k]) { Names.Add(P.Key); }
 				for (const FString& Name : Names)
 				{
-					if (Name != SumName) { Moved.Add({ Name, PassMean[k].FindRef(Name) - PassMean[0].FindRef(Name) }); }
+					if (Name != SumName) { Moved.Add({ Name, PassMean[k].FindRef(Name) - BasePass.FindRef(Name) }); }
 				}
 				Moved.Sort([](const TPair<FString, double>& A, const TPair<FString, double>& B) { return FMath::Abs(A.Value) > FMath::Abs(B.Value); });
 				FString What;
@@ -445,7 +587,9 @@ namespace WorldDriveGpuCost
 				{
 					What += FString::Printf(TEXT("%s%s %+.2f"), i ? TEXT(", ") : TEXT(""), *Moved[i].Key, Moved[i].Value);
 				}
-				Say(FString::Printf(TEXT("GPUSWITCH %s %s (%s): GPU 평균 %+.2f ms, 95%% %+.2f ms | 가장 많이 바뀐 구간: %s"), *Map, Kinds[k].Id, Kinds[k].What, DeltaMean[k], DeltaP95[k], *What));
+				const auto Mark = [](double Value, double Limit) { return FMath::Abs(Value) > Limit ? TEXT("") : TEXT(" (구분 안 됨)"); };
+				Say(FString::Printf(TEXT("GPUSWITCH %s %s (%s): GPU 평균 %+.2f ms%s [1회 %+.2f, 2회 %+.2f], 중앙 %+.2f ms%s, 95%% %+.2f ms%s | 가장 많이 바뀐 구간: %s"), *Map, Kinds[k].Id, Kinds[k].What, Delta[k].M, Mark(Delta[k].M, Noise.M), Runs[0][k], Runs[1][k],
+					Delta[k].P50, Mark(Delta[k].P50, Noise.P50), Delta[k].P95, Mark(Delta[k].P95, Noise.P95), *What));
 			}
 			const FIntPoint Size = GEngine->GameViewport->Viewport->GetSizeXY();
 			Test.TestEqual(TEXT("표본이 모자란 칸"), Few, 0);
@@ -465,6 +609,8 @@ namespace WorldDriveGpuCost
 		TArray<FOldVar> Session, Changed;
 		TArray<FOldMaterial> Materials;
 		int32 Step = -1;
+		int32 Warm = -1;
+		int32 Taken = 0;
 		bool bCity = false;
 		bool bSampling = false;
 		double Opened = 0.0;
@@ -505,7 +651,7 @@ bool FWorldDriveGpuCostTest::RunTest(const FString& Parameters)
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
 	TSharedRef<TArray<FString>> Cost = MakeShared<TArray<FString>>(), Passes = MakeShared<TArray<FString>>();
-	Cost->Add(TEXT("map,spot,switch,frame_p50,frame_p95,gpu_mean,gpu_p50,gpu_p95,delta_mean,delta_p50,delta_p95,gpu_mean_run1,gpu_mean_run2,samples,csv_frames"));
+	Cost->Add(TEXT("map,spot,switch,frame_p50,frame_p95,gpu_mean,gpu_p50,gpu_p95,cycle_p50,cycle_p95,delta_mean,delta_p50,delta_p95,delta_run1,delta_run2,noise_mean,noise_p50,noise_p95,gpu_mean_run1,gpu_mean_run2,gpu_minus_sum,above_noise,samples,csv_frames"));
 	Passes->Add(TEXT("map,spot,switch,pass,mean,p50,p95"));
 	for (const FString& Map : MapNames)
 	{
