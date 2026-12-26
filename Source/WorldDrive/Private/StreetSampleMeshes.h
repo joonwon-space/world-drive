@@ -100,4 +100,6 @@ namespace StreetMesh
 	 * 눈금의 경계를 0 에서 비켜 놓아, 딱 떨어지는 값이 경계에 걸리지 않게 한다.
 	 */
 	inline int32 Quantize(double Value, double Step) { return static_cast<int32>(FMath::FloorToInt64(Value / Step + 0.3711)); }
+	/** 화면 없는 패키지 게임은 실행 중에 메시를 만들지 못한다 (엔진의 checkf 로 죽는다, KI-55). 그 실행에서는 견본을 만들지 않는다. */
+	bool CanBuildMeshes();
 }

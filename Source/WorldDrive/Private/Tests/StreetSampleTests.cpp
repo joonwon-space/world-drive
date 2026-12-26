@@ -271,6 +271,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveStreetWorldTest, "WorldDrive.Street.
 
 bool FWorldDriveStreetWorldTest::RunTest(const FString& Parameters)
 {
+	if (!StreetMesh::CanBuildMeshes())
+	{
+		// 이 문구는 Scripts/Dev/check_automation_log.py 의 PACKAGED_HEADLESS_STREET_REASON 과 같아야 한다
+		AddWarning(TEXT("화면 없는 패키지 실행이라 거리 견본을 만들 수 없어 건너뜁니다: 놓인 것과 데이터의 대조"));
+		return true;
+	}
 	// 실제로 놓인 인스턴스를 데이터와 대조한다
 	auto CheckBuildings = [this](const AStreetSampleActor& Street, const StreetBuildings::FSet& Set, const FVector& Offset)
 	{

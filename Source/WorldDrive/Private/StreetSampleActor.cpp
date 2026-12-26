@@ -474,6 +474,11 @@ bool AStreetSampleActor::Build(const ARoadNetworkSurfaceActor& Surface, const FS
 	{
 		return false;
 	}
+	if (!StreetMesh::CanBuildMeshes())
+	{
+		OutError = TEXT("화면 없는 패키지 실행에서는 거리의 메시를 만들 수 없습니다.");
+		return false;
+	}
 	const FVector2D Offset = Xy(Surface.GetActorLocation());
 	for (StreetBuildings::FBuilding& B : C.Buildings.Buildings)
 	{

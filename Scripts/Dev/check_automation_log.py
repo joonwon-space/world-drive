@@ -54,6 +54,10 @@ PACKAGED_HEADLESS_SKIPPED = (
     "WorldDrive.World.Cesium.TileDetailKeepsTileset",
 )
 PACKAGED_HEADLESS_REASON = "화면 없는 패키지 실행이라 타일을 만들 수 없어 건너뜁니다"
+# 거리 견본(WD-076)도 메시를 실행 중에 만들므로 같은 까닭으로 짓지 못한다. 패키지에서는 화면을 켠 캡처가 확인한다 (mac-package-check.sh 의 6단계).
+PACKAGED_HEADLESS_STREET = "WorldDrive.Street.OfflineWorld"
+PACKAGED_HEADLESS_STREET_REASON = "화면 없는 패키지 실행이라 거리 견본을 만들 수 없어 건너뜁니다"
+PACKAGED_HEADLESS_REASONS = dict([(name, PACKAGED_HEADLESS_REASON) for name in PACKAGED_HEADLESS_SKIPPED] + [(PACKAGED_HEADLESS_STREET, PACKAGED_HEADLESS_STREET_REASON)])
 # 키·토큰 이름이 보이면 그 뒤는 줄 끝까지 가린다 (Authorization: Bearer xxx, "token": "xxx", key=xxx 모두).
 RE_SECRET = re.compile(r"(?i)(authorization|bearer|token|secret|password|passwd|api[_\-]?key|apikey|access[_\-]?key|\bkey\b)(.*)$")
 RE_LONG_BLOB = re.compile(r"[A-Za-z0-9_\-\.+/=]{32,}")
@@ -182,8 +186,8 @@ def main():
     if unfinished:
         problems.append("시작만 하고 끝나지 않은 테스트: %s" % ", ".join(unfinished))
     allowed_names = CESIUM_SKIPPED if args.allow_skips else ()
-    packaged_skips = sorted(p for p in skipped if args.packaged_headless and p in PACKAGED_HEADLESS_SKIPPED
-                            and all(PACKAGED_HEADLESS_REASON in reason for reason in reasons[p]))
+    packaged_skips = sorted(p for p in skipped if args.packaged_headless and p in PACKAGED_HEADLESS_REASONS
+                            and all(PACKAGED_HEADLESS_REASONS[p] in reason for reason in reasons[p]))
     unexpected_skips = sorted(p for p in skipped if not p.startswith(ALWAYS_SKIPPED_PREFIXES) and p not in allowed_names and p not in packaged_skips)
     if unexpected_skips:
         problems.append("허용 목록 밖에서 본문을 건너뜀 %d개 (기능을 확인하지 못함%s): %s" % (
@@ -229,7 +233,7 @@ def main():
     for path in sorted(skipped):
         out("  건너뜀: %s — %s" % (path, redact(skipped[path])))
     if packaged_skips:
-        out("패키지에서만 건너뜀: %s (타일이 필요한 본문. 에디터 실행이 확인한다)" % ", ".join(packaged_skips))
+        out("패키지에서만 건너뜀: %s (메시를 실행 중에 만드는 본문. 에디터 실행이 확인한다)" % ", ".join(packaged_skips))
     if problems:
         for p in problems:
             out("FAIL: %s" % p)

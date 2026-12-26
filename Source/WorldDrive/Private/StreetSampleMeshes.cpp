@@ -1,7 +1,9 @@
 #include "StreetSampleMeshes.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "HAL/PlatformProperties.h"
 #include "MeshDescription.h"
+#include "Misc/App.h"
 #include "StaticMeshAttributes.h"
 
 namespace StreetMesh
@@ -978,6 +980,11 @@ namespace StreetMesh
 		return Part < EStreetPart::Num ? Names[static_cast<int32>(Part)] : TEXT("?");
 	}
 
+	bool CanBuildMeshes()
+	{
+		return FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData();
+	}
+
 	UStaticMesh* MakeStaticMesh(UObject* Outer, EStreetPart Part, TConstArrayView<UMaterialInterface*> Materials, uint32* InOutHash)
 	{
 		constexpr int32 Lods = 2;
@@ -1007,7 +1014,10 @@ namespace StreetMesh
 			if (Built[0].Sections[s].I.Num() > 0)
 			{
 				const FName Name(*FString::Printf(TEXT("Slot%d"), s));
-				Mesh->GetStaticMaterials().Add(FStaticMaterial(Materials.IsValidIndex(s) ? Materials[s] : nullptr, Name, Name));
+				// 세 번째 인자(가져온 칸 이름)는 에디터 빌드에만 있다 — 패키지에서 컴파일되지 않았다 (WD-076 수정 1차)
+				FStaticMaterial Slot(Materials.IsValidIndex(s) ? Materials[s] : nullptr, Name);
+				Slot.ImportedMaterialSlotName = Name;
+				Mesh->GetStaticMaterials().Add(MoveTemp(Slot));
 				Used.Add(s);
 			}
 		}
