@@ -50,7 +50,7 @@ namespace WorldDriveGpuCost
 	struct FSwitch { const TCHAR* Id; const TCHAR* What; const TCHAR* Set; ESurface Surface = ESurface::None; int32 Period = 16; };
 	const TCHAR* const DefaultSpots = TEXT("city_03+street_03");
 	const TCHAR* const PictureSpots = TEXT("city_03+city_11+street_03");
-	const TCHAR* const MotionSpots = TEXT("city_03+city_04+street_03+street_drive+track_fast+track_curve");
+	const TCHAR* const MotionSpots = TEXT("city_03+city_04+street_03+street_drive+track_fast+track_curve+track_stand");
 	const TCHAR* const DefaultSwitches = TEXT("tsr_old+tsr_medium+tsr_low+cloud_34+cloud_24");
 	const TCHAR* const PictureSwitches = TEXT("tsr_old+tsr_medium+tsr_low+cloud_34");
 	/** 지금 값과 같은 쪽은 저절로 빠진다 — 설정을 바꾸기 전에도 뒤에도 옛 값과 새 값의 견줌이다 */
@@ -65,7 +65,9 @@ namespace WorldDriveGpuCost
 		{ TEXT("street"), TEXT("street_drive"), 50.0f, 44.0f },
 		// 연습 코스 (WD-079 후속): 아래 직선을 끝까지 밟는다 / 동쪽 반원의 가운데
 		{ TEXT("track"), TEXT("track_fast"), 140.0f, 100.0f },
-		{ TEXT("track"), TEXT("track_curve"), 50.0f, 40.0f } };
+		{ TEXT("track"), TEXT("track_curve"), 50.0f, 40.0f },
+		// 출발 자리에 서 있는 차 (속도 0 = 달리지 않고 멈춘 화면만)
+		{ TEXT("track"), TEXT("track_stand"), 0.0f, 0.0f } };
 	constexpr int32 DriveBase = 1000;
 	/** 이어진 화면에서 숫자를 내고 그림을 남기는 자리. 화면에 대한 비율. */
 	struct FCrop { const TCHAR* Spot; const TCHAR* Name; double X, Y, W, H; };
@@ -80,6 +82,7 @@ namespace WorldDriveGpuCost
 		{ TEXT("street_drive"), TEXT("car"), 0.34, 0.45, 0.32, 0.40 },
 		{ TEXT("street_drive"), TEXT("palms"), 0.05, 0.28, 0.25, 0.25 },
 		{ TEXT("track_"), TEXT("car"), 0.34, 0.45, 0.32, 0.40 },
+		{ TEXT("track_stand"), TEXT("far"), 0.32, 0.32, 0.36, 0.22 },
 		{ TEXT("track_fast"), TEXT("left"), 0.05, 0.28, 0.25, 0.25 },
 		{ TEXT("track_fast"), TEXT("right"), 0.70, 0.28, 0.25, 0.25 },
 		{ TEXT("track_curve"), TEXT("left"), 0.08, 0.36, 0.25, 0.25 },
@@ -415,7 +418,7 @@ namespace WorldDriveGpuCost
 				{
 					Car = Setup(Test);
 					if (!Car) { return false; }
-					CarStart = Car->Vehicle->GetActorTransform();
+					CarStart = CarSpawn = Car->Vehicle->GetActorTransform();
 					if (bTrack) { Gm->ClearDriveRoute(); }	// 달리는 동안 과제가 끼어들지 않게. 시험이 끝나면 엔진도 끝난다
 				}
 				Spots.Add(DriveBase + i);
@@ -573,7 +576,8 @@ namespace WorldDriveGpuCost
 			}
 			if (Spots[SpotIndex] >= DriveBase)
 			{
-				if (bTrack)
+				if (bTrack && Drives[Spots[SpotIndex] - DriveBase].Kmh <= 0.0f) { CarStart = CarSpawn; }
+				else if (bTrack)
 				{
 					const ATestTrackActor& Track = *CastChecked<ATestTrackActor>(Target.Get());
 					const double From = FCString::Strcmp(Drives[Spots[SpotIndex] - DriveBase].Name, TEXT("track_fast")) == 0 ? -0.98 : 0.3;
@@ -754,13 +758,14 @@ namespace WorldDriveGpuCost
 			}
 			const int32 Spot = Step < 0 ? 0 : Step / Kinds.Num();
 			const bool bDrive = Step >= 0 && Spots[Spot] >= DriveBase;
+			const bool bStand = bDrive && Drives[Spots[Spot] - DriveBase].Kmh <= 0.0f;
 			if (Step >= 0 && (!Target.IsValid() || (bDrive && (!Car->Vehicle.IsValid() || !Car->Controller.IsValid()))))
 			{
 				Test.AddError(Map + TEXT(": 찍는 도중에 거리나 차가 사라졌습니다"));
 				RestoreAll();
 				return true;
 			}
-			if (Step < 0 || (!bStill && Got == RunFrames))
+			if (Step < 0 || ((!bStill || bStand) && Got == RunFrames))
 			{
 				if (bDrive) { Say(FString::Printf(TEXT("GPUDRIVE %s %s: 찍은 끝 %.1f km/h"), *SpotName(Spot), Kinds[Step % Kinds.Num()].Id, Car->Vehicle->GetForwardSpeedKmh())); }
 				StartRun(true);
@@ -778,12 +783,13 @@ namespace WorldDriveGpuCost
 				return true;
 			}
 			// 멈춘 화면은 오래 쌓인 뒤에 드러나는 것이 있다 (KI-64) — 카메라 자리는 네 배로 기다린다
-			if (Taken < (bDrive ? SettleFrames : StillSettleFrames))
+			if (Taken < (bDrive && !bStand ? SettleFrames : StillSettleFrames))
 			{
 				Taken = GShaderCompilingManager && GShaderCompilingManager->IsCompiling() && FPlatformTime::Seconds() - CompileFrom < 120.0 ? 0 : Taken + 1;
 				return false;
 			}
 			++Taken;
+			if (bStand) { Shoot(); return false; }
 			if (bDrive)
 			{
 				if (bStill) { StartRun(false); }
@@ -1063,7 +1069,7 @@ namespace WorldDriveGpuCost
 		const bool bPictures = Pictures();
 		const bool bMotions = Motions();
 		TSharedPtr<FContext> Car;
-		FTransform CarStart;
+		FTransform CarStart, CarSpawn;
 		FDelegateHandle Captured;
 		TArray<uint8> Before, Before2;
 		TMap<FString, FRegionStat> Stats;

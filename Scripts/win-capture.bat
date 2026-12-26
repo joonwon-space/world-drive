@@ -26,7 +26,7 @@ REM                                                      still and 4 while movin
 REM                                                      WD_GPU_* choose as above. Run on the RX 590 PC 2026-12-26
 REM   Scripts\win-capture.bat gpu-motion [WIDTHxHEIGHT]  64 frames in a row for the old and the new TSR values: 3 camera views and the chase
 REM                                                      camera of a car that really drives (street sample, and the practice
-REM                                                      track: a fast straight and a curve; only the track: WD_GPU_MAPS=track). Cropped PNG files and gpu-motion.csv
+REM                                                      track: a fast straight, a curve and a standing car; only the track: WD_GPU_MAPS=track). Cropped PNG files and gpu-motion.csv
 REM                                                      (brightness change between frames). Videos: copy the folder to the Mac and
 REM                                                      run Scripts/Dev/motion_videos.sh on it. NOT VERIFIED ON WINDOWS
 REM     set WD_GPU_FPS=30        fixed step of gpu-quality and gpu-motion (default 60).   set WD_GPU_KMH=5   camera speed (default 50)
