@@ -64,7 +64,7 @@
 #   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열한 장, 위에서 두 장, 거리 8곳의 프레임·GPU·스레드 시간과 껍데기 재질·그림자의 몫. 오프라인. 1920x1080
 #     WD_CAPTURE_SIZE=2560x1440 으로 크기를 바꾼다. 시간만 재려면 'city-cost' (사진을 찍지 않는다)
 #   ./Scripts/mac-capture.sh gpu-cost # 화면 고정 비용 (WD-079): 도시·견본의 거리 자리에서 GPU 구간별 시간과 하나씩 끈 차. gpu-cost.csv · gpu-passes.csv. 사진은 없다. WD_CAPTURE_SIZE 를 받는다
-#     기본은 도시 2곳·견본 1곳 × 판 14 ("그대로" 셋 포함, 약 10분). 바꾸려면(+ 로 잇는다, all = 전부): WD_GPU_MAPS=city  WD_GPU_SPOTS=pico+city_06(이름의 일부)  WD_GPU_SWITCHES=cloud+bloom — 자리 하나 × 판 하나에 약 12초(두 번). "그대로" 는 늘 세 번 잰다. 전부면 도시 약 50분 + 견본 약 30분
+#     기본은 도시 1곳·견본 1곳 × 판 17 ("그대로" 셋 포함, TSR·TAA 중심, 약 10분). 바꾸려면(+ 로 잇는다, all = 전부): WD_GPU_MAPS=city  WD_GPU_SPOTS=pico+city_06(이름의 일부)  WD_GPU_SWITCHES=cloud+bloom — 자리 하나 × 판 하나에 약 12초(두 번). "그대로" 는 늘 세 번 잰다. 전부면 도시 약 50분 + 견본 약 30분
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
 UE_ROOT="${UE_ROOT:-/Users/Shared/Epic Games/UE_5.8}"
@@ -89,8 +89,10 @@ case "${1:-offline}" in
            FILTER="WorldDrive.Capture.CityDistrict"; SPOTS_ARG="-WDCaptureCity -WDGraphics=medium"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
            [ "$MODE" != "city-cost" ] || SPOTS_ARG="-WDCaptureCity -WDGraphics=medium -WDCityCostOnly"
            [[ "$SIZE" =~ ^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$ ]] || { echo "거부: WD_CAPTURE_SIZE 는 2560x1440 꼴입니다: $SIZE"; exit 2; } ;;
-  gpu-cost) MODE=gpu-cost; MAP_URL="/Game/Maps/TestTrack?CityDistrict=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
+  # gpu-quality: 재지 않고 같은 판들의 사진 — 멈춘 화면 네 장과 시속 50 km 로 나아가는 화면 네 장 (WD-079). 자리 셋 × 판 8. 고르는 법은 gpu-cost 와 같다
+  gpu-cost|gpu-quality) MODE="$1"; MAP_URL="/Game/Maps/TestTrack?CityDistrict=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
            FILTER="WorldDrive.Capture.GpuCost"; SPOTS_ARG="-WDCaptureGpuCost -WDGraphics=medium"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
+           [ "$MODE" != "gpu-quality" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuPictures"
            for V in "${WD_GPU_MAPS:-}" "${WD_GPU_SPOTS:-}" "${WD_GPU_SWITCHES:-}"; do case "$V" in *[!a-z0-9_+]*) echo "거부: WD_GPU_* 는 소문자·숫자·_ 를 + 로 잇습니다: $V"; exit 2 ;; esac; done
            [ -z "${WD_GPU_MAPS:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuCostMaps=$WD_GPU_MAPS"
            [ -z "${WD_GPU_SPOTS:-}" ] || SPOTS_ARG="$SPOTS_ARG -WDGpuCostSpots=$WD_GPU_SPOTS"
@@ -110,7 +112,7 @@ case "${1:-offline}" in
            # 주행 캡처도 그 시험 하나만, 켜는 인자와 함께 (WD-055)
            [ "$MODE" != "cesium-drive" ] || { FILTER="WorldDrive.Capture.MapDrive"; SPOTS_ARG="-WDCaptureDrive"; }
            [ "${WD_ALLOW_MAP_CAPTURE:-0}" = "1" ] || { echo "거부: 실제 지도 캡처는 지도 서비스에 접속합니다. WD_ALLOW_MAP_CAPTURE=1 을 붙여 실행하세요."; exit 2; } ;;
-  *) echo "사용법: $0 [street|city|city-cost|gpu-cost|map|drive-rehearsal [과제 id]|datum-rehearsal|contact-rehearsal|detail-rehearsal|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive [과제 id]]"; exit 2 ;;
+  *) echo "사용법: $0 [street|city|city-cost|gpu-cost|gpu-quality|map|drive-rehearsal [과제 id]|datum-rehearsal|contact-rehearsal|detail-rehearsal|cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive [과제 id]]"; exit 2 ;;
 esac
 [ $# -lt 2 ] || [ -n "$DRILL" ] || { echo "거부: 과제 id 가 비어 있습니다."; exit 2; }
 if [ -n "$DRILL" ]; then
@@ -173,7 +175,7 @@ if [ "$CRASHED" = "1" ]; then
 fi
 # 새 실행이므로 실제 지도 캡처에는 "[캡처] 받지 못한 타일" 요약 줄이 있어야 한다 (WD-074). 지도가 없는 연습에는 그 줄이 없다.
 LOST_ARG=""; case "$MODE" in cesium-*) LOST_ARG="--require-lost-summary" ;; esac
-grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|견본 장면|구역 도시|GPU(SKIP|SET|PLAN|ASYNC|WARM|NOISE|BASE|PASS|SWITCH|COSTALL)|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
+grep -a -E "Test Completed|TEST COMPLETE|\[캡처\] (월드 소스|견본 장면|구역 도시|GPU(SKIP|SET|PLAN|ASYNC|WARM|NOISE|BASE|PASS|SWITCH|COSTALL|SHOTALL)|타일|파일|프리셋 판|자리 캡처|수직 기준 비교|접지 확인|세밀도 비교|세밀도 주행|주행 캡처|주행 출발|주행 결과|주행 프레임 \||받지 못한 타일)|LogWorldDrive: Display: 주행면=" "$LOG" | grep -a -v "LogAutomationController" | sed 's/^\[[^]]*\]\[[^]]*\]//'
 # 세밀도 비교는 자리 하나·주행 하나가 실패해도 나머지로 기준을 판정한다 — 시험이 실패한 실행에서도 판정 줄을 먼저 보인다 (실행은 그대로 실패로 끝난다).
 case "$MODE" in cesium-detail|detail-rehearsal)
   if ! grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG"; then
@@ -186,7 +188,7 @@ grep -a -q "TEST COMPLETE. EXIT CODE: 0" "$LOG" || fail "캡처 테스트가 성
 grep -a -q "WD_MAP_SERVICE_ACCESS_VIOLATION" "$LOG" && fail "지도 서비스 접근 위반이 기록됐습니다."
 # 머티리얼 컴파일 실패는 화면 없는 자동화(-nullrhi)에 잡히지 않고, 기본 머티리얼로 그린 PNG 도 파일로는 멀쩡하다 (WD-040).
 if grep -a -q "Failed to compile Material" "$LOG"; then grep -a -A1 "Failed to compile Material" "$LOG" | cut -c1-300 | head -12; fail "머티리얼 컴파일 실패가 기록됐습니다 (기본 머티리얼로 그려졌습니다)."; fi
-if [ "$MODE" = "offline" ] || [ "$MODE" = "street" ] || [ "$MODE" = "map" ] || [ "$MODE" = "city" ] || [ "$MODE" = "city-cost" ] || [ "$MODE" = "gpu-cost" ] || [ "$MODE" = "drive-rehearsal" ] || [ "$MODE" = "datum-rehearsal" ] || [ "$MODE" = "contact-rehearsal" ] || [ "$MODE" = "detail-rehearsal" ]; then
+if [ "$MODE" = "offline" ] || [ "$MODE" = "street" ] || [ "$MODE" = "map" ] || [ "$MODE" = "city" ] || [ "$MODE" = "city-cost" ] || [ "$MODE" = "gpu-cost" ] || [ "$MODE" = "gpu-quality" ] || [ "$MODE" = "drive-rehearsal" ] || [ "$MODE" = "datum-rehearsal" ] || [ "$MODE" = "contact-rehearsal" ] || [ "$MODE" = "detail-rehearsal" ]; then
   grep -a -q "\[캡처\] 월드 소스 OfflineTestTrack" "$LOG" || fail "오프라인을 요청했는데 월드 소스가 다릅니다."
 else
   grep -a -E "\[캡처\] 월드 소스 (CesiumIonGoogleTiles|GoogleTilesDirect)" "$LOG" > /dev/null || fail "실제 지도를 요청했는데 월드 소스가 다릅니다."
@@ -253,6 +255,12 @@ if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 0
 [ "$MODE" = "map" ] && NAMES="44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
 [ "$MODE" != "city" ] || NAMES="city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes"
 [ "$MODE" != "city-cost" ] || NAMES=""
+if [ "$MODE" = "gpu-quality" ]; then
+  for M in $(echo "${WD_GPU_MAPS:-all}" | sed "s/^all$/city street/" | tr "+" " "); do grep -a -q "GPUSHOTALL $M\|GPUCOSTALL $M: 고른 자리가 없어" "$LOG" || fail "GPUSHOTALL $M 줄이 없습니다."; done
+  ls "$RUN"/*_move_4.png > /dev/null 2>&1 || fail "사진이 없습니다."
+  echo "화질 사진: $RUN"
+  exit 0
+fi
 if [ "$MODE" = "gpu-cost" ]; then
   NAMES=""
   for F in gpu-cost.csv gpu-passes.csv; do [ -s "$RUN/$F" ] || fail "결과 파일이 없습니다: $F"; done

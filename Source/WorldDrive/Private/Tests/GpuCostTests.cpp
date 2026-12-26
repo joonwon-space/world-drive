@@ -2,6 +2,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
+#include "CapturePicture.h"
 #include "CaptureViews.h"
 #include "CityDistrictActor.h"
 #include "Components/PrimitiveComponent.h"
@@ -29,8 +30,10 @@
  *   gpu-passes.csv : 자리 × 판마다 GPU 구간별 시간 (엔진의 CSV 프로파일러가 남긴 GPU 통계. 그래픽 큐만 — 비동기 컴퓨트는 들어가지 않는다)
  *   gpu-cost.csv   : 자리 × 판마다 프레임·GPU 시간, "그대로" 와의 차(1회·2회·합친 것), 그 자리의 잡음, GPU 평균 - 구간의 합
  *   raw/           : "그대로" 판의 프레임별 CSV 원본
- * "그대로" 는 판 목록의 처음·가운데·끝에서 세 번 잰다(base · base_2 · base_3). 견주는 값은 셋을 합친 것이고, 셋의 벌어짐이 잡음이다 — 그보다 작은 차는 "구분 안 됨".
+ * "그대로" 는 판 목록의 처음·가운데·끝에서 세 번 잰다(base · base_mid · base_end). 견주는 값은 셋을 합친 것이고, 셋의 벌어짐이 잡음이다 — 그보다 작은 차는 "구분 안 됨".
  * 판끼리의 차는 더할 수 없다(겹친다). 함께 쓸 값은 조합 판으로 잰다.
+ * -WDGpuPictures 를 주면 재지 않고 같은 판들의 사진을 남긴다 (화질 비교, FMeasureGpu::Picture). 게임 시간을 초당 60프레임으로 고정해 모든 판이 같은 자리·같은 걸음으로 찍힌다:
+ *   <자리>_<판>_still_1~4.png : 멈춘 카메라의 이어진 네 프레임 (깜박임)   <자리>_<판>_move_1~4.png : 길을 따라 시속 50 km 로 나아가는 이어진 네 프레임 (잔상). 마지막 것은 still 과 같은 자리다
  * 범위 인자 (+ 로 잇는다. all = 전부. 없으면 아래의 기본 범위. 모르는 이름이면 재기 전에 실패한다):
  *   -WDGpuCostMaps=city+street  -WDGpuCostSpots=wilshire_2nd+pico (자리 이름의 일부)  -WDGpuCostSwitches=cloud+csm_2 (base 는 늘 잰다)
  */
@@ -41,11 +44,14 @@ namespace WorldDriveGpuCost
 	enum class ESurface : uint8 { None, Road, All };
 	/** 한 판. Set 은 "이름=값" 을 ; 로 이은 것. 모두 처음부터 그 값이면 재지 않고 로그에 적는다. Period 는 하늘빛 캡처가 한 바퀴 도는 프레임 수 — 표본을 그 배수로 자른다. */
 	struct FSwitch { const TCHAR* Id; const TCHAR* What; const TCHAR* Set; ESurface Surface = ESurface::None; int32 Period = 16; };
-	const TCHAR* const DefaultSpots = TEXT("city_03+city_11+street_05");
-	const TCHAR* const DefaultSwitches = TEXT("cloud+cloud_34+cloud_half+sky_capture+sky_slice+csm_1024+csm_both+no_shadow+taa+res_50+pack_low");
+	const TCHAR* const DefaultSpots = TEXT("city_03+street_03");
+	const TCHAR* const PictureSpots = TEXT("city_03+city_11+street_03");
+	const TCHAR* const DefaultSwitches = TEXT("tsr_update_1+tsr_flicker_0+tsr_field_0+tsr_resurrect_0+tsr_medium+tsr_low+taa+taa_q2+taa_80+taa_100+cloud_34+cloud_24+pack_tsr+pack_taa");
+	const TCHAR* const PictureSwitches = TEXT("tsr_medium+tsr_low+taa+taa_q2+taa_80+taa_100+cloud_34");
+	bool Pictures() { return FParse::Param(FCommandLine::Get(), TEXT("WDGpuPictures")); }
 	// 하늘빛 캡처의 주기 (ReflectionEnvironmentRealTimeCapture.cpp:1317~1450): 하늘 여섯 면 + 구름 여섯 면을 한 프레임에 면 N 개씩(지금 2) + 나머지 열 단계 = 3 + 3 + 10 = 16. 면 하나씩이면 6 + 6 + 10 = 22.
 	// 구름의 표본 수 = 상한 × 지나는 거리 / DistanceToSampleMaxCount (VolumetricCloud.usf:710). 상한은 min(96 × 맵의 배율, ViewRaySampleMaxCount) (VolumetricCloudRendering.cpp:1773).
-	// 구름의 해상도: 지금(Mode 0)은 1/4 로 쫓고 절반으로 되짓는다. 배율(Scale)은 Mode 2 에서만 듣는다 — Mode 2 와 0.5 면 1/8 로 쫓고 절반으로 되짓는다 (VolumetricRenderTarget.cpp:33·43·139~147·585~592).
+	// 구름의 해상도: 지금(Mode 0)은 1/4 로 쫓고 절반으로 되짓는다. 배율(Scale)은 Mode 2 에서만 듣는다 — Mode 2 와 0.5 면 1/8 로 쫓고 절반으로 되짓는다. Mac 에서는 오히려 비쌌다(건물 뒤의 구름까지 쫓는 것으로 읽힌다) (VolumetricRenderTarget.cpp:33·43·139~147·585~592).
 	const FSwitch AllSwitches[] = {
 		{ TEXT("cloud"), TEXT("구름 끔"), TEXT("r.VolumetricCloud=0") },
 		{ TEXT("cloud_34"), TEXT("구름 표본 58→34 (낮음의 값)"), TEXT("r.VolumetricCloud.ViewRaySampleMaxCount=34") },
@@ -67,7 +73,20 @@ namespace WorldDriveGpuCost
 		// r.ShadowQuality=0 은 쓰지 않는다: 앞 프레임의 그림자 패스가 작업 스레드에서 아직 도는 사이 값이 0 이 되면 엔진의 check 로 죽는다 (ShadowRendering.cpp:693·1690).
 		// 보기 플래그는 프레임을 만들 때 한 번 정해져 그 프레임 끝까지 간다.
 		{ TEXT("no_shadow"), TEXT("그림자 모두 끔"), TEXT("ShowFlag.DynamicShadows=0") },
-		{ TEXT("taa"), TEXT("TSR 대신 TAA"), TEXT("r.AntiAliasingMethod=2") },
+		// TSR 을 싸게: 우리 Medium 은 엔진의 안티에일리어싱 단계 2 다 (Config/DefaultGame.ini 의 sg.AntiAliasingQuality=2, 값은 BaseScalability.ini). 읽는 곳은 TemporalSuperResolution.cpp:1853~1877.
+		// 넣지 않은 것: r.TSR.History.ScreenPercentage 는 이미 가장 싼 100 이고 그 아래는 없다(2059 에서 100~200 으로 자른다). r.TSR.RejectionAntiAliasingQuality 는 1 아래로 내려가지 않는다(1968) — 갱신 품질 0 일 때만 꺼진다(1969).
+		{ TEXT("tsr_update_1"), TEXT("TSR 기록 갱신 품질 2→1"), TEXT("r.TSR.History.UpdateQuality=1") },
+		{ TEXT("tsr_update_0"), TEXT("TSR 기록 갱신 품질 2→0 (거부 때의 안티에일리어싱도 꺼진다)"), TEXT("r.TSR.History.UpdateQuality=0") },
+		{ TEXT("tsr_flicker_0"), TEXT("TSR 깜박임 억제 끔"), TEXT("r.TSR.ShadingRejection.Flickering=0") },
+		{ TEXT("tsr_field_0"), TEXT("TSR 재투영 장 끔"), TEXT("r.TSR.ReprojectionField=0") },
+		{ TEXT("tsr_resurrect_0"), TEXT("TSR 되살리기 끔"), TEXT("r.TSR.Resurrection=0") },
+		{ TEXT("tsr_medium"), TEXT("TSR 엔진 단계 1 의 값 모두"), TEXT("r.TSR.History.UpdateQuality=1;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0") },
+		{ TEXT("tsr_low"), TEXT("TSR 엔진 단계 0 의 값 모두"), TEXT("r.TSR.History.UpdateQuality=0;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.TSR.Resurrection=0") },
+		// TAA 는 확대까지 함께 한다 (r.TemporalAA.Upsampling 기본 1, SceneView.cpp:337·1049). 품질은 단계 2 에서 1 이고 2 는 입력 거르기를 늘리고 움직이는 것의 잔상을 막는다 (TemporalAA.cpp:46~53·1029)
+		{ TEXT("taa"), TEXT("TSR 대신 TAA 업샘플 67%"), TEXT("r.AntiAliasingMethod=2") },
+		{ TEXT("taa_q2"), TEXT("TAA 업샘플 67%, 품질 2"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=2") },
+		{ TEXT("taa_80"), TEXT("TAA 업샘플 80%, 품질 2"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=2;r.ScreenPercentage=80") },
+		{ TEXT("taa_100"), TEXT("TAA 100%, 품질 2"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=2;r.ScreenPercentage=100") },
 		{ TEXT("no_aa"), TEXT("TSR 대신 단순 확대"), TEXT("r.AntiAliasingMethod=0") },
 		{ TEXT("res_50"), TEXT("내부 해상도 50%"), TEXT("r.ScreenPercentage=50") },
 		{ TEXT("vol_fog"), TEXT("볼류메트릭 안개 끔"), TEXT("r.VolumetricFog=0") },
@@ -77,9 +96,10 @@ namespace WorldDriveGpuCost
 		{ TEXT("local_exposure"), TEXT("국소 노출 끔"), TEXT("r.LocalExposure=0") },
 		{ TEXT("road_plain"), TEXT("노면 재질 단색"), TEXT(""), ESurface::Road },
 		{ TEXT("all_plain"), TEXT("거리·건물 재질 모두 단색"), TEXT(""), ESurface::All },
-		// 2단계의 후보를 함께 걸어 본다. 정한 것이 아니다. 그림자·구름은 이미 낮음 단계가 쓰는 값이다 (Config/DefaultGame.ini)
-		{ TEXT("pack_low"), TEXT("후보 묶음: 그림자 3단·1024, 구름 표본 34, 하늘빛 면 하나씩"), TEXT("r.Shadow.CSM.MaxCascades=3;r.Shadow.MaxCSMResolution=1024;r.VolumetricCloud.ViewRaySampleMaxCount=34;r.SkyLight.RealTimeReflectionCapture.TimeSlice.SkyCloudCubeFacePerFrame=1"), ESurface::None, 22 } };
-	const TCHAR* const BaseIds[] = { TEXT("base"), TEXT("base_2"), TEXT("base_3") };
+		// 2단계의 후보를 함께 걸어 본다. 정한 것이 아니다
+		{ TEXT("pack_tsr"), TEXT("후보 묶음: TSR 단계 1 의 값, 구름 표본 34"), TEXT("r.TSR.History.UpdateQuality=1;r.TSR.ShadingRejection.Flickering=0;r.TSR.ReprojectionField=0;r.VolumetricCloud.ViewRaySampleMaxCount=34") },
+		{ TEXT("pack_taa"), TEXT("후보 묶음: TAA 업샘플 80% 품질 2, 구름 표본 34"), TEXT("r.AntiAliasingMethod=2;r.TemporalAA.Quality=2;r.ScreenPercentage=80;r.VolumetricCloud.ViewRaySampleMaxCount=34") } };
+	const TCHAR* const BaseIds[] = { TEXT("base"), TEXT("base_mid"), TEXT("base_end") };
 
 	/** "a+b" 꼴의 인자. 없으면 Default. 빈 목록 = 전부 (all). */
 	TArray<FString> Chosen(const TCHAR* Argument, const TCHAR* Default)
@@ -110,8 +130,8 @@ namespace WorldDriveGpuCost
 		Ids.Add(BaseIds[0]);
 		for (const FSwitch& S : AllSwitches) { Ids.Add(S.Id); }
 		for (const FString& X : Maps) { if (!MapNames.Contains(X)) { OutUnknown += TEXT(" ") + X; } }
-		for (const FString& X : Chosen(TEXT("WDGpuCostSpots="), DefaultSpots)) { if (!Spots.ContainsByPredicate([&](const FString& N) { return N.Contains(X); })) { OutUnknown += TEXT(" ") + X; } }
-		for (const FString& X : Chosen(TEXT("WDGpuCostSwitches="), DefaultSwitches)) { if (!Ids.Contains(X)) { OutUnknown += TEXT(" ") + X; } }
+		for (const FString& X : Chosen(TEXT("WDGpuCostSpots="), Pictures() ? PictureSpots : DefaultSpots)) { if (!Spots.ContainsByPredicate([&](const FString& N) { return N.Contains(X); })) { OutUnknown += TEXT(" ") + X; } }
+		for (const FString& X : Chosen(TEXT("WDGpuCostSwitches="), Pictures() ? PictureSwitches : DefaultSwitches)) { if (!Ids.Contains(X)) { OutUnknown += TEXT(" ") + X; } }
 		return OutUnknown.IsEmpty();
 	}
 
@@ -206,6 +226,10 @@ namespace WorldDriveGpuCost
 				RestoreAll();
 				return true;
 			}
+			if (bPictures)
+			{
+				return Picture();
+			}
 			FCsvProfiler& Csv = *FCsvProfiler::Get();
 			if (Step < 0)
 			{
@@ -273,6 +297,11 @@ namespace WorldDriveGpuCost
 		static constexpr double SettleSeconds = 2.0;
 		static constexpr double SampleSeconds = 4.0;
 		static constexpr double WarmSeconds = 1.0;
+		static constexpr int32 SettleFrames = 120;
+		static constexpr int32 ShotFrames = 4;
+		static constexpr int32 MoveFrames = 90;
+		/** m/s — 시속 50 km */
+		static constexpr double MoveSpeed = 13.9;
 		struct FCell
 		{
 			TArray<double> Frame, Gpu;
@@ -313,7 +342,7 @@ namespace WorldDriveGpuCost
 			}
 			Target = Made;
 			Plain.Reset(LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
-			const TArray<FString> WantSpots = Chosen(TEXT("WDGpuCostSpots="), DefaultSpots), WantSwitches = Chosen(TEXT("WDGpuCostSwitches="), DefaultSwitches);
+			const TArray<FString> WantSpots = Chosen(TEXT("WDGpuCostSpots="), Pictures() ? PictureSpots : DefaultSpots), WantSwitches = Chosen(TEXT("WDGpuCostSwitches="), Pictures() ? PictureSwitches : DefaultSwitches);
 			for (int32 i = 0; i < (bCity ? UE_ARRAY_COUNT(CityViews) : UE_ARRAY_COUNT(StreetViews)); ++i)
 			{
 				if ((bCity ? CityViews[i].bCost : StreetViews[i].bCost) && Wants(WantSpots, bCity ? CityViews[i].Name : StreetViews[i].Name, true)) { Spots.Add(i); }
@@ -355,11 +384,25 @@ namespace WorldDriveGpuCost
 				Kinds.Add(S);
 			}
 			// "그대로" 를 처음·가운데·끝에
-			const int32 Middle = Kinds.Num() / 2;
-			Kinds.Insert({ BaseIds[1], TEXT("그대로 (가운데)"), TEXT("") }, Middle);
+			if (!bPictures)
+			{
+				Kinds.Insert({ BaseIds[1], TEXT("그대로 (가운데)"), TEXT("") }, Kinds.Num() / 2);
+				Kinds.Add({ BaseIds[2], TEXT("그대로 (끝)"), TEXT("") });
+			}
 			Kinds.Insert({ BaseIds[0], TEXT("그대로"), TEXT("") }, 0);
-			Kinds.Add({ BaseIds[2], TEXT("그대로 (끝)"), TEXT("") });
 			Cells.SetNum(Spots.Num() * Kinds.Num());
+			if (bPictures)
+			{
+				// 같은 걸음: 그리기가 느리든 사진을 쓰느라 멈추든 한 프레임은 1/60 초다
+				bFixedBefore = FApp::UseFixedTimeStep();
+				FixedBefore = FApp::GetFixedDeltaTime();
+				FApp::SetFixedDeltaTime(1.0 / 60.0);
+				FApp::SetUseFixedTimeStep(true);
+				bFixed = true;
+				Say(FString::Printf(TEXT("GPUPLAN %s: 화질 사진 — 자리 %d곳 × 판 %d × %d장"), *Map, Spots.Num(), Kinds.Num(), 2 * ShotFrames));
+				Opened = FPlatformTime::Seconds();
+				return true;
+			}
 			Keep(TEXT("r.VSync"), TEXT("0"), Session);
 			Keep(TEXT("r.GPUCsvStatsEnabled"), TEXT("1"), Session);
 			Opened = FPlatformTime::Seconds();
@@ -402,6 +445,12 @@ namespace WorldDriveGpuCost
 				bSampling = false;
 				FCsvProfiler::Get()->EndCapture();
 			}
+			if (bFixed)
+			{
+				bFixed = false;
+				FApp::SetUseFixedTimeStep(bFixedBefore);
+				FApp::SetFixedDeltaTime(FixedBefore);
+			}
 			FlushRenderingCommands();
 			RestoreSwitch();
 			Restore(Session);
@@ -424,6 +473,82 @@ namespace WorldDriveGpuCost
 			UE_LOG(LogWorldDrive, Display, TEXT("[캡처] GPUSTEP %d/%d %s %s"), Step + 1, 2 * Cells.Num(), *SpotName(Cell(Step) / Kinds.Num()), Kinds[Cell(Step) % Kinds.Num()].Id);
 			return Apply(Cell(Step) / Kinds.Num(), Cell(Step) % Kinds.Num());
 		}
+		/** 카메라를 자리에. Forward m 만큼 길을 따라 옮기되 보는 곳도 함께 옮겨 방향이 같다. */
+		bool Place(int32 SpotIndex, double Forward)
+		{
+			if (bCity)
+			{
+				FCityView V = CityViews[Spots[SpotIndex]];
+				V.Back -= Forward;
+				V.Ahead += Forward;
+				return PlaceCityCamera(V, Camera);
+			}
+			const AStreetSampleActor& Street = *CastChecked<AStreetSampleActor>(Target.Get());
+			FStreetView V = StreetViews[Spots[SpotIndex]];
+			const double Along = Forward * 100.0 / FMath::Max(1.0, FVector::Dist(Street.GetHeroTransform(0.0, 0.0).GetLocation(), Street.GetHeroTransform(1.0, 0.0).GetLocation()));
+			V.A0 += Along;
+			V.A1 += Along;
+			PlaceStreetCamera(V, Street, Camera);
+			return true;
+		}
+		/** 화질 사진의 한 프레임. 판마다: 멈춰서 가라앉히고 네 프레임 → 뒤에서부터 나아와 끝의 네 프레임. 모두 찍으면 true. */
+		bool Picture()
+		{
+			const int32 Still = SettleFrames + ShotFrames, All = Still + MoveFrames;
+			if (Step < 0 || Taken > All + 1)
+			{
+				if (++Step >= Cells.Num())
+				{
+					RestoreAll();
+					for (const FString& Name : Shots)
+					{
+						FString Summary;
+						Test.TestTrue(TEXT("그림이 써졌고 단색이 아니다: ") + Name, IFileManager::Get().FileSize(*(Dir / Name)) > 0 && LooksLikeAPicture(Dir / Name, Summary));
+					}
+					Say(FString::Printf(TEXT("GPUSHOTALL %s: 자리 %d곳 × 판 %d, 사진 %d장, 걸린 시간 %.1f분"), *Map, Spots.Num(), Kinds.Num(), Shots.Num(), (FPlatformTime::Seconds() - Opened) / 60.0));
+					return true;
+				}
+				Taken = 0;
+				CompileFrom = FPlatformTime::Seconds();
+				UE_LOG(LogWorldDrive, Display, TEXT("[캡처] GPUSTEP %d/%d %s %s"), Step + 1, Cells.Num(), *SpotName(Step / Kinds.Num()), Kinds[Step % Kinds.Num()].Id);
+				if (!Apply(Step / Kinds.Num(), Step % Kinds.Num()))
+				{
+					RestoreAll();
+					return true;
+				}
+				return false;
+			}
+			if (!Target.IsValid())
+			{
+				Test.AddError(Map + TEXT(": 찍는 도중에 거리가 사라졌습니다"));
+				RestoreAll();
+				return true;
+			}
+			// 새 셰이더가 컴파일되는 동안은 가라앉히기를 다시 센다
+			if (Taken < SettleFrames && GShaderCompilingManager && GShaderCompilingManager->IsCompiling() && FPlatformTime::Seconds() - CompileFrom < 120.0)
+			{
+				Taken = 0;
+				return false;
+			}
+			int32 Shot = 0;
+			const TCHAR* Phase = TEXT("still");
+			if (Taken >= SettleFrames && Taken < Still) { Shot = Taken - SettleFrames + 1; }
+			else if (Taken >= Still && Taken < All)
+			{
+				const int32 Left = All - 1 - Taken;
+				Place(Step / Kinds.Num(), -Left * MoveSpeed / 60.0);
+				Phase = TEXT("move");
+				Shot = Left < ShotFrames ? ShotFrames - Left : 0;
+			}
+			if (Shot > 0)
+			{
+				const FString Name = FString::Printf(TEXT("%s_%s_%s_%d.png"), *SpotName(Step / Kinds.Num()), Kinds[Step % Kinds.Num()].Id, Phase, Shot);
+				Shots.Add(Name);
+				FScreenshotRequest::RequestScreenshot(Dir / Name, false, false);
+			}
+			++Taken;
+			return false;
+		}
 		/** 카메라를 자리에 두고 판을 건다. */
 		bool Apply(int32 SpotIndex, int32 Kind)
 		{
@@ -435,15 +560,7 @@ namespace WorldDriveGpuCost
 				Test.AddError(FString::Printf(TEXT("%s: 재는 도중에 거리가 사라졌습니다 (단계 %d). 결과를 쓰지 않습니다"), *Map, Step + 1));
 				return false;
 			}
-			const int32 Spot = Spots[SpotIndex];
-			if (bCity)
-			{
-				Test.TestTrue(TEXT("카메라 자리"), PlaceCityCamera(CityViews[Spot], Camera));
-			}
-			else
-			{
-				PlaceStreetCamera(StreetViews[Spot], *CastChecked<AStreetSampleActor>(Target.Get()), Camera);
-			}
+			Test.TestTrue(TEXT("카메라 자리"), Place(SpotIndex, 0.0));
 			const FSwitch& S = Kinds[Kind];
 			for (const TPair<FString, FString>& Set : Sets(S)) { Keep(*Set.Key, *Set.Value, Changed); }
 			if (S.Surface != ESurface::None)
@@ -610,6 +727,12 @@ namespace WorldDriveGpuCost
 		TArray<FOldMaterial> Materials;
 		int32 Step = -1;
 		int32 Warm = -1;
+		const bool bPictures = Pictures();
+		bool bFixed = false;
+		bool bFixedBefore = false;
+		double FixedBefore = 0.0;
+		double CompileFrom = 0.0;
+		TArray<FString> Shots;
 		int32 Taken = 0;
 		bool bCity = false;
 		bool bSampling = false;
@@ -666,6 +789,10 @@ bool FWorldDriveGpuCostTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(20.0f));
 		ADD_LATENT_AUTOMATION_COMMAND(FMeasureGpu(*this, Map, Dir, Cost, Passes));
+		if (Pictures())
+		{
+			continue;
+		}
 		// 맵 하나가 끝날 때마다 쓴다 — 뒤에서 멈춰도 앞의 결과가 남는다
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dir, Cost, Passes]()
 		{
@@ -673,6 +800,10 @@ bool FWorldDriveGpuCostTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("gpu-passes.csv 를 썼다"), FFileHelper::SaveStringArrayToFile(*Passes, *(Dir / TEXT("gpu-passes.csv"))));
 			return true;
 		}));
+	}
+	if (Pictures())
+	{
+		return true;
 	}
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Cost]()
 	{
