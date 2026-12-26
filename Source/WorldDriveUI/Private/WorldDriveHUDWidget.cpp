@@ -355,7 +355,17 @@ void UWorldDriveHUDWidget::FormatMapLabel(EWorldDriveMapFallback Fallback, const
 		OutLine = TEXT("맵: 직접 만든 거리 견본 (오프라인)");
 		return;
 	}
+	if (Fallback == EWorldDriveMapFallback::CityDistrict)
+	{
+		OutLine = TEXT("맵: 직접 만든 다운타운 (오프라인)");
+		return;
+	}
 	OutLine = TEXT("맵: 연습 코스 (오프라인)");
+	if (Fallback == EWorldDriveMapFallback::CityDistrictFailed)
+	{
+		OutDetail = TEXT("직접 만든 다운타운을 준비하지 못해 연습 코스로 시작했습니다 — 원인은 로그");
+		return;
+	}
 	if (Fallback == EWorldDriveMapFallback::StreetSampleFailed)
 	{
 		OutDetail = TEXT("거리 견본을 만들지 못해 연습 코스로 시작했습니다");   // 실제 지도를 열려던 것이 아니다

@@ -1,11 +1,8 @@
 #include "StreetSampleMeshes.h"
+#include "RuntimeStaticMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
-#include "HAL/PlatformProperties.h"
-#include "MeshDescription.h"
-#include "MeshUVChannelInfo.h"
-#include "Misc/App.h"
-#include "StaticMeshAttributes.h"
+#include "StaticMeshResources.h"
 
 namespace StreetMesh
 {
@@ -983,7 +980,7 @@ namespace StreetMesh
 
 	bool CanBuildMeshes()
 	{
-		return FApp::CanEverRender() || !FPlatformProperties::RequiresCookedData();
+		return RuntimeStaticMesh::CanBuild();
 	}
 
 	double WorldTileCm(EStreetSlot Slot)
@@ -1031,65 +1028,31 @@ namespace StreetMesh
 				*InOutHash = FCrc::MemCrc32(Q.GetData(), Q.Num() * sizeof(int32), *InOutHash);
 			}
 		}
-		UStaticMesh* Mesh = NewObject<UStaticMesh>(Outer, NAME_None, RF_Transient);
-		TArray<int32> Used;
+		TArray<RuntimeStaticMesh::FSlot> Slots;
+		TArray<RuntimeStaticMesh::FSection> Sections[Lods];
 		for (int32 s = 0; s < static_cast<int32>(EStreetSlot::Num); ++s)
 		{
-			if (Built[0].Sections[s].I.Num() > 0)
+			if (Built[0].Sections[s].I.Num() == 0)
 			{
-				const FName Name(*FString::Printf(TEXT("Slot%d"), s));
-				// 세 번째 인자(가져온 칸 이름)는 에디터 빌드에만 있다 — 패키지에서 컴파일되지 않았다 (WD-076 수정 1차)
-				FStaticMaterial Slot(Materials.IsValidIndex(s) ? Materials[s] : nullptr, Name);
-				Slot.ImportedMaterialSlotName = Name;
-				// 텍스처 스트리밍이 쓰는 값. 에디터는 비어 있으면 스스로 재지만 패키지는 재지 않아 엔진 ensure 가 났다 (CONSULT-071 N1). 고정해 두어 둘이 같은 값을 쓴다.
-				Slot.UVChannelData = FMeshUVChannelInfo(static_cast<float>(TextureCm(static_cast<EStreetSlot>(s), Built[0].Sections[s])));
-				Slot.UVChannelData.bOverrideDensities = true;
-				Mesh->GetStaticMaterials().Add(MoveTemp(Slot));
-				Used.Add(s);
+				continue;
 			}
-		}
-		FMeshDescription Desc[Lods];
-		TArray<const FMeshDescription*> Pointers;
-		for (int32 Lod = 0; Lod < Lods; ++Lod)
-		{
-			FStaticMeshAttributes Attr(Desc[Lod]);
-			Attr.Register();
-			Attr.GetVertexInstanceUVs().SetNumChannels(2);
-			// 뺀 재질 칸이 있어도 두 단계의 칸 번호가 같게, 쓰는 칸 전부에 묶음을 만든다
-			for (const int32 s : Used)
+			Slots.Add({ FName(*FString::Printf(TEXT("Slot%d"), s)), Materials.IsValidIndex(s) ? Materials[s] : nullptr, TextureCm(static_cast<EStreetSlot>(s), Built[0].Sections[s]) });
+			for (int32 Lod = 0; Lod < Lods; ++Lod)
 			{
-				const FPolygonGroupID Group = Desc[Lod].CreatePolygonGroup();
-				Attr.GetPolygonGroupMaterialSlotNames()[Group] = FName(*FString::Printf(TEXT("Slot%d"), s));
 				const FSection& Sec = Built[Lod].Sections[s];
-				TArray<FVertexInstanceID> Ids;
-				Ids.Reserve(Sec.P.Num());
-				for (int32 i = 0; i < Sec.P.Num(); ++i)
+				Sections[Lod].Add({ Sec.P.Num(), Sec.I, [&Sec](int32 i, RuntimeStaticMesh::FVertex& Out)
 				{
-					const FVertexID V = Desc[Lod].CreateVertex();
-					Attr.GetVertexPositions()[V] = FVector3f(Sec.P[i]);
-					const FVertexInstanceID Vi = Desc[Lod].CreateVertexInstance(V);
-					Attr.GetVertexInstanceNormals()[Vi] = FVector3f(Sec.N[i]);
-					Attr.GetVertexInstanceTangents()[Vi] = FVector3f(Sec.T[i]);
-					Attr.GetVertexInstanceBinormalSigns()[Vi] = 1.0f;
-					// 메시 만들기는 색을 sRGB 바이트로 바꿔 넣고 셰이더는 바이트를 그대로 읽는다 — 셰이더가 우리가 쓴 값을 보게 미리 되돌린다
-					const FColor Raw = Sec.C[i].GetClamped().ToFColor(false);
-					Attr.GetVertexInstanceColors()[Vi] = FVector4f(FLinearColor::FromSRGBColor(Raw));
-					Attr.GetVertexInstanceUVs().Set(Vi, 0, FVector2f(Sec.Uv0[i]));
-					Attr.GetVertexInstanceUVs().Set(Vi, 1, FVector2f(Sec.Uv1[i]));
-					Ids.Add(Vi);
-				}
-				for (int32 i = 0; i + 2 < Sec.I.Num(); i += 3)
-				{
-					Desc[Lod].CreateTriangle(Group, { Ids[Sec.I[i]], Ids[Sec.I[i + 1]], Ids[Sec.I[i + 2]] });
-				}
+					Out.P = FVector3f(Sec.P[i]);
+					Out.N = FVector3f(Sec.N[i]);
+					Out.T = FVector3f(Sec.T[i]);
+					Out.C = Sec.C[i];
+					Out.Uv[0] = FVector2f(Sec.Uv0[i]);
+					Out.Uv[1] = FVector2f(Sec.Uv1[i]);
+				} });
 			}
-			Pointers.Add(&Desc[Lod]);
 		}
-		UStaticMesh::FBuildMeshDescriptionsParams Params;
-		Params.bFastBuild = true;              // 실행 중에 만든다 (쿠킹된 게임에서도 되는 길)
-		Params.bMarkPackageDirty = false;
-		Params.bCommitMeshDescription = false;
-		if (!Mesh->BuildFromMeshDescriptions(Pointers, Params) || !Mesh->GetRenderData())
+		UStaticMesh* Mesh = RuntimeStaticMesh::Build(Outer, NAME_None, Slots, Sections, 2, false);
+		if (!Mesh)
 		{
 			return nullptr;
 		}

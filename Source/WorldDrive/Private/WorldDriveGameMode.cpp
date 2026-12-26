@@ -1,5 +1,6 @@
 #include "WorldDriveGameMode.h"
 #include "StreetSampleActor.h"
+#include "CityDistrictActor.h"
 #include "WorldDriveBuildInfo.h"
 #include "DriveRouteMarkerActor.h"
 #include "StopLineMarkerActor.h"
@@ -47,8 +48,11 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 
 	// 직접 만든 거리 견본 (WD-076, 기본 꺼짐): 켜면 오프라인을 강제한다 — 자격을 읽지 않고 타일을 만들지 않는다.
 	bStreetSampleRequested = AStreetSampleActor::IsRequested(Options);
+	// 구역 도시 (WD-078, 기본 꺼짐)도 같다. 둘 다 켜면 구역 도시만 만든다.
+	bCityDistrictRequested = ACityDistrictActor::IsRequested(Options);
+	bStreetSampleRequested = bStreetSampleRequested && !bCityDistrictRequested;
 	StreetOptions = bStreetSampleRequested ? Options : FString();
-	const bool bForceOffline = bStreetSampleRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
+	const bool bForceOffline = bStreetSampleRequested || bCityDistrictRequested || UGameplayStatics::ParseOption(Options, TEXT("WorldSource")).Equals(TEXT("Offline"), ESearchCase::IgnoreCase);
 	const bool bCesiumAvailable = WorldSourceSelection::IsCesiumPluginAvailable() && AWorldDriveCesiumWorld::IsCompiledWithCesium();
 	// 강제 오프라인이면 자격(환경변수·Secrets.ini)을 읽지 않는다 — DecideAtStartup 이 Load 호출 전에 갈라진다.
 	Startup = WorldSourceSelection::DecideAtStartup(bForceOffline, bCesiumAvailable,
@@ -65,6 +69,17 @@ void AWorldDriveGameMode::InitGame(const FString& MapName, const FString& Option
 	if (bStreetSampleRequested)
 	{
 		MapFallback = EWorldDriveMapFallback::StreetSample;
+	}
+	if (bCityDistrictRequested)
+	{
+		MapFallback = EWorldDriveMapFallback::CityDistrict;
+	}
+	else if (bForceOffline && Fallback.bCityFailed)
+	{
+		// 지도 서버나 주행면 탓이 아니다 — 구역 도시의 자료·재질을 준비하지 못했다 (WD-078)
+		MapFallback = EWorldDriveMapFallback::CityDistrictFailed;
+		Decision.Reason = TEXT("직접 만든 다운타운을 준비하지 못해 오프라인 테스트 트랙으로 다시 열었습니다. 원인은 로그를 확인하세요.");
+		StartupFallbackReason = Decision.Reason;
 	}
 
 	// 주행면 선택 (WD-046 · WD-052): 기본은 설정의 값(다운타운 블록 도로망). URL 옵션이 설정보다 먼저다.
@@ -164,7 +179,7 @@ void AWorldDriveGameMode::BeginPlay()
 	}
 	UE_LOG(LogWorldDrive, Display, TEXT("%s"), *WorldSourceSelection::DescribeForLog(Startup));
 	UE_LOG(LogWorldDrive, Display, TEXT("%s%s"), *SurfaceSelection.DescribeForLog(),
-		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles || bStreetSampleRequested ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
+		Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles || bStreetSampleRequested || bCityDistrictRequested ? TEXT("") : TEXT(" [연습 코스에서는 주행면을 만들지 않습니다 — 실제 지도에서만 적용]"));
 	ShowScreenNotice(ComposeStartupNotice(StartupFallbackReason, UWorldDriveVehicleTuning::WasConfigRejected()));
 
 	if (Startup.Decision.Source == EWorldSource::CesiumIonGoogleTiles)
@@ -194,6 +209,14 @@ void AWorldDriveGameMode::BeginPlay()
 			{
 				UE_LOG(LogWorldDrive, Display, TEXT("실제 지도 화면 프리셋: %s"), *Look.Describe());
 			}
+		}
+	}
+	else if (bCityDistrictRequested)
+	{
+		FString Error;
+		if (!StartCityDistrict(Error))
+		{
+			ReopenOffline(TEXT("구역 도시를 만들지 못했습니다: ") + Error, ComposeFallbackOptions(0, false, false) + TEXT("?WorldSourceFallbackCity=1"));
 		}
 	}
 	else if (bStreetSampleRequested)
@@ -237,6 +260,30 @@ bool AWorldDriveGameMode::StartStreetSample(FString& OutError)
 	return true;
 }
 
+bool AWorldDriveGameMode::StartCityDistrict(FString& OutError)
+{
+	if (!SurfaceSelection.bNetworkSurface)
+	{
+		OutError = TEXT("도로망 주행면(santa_monica_surface)이 필요합니다.");
+		return false;
+	}
+	if (!PrepareRealMapGround(OutError) || !IsValid(NetworkSurface))
+	{
+		return false;
+	}
+	CityDistrict = GetWorld()->SpawnActor<ACityDistrictActor>();
+	if (!CityDistrict || !CityDistrict->Build(*NetworkSurface, OutError))
+	{
+		return false;
+	}
+	PlaceVehiclesOnRealMapStart();
+	// 빛은 거리 견본과 같다
+	FString LookLog;
+	WorldDriveMapLook::Apply(GetWorld(), AStreetSampleActor::LookSettings(), MapLookSnapshot, LookLog);
+	UE_LOG(LogWorldDrive, Display, TEXT("맵 표시: 직접 만든 다운타운 (산타모니카). 도로와 건물의 자리·높이는 OSM + USGS, 겉모습은 지어낸 것. 빛: %s"), *LookLog);
+	return true;
+}
+
 bool AWorldDriveGameMode::PrepareRealMapGround(FString& OutError)
 {
 	// 테스트 트랙은 숨기고, 바닥 충돌만 원점 아래 60 m 에 안전 바닥으로 남긴다 (해변 높이 약 -19 m 보다 아래).
@@ -262,7 +309,7 @@ bool AWorldDriveGameMode::PrepareRealMapGround(FString& OutError)
 		FString DrillError;
 		StartNetworkDrill(DrillError);
 		// 거리 견본도 이 준비를 함께 쓴다 — 그 실행을 실제 지도라고 적지 않는다 (견본의 "맵 표시" 줄은 StartStreetSample 이 적는다)
-		UE_LOG(LogWorldDrive, Display, TEXT("%s · %s (새 주행면 %s)"), bStreetSampleRequested ? TEXT("거리 견본의 주행면") : TEXT("맵 표시: 실제 지도"), *GetMapPlaceName(), *SurfaceSelection.Requested);
+		UE_LOG(LogWorldDrive, Display, TEXT("%s · %s (새 주행면 %s)"), bCityDistrictRequested ? TEXT("구역 도시의 주행면") : bStreetSampleRequested ? TEXT("거리 견본의 주행면") : TEXT("맵 표시: 실제 지도"), *GetMapPlaceName(), *SurfaceSelection.Requested);
 	}
 	return true;
 }
@@ -1872,7 +1919,7 @@ FString AWorldDriveGameMode::GetDataAttribution() const
 {
 	const FString Text = (RoadSurface || NetworkSurface) ? FRoadNetwork::ShortAttribution() : FString();
 	// 거리 견본은 건물의 자리·높이도 OSM 에서 온다 (WD-076)
-	return StreetSample ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
+	return StreetSample || CityDistrict ? Text.Replace(TEXT("도로:"), TEXT("도로·건물:")) : Text;
 }
 
 EWorldDriveMapFallback AWorldDriveGameMode::ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout,
@@ -1960,6 +2007,7 @@ FWorldDriveFallbackOptions AWorldDriveGameMode::ParseFallbackOptions(const FStri
 	Out.bRequestStorm = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStorm")) == TEXT("1");
 	Out.bPrepareFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackPrepare")) == TEXT("1");
 	Out.bSurfaceFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackSurface")) == TEXT("1");
+	Out.bCityFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackCity")) == TEXT("1");
 	Out.bStreetFailed = UGameplayStatics::ParseOption(Options, TEXT("WorldSourceFallbackStreet")) == TEXT("1");
 	return Out;
 }
@@ -1998,7 +2046,7 @@ void AWorldDriveGameMode::ReopenOffline(const FString& Reason, const FString& Op
 	// 연습 코스로 대체할 때는 원래 빛으로 (다시 여는 맵은 어차피 새로 읽지만, 그 사이 한 틱도 프리셋으로 그리지 않게).
 	SetMapLookPresetActive(false);
 	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, true);
-	UE_LOG(LogWorldDrive, Warning, TEXT("%s 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), bStreetSampleRequested ? TEXT("거리 견본을") : TEXT("실제 지도 월드를"), *Reason);
+	UE_LOG(LogWorldDrive, Warning, TEXT("%s 쓸 수 없어 오프라인 테스트 트랙으로 다시 엽니다: %s"), bCityDistrictRequested ? TEXT("구역 도시를") : bStreetSampleRequested ? TEXT("거리 견본을") : TEXT("실제 지도 월드를"), *Reason);
 	// 델리게이트 호출 중에 맵을 바꾸지 않도록 다음 틱으로 미룬다.
 	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, LevelName, Options]()
 	{

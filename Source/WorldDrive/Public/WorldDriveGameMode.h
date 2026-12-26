@@ -19,6 +19,7 @@
 
 class AWorldDriveCesiumWorld;
 class AStreetSampleActor;
+class ACityDistrictActor;
 enum class EWorldDriveLoadFailureKind : uint8;
 
 /** 실제 지도 실패로 다시 열 때 맵 URL 옵션에 싣는 사실들 (WD-038 에서 묶음). */
@@ -36,6 +37,8 @@ struct FWorldDriveFallbackOptions
 	bool bPrepareFailed = false;
 	/** ?WorldSourceFallbackSurface=1 — 고른 새 주행면 데이터를 준비하지 못함 (WD-046) */
 	bool bSurfaceFailed = false;
+	/** 구역 도시(WD-078)를 만들지 못해 다시 연 것 */
+	bool bCityFailed = false;
 	/** ?WorldSourceFallbackStreet=1 — 직접 만든 거리 견본을 만들지 못함 (WD-076). 실제 지도와 무관하다 */
 	bool bStreetFailed = false;
 };
@@ -68,6 +71,8 @@ public:
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
 	/** 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1). 켜지 않았으면 nullptr. */
 	AStreetSampleActor* GetStreetSample() const { return StreetSample; }
+	/** 직접 만든 다운타운 전체 (WD-078, 맵 옵션 ?CityDistrict=1). 켜지 않았으면 nullptr. */
+	ACityDistrictActor* GetCityDistrict() const { return CityDistrict; }
 	/**
 	 * 이 실행이 Google 타일을 쓰는가 — **미니맵·전체 지도를 만들어도 되는지의 유일한 판정** (WD-077, D-27, 약관 3.2.3(e)). 참이면 지도 자료를 만들지 않는다.
 	 * 고른 소스가 Google 이면 타일이 아직 오지 않았어도 참이고, 소스와 무관하게 지도 월드가 만들어져 있으면 참이다.
@@ -422,6 +427,8 @@ private:
 	bool StartCesiumWorld(FString& OutError);
 	/** 직접 만든 거리 견본 (WD-076): 주행면을 깔고 그 위에 보이는 거리를 짓는다. 타일을 만들지 않는다. */
 	bool StartStreetSample(FString& OutError);
+	/** 구역 도시: 거리 견본과 같은 땅 준비 뒤에 전체를 세운다 (WD-078). */
+	bool StartCityDistrict(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false, bool bRequestStorm = false, bool bSurfaceFailed = false);
 	void SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurface);
@@ -532,6 +539,8 @@ private:
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
 	UPROPERTY() TObjectPtr<AStreetSampleActor> StreetSample;
 	bool bStreetSampleRequested = false;
+	UPROPERTY() TObjectPtr<ACityDistrictActor> CityDistrict;
+	bool bCityDistrictRequested = false;
 	/** 견본을 켠 맵 옵션 (범위를 고르는 값이 들어 있다) */
 	FString StreetOptions;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;

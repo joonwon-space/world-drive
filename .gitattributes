@@ -10,6 +10,10 @@
 # 도로 데이터: 주행면 파일이 그래프 파일의 SHA-256 을 적어 두므로(WD-046) 체크아웃에서 줄바꿈이 바뀌면 안 된다
 Content/WorldData/Roads/*.json text eol=lf
 Data/Roads/**/*.json text eol=lf
+# 땅과 그 입력 (WD-078): 입력의 SHA-256 을 적어 두고 바이트로 대조한다
+Content/WorldData/Ground/*.json text eol=lf
+Data/Buildings/*.json text eol=lf
+Content/WorldData/Buildings/*.json text eol=lf
 *.bat text eol=crlf
 *.ps1 text eol=crlf
 
