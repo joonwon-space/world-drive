@@ -350,7 +350,17 @@ void UWorldDriveHUDWidget::FormatMapLabel(EWorldDriveMapFallback Fallback, const
 		OutLine = PlaceName.IsEmpty() ? FString(TEXT("맵: 실제 지도")) : FString::Printf(TEXT("맵: 실제 지도 · %s"), *PlaceName);
 		return;
 	}
+	if (Fallback == EWorldDriveMapFallback::StreetSample)
+	{
+		OutLine = TEXT("맵: 직접 만든 거리 견본 (오프라인)");
+		return;
+	}
 	OutLine = TEXT("맵: 연습 코스 (오프라인)");
+	if (Fallback == EWorldDriveMapFallback::StreetSampleFailed)
+	{
+		OutDetail = TEXT("거리 견본을 만들지 못해 연습 코스로 시작했습니다");   // 실제 지도를 열려던 것이 아니다
+		return;
+	}
 	// 사용자 말로 짧게. 토큰·키 값이나 서버가 보낸 글자는 넣지 않는다 (자세한 이유는 시스템 안내와 로그).
 	const TCHAR* Why = nullptr;
 	switch (Fallback)

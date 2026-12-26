@@ -1759,6 +1759,7 @@ namespace WorldDriveSurfaceIT
 		TArray<double> NoticeAt;
 		/** 길 이름이 바뀐 순서 */
 		TArray<FString> Roads;
+		TArray<double> RoadsAt;
 		/** 과제의 안내 지점 (진행거리, 문구) — 달린 뒤 대조한다 */
 		TArray<double> TurnS;
 		TArray<FString> TurnText;
@@ -1929,7 +1930,12 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 			Job->Path.Length() / 100.0, Job->WorldSeconds, Job->MaxCrossTrackCm, Job->MinCenterInsetCm > 1.0e8 ? -1.0 : Job->MinCenterInsetCm, Job->bFlipped ? 1 : 0, Job->bTimedOut ? 1 : 0,
 			In.Driver.SaturatedSeconds, *Job->All.Describe(), W->MaxLateralCm, W->MinLateralSlackCm > 1.0e8 ? -1.0 : W->MinLateralSlackCm, W->StartLateralCm, FPlatformTime::Seconds() - RealStart, *Job->Note));
 		Log(*this, FString::Printf(TEXT("[한 바퀴 완주] 안내 순서: %s"), *FString::Join(Shown, TEXT(" → "))));
-		Log(*this, FString::Printf(TEXT("[한 바퀴 완주] 길 이름 순서: %s"), *FString::Join(W->Roads, TEXT(" → "))));
+		TArray<FString> RoadsShown;
+		for (int32 k = 0; k < W->Roads.Num(); ++k)
+		{
+			RoadsShown.Add(FString::Printf(TEXT("%.1f m %s"), W->RoadsAt[k] / 100.0, *W->Roads[k]));
+		}
+		Log(*this, FString::Printf(TEXT("[한 바퀴 완주] 길 이름 순서: %s"), *FString::Join(RoadsShown, TEXT(" → "))));
 		Log(*this, FString::Printf(TEXT("[한 바퀴 완주] 주행면 끝 경고 (관찰, 재심 P2-c): 켜진 틱 %d / %d, 그 가운데 교차로 안·면 밖 %d, 회전 안내가 있을 자리에서 가린 틱 %d%s"),
 			W->EndWarningTicks, W->Ticks, W->EndWarningHeldTicks, W->EndWarningHidTurnTicks, W->EndWarningWhere.IsEmpty() ? TEXT("") : *(TEXT(", 처음 켜진 곳: ") + W->EndWarningWhere)));
 		// 운전
@@ -2040,6 +2046,12 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 			}
 		}
 		TestEqual(TEXT("길 이름 순서"), FString::Join(W->Roads, TEXT(" → ")), FString(Want.Roads));
+		// 돌아 들어간 길의 이름은 모퉁이를 지난 뒤 곧 나온다 (WD-076 3차: 옮겨 놓은 차의 사진에서 Wilshire Blvd 위의 이름이 Ocean Ave 로 남은 것이 실제 주행에도 있는지)
+		for (int32 k = 0; k < W->TurnS.Num() && W->RoadsAt.IsValidIndex(k + 1); ++k)
+		{
+			const double Late = W->RoadsAt[k + 1] - W->TurnS[k];
+			TestTrue(FString::Printf(TEXT("새 길의 이름이 모퉁이를 지나 20 m 안에 나온다: %s %.1f m 뒤"), *W->Roads[k + 1], Late / 100.0), Late > 0.0 && Late < 2000.0);
+		}
 		TestEqual(TEXT("경로 이탈 안내 없음"), W->OffRouteTicks, 0);
 		TestEqual(TEXT("반대 방향 안내 없음"), W->WrongWayTicks, 0);
 		TestEqual(TEXT("놓침 안내 없음 (WD-067)"), W->MissedTicks, 0);
@@ -2139,6 +2151,7 @@ bool WorldDriveSurfaceIT::FGuideLoopFullDriveTestBase::RunLoop(const FGuideLoopE
 		if (!Road.IsEmpty() && (W->Roads.IsEmpty() || W->Roads.Last() != Road))
 		{
 			W->Roads.Add(Road);
+			W->RoadsAt.Add(Progress);
 		}
 		W->OffRouteTicks += Gm->IsOffNetworkRoute() ? 1 : 0;
 		W->WrongWayTicks += Route.IsWrongWay() ? 1 : 0;

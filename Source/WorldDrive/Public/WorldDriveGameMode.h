@@ -18,6 +18,7 @@
 #include "WorldDriveGameMode.generated.h"
 
 class AWorldDriveCesiumWorld;
+class AStreetSampleActor;
 enum class EWorldDriveLoadFailureKind : uint8;
 
 /** 실제 지도 실패로 다시 열 때 맵 URL 옵션에 싣는 사실들 (WD-038 에서 묶음). */
@@ -35,6 +36,8 @@ struct FWorldDriveFallbackOptions
 	bool bPrepareFailed = false;
 	/** ?WorldSourceFallbackSurface=1 — 고른 새 주행면 데이터를 준비하지 못함 (WD-046) */
 	bool bSurfaceFailed = false;
+	/** ?WorldSourceFallbackStreet=1 — 직접 만든 거리 견본을 만들지 못함 (WD-076). 실제 지도와 무관하다 */
+	bool bStreetFailed = false;
 };
 class ARoadSurfaceActor;
 class ARoadNetworkSurfaceActor;
@@ -60,7 +63,11 @@ public:
 	const FWorldSourceDecision& GetWorldSourceDecision() const { return Startup.Decision; }
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
+	/** 시작할 때 지도 자격(토큰)을 읽었는지 — 값은 내보내지 않는다. */
+	bool WereCredentialsLoaded() const { return Startup.bCredentialsLoaded; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+	/** 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1). 켜지 않았으면 nullptr. */
+	AStreetSampleActor* GetStreetSample() const { return StreetSample; }
 	/**
 	 * 이 실행이 Google 타일을 쓰는가 — **미니맵·전체 지도를 만들어도 되는지의 유일한 판정** (WD-077, D-27, 약관 3.2.3(e)). 참이면 지도 자료를 만들지 않는다.
 	 * 고른 소스가 Google 이면 타일이 아직 오지 않았어도 참이고, 소스와 무관하게 지도 월드가 만들어져 있으면 참이다.
@@ -98,11 +105,11 @@ public:
 	 * Chosen: 자격·플러그인으로 고른 소스(직접 키 거부 전). bCesiumAvailable: 플러그인 사용 가능.
 	 */
 	static EWorldDriveMapFallback ClassifyMapFallback(bool bForcedOffline, bool bHasFallbackHttp, bool bTimeout, EWorldSource Chosen, bool bCesiumAvailable,
-		bool bRequestStorm = false, bool bPrepareFailed = false, bool bSurfaceFailed = false);
+		bool bRequestStorm = false, bool bPrepareFailed = false, bool bSurfaceFailed = false, bool bStreetFailed = false);
 	/** 맵 URL 옵션에서 대체 사실을 읽는다. 순수 함수 (InitGame 이 쓴다). */
 	static FWorldDriveFallbackOptions ParseFallbackOptions(const FString& Options);
 	/** 대체해 다시 열 때의 맵 URL 옵션. 순수 함수 (FallBackToOffline 이 쓴다). ParseFallbackOptions 와 짝이다. */
-	static FString ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed = false, bool bSurfaceFailed = false);
+	static FString ComposeFallbackOptions(int32 HttpStatus, bool bStartupTimeout, bool bRequestStorm, bool bPrepareFailed = false, bool bSurfaceFailed = false, bool bStreetFailed = false);
 	/**
 	 * Cesium 월드가 알린 실패(종류·상태 코드·메시지)를 대체 계획(화면·로그 사유와 URL 옵션)으로 바꾼다. 순수 함수.
 	 * 시작 감시 시간 초과·요청 폭주 차단은 우리 쪽 메시지를 그대로, 서버 실패는 상태 코드별 설명을 쓴다.
@@ -413,6 +420,8 @@ protected:
 
 private:
 	bool StartCesiumWorld(FString& OutError);
+	/** 직접 만든 거리 견본 (WD-076): 주행면을 깔고 그 위에 보이는 거리를 짓는다. 타일을 만들지 않는다. */
+	bool StartStreetSample(FString& OutError);
 	bool SampleVehicle(const AWorldDriveVehiclePawn* Vehicle, FOffRoadSample& OutSample) const;
 	void FallBackToOffline(const FString& Reason, int32 HttpStatus = 0, bool bStartupTimeout = false, bool bRequestStorm = false, bool bSurfaceFailed = false);
 	void SetNetworkRoadSurface(ARoadNetworkSurfaceActor* InSurface);
@@ -521,6 +530,10 @@ private:
 	int32 SeenAttemptResets = 0;
 
 	UPROPERTY() TObjectPtr<AWorldDriveCesiumWorld> CesiumWorld;
+	UPROPERTY() TObjectPtr<AStreetSampleActor> StreetSample;
+	bool bStreetSampleRequested = false;
+	/** 견본을 켠 맵 옵션 (범위를 고르는 값이 들어 있다) */
+	FString StreetOptions;
 	UPROPERTY() TObjectPtr<ARoadSurfaceActor> RoadSurface;
 	UPROPERTY() TObjectPtr<ARoadNetworkSurfaceActor> NetworkSurface;
 	FRoadSurfaceSelection SurfaceSelection;

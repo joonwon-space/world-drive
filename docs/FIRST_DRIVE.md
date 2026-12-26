@@ -94,6 +94,7 @@ Windows 패키지 (저장소 체크아웃에서):
 | `Scripts\win-play-map.bat` (= `map`, 예전 이름 `network`) | 실제 지도 + 다운타운 블록 도로망 — **기본** (`?RoadSurface=santa_monica_surface` 를 명시해 넘긴다) |
 | `Scripts\win-play-map.bat v1` (= `oceanave`) | 실제 지도 + 예전 한 길: Ocean Ave 띠와 드라이브 루트 (`?RoadSurface=v1`) |
 | `Scripts\win-play-map.bat offline` | 연습 코스 |
+| `Scripts\PLAY_STREET.bat` (= `win-play-map.bat street`) | 직접 만든 거리 견본 (WD-076) — 열쇠도 인터넷도 쓰지 않고 묻지 않는다. 미니맵과 `Tab` 전체 지도가 나온다. Windows 에서 화면 밖 렌더링으로 끝까지 확인했다. **모니터에서의 더블클릭은 미검증** |
 
 - **창이 남는 규칙** (WD-070. 원격으로 확인한 것: SSH 는 기다리지 않음, 더블클릭과 같은 `cmd /c` 꼴은 기다림, `--pause`·`--no-pause`, 종료 코드. 탐색기의 실제 더블클릭과 창의 한국어는 미검증): 더블클릭하면 끝에서 키를 기다리고, 명령 프롬프트(cmd)·SSH·다른 배치에서 부르면 기다리지 않는다. **PowerShell 에서 치면 기다린다** — PowerShell 이 배치 파일을 `cmd.exe /c` 로 띄워 더블클릭과 구별되지 않는다. 직접 정하려면 `--pause` / `--no-pause` 또는 환경변수 `WD_PLAY_MAP_PAUSE=1` / `0`. 예약 작업처럼 `cmd /c win-play-map.bat` 꼴로 부르는 자동 실행은 더블클릭과 구별되지 않으므로 `--no-pause` 를 준다. 종료 코드는 어느 쪽이든 같다.
 - **기본 주행면** (WD-052): 게임을 옵션 없이 실제 지도로 열면 `Config/DefaultGame.ini` `[WorldDrive.World] RoadSurface=santa_monica_surface` 의 면(다운타운 블록 도로망)으로 시작한다. 시작 로그의 `주행면=` 줄이 어느 면인지와 누가 골랐는지(`기본 — 설정 …` / `URL 옵션`)를 말한다. 되돌리려면 그 줄을 주석 처리한다(재컴파일 없음, 패키지는 다시 만든다). 실행 도구는 설정과 무관하게 요청한 면을 명시해 연다.
