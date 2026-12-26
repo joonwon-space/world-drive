@@ -1,6 +1,6 @@
 # SESSION_HANDOFF — 다음 개발 세션 인수인계
 
-> **2026-12-26 오후 6시**: 최신 상태와 진행 중인 WD-076·078 은 `docs/management/CTO_HANDOFF.md` 의 "12월 26일 오후 6시 갱신" 을 먼저 본다.
+> **2026-12-26 오후 7시 15분**: WD-076(달릴 수 있는 거리 견본) 병합. 최신 상태와 진행 중인 WD-078 은 `docs/management/CTO_HANDOFF.md` 의 "12월 26일 오후 7시 15분 갱신" 을 먼저 본다.
 
 이 문서 하나로 이어서 작업할 수 있게 썼다. 읽는 순서: **이 문서 → [CLAUDE.md](CLAUDE.md)(규칙) → [PROJECT_STATUS.md](PROJECT_STATUS.md)(현황) → [TASKS.md](TASKS.md)(할 일)**.
 오래 유지되는 함정 목록과 사용자 선호는 [HANDOFF.md](HANDOFF.md), 증상별 대응은 [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
