@@ -953,6 +953,7 @@ bool AWorldDriveGameMode::BeginDriveRoute(const FDriveRoutePath& Path, const FSt
 	{
 		return false;
 	}
+	++DriveRouteSerial;
 	CurrentDrill = Drill;
 	SeenAttemptResets = 0;
 	RouteStartTransform = StartTransform;
@@ -1460,8 +1461,18 @@ FString AWorldDriveGameMode::MakeVehicleRecordId()
 	return FString::Printf(TEXT("%08x"), FCrc::StrCrc32(*UWorldDriveVehicleTuning::Get().ToString()));
 }
 
+bool AWorldDriveGameMode::UsesGoogleTiles() const
+{
+	EWorldSource Source = Startup.Decision.Source;
+#if WITH_DEV_AUTOMATION_TESTS
+	Source = MapRuleSourceForTest.Get(Source);
+#endif
+	return CesiumWorld != nullptr || WorldSourceSelection::UsesGoogleTiles(Source);
+}
+
 void AWorldDriveGameMode::ClearDriveRoute()
 {
+	++DriveRouteSerial;
 	DriveRoute.Clear();
 	StopLineJudge.Clear();
 	CurrentDrill = FDriveDrill();

@@ -9,6 +9,7 @@ WorldDrive.Capture.MapDriveRehearsal
 WorldDrive.Capture.MapLookVariants
 WorldDrive.Capture.MapSpots
 WorldDrive.Capture.NetworkGuide
+WorldDrive.Capture.NetworkMap
 WorldDrive.Capture.TestTrackBrakingAndReverse
 WorldDrive.Capture.TestTrackCameras
 WorldDrive.Capture.TestTrackDrills
@@ -46,6 +47,9 @@ WorldDrive.Functional.Guide.RollingLapNotRecorded
 WorldDrive.Functional.Guide.StaleAfterMove
 WorldDrive.Functional.Guide.SwitchDuringLap
 WorldDrive.Functional.Guide.VoidedLapContinues
+WorldDrive.Functional.Map.HiddenOnGoogleTiles
+WorldDrive.Functional.Map.OpenClose
+WorldDrive.Functional.Map.RoutePlaces
 WorldDrive.Functional.MapDrive.DryRun
 WorldDrive.Functional.MapDrive.Plan
 WorldDrive.Functional.MapDrive.PlanB
@@ -182,6 +186,7 @@ WorldDrive.UI.HUD.AttributionContrast
 WorldDrive.UI.HUD.ControlsHint
 WorldDrive.UI.HUD.FormatDirection
 WorldDrive.UI.HUD.FormatGear
+WorldDrive.UI.HUD.FullMapLayout
 WorldDrive.UI.HUD.Gauge
 WorldDrive.UI.HUD.InfoLine
 WorldDrive.UI.HUD.LayoutNoOverlap
@@ -189,6 +194,9 @@ WorldDrive.UI.HUD.MapFallbackClassify
 WorldDrive.UI.HUD.MapLabel
 WorldDrive.UI.HUD.PauseHelp
 WorldDrive.UI.HUD.SettingsLayout
+WorldDrive.UI.Map.Projection
+WorldDrive.UI.Map.RoadNames
+WorldDrive.UI.Map.Route
 WorldDrive.UI.PauseMenu.Commands
 WorldDrive.UI.PauseMenu.Navigation
 WorldDrive.UI.PauseMenu.QuitNeedsConfirm
@@ -222,6 +230,7 @@ WorldDrive.World.ChooseSource
 WorldDrive.World.Credentials
 WorldDrive.World.DefaultRoadSurface
 WorldDrive.World.GeoOrigin
+WorldDrive.World.GoogleTilesRule
 WorldDrive.World.IsolatedRunHasNoMapServiceAccess
 WorldDrive.World.MapConnectWatchdog
 WorldDrive.World.MapLoadNotice

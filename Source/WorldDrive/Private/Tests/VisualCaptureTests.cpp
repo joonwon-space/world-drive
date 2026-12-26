@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "Engine/SkeletalMesh.h"
 #include "HAL/FileManager.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HighResScreenshot.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
@@ -2110,6 +2111,7 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		}
 		if (Gm.IsValid())
 		{
+			Gm->SetMapRuleSourceForTest(TOptional<EWorldSource>());
 			Gm->SetMapLoadNoticeForTest(0.0, nullptr);
 			Gm->StopNetworkRoadSurface();
 			Gm->ShowScreenNotice(FString());
@@ -2117,6 +2119,8 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		CapRestoreRecords(Gm.Get(), *Records);
 		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
 	};
+	// 이 장면들은 실제 지도(Google 타일) 실행의 HUD 를 흉내 낸다 — 그 실행에는 미니맵이 없다 (WD-077). 미니맵은 NetworkMap 캡처가 찍는다.
+	Gm->SetMapRuleSourceForTest(EWorldSource::CesiumIonGoogleTiles);
 	const FVector SurfaceLift(0.0, 0.0, 50000.0);
 	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
 	FString Error;
@@ -2701,6 +2705,154 @@ bool FWorldDriveNetworkGuideCaptureTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
 		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
 	}
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cleanup]() { Cleanup(); return true; }));
+	return true;
+}
+
+/**
+ * 미니맵과 전체 지도 (WD-077). **Google 타일을 쓰지 않는 실행**의 화면이다: 연습 코스 위 500 m 에 새 주행면을 띄우고 한 바퀴 과제를 건다 (NetworkGuide 와 같은 방법).
+ * 화면의 배경은 허공의 차뿐이고 맵 표시줄은 "연습 코스" 로 나온다 — 지도만 보는 장면이다. 44: 실제로 달려 첫 회전 80 m 앞, 45: 그 자리에서 Tab (Slate 키 이벤트로 — 창이 받는 경로 그대로), 46: 확대하고 내 위치로.
+ */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveNetworkMapCaptureTest, "WorldDrive.Capture.NetworkMap",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveNetworkMapCaptureTest::RunTest(const FString& Parameters)
+{
+	using namespace WorldDriveTest;
+	TWeakObjectPtr<AWorldDriveGameMode> Gm;
+	switch (BeginOfflineCapture(*this, Gm))
+	{
+	case EOfflineCaptureStart::Skip: return true;
+	case EOfflineCaptureStart::Fail: return false;
+	default: break;
+	}
+	TSharedPtr<FContext> C = Setup(*this);
+	if (!C)
+	{
+		return false;
+	}
+	if (C->Controller->GetDriveLog().IsRecording())
+	{
+		AddError(TEXT("주행 기록기가 켜져 있어 지도 캡처를 하지 않습니다 (아무것도 바꾸지 않음)."));
+		return false;
+	}
+	const FString Dir = ResolveCaptureDir();
+	const TArray<FString> Files = { Dir / TEXT("44_minimap.png"), Dir / TEXT("45_full_map.png"), Dir / TEXT("46_full_map_zoom.png") };
+	if (!CheckNoExistingFiles(*this, Files))
+	{
+		return false;
+	}
+	ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+	TSharedRef<FCapDrillRecords> Records = MakeShared<FCapDrillRecords>();
+	CapIsolateRecords(Gm.Get(), *Records);
+	auto Cleanup = [C, Gm, Records]()
+	{
+		C->Keys.ReleaseAll();
+		if (C->Controller.IsValid()) { C->Controller->CloseFullMap(); }
+		if (Gm.IsValid())
+		{
+			Gm->StopNetworkRoadSurface();
+			Gm->ShowScreenNotice(FString());
+		}
+		CapRestoreRecords(Gm.Get(), *Records);
+		ResetTestTrackScene(Gm.Get(), C->Vehicle.Get());
+	};
+	const FVector SpawnForward = FRotator(0.0, WorldDriveGeo::BearingToUnrealYaw(WorldDriveGeo::OceanAvenueOrigin().SpawnBearingDeg), 0.0).Vector();
+	FString Error;
+	if (!Gm->StartNetworkRoadSurface(RoadSurfaceSelection::NetworkSurfacePath(), FVector(0.0, 0.0, 50000.0), Error, SpawnForward) || !Gm->StartNetworkDrill(Error) || !Gm->GetNetworkLoopPlan()
+		|| Gm->GetNetworkLoopPlan()->Turns.IsEmpty() || !Gm->RestartDriveRoute(C->Vehicle.Get()) || !C->Controller->GetHUDWidget() || !C->Controller->GetHUDWidget()->IsBuilt())
+	{
+		AddError(FString::Printf(TEXT("지도 캡처: 새 주행면·과제·HUD 를 준비하지 못했습니다 (%s)."), *Error));
+		Cleanup();
+		return false;
+	}
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
+	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 44~46 미니맵·전체 지도: Google 타일을 쓰지 않는 실행. 오프라인에서 새 주행면을 연습 코스 위 500 m 에 띄운 장면이라 허공의 차만 보인다 — 지도만 본다."));
+	TSharedRef<bool> bFailed = MakeShared<bool>(false);
+	TSharedRef<FDeadline> Deadline = MakeShared<FDeadline>();
+	TSharedRef<double> TargetS = MakeShared<double>(2000.0);
+	auto Alive = [C, Gm]() { return C->Vehicle.IsValid() && C->Controller.IsValid() && Gm.IsValid() && Gm->GetNetworkRoadSurface() != nullptr; };
+	auto Fail = [this, C, bFailed](const FString& Why)
+	{
+		*bFailed = true;
+		C->Keys.ReleaseAll();
+		AddError(Why);
+		return true;
+	};
+	auto Shoot = [C, Gm, Dir](const TCHAR* Scene)
+	{
+		LogCaptureScene(Scene, C->Vehicle.Get(), Gm.Get());
+		FScreenshotRequest::RequestScreenshot(Dir / FString(Scene) + TEXT(".png"), true, false);
+	};
+	auto Press = [bFailed](const FKey& Key, bool bDown)
+	{
+		ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([bFailed, Key, bDown]()
+		{
+			if (*bFailed) { return true; }
+			const FKeyEvent Event(Key, FModifierKeysState(), 0, false, 0, 0);
+			if (bDown) { FSlateApplication::Get().ProcessKeyDownEvent(Event); } else { FSlateApplication::Get().ProcessKeyUpEvent(Event); }
+			return true;
+		}));
+	};
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitForShadersToFinishCompilingInGame());
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitWorldSeconds(1.0f));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, C, Gm, Deadline, bFailed, Alive, Fail, Shoot, TargetS]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || !Gm->IsNetworkLoopActive()) { return Fail(TEXT("44: 차량·게임모드·과제가 사라졌습니다.")); }
+		const FDriveRoute& Route = Gm->GetDriveRoute();
+		const double S = Route.GetProgressS();
+		if (Gm->GetNetworkLoopPlan()->Turns[0].S - S <= 8000.0)
+		{
+			if (!C->Controller->GetHUDWidget()->IsMinimapVisible()) { return Fail(TEXT("44: 미니맵이 없습니다.")); }
+			Shoot(TEXT("44_minimap"));
+			return true;
+		}
+		if (Deadline->Expired(150.0)) { return Fail(TEXT("44: 150초 안에 첫 회전 80 m 앞에 닿지 못했습니다.")); }
+		*TargetS = FMath::Max(*TargetS, S + 2000.0);
+		FVector Target, RouteDir;
+		float Half = 0.0f;
+		Route.PointAtS(*TargetS, Target, RouteDir, Half);
+		DriveTowards(*C, Target, 45.0f);
+		return false;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C]() { C->Keys.ReleaseAll(); return true; }));
+	Press(EKeys::Tab, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Press(EKeys::Tab, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || !C->Controller->IsFullMapOpen() || !C->Controller->IsGamePaused()) { return Fail(TEXT("45: Slate 의 Tab 키로 전체 지도가 열리지 않았습니다.")); }
+		Shoot(TEXT("45_full_map"));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	Press(EKeys::C, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Press(EKeys::C, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail, Shoot]()
+	{
+		if (*bFailed) { return true; }
+		if (!Alive() || C->Controller->GetHUDWidget()->GetFullMapCamera().bFit) { return Fail(TEXT("46: C 로 내 위치에 다가가지 않았습니다.")); }
+		Shoot(TEXT("46_full_map_zoom"));
+		return true;
+	}));
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(10));
+	Press(EKeys::Escape, true);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(3));
+	Press(EKeys::Escape, false);
+	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(5));
+	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([C, bFailed, Alive, Fail]()
+	{
+		if (!*bFailed && (!Alive() || C->Controller->IsFullMapOpen() || C->Controller->IsGamePaused())) { return Fail(TEXT("46 뒤: Esc 로 닫히지 않았거나 멈춰 있습니다.")); }
+		return true;
+	}));
 	ADD_LATENT_AUTOMATION_COMMAND(FWaitFrames(20));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand(MakeVerifyFilesStep(*this, Files, [bFailed]() { return *bFailed; })));
 	ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([Cleanup]() { Cleanup(); return true; }));

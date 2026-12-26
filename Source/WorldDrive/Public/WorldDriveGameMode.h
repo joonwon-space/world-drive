@@ -61,6 +61,15 @@ public:
 	/** 이 월드가 강제 오프라인(?WorldSource=Offline)으로 열렸는지. 자격 값은 밖으로 내보내지 않는다. */
 	bool WasForcedOffline() const { return Startup.bForcedOffline; }
 	AWorldDriveCesiumWorld* GetCesiumWorld() const { return CesiumWorld; }
+	/**
+	 * 이 실행이 Google 타일을 쓰는가 — **미니맵·전체 지도를 만들어도 되는지의 유일한 판정** (WD-077, D-27, 약관 3.2.3(e)). 참이면 지도 자료를 만들지 않는다.
+	 * 고른 소스가 Google 이면 타일이 아직 오지 않았어도 참이고, 소스와 무관하게 지도 월드가 만들어져 있으면 참이다.
+	 */
+	bool UsesGoogleTiles() const;
+#if WITH_DEV_AUTOMATION_TESTS
+	/** 시험·캡처용: UsesGoogleTiles 가 이 소스로 판정한다 (다른 동작은 바뀌지 않는다). 지도 월드가 있으면 여전히 참이다 — 판정을 풀 수는 없다. */
+	void SetMapRuleSourceForTest(TOptional<EWorldSource> Source) { MapRuleSourceForTest = Source; }
+#endif
 
 	/**
 	 * 실제 지도 화면 프리셋 (WD-049, WorldDriveMapLook.h). 실제 지도 시작이 성공하면 BeginPlay 가 켜고,
@@ -273,6 +282,8 @@ public:
 	 * 주행면이 바뀌면(SetRoadSurface) 루트를 지우고, 주행면이 없어지면 테스트 트랙 루트로 돌아간다.
 	 */
 	const FDriveRoute& GetDriveRoute() const { return DriveRoute; }
+	/** 루트를 새로 걸거나 지울 때마다 늘어나는 번호: 지도가 경로를 다시 만들 때를 안다 (WD-077). */
+	int32 GetDriveRouteSerial() const { return DriveRouteSerial; }
 	FDriveRouteConfig& GetDriveRouteConfig() { return DriveRoute.Config; }
 	/** 다음 체크포인트 표식. 루트가 한 번도 없었으면 nullptr. */
 	ADriveRouteMarkerActor* GetDriveRouteMarkers() const { return RouteMarkers; }
@@ -455,6 +466,7 @@ private:
 	FMapLoadNotice MapLoadNotice;
 #if WITH_DEV_AUTOMATION_TESTS
 	TFunction<FMapTileSignal()> MapTileProbeForTest;
+	TOptional<EWorldSource> MapRuleSourceForTest;
 #endif
 	FOffRoadRecovery OffRoadRecovery;
 	FStuckWatch StuckWatch;
@@ -473,6 +485,7 @@ private:
 	FVector LastAutoRecoveryTarget = FVector::ZeroVector;
 	int32 LastRecoveryRoadIndex = INDEX_NONE;
 	FDriveRoute DriveRoute;
+	int32 DriveRouteSerial = 0;
 	FDriveRouteRecordBook RouteRecords;
 	FString RouteRecordsPath;
 	TArray<FString> RealRouteRecords = WorldDriveUserData::RealRecordsFiles();

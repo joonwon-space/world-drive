@@ -188,4 +188,17 @@ bool FWorldDriveIsolatedRunAccessTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+/** 지도를 그려도 되는 소스 (WD-077, D-27): Google 타일을 쓰지 않는 소스뿐이다. */
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FWorldDriveGoogleTilesRuleTest, "WorldDrive.World.GoogleTilesRule",
+	EAutomationTestFlags_ApplicationContextMask | EAutomationTestFlags::EngineFilter)
+
+bool FWorldDriveGoogleTilesRuleTest::RunTest(const FString& Parameters)
+{
+	TestFalse(TEXT("연습 코스: Google 타일 없음"), WorldSourceSelection::UsesGoogleTiles(EWorldSource::OfflineTestTrack));
+	TestTrue(TEXT("Cesium ion 의 Google 타일"), WorldSourceSelection::UsesGoogleTiles(EWorldSource::CesiumIonGoogleTiles));
+	TestTrue(TEXT("Google 직접"), WorldSourceSelection::UsesGoogleTiles(EWorldSource::GoogleTilesDirect));
+	TestTrue(TEXT("모르는 소스는 그리지 않는 쪽"), WorldSourceSelection::UsesGoogleTiles(static_cast<EWorldSource>(250)));
+	return true;
+}
+
 #endif

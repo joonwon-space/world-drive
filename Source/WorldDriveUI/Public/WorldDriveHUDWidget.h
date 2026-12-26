@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
+#include "DriveMap.h"
 #include "VehicleControlInput.h"
 #include "WorldDriveMapStatus.h"
 #include "WorldDrivePauseMenu.h"
@@ -14,6 +15,7 @@ class UHorizontalBox;
 class UWrapBox;
 class UCanvasPanelSlot;
 class UVerticalBoxSlot;
+class UDriveMapWidget;
 
 /** HUD 의 색 역할 (WD-030). 화면 전체가 이 다섯 가지만 쓴다. */
 enum class EWorldDriveHUDTone : uint8
@@ -121,6 +123,13 @@ struct WORLDDRIVEUI_API FWorldDriveHUDData
 	UPROPERTY(BlueprintReadOnly) bool bArrivalHasNextDrill = false;
 	/** 시스템 안내 (WD-016): 실제 지도 대신 테스트 트랙으로 열린 이유 등. 위 가운데 묶음의 맨 아래. 비어 있으면 표시 안 함. */
 	UPROPERTY(BlueprintReadOnly) FString SystemNotice;
+	/**
+	 * 미니맵과 전체 지도의 자료 (WD-077). **비어 있으면 지도 위젯이 없다** — Google 타일을 쓰는 실행과 도로망이 없는 연습 코스가 그렇다
+	 * (게임 모듈의 FDriveMapSource 가 정한다). MapRoute 는 자유 주행이면 비어 있다.
+	 */
+	TSharedPtr<const FDriveMapRoads> MapRoads;
+	TSharedPtr<const FDriveMapRoute> MapRoute;
+	FDriveMapCar MapCar;
 };
 
 /**
@@ -138,11 +147,13 @@ struct WORLDDRIVEUI_API FWorldDriveHUDLayoutInput
 	FVector2D GaugeSize = FVector2D::ZeroVector;
 	/** 실제 지도라서 Cesium·Google 크레딧이 왼쪽 아래 맨 밑에 그려지는가. */
 	bool bMapCredits = false;
+	/** 왼쪽 아래 미니맵 판 (WD-077). 없으면 0. */
+	FVector2D MinimapSize = FVector2D::ZeroVector;
 
 	bool Equals(const FWorldDriveHUDLayoutInput& Other) const
 	{
 		return ViewSize.Equals(Other.ViewSize, 0.5) && MapLabelSize.Equals(Other.MapLabelSize, 0.5)
-			&& AttributionSize.Equals(Other.AttributionSize, 0.5) && GaugeSize.Equals(Other.GaugeSize, 0.5) && bMapCredits == Other.bMapCredits;
+			&& AttributionSize.Equals(Other.AttributionSize, 0.5) && GaugeSize.Equals(Other.GaugeSize, 0.5) && MinimapSize.Equals(Other.MinimapSize, 0.5) && bMapCredits == Other.bMapCredits;
 	}
 };
 
@@ -161,6 +172,8 @@ struct WORLDDRIVEUI_API FWorldDriveHUDLayout
 	float HintColumnWidth = 0.0f;
 	/** 오른쪽 아래 계기 묶음의 아래쪽 여백. 실제 지도에서는 크레딧 줄 위로 올린다(크레딧 폭을 모르므로 화면 아래 줄 전체를 비운다). */
 	float GaugeBottomOffset = 0.0f;
+	/** 왼쪽 아래 미니맵의 아래쪽 여백 (WD-077). 크레딧이 그려지는 실행에는 미니맵이 없지만, 있더라도 겹치지 않게 계기와 같은 규칙을 쓴다. */
+	float MinimapBottomOffset = 0.0f;
 };
 
 /** HUD 의 각 묶음 (배치 시험용, WD-043). */
@@ -178,12 +191,17 @@ enum class EWorldDriveHUDPart : uint8
 	Arrival,
 	/** 일시정지 메뉴 판 (화면 가운데). */
 	PauseMenu,
+	/** 왼쪽 아래 미니맵 (WD-077). 지도 자료가 없으면 위젯이 없다. */
+	Minimap,
+	/** 전체 지도 (WD-077). 여는 동안에만 보이고, 지도 자료가 없으면 위젯이 없다. */
+	FullMap,
 };
 
 /**
  * 계기판 HUD (WD-030 재구성). 위젯 트리를 C++ 에서 만들어 .uasset 없이 동작한다.
  * 배치: 왼쪽 위 맵 표시, 위 가운데 루트 판, 오른쪽 위 우리 데이터 출처, 오른쪽 아래 계기 묶음,
- * 아래 가운데 시작 직후의 조작 키캡, 가운데 도착·일시정지 판. 왼쪽 아래는 Google·Cesium 크레딧 자리라 비운다.
+ * 아래 가운데 시작 직후의 조작 키캡, 가운데 도착·일시정지 판. 왼쪽 아래는 Google 타일을 쓰는 실행에서는 크레딧 자리라 비우고,
+ * 쓰지 않는 실행에서는 미니맵이 놓인다 (WD-077 — 둘이 함께 있는 실행은 없다).
  * 출처 표시와 위 가운데 열은 한 세로 상자(위쪽 띠)에 있어 높이가 겹치지 않는다. 배치는 SetHUDData 와 NativeTick(일시정지 중에도) 이 정한다 (WD-043).
  */
 UCLASS()
@@ -226,8 +244,8 @@ public:
 	/** 결과 화면의 다음 과제 키와 설명 (WD-035). */
 	static FWorldDriveKeyHint ArrivalNextDrillHint();
 
-	/** 시작 직후 화면 아래의 조작 키캡. 키보드와 휠(F 로 D/R 전환)에서 다르다. */
-	static TArray<FWorldDriveKeyHint> GetControlsHintItems(EVehicleDriveDirection Direction);
+	/** 시작 직후 화면 아래의 조작 키캡. 키보드와 휠(F 로 D/R 전환)에서 다르다. bFullMap: 전체 지도를 열 수 있으면 그 키도 (WD-077). */
+	static TArray<FWorldDriveKeyHint> GetControlsHintItems(EVehicleDriveDirection Direction, bool bFullMap = false);
 	/** 조작 키캡이 보이는 최소 시간(월드 초)과, 처음 움직인 뒤 더 보이는 시간. */
 	static constexpr double ControlsHintMinSeconds = 20.0;
 	static constexpr double ControlsHintAfterMoveSeconds = 5.0;
@@ -331,6 +349,31 @@ public:
 	 * 설정 화면은 "이름 값" 세 줄(고른 줄 앞에 "▶ "), 설명, (있으면) 저장 결과, 안내. 조작 방법 화면은 키 열, 설명 열, 안내. 종료 확인 화면은 질문과 키 안내.
 	 */
 	FString GetPauseText() const;
+	/**
+	 * 미니맵과 전체 지도 (WD-077). 자료(FWorldDriveHUDData::MapRoads)가 있을 때만 위젯이 만들어지고, 없어지면 위젯도 없어진다.
+	 * 전체 지도는 화면을 넓게 덮되 오른쪽 위 출처 표시는 가리지 않는다. 여는 동안 다른 묶음은 접는다. 열고 닫기·일시정지는 컨트롤러가 한다.
+	 */
+	bool HasMap() const { return MapRoads.IsValid(); }
+	bool IsMinimapVisible() const;
+	/** 자료가 없으면 켜지지 않는다. 켤 때마다 도로망 전체가 보이는 시점에서 시작한다. */
+	void SetFullMapVisible(bool bVisible);
+	bool IsFullMapVisible() const { return bFullMapVisible; }
+	/** 화면 단위로 옮기고(x 오른쪽, y 아래) Zoom 배로 확대한다. */
+	void MoveFullMap(const FVector2D& PanUnits, double Zoom);
+	void CenterFullMapOnCar();
+	const FDriveMapCamera& GetFullMapCamera() const { return FullMapCamera; }
+	/** 전체 지도의 지금 시점 (시험·확인용). 아직 그린 적이 없으면 기본 크기로 계산한다. */
+	FDriveMapView GetFullMapView() const;
+	const TSharedPtr<const FDriveMapRoute>& GetMapRoute() const { return MapRoute; }
+	const FDriveMapCar& GetMapCar() const { return MapCar; }
+	/** 미니맵 판의 크기 (Slate 단위). */
+	static constexpr float MinimapWidth = 320.0f;
+	static constexpr float MinimapHeight = 280.0f;
+	/** 지도 아래에 적는 출처. 오른쪽 위의 출처 표시(고도 자료까지)는 따로 그대로 있다. */
+	static const TCHAR* MapAttribution() { return TEXT("© OpenStreetMap contributors (ODbL)"); }
+	/** 전체 지도 아래의 키 안내. */
+	static TArray<FWorldDriveKeyHint> FullMapHintItems();
+
 	/** 조작 방법 화면의 키 표. 키 열과 설명 열의 줄 수가 같다. */
 	static void FormatPauseHelp(FString& OutKeys, FString& OutDescriptions);
 
@@ -344,7 +387,24 @@ protected:
 
 private:
 	void BuildTree();
-	void RebuildControlsHint(bool bWheelHints);
+	void RebuildControlsHint(bool bWheelHints, bool bFullMap);
+	/** 지도 자료의 유무에 위젯을 맞춘다: 생기면 만들고 없어지면 트리에서 뺀다. */
+	void SyncMapWidgets();
+	/** 전체 지도를 여는 동안 다른 묶음을 접는다 / 다시 편다 (펴는 것의 나머지는 다음 SetHUDData 가 한다). */
+	void ApplyFullMapVisibility();
+	FVector2D FullMapSize() const;
+	TSharedPtr<const FDriveMapRoads> MapRoads;
+	TSharedPtr<const FDriveMapRoute> MapRoute;
+	FDriveMapCar MapCar;
+	FDriveMapCamera FullMapCamera;
+	bool bFullMapVisible = false;
+	UPROPERTY() TObjectPtr<UWidget> MinimapPanel;
+	UPROPERTY() TObjectPtr<UDriveMapWidget> MinimapView;
+	UPROPERTY() TObjectPtr<UCanvasPanelSlot> MinimapSlot;
+	UPROPERTY() TObjectPtr<UWidget> FullMapPanel;
+	UPROPERTY() TObjectPtr<UDriveMapWidget> FullMapView;
+	UPROPERTY() TObjectPtr<UTextBlock> FullMapDrillText;
+	UPROPERTY() TObjectPtr<UCanvasPanelSlot> FullMapSlot;
 	/**
 	 * 배치를 다시 정한다 (WD-043, CR-043-01). 출처 유무는 이번 SetHUDData 의 값(bAttributionShown)으로, 화면 크기는 마지막 틱의
 	 * 크기(모르면 1920x1080)로, 묶음 크기는 잰 값(아직 없으면 보수적인 값)으로 정한다. 입력이 같으면 아무것도 하지 않는다.
@@ -405,8 +465,8 @@ private:
 	/** 큰 값 위의 작은 라벨 ("걸린 시간" · "선까지 남은 거리" · "초과"). WD-041 부터 세 결과 화면 모두에 보인다(판 크기를 맞추려고). */
 	UPROPERTY() TObjectPtr<UTextBlock> ArrivalValueLabelText;
 	UPROPERTY() TObjectPtr<UWrapBox> ControlsHintRow;
-	/** 지금 키캡을 휠용으로 만들었는가 (-1 = 아직 안 만듦). */
-	int32 ControlsHintBuiltForWheel = -1;
+	/** 지금 키캡을 무엇에 맞춰 만들었는가: 1 = 휠, 2 = 전체 지도 있음 (-1 = 아직 안 만듦). */
+	int32 ControlsHintBuiltFor = -1;
 	/** 처음 움직인 월드 시간 (아직이면 음수). */
 	double FirstMoveSeconds = -1.0;
 	bool bPauseMenuVisible = false;
