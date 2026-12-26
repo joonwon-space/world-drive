@@ -235,7 +235,11 @@ class RoadNetworkTest(unittest.TestCase):
         self.assertGreater(len(rules), 50)
         got, broken = {}, []
         for d in drills["drills"]:
-            got[d["id"]] = "|".join(keys.key(d, surface, self.doc)[:2])     # 이어지지 않거나 일방통행을 거스르면 여기서 던진다
+            text, length, points = keys.key(d, surface, self.doc)           # 이어지지 않거나 일방통행을 거스르면 여기서 던진다
+            got[d["id"]] = text + "|" + length
+            # 열쇠에는 통과 지점을 1 m 로 반올림한 값이 들어간다. 반올림의 경계에서 5 mm 넘게 떨어져 있어야 컴퓨터마다 갈리지 않는다
+            # (셈은 mm 정수에서 시작하는 배정밀도라 차이는 이보다 훨씬 작다. 지금 가장 가까운 것은 한 바퀴 B 의 960.490 m)
+            self.assertGreater(min(abs(x % 1.0 - 0.5) for x in points), 0.005, d["id"])
             ways, nodes, n = [edges[i]["osm_way_id"] for i in d["edges"]], [], d["start_node"]
             for i in d["edges"]:
                 n = edges[i]["to"] if edges[i]["from"] == n else edges[i]["from"]
