@@ -46,6 +46,6 @@ namespace CityStreets
 	};
 
 	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; /** 비스듬히 고친 폭의 단 (AppendCurbs) */ int32 CurbSteps = 0; /** 보이는 차도 앞이라 연석을 세우지 않은 가장자리 변 */ int32 OpenEdges = 0; };
-	/** Open: 연석을 세우지 않는 가장자리 변 (CityLand::OpenSurfaceEdges) — 보이는 차도가 주행면과 맞닿은 곳 */
-	void Append(const FContext& C, const TSet<TPair<int32, int32>>& Open, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
+	/** Open: 가장자리 변마다 연석을 세우지 않는 구간 0~1 (CityLand::OpenSurfaceEdges) — 보이는 차도가 주행면과 맞닿은 곳 */
+	void Append(const FContext& C, const TMap<TPair<int32, int32>, TArray<FVector2D>>& Open, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
 }

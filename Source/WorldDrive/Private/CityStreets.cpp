@@ -518,11 +518,11 @@ namespace CityStreets
 		 * 연석이 그 단을 그대로 따라가면 계단처럼 보이고 배수로의 끝이 삐져나온다 (CONSULT-075). 보이는 연석만 넓은 쪽에서 비스듬히 좁혀 오게 하고 단과 연석 사이는 보도로 메운다.
 		 * 주행면은 그대로다: 메운 세모(폭 = 단의 깊이)는 보이기만 하고 차는 그 자리의 노면 높이로 지난다.
 		 */
-		void SmoothSteps(const FContext& C, TArray<FCurbPiece>& Pieces, TArray<TArray<FVector>>& OutFills, TArray<FCurbPiece>& OutOldEdges)
+		void SmoothSteps(const FContext& C, int32 NumKeys, TArray<FCurbPiece>& Pieces, TArray<TArray<FVector>>& OutFills, TArray<FCurbPiece>& OutOldEdges)
 		{
 			TArray<int32> Next, Prev;
-			Next.Init(INDEX_NONE, C.V.Num());
-			Prev.Init(INDEX_NONE, C.V.Num());
+			Next.Init(INDEX_NONE, NumKeys);
+			Prev.Init(INDEX_NONE, NumKeys);
 			for (int32 i = 0; i < Pieces.Num(); ++i)
 			{
 				Next[Pieces[i].Key[0]] = i;
@@ -563,7 +563,7 @@ namespace CityStreets
 			}
 			TSet<int32> Gone;
 			TArray<FCurbPiece> Added;
-			int32 NextKey = C.V.Num();
+			int32 NextKey = NumKeys;
 			for (const FStep& St : Steps)
 			{
 				// 넓은 쪽을 따라 Taper 만큼 간 점까지의 토막을 걷어 낸다
@@ -602,7 +602,7 @@ namespace CityStreets
 					Fill.Add(Q.P[1 - Near]);
 					Left -= Len;
 					const int32 Key = Q.Key[1 - Near];
-					k = Key >= C.V.Num() ? INDEX_NONE : St.bNarrows ? Prev[Key] : Next[Key];
+					k = Key >= NumKeys ? INDEX_NONE : St.bNarrows ? Prev[Key] : Next[Key];
 				}
 				OutFills.Add(MoveTemp(Fill));
 			}
@@ -618,27 +618,46 @@ namespace CityStreets
 			Pieces = MoveTemp(Kept);
 		}
 
-		void AppendCurbs(const FContext& C, const TSet<TPair<int32, int32>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
+		void AppendCurbs(const FContext& C, const TMap<TPair<int32, int32>, TArray<FVector2D>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
 		{
 			const FRoadSurfaceData& Data = C.Bundle.Surface;
 			const FLinearColor Curb(0.50f, 0.49f, 0.46f, 0.0f), GutterC(0.36f, 0.355f, 0.335f, 0.0f);
 			const FVector Up = FVector::UpVector;
 			TArray<FCurbPiece> Pieces, OldEdges;
+			int32 NumKeys = C.V.Num();   // 변을 나눈 점에는 주행면의 정점 다음 번호를 준다
 			for (const TArray<int32>* Edges : { &Data.BoundarySide, &Data.BoundaryEnd })
 			{
 				for (int32 e = 0; e + 1 < Edges->Num(); e += 2)
 				{
 					const int32 A = (*Edges)[e], B = (*Edges)[e + 1];
-					if (Open.Contains(TPair<int32, int32>(A, B)))
+					const TArray<FVector2D>* Gaps = Open.Find(TPair<int32, int32>(A, B));
+					if (!Gaps)
 					{
-						++Out.OpenEdges;
+						Pieces.Add({ { C.V[A], C.V[B] }, { A, B } });
 						continue;
 					}
-					Pieces.Add({ { C.V[A], C.V[B] }, { A, B } });
+					++Out.OpenEdges;
+					// 열린 구간의 사이만 세운다
+					double At = 0.0;
+					int32 Key = A;
+					for (int32 g = 0; g <= Gaps->Num(); ++g)
+					{
+						const bool bLast = g == Gaps->Num();
+						const double To = bLast ? 1.0 : (*Gaps)[g].X;
+						if ((To - At) * FVector::Dist2D(C.V[A], C.V[B]) > 2.0)
+						{
+							Pieces.Add({ { FMath::Lerp(C.V[A], C.V[B], At), FMath::Lerp(C.V[A], C.V[B], To) }, { Key, bLast ? B : NumKeys++ } });
+						}
+						if (!bLast && (*Gaps)[g].Y >= At)
+						{
+							At = (*Gaps)[g].Y;
+							Key = NumKeys++;
+						}
+					}
 				}
 			}
 			TArray<TArray<FVector>> Fills;
-			SmoothSteps(C, Pieces, Fills, OldEdges);
+			SmoothSteps(C, NumKeys, Pieces, Fills, OldEdges);
 			Out.CurbSteps = Fills.Num();
 			TMap<int32, FVector> Outward;
 			TMap<int32, int32> Uses;
@@ -737,7 +756,7 @@ namespace CityStreets
 		}
 	}
 
-	void Append(const FContext& C, const TSet<TPair<int32, int32>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
+	void Append(const FContext& C, const TMap<TPair<int32, int32>, TArray<FVector2D>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
 	{
 		AppendRoads(C, Tiles, Out.Road);
 		AppendMarkings(C, Tiles, Out.Marking);

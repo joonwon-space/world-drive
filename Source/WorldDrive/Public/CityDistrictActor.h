@@ -99,7 +99,7 @@ public:
 
 private:
 	struct FBuildContext;
-	bool AppendLand(FBuildContext& C, const TSet<TPair<int32, int32>>& Open, FString& OutError);
+	bool AppendLand(FBuildContext& C, FString& OutError);
 	void AppendFarGround(FBuildContext& C);
 	void BuildBackdrop(FBuildContext& C);
 	UTexture2D* MakeRoadDistanceTexture(const FBuildContext& C, FVector4& OutTransform);

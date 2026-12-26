@@ -397,84 +397,109 @@ CityLand::FPoints CityLand::MakePoints(const FCityGround& Ground, const FCityLan
 
 // ---------------------------------------------------------------------------------------------- 면
 
-TSet<TPair<int32, int32>> CityLand::OpenSurfaceEdges(const FCityGround& Ground, const FCityLand& Land)
+double CityLand::FHeights::At(EKind Kind, int32 i) const
 {
-	TSet<TPair<int32, int32>> Out;
+	const ELevel Level = LevelOf(Kind);
+	const uint8 T = Touch[i];
+	if (Level == ELevel::Flat || ((T & UnderPier) && !(T & Curb)))
+	{
+		return 0.0;
+	}
+	return Level == ELevel::Raised || (T & Curb) || (T & (Flat | Raised)) == Raised ? CityStreets::CurbCm : 0.0;
+}
+
+CityLand::FHeights CityLand::MakeHeights(const FCityGround& Ground, const FCityLand& Land)
+{
+	FHeights Out;
+	Out.Touch.SetNumZeroed(Land.NumVertices());
+	FBox2D PierBox(ForceInit);
+	for (const FVector2D& P : Ground.Pier.Outline) { PierBox += P; }
+	auto Xy = [&](int32 i) { const FVector P = Land.VertexCm(Ground, i); return FVector2D(P.X, P.Y); };
+	auto UnderDeck = [&](const int32* T)
+	{
+		const FVector2D P[3] = { Xy(T[0]), Xy(T[1]), Xy(T[2]) };
+		FBox2D Box(ForceInit);
+		for (const FVector2D& Q : P) { Box += Q; }
+		if (!Box.Intersect(PierBox)) { return false; }
+		for (const FVector2D& Q : P) { if (InsideOutline(Ground.Pier.Outline, Q)) { return true; } }
+		for (int32 i = 0; i < Ground.Pier.Outline.Num(); ++i)
+		{
+			const FVector2D A = Ground.Pier.Outline[i], B = Ground.Pier.Outline[(i + 1) % Ground.Pier.Outline.Num()];
+			if (InsideOutline(P, A)) { return true; }
+			for (int32 k = 0; k < 3; ++k)
+			{
+				const FVector2D C = P[k], D = P[(k + 1) % 3];
+				if (FVector2D::CrossProduct(B - A, C - A) * FVector2D::CrossProduct(B - A, D - A) < 0.0 && FVector2D::CrossProduct(D - C, A - C) * FVector2D::CrossProduct(D - C, B - C) < 0.0) { return true; }
+			}
+		}
+		return false;
+	};
+	// 이음 점만 가진 변: 두 번 쓰이면 면의 안쪽이다
+	TMap<uint64, bool> Kept;
 	for (const FCityLand::FTile& Tile : Land.Tiles)
 	{
 		for (int32 t = 0; t < Tile.Kinds.Num(); ++t)
 		{
-			if (LevelOf(Tile.Kinds[t]) != ELevel::Flat)
-			{
-				continue;
-			}
+			const ELevel Level = LevelOf(Tile.Kinds[t]);
+			const int32* T = &Tile.Triangles[t * 3];
+			const uint8 Bits = (Level == ELevel::Flat ? FHeights::Flat : Level == ELevel::Raised ? FHeights::Raised : 0) | (Level != ELevel::Flat && UnderDeck(T) ? FHeights::UnderPier : 0);
 			for (int32 k = 0; k < 3; ++k)
 			{
-				const int32 A = Tile.Triangles[t * 3 + k], B = Tile.Triangles[t * 3 + (k + 1) % 3];
-				if (A < Ground.SeamVertexCount && B < Ground.SeamVertexCount)
+				Out.Touch[T[k]] |= Bits;
+				FCityLand::FSeamSpan Span;
+				if (Land.FindSeamSpan(Ground, T[k], T[(k + 1) % 3], Span))
 				{
-					// 면의 안쪽 변도 들어올 수 있지만, 주행면의 가장자리 변으로만 찾으므로 해가 없다
-					Out.Add(TPair<int32, int32>(Ground.SeamSurfaceVertex[A], Ground.SeamSurfaceVertex[B]));
-					Out.Add(TPair<int32, int32>(Ground.SeamSurfaceVertex[B], Ground.SeamSurfaceVertex[A]));
+					const uint64 Key = EdgeKey(T[k], T[(k + 1) % 3]);
+					Kept.Add(Key, !Kept.Contains(Key) && Level != ELevel::Flat);
 				}
 			}
+		}
+	}
+	for (const TPair<uint64, bool>& Pair : Kept)
+	{
+		if (Pair.Value)
+		{
+			Out.Touch[static_cast<int32>(Pair.Key >> 32)] |= FHeights::Curb;
+			Out.Touch[static_cast<int32>(Pair.Key & 0xffffffffu)] |= FHeights::Curb;
 		}
 	}
 	return Out;
 }
 
-void CityLand::Append(const FCityGround& Ground, const FCityLand& Land, const FPoints& Points, TConstArrayView<FVector> CurbOut, const TSet<TPair<int32, int32>>& Open,
+void CityLand::Append(const FCityGround& Ground, const FCityLand& Land, const FPoints& Points, TConstArrayView<FVector> CurbOut,
 	TFunctionRef<FVector3f(int32)> ColorOf, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out)
 {
 	const int32 Num = Points.P.Num();
-	const int32 Seam = Ground.SeamVertexCount;
+	const FHeights Heights = MakeHeights(Ground, Land);
 	// 변마다 두 삼각형 (한쪽만 있으면 땅의 끝이나 주행면과의 이음)
 	struct FEdge { int32 Tri[2] = { INDEX_NONE, INDEX_NONE }; };
 	TMap<uint64, FEdge> Edges;
 	Edges.Reserve(Land.NumTriangles * 3 / 2 + 8192);
-	constexpr uint8 TouchFlat = 1, TouchRaised = 2, TouchCurb = 4;
-	TArray<uint8> Touch;
-	Touch.SetNumZeroed(Num);
 	TArray<EKind> KindAt;
 	KindAt.Reserve(Land.NumTriangles);
 	for (const FCityLand::FTile& Tile : Land.Tiles)
 	{
 		for (int32 t = 0; t < Tile.Kinds.Num(); ++t)
 		{
-			const ELevel Level = LevelOf(Tile.Kinds[t]);
 			for (int32 k = 0; k < 3; ++k)
 			{
 				const int32 A = Tile.Triangles[t * 3 + k], B = Tile.Triangles[t * 3 + (k + 1) % 3];
-				Touch[A] |= Level == ELevel::Flat ? TouchFlat : Level == ELevel::Raised ? TouchRaised : 0;
 				FEdge& E = Edges.FindOrAdd(EdgeKey(A, B));
 				E.Tri[E.Tri[0] == INDEX_NONE ? 0 : 1] = KindAt.Num();
 			}
 			KindAt.Add(Tile.Kinds[t]);
 		}
 	}
-	for (const TPair<uint64, FEdge>& Pair : Edges)
-	{
-		const int32 A = static_cast<int32>(Pair.Key >> 32), B = static_cast<int32>(Pair.Key & 0xffffffffu);
-		if (Pair.Value.Tri[1] == INDEX_NONE && A < Seam && B < Seam && !Open.Contains(TPair<int32, int32>(Ground.SeamSurfaceVertex[A], Ground.SeamSurfaceVertex[B])))
-		{
-			Touch[A] |= TouchCurb;
-			Touch[B] |= TouchCurb;
-		}
-	}
-	auto Height = [&](EKind Kind, int32 i)
-	{
-		const ELevel Level = LevelOf(Kind);
-		const bool bUp = Level == ELevel::Raised || (Level == ELevel::Soft && ((Touch[i] & TouchCurb) || (Touch[i] & (TouchFlat | TouchRaised)) == TouchRaised));
-		return bUp ? CityStreets::CurbCm : 0.0;
-	};
 	auto Place = [&](EKind Kind, int32 i)
 	{
 		FVector P = Points.P[i];
-		P.Z += Height(Kind, i);
-		if ((Touch[i] & TouchCurb) && LevelOf(Kind) != ELevel::Flat)
+		P.Z += Heights.At(Kind, i);
+		if (Heights.TucksUnderCurb(Kind, i))
 		{
 			// 연석의 윗면 아래로 조금 물린다
-			P += CurbOut[Ground.SeamSurfaceVertex[i]] * 4.0 - FVector(0.0, 0.0, 0.8);
+			const FCityLand::FSeamCut* Cut = Land.SeamCuts.Find(i);
+			const FVector Away = Cut ? FMath::Lerp(CurbOut[Cut->A], CurbOut[Cut->B], Cut->T) : CurbOut[Ground.SeamSurfaceVertex[i]];
+			P += Away * 4.0 - FVector(0.0, 0.0, 0.8);
 		}
 		return P;
 	};
@@ -551,7 +576,8 @@ void CityLand::Append(const FCityGround& Ground, const FCityLand& Land, const FP
 				};
 				if (E.Tri[1] == INDEX_NONE)
 				{
-					if (A >= Seam || B >= Seam)
+					FCityLand::FSeamSpan Span;
+					if (!Land.FindSeamSpan(Ground, A, B, Span))
 					{
 						// 땅의 끝(구역의 직선)에 치마: 자료 밖의 땅과의 틈을 가린다
 						const FVector PA = Place(Kind, A), PB = Place(Kind, B), Down(0.0, 0.0, 500.0);
@@ -620,6 +646,37 @@ TArray<int32> CityLand::Triangulate(TConstArrayView<FVector2D> O)
 	}
 	Out.Append(Left);
 	return Left.Num() == 3 ? Out : TArray<int32>();
+}
+
+TArray<CityLand::FBridgeRow> CityLand::BridgeRows(const FCityGround& Ground, TConstArrayView<FVector> SurfacePoints)
+{
+	// 주행면의 가장자리 변에서 시작해 어림한 폭 6.4 m 로 넓어진다. 난간벽은 높이 85 · 두께 20 cm
+	constexpr double Half = 320.0, Rail = 85.0, Thick = 20.0;
+	const FCityGround::FPier& Pier = Ground.Pier;
+	const int32 Num = Pier.Bridge.Num();
+	TArray<FBridgeRow> Out;
+	for (int32 i = 0; i < Num; ++i)
+	{
+		const FVector D = (Pier.Bridge[FMath::Min(i + 1, Num - 1)] - Pier.Bridge[FMath::Max(i - 1, 0)]).GetSafeNormal2D();
+		const FVector X(-D.Y, D.X, 0.0);
+		const double Grow = FMath::Min(1.0, i / 2.0);
+		const FVector C = Pier.Bridge[i] + FVector(0.0, 0.0, DeckLiftCm * i / (Num - 1));
+		FVector L = C - X * Half, R = C + X * Half;
+		if (i < 2)
+		{
+			FVector S0 = SurfacePoints[Pier.BridgeSurfaceVertex[0]], S1 = SurfacePoints[Pier.BridgeSurfaceVertex[1]];
+			if (FVector::DotProduct(S1 - S0, X) < 0.0)
+			{
+				Swap(S0, S1);
+			}
+			L = i == 0 ? S0 : FMath::Lerp(C - (S1 - S0) * 0.5, L, Grow);
+			R = i == 0 ? S1 : FMath::Lerp(C + (S1 - S0) * 0.5, R, Grow);
+			L.Z = i == 0 ? S0.Z : C.Z;
+			R.Z = i == 0 ? S1.Z : C.Z;
+		}
+		Out.Add({ L, R, X * Thick * Grow, Rail * Grow });
+	}
+	return Out;
 }
 
 bool CityLand::AppendPier(const FCityGround& Ground, const FCityLand& Land, const FPoints& Points, TConstArrayView<FVector> SurfacePoints, FCitySection& S, FString& OutError)
@@ -729,7 +786,7 @@ bool CityLand::AppendPier(const FCityGround& Ground, const FCityLand& Land, cons
 		for (int32 k = 0; k < Parts; ++k)
 		{
 			const FVector2D P = FMath::Lerp(A, B, double(k) / Parts) - N * 12.0, Q = FMath::Lerp(A, B, double(k + 1) / Parts) - N * 12.0, Mid = (P + Q) * 0.5;
-			EKind Kind;
+			EKind Kind = EKind::Water;
 			if (LandAt(Mid + N * 60.0, Kind) > Pier.DeckCm - 120.0)
 			{
 				continue;
@@ -758,7 +815,7 @@ bool CityLand::AppendPier(const FCityGround& Ground, const FCityLand& Land, cons
 				{
 					bIn = bIn && InsideOutline(Pier.Outline, P + Off);
 				}
-				EKind Kind;
+				EKind Kind = EKind::Water;
 				const double Z = bIn ? LandAt(P, Kind) : 0.0;
 				if (bIn && Z < Bottom - 40.0 && LevelOf(Kind) != ELevel::Flat && Kind != EKind::Cycleway)
 				{
@@ -770,34 +827,37 @@ bool CityLand::AppendPier(const FCityGround& Ground, const FCityLand& Land, cons
 
 	// 다리: 주행면의 가장자리 변에서 시작해 어림한 폭 6.4 m 로 넓어진다. 단면을 가운데 선을 따라 잇는다
 	{
-		constexpr double Half = 320.0, Rail = 85.0, Thick = 20.0, Slab = 50.0;
+		constexpr double Slab = 50.0;
 		const int32 Num = Pier.Bridge.Num();
 		using FProfile = TStaticArray<FVector, 8>;
 		TArray<FProfile> Rows;
-		for (int32 i = 0; i < Num; ++i)
+		const TArray<FBridgeRow> Shape = BridgeRows(Ground, SurfacePoints);
+		for (const FBridgeRow& B : Shape)
 		{
-			const FVector D = (Pier.Bridge[FMath::Min(i + 1, Num - 1)] - Pier.Bridge[FMath::Max(i - 1, 0)]).GetSafeNormal2D();
-			FVector X(-D.Y, D.X, 0.0);
-			const double Grow = FMath::Min(1.0, i / 2.0);
-			const FVector C = Pier.Bridge[i] + FVector(0.0, 0.0, DeckLiftCm * i / (Num - 1));
-			FVector L = C - X * Half, R = C + X * Half;
-			if (i < 2)
-			{
-				FVector S0 = SurfacePoints[Pier.BridgeSurfaceVertex[0]], S1 = SurfacePoints[Pier.BridgeSurfaceVertex[1]];
-				if (FVector::DotProduct(S1 - S0, X) < 0.0)
-				{
-					Swap(S0, S1);
-				}
-				L = i == 0 ? S0 : FMath::Lerp(C - (S1 - S0) * 0.5, L, Grow);
-				R = i == 0 ? S1 : FMath::Lerp(C + (S1 - S0) * 0.5, R, Grow);
-				L.Z = i == 0 ? S0.Z : C.Z;
-				R.Z = i == 0 ? S1.Z : C.Z;
-			}
-			const FVector Up(0.0, 0.0, Rail * Grow), Down(0.0, 0.0, -Slab), Side = X * Thick * Grow;
+			const FVector Up(0.0, 0.0, B.RailCm), Down(0.0, 0.0, -Slab);
 			FProfile Row;
-			Row[0] = L - Side + Down; Row[1] = L - Side + Up; Row[2] = L + Up; Row[3] = L;
-			Row[4] = R; Row[5] = R + Up; Row[6] = R + Side + Up; Row[7] = R + Side + Down;
+			Row[0] = B.Left - B.Side + Down; Row[1] = B.Left - B.Side + Up; Row[2] = B.Left + Up; Row[3] = B.Left;
+			Row[4] = B.Right; Row[5] = B.Right + Up; Row[6] = B.Right + B.Side + Up; Row[7] = B.Right + B.Side + Down;
 			Rows.Add(Row);
+		}
+		// 입구의 차단물 (지어낸 것): 달릴 수 없는 길이 Ocean Ave 에서 이어져 보이지 않게 막는다. 충돌은 없다
+		{
+			const FVector Along3 = (Pier.Bridge[1] - Pier.Bridge[0]).GetSafeNormal();
+			const double T = FMath::Min(0.5, 130.0 / FVector::Dist(Pier.Bridge[0], Pier.Bridge[1]));
+			const FVector L = FMath::Lerp(Shape[0].Left, Shape[1].Left, T), R = FMath::Lerp(Shape[0].Right, Shape[1].Right, T);
+			const FVector Foot = Along3 * 30.0, Waist = Along3 * 14.0, Head = Along3 * 9.0, Up1(0.0, 0.0, 28.0), Up2(0.0, 0.0, 84.0), Sink(0.0, 0.0, -8.0);
+			for (const double S1 : { -1.0, 1.0 })
+			{
+				Quad(L + Foot * S1 + Sink, R + Foot * S1 + Sink, R + Waist * S1 + Up1, L + Waist * S1 + Up1, (Along3 * S1 + FVector(0.0, 0.0, 0.6)).GetSafeNormal(), EKind::Curb);
+				Quad(L + Waist * S1 + Up1, R + Waist * S1 + Up1, R + Head * S1 + Up2, L + Head * S1 + Up2, Along3 * S1, EKind::Curb);
+			}
+			Quad(L - Head + Up2, R - Head + Up2, R + Head + Up2, L + Head + Up2, FVector::UpVector, EKind::Curb);
+			for (const FVector& End : { L, R })
+			{
+				const FVector Out3 = (End - (L + R) * 0.5).GetSafeNormal();
+				Quad(End - Foot + Sink, End + Foot + Sink, End + Waist + Up1, End - Waist + Up1, Out3, EKind::Curb);
+				Quad(End - Waist + Up1, End + Waist + Up1, End + Head + Up2, End - Head + Up2, Out3, EKind::Curb);
+			}
 		}
 		for (int32 i = 0; i + 1 < Num; ++i)
 		{
@@ -814,7 +874,7 @@ bool CityLand::AppendPier(const FCityGround& Ground, const FCityLand& Land, cons
 			for (const double T : { -200.0, 200.0 })
 			{
 				const FVector2D P = C + Across * T;
-				EKind Kind;
+				EKind Kind = EKind::Water;
 				const double Land0 = LandAt(P, Kind), Under = InsideOutline(Pier.Outline, P) ? FMath::Max(Land0, Top) : Land0;
 				if (LevelOf(Kind) != ELevel::Flat && Under < Pier.Bridge[i].Z - Slab - 60.0)
 				{

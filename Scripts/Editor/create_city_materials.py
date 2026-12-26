@@ -119,6 +119,7 @@ FH H;
 # ---------------------------------------------------------------- 땅
 # 종류는 세 점이 같은 값이라 삼각형 안에서 바뀌지 않는다. 텍스처는 갈래 밖에서 한 번씩만 읽는다 (갈래마다 읽으면 비싸고 미분이 틀린다).
 GROUND = r"""
+// 종류의 번호 (CityLand.h 의 EKind. 시험이 대조한다): 0:ground 1:bluff 2:scrub 3:sand 4:park 5:grass 6:verge 7:paved 8:pitch 9:track 10:water 11:parking 12:service 13:path 14:steps 15:plaza 16:sidewalk 17:cycleway 18:road 19:(curb) 20:(deck) 21:(post) ;
 float kind = floor(VC.r * 25.5 + 0.5);
 #define K(n) (abs(kind - n) < 0.5)
 float foot = length(fwidth(WP.xy));
@@ -155,9 +156,10 @@ if (kind < 0.5)
 	float3 paved = lerp(float3(0.300, 0.290, 0.265), float3(0.120, 0.118, 0.113), lot) * lerp(1.0, cl, 0.4 * nearK) * lerp(0.85, 1.12, mac.r);
 	float yard = H.Noise(WP.xy / 1100.0 + 31.0);
 	float3 home = lerp(green, float3(0.185, 0.150, 0.105) * lerp(1.0, gl, 0.3 + 0.6 * nearK), smoothstep(0.52, 0.66, yard + 0.25 * (mac.g - 0.5)));
-	col = lerp(paved, home, smoothstep(0.35, 0.65, VC.g + 0.35 * (yard - 0.5)));
-	col = lerp(col, sand, smoothstep(0.3, 0.7, VC.b));
-	col = lerp(col, bluff, smoothstep(0.35, 0.75, VC.a));
+	col = lerp(paved, home, smoothstep(0.30, 0.70, VC.g + 0.45 * (yard - 0.5)));
+	// 경계는 삼각망의 모양대로 번지므로 잡음으로 흩는다
+	col = lerp(col, sand, smoothstep(0.25, 0.75, VC.b + 0.5 * (gully - 0.5)));
+	col = lerp(col, bluff, smoothstep(0.20, 0.80, VC.a + 0.7 * (gully - 0.5) + 0.25 * (mac.g - 0.5)));
 	// 자료에 보도가 없는 주행면 옆의 보도: 도로 가장자리에서의 거리로. 집들 앞은 연석 옆에 잔디 띠를 두고 1.5 m 폭, 그 밖은 연석부터 3.4 m
 	float2 duv = (WP.xy / 100.0 - DistAt.xy) / DistAt.zw;
 	float inside = step(0.0, duv.x) * step(0.0, duv.y) * step(duv.x, 1.0) * step(duv.y, 1.0);
@@ -181,7 +183,7 @@ else if (K(12.0) || K(11.0))
 else if (K(3.0))
 {
 	// 물가의 젖은 모래: 물의 높이(접평면)에서 60 cm 위까지
-	float up = WP.z + 1935.6 + dot(WP.xy, WP.xy) / 1.2742e9;
+	float up = WP.z - SeaZ + dot(WP.xy, WP.xy) / 1.2742e9;
 	float wet = 1.0 - smoothstep(10.0, 60.0, up + 22.0 * (mac.r - 0.5));
 	col = sand * lerp(1.0, 0.52, wet); Rough = lerp(0.92, 0.45, wet);
 }
@@ -200,11 +202,14 @@ else if (K(16.0)) { Rough = 0.80; }
 else if (K(17.0)) { col = float3(0.235, 0.230, 0.218) * lerp(1.0, al, 0.5 * nearK) * lerp(0.90, 1.08, mac.r); }
 else if (K(20.0))
 {
-	// 부두의 판자 (폭 22 cm)
-	float b = st.x / 22.0; float f = min(frac(b), 1.0 - frac(b)) * 22.0;
+	// 부두의 판자 (폭 28 cm). 멀리서도 판자로 읽히게 3 m 마다 이은 자리와 빛깔의 차이를 둔다
+	float b = st.x / 28.0; float f = min(frac(b), 1.0 - frac(b)) * 28.0;
+	float bay = st.x / 308.0; float bf = min(frac(bay), 1.0 - frac(bay)) * 308.0;
+	float bw = max(foot, 7.0);
+	float seam = (1.0 - smoothstep(0.4 * bw, 0.9 * bw, bf)) * saturate(30.0 / bw);
 	float gap = (1.0 - smoothstep(0.35 * jw, 0.75 * jw, f)) * saturate(1.4 / jw);
 	float far = saturate((foot - 6.0) / 12.0);
-	col = float3(0.205, 0.188, 0.166) * lerp(lerp(0.70, 1.20, H.H1(float2(floor(b), floor(st.y / 420.0 + floor(b) * 0.37)))), 1.0, far) * lerp(0.88, 1.10, mac.r) * (1.0 - 0.65 * gap);
+	col = float3(0.112, 0.099, 0.086) * lerp(0.80, 1.22, H.H1(float2(floor(bay), floor(st.y / 610.0)) + 0.5)) * (1.0 - 0.5 * seam) * lerp(lerp(0.70, 1.20, H.H1(float2(floor(b), floor(st.y / 420.0 + floor(b) * 0.37)))), 1.0, far) * lerp(0.88, 1.10, mac.r) * (1.0 - 0.65 * gap);
 }
 else if (K(21.0)) { col = float3(0.150, 0.125, 0.100) * lerp(0.85, 1.12, mac.r); }
 else { col = float3(0.470, 0.460, 0.430) * lerp(0.90, 1.06, mac.r); }
@@ -461,6 +466,7 @@ def build_all():
     g.link(at, at4, "B", "A")
     n = g.custom(GROUND, {"WP": g.node(unreal.MaterialExpressionWorldPosition), "VC": g.rgba(), "TG": g.tex("Macro"), "TGr": g.tex("Gr_D"), "TC": g.tex("Co_D"), "TA": g.tex("As_D"),
                           "TD": dist, "DistAt": at4,
+                          "SeaZ": g.node(unreal.MaterialExpressionScalarParameter, parameter_name="SeaZ", default_value=-1935.6),
                           "Axis": g.node(unreal.MaterialExpressionVectorParameter, parameter_name="StreetAxis", default_value=unreal.LinearColor(1.0, 0.0, 0.0, 0.0))}, [("Rough", F1)])
     g.out(n, MP.MP_BASE_COLOR)
     g.out(n, MP.MP_ROUGHNESS, "Rough")

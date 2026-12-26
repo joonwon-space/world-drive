@@ -63,6 +63,12 @@ struct FCityLand
 	/** 지금 읽은 땅으로 만든 면인지. 다르면 점 번호가 다른 점을 가리키므로 쓰지 않는다. */
 	bool MatchesGround(const FCityGround& Ground, const FString& GroundSha256, FString& OutError) const;
 	int32 NumVertices() const { return GroundVertexCount + ExtraMm.Num(); }
+	/** 다듬으며 이음 변(주행면과 만나는 변) 위에 새로 생긴 점: 주행면의 변 A → B 의 몇 분의 몇인가 */
+	struct FSeamCut { int32 A = INDEX_NONE; int32 B = INDEX_NONE; double T = 0.0; };
+	TMap<int32, FSeamCut> SeamCuts;
+	struct FSeamSpan { int32 A = INDEX_NONE; int32 B = INDEX_NONE; double T0 = 0.0; double T1 = 1.0; };
+	/** 점 둘이 주행면의 한 변 위에 있으면 그 구간. (삼각형 하나만 쓰는 변인지는 부르는 쪽이 안다) */
+	bool FindSeamSpan(const FCityGround& Ground, int32 U, int32 V, FSeamSpan& Out) const;
 	/** 언리얼 cm (땅·주행면과 같은 변환) */
 	FVector VertexCm(const FCityGround& Ground, int32 i) const;
 };
@@ -95,11 +101,39 @@ namespace CityLand
 	};
 	FPoints MakePoints(const FCityGround& Ground, const FCityLand& Land);
 
+	struct FRefined
+	{
+		/** 얇은 조각 뒤가 차도라 새로 연 구간의 수와 길이, 그 가운데 직각 단 */
+		int32 Opened = 0;
+		double OpenedM = 0.0;
+		int32 StepsOpened = 0;
+		/** 주차장으로 바꾼 좁은 틈 */
+		double ParkingM2 = 0.0;
+		/** 부두 다리가 땅에 닿은 자리에서 뺀 삼각형 */
+		int32 UnderBridge = 0;
+		int32 AddedTriangles = 0;
+	};
+	/** 자료의 면을 연석에 맞춰 다듬는다 (CityLandCurbs.cpp): 연석의 1 m 뒤가 차도면 그 구간을 차도로 잇고, 주차장의 좁은 틈을 메우고, 부두 다리 밑의 땅을 뺀다. */
+	FRefined RefineForCurbs(const FCityGround& Ground, FCityLand& Land, TConstArrayView<FVector> SurfacePoints);
+
 	/**
-	 * 주행면의 가장자리 변 가운데 차가 다니는 면(차도·골목·주차장)과 맞닿은 것: 연석을 세우지 않는다.
+	 * 주행면의 가장자리 변마다, 차가 다니는 면(차도·골목·주차장)과 맞닿은 구간(0~1, 차례대로): 연석을 세우지 않는다.
 	 * 주행면의 정점 번호 둘, 두 방향 모두 들어 있다.
 	 */
-	TSet<TPair<int32, int32>> OpenSurfaceEdges(const FCityGround& Ground, const FCityLand& Land);
+	using FOpenings = TMap<TPair<int32, int32>, TArray<FVector2D>>;
+	FOpenings OpenSurfaceEdges(const FCityGround& Ground, const FCityLand& Land);
+
+	/** (종류, 점) → 자료의 땅에서 올리는 높이 (cm). 그리는 면의 규칙이다. */
+	struct FHeights
+	{
+		enum : uint8 { Flat = 1, Raised = 2, Curb = 4, UnderPier = 8 };
+		/** 점마다: 어떤 면과 맞닿는가, 연석이 남은 가장자리인가, 부두 바닥판 밑인가 */
+		TArray<uint8> Touch;
+		double At(EKind Kind, int32 i) const;
+		/** 연석의 윗면 아래로 물러나는 점인가 */
+		bool TucksUnderCurb(EKind Kind, int32 i) const { return (Touch[i] & Curb) && LevelOf(Kind) != ELevel::Flat; }
+	};
+	FHeights MakeHeights(const FCityGround& Ground, const FCityLand& Land);
 
 	struct FCounts { int32 Land = 0; int32 Walls = 0; int32 Skirts = 0;
 		/** 연석 아래로 물리며 뒤집힌 면 (Land 에 들어 있다) */
@@ -108,12 +142,15 @@ namespace CityLand
 	 * 구역마다 한 섹션(ECitySlot::Ground)에 쌓는다. ColorOf(점) = (마당, 모래, 비탈).
 	 * CurbOut: 주행면 정점마다 땅 쪽을 향한 방향 — 연석이 남은 가장자리에서는 땅이 그만큼 물러나 연석의 윗면 아래로 들어간다.
 	 */
-	void Append(const FCityGround& Ground, const FCityLand& Land, const FPoints& Points, TConstArrayView<FVector> CurbOut, const TSet<TPair<int32, int32>>& Open,
+	void Append(const FCityGround& Ground, const FCityLand& Land, const FPoints& Points, TConstArrayView<FVector> CurbOut,
 		TFunctionRef<FVector3f(int32)> ColorOf, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
 
-	/** 부두의 바닥판은 건물의 바닥보다 이만큼 높다: 맞닿은 땅(가장 높은 곳이 바닥판 위 4.4 cm)이 판자를 뚫고 나오지 않게. */
+	/** 부두의 바닥판은 건물의 바닥보다 이만큼 높다: 맞닿은 땅(자료에서 가장 높은 곳이 바닥판 위 4.4 cm)이 판자를 뚫고 나오지 않게. 바닥판 밑의 보도·포장은 15 cm 올리지 않는다(FHeights). */
 	constexpr double DeckLiftCm = 6.0;
 	constexpr double DeckThickCm = 60.0;
+	/** 다리의 단면: 바닥의 왼쪽·오른쪽 끝, 난간벽의 두께(오른쪽을 향한다)와 높이 */
+	struct FBridgeRow { FVector Left; FVector Right; FVector Side; double RailCm; };
+	TArray<FBridgeRow> BridgeRows(const FCityGround& Ground, TConstArrayView<FVector> SurfacePoints);
 	/** 바닥판 · Ocean Ave 에서 내려가는 다리 · 기둥 · 난간. 바닥판의 자리는 OSM, 높이는 어림(땅 파일의 pier), 폭·두께·기둥·난간은 지어낸 것. */
 	bool AppendPier(const FCityGround& Ground, const FCityLand& Land, const FPoints& Points, TConstArrayView<FVector> SurfacePoints, CityMesh::FCitySection& Out, FString& OutError);
 	/** 구멍 없는 다각형을 귀 자르기로 나눈다. 실패하면 빈 배열. */

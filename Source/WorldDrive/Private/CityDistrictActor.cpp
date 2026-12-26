@@ -225,14 +225,17 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 
 	// ---- 도형
 	CityStreets::FCounts Counts;
-	const TSet<TPair<int32, int32>> Open = CityLand::OpenSurfaceEdges(C.Ground, C.Land);
+	const CityLand::FRefined Refined = CityLand::RefineForCurbs(C.Ground, C.Land, C.Streets.V);
+	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시: 얇은 조각 뒤가 차도라 연석을 뺀 구간 %d개 %.1f m (직각 단 %d곳), 주차장의 좁은 틈을 메운 넓이 %.0f m², 부두 다리에 닿아 뺀 땅의 삼각형 %d, 나누며 는 삼각형 %d"),
+		Refined.Opened, Refined.OpenedM, Refined.StepsOpened, Refined.ParkingM2, Refined.UnderBridge, Refined.AddedTriangles);
+	const CityLand::FOpenings Open = CityLand::OpenSurfaceEdges(C.Ground, C.Land);
 	CityStreets::Append(C.Streets, Open, C.Street, Counts);
 	Stats.RoadTriangles = Counts.Road;
 	Stats.MarkingTriangles = Counts.Marking;
 	Stats.CurbTriangles = Counts.Curb;
 	Stats.CurbSteps = Counts.CurbSteps;
 	Stats.OpenEdges = Counts.OpenEdges;
-	if (!AppendLand(C, Open, OutError))
+	if (!AppendLand(C, OutError))
 	{
 		return false;
 	}
@@ -270,6 +273,7 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	GroundMaterial = UMaterialInstanceDynamic::Create(GroundBase, this);
 	GroundMaterial->SetTextureParameterValue(TEXT("RoadDistance"), RoadDistance);
 	GroundMaterial->SetVectorParameterValue(TEXT("RoadDistanceAt"), FLinearColor(static_cast<float>(DistanceAt.X), static_cast<float>(DistanceAt.Y), static_cast<float>(DistanceAt.Z), static_cast<float>(DistanceAt.W)));
+	GroundMaterial->SetScalarParameterValue(TEXT("SeaZ"), static_cast<float>(GetActorLocation().Z + C.Ground.SeaCm));
 	GroundMaterial->SetVectorParameterValue(TEXT("StreetAxis"), FLinearColor(static_cast<float>(C.U.X), static_cast<float>(C.U.Y), 0.0f));
 	{
 		auto HashOf = [](TMap<FIntPoint, FCityTileMesh>& Tiles, ECitySlot Slot)
@@ -337,7 +341,7 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	Stats.MeshSeconds = T3 - T2;
 	Stats.TotalSeconds = T3 - T0;
 	bBuilt = true;
-	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시 (WD-078): 건물 %d채 가운데 %d채(높이 어림 %d, 도로 위로 나온 것 %d, 층수 태그 무시 %d, 뺀 것 %d), 구역 %d + %d, 삼각형 땅·길 %d(턱 %d, 연석 밑에서 뒤집힌 것 %d) · 부두 %d · 노면 %d · 도색 %d · 연석 %d(비스듬히 이은 단 %d곳, 보이는 차도 앞이라 뺀 변 %d) · 껍데기 %d, 정점 %d, 섹션 %d, 메시 %.1f MB + 텍스처 %.1f MB, 껍데기 해시 %08x · 도색 해시 %08x · 땅 해시 %08x. ")
+	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시 (WD-078): 건물 %d채 가운데 %d채(높이 어림 %d, 도로 위로 나온 것 %d, 층수 태그 무시 %d, 뺀 것 %d), 구역 %d + %d, 삼각형 땅·길 %d(턱 %d, 연석 밑에서 뒤집힌 것 %d) · 부두 %d · 노면 %d · 도색 %d · 연석 %d(비스듬히 이은 단 %d곳, 보이는 차도 앞이라 빼거나 나눈 변 %d) · 껍데기 %d, 정점 %d, 섹션 %d, 메시 %.1f MB + 텍스처 %.1f MB, 껍데기 해시 %08x · 도색 해시 %08x · 땅 해시 %08x. ")
 		TEXT("만드는 데 %.2f초 (읽기 %.2f · 도형 %.2f · 메시 %.2f). 도로·건물의 자리와 높이는 OSM + USGS, 길의 폭과 겉모습은 어림이거나 지어낸 것. 달릴 수 있는 길은 주행면뿐. 충돌 없음, 타일 없음."),
 		Stats.BuildingsInFile, Stats.Buildings, Stats.AssumedHeights, Stats.RoadOverlapBuildings, Stats.LevelTagsIgnored, Stats.Skipped.Num(), Stats.StreetTiles, Stats.ShellTiles,
 		Stats.GroundTriangles, Stats.WallTriangles, Stats.FoldedTriangles, Stats.PierTriangles, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.CurbSteps, Stats.OpenEdges, Stats.ShellTriangles, Stats.Vertices, Stats.Sections, Stats.MeshMegabytes, Stats.TextureMegabytes, Stats.ShellHash, Stats.PaintHash, Stats.LandHash,
@@ -364,7 +368,7 @@ void ACityDistrictActor::SetShellShadows(bool bOn)
 
 // ---------------------------------------------------------------------------------------------- 땅
 
-bool ACityDistrictActor::AppendLand(FBuildContext& C, const TSet<TPair<int32, int32>>& Open, FString& OutError)
+bool ACityDistrictActor::AppendLand(FBuildContext& C, FString& OutError)
 {
 	const CityLand::FPoints Points = CityLand::MakePoints(C.Ground, C.Land);
 	if (Points.Unplaced > 0)
@@ -411,11 +415,13 @@ bool ACityDistrictActor::AppendLand(FBuildContext& C, const TSet<TPair<int32, in
 				}
 			}
 		}
-		Look[i] = FVector3f(static_cast<float>(FMath::Clamp(Home / FMath::Max(All, 0.05) * 1.3 - 0.35, 0.0, 1.0)),
+		// 비탈은 포장하지 않는다
+		const double Yard = FMath::Max(FMath::Clamp(Home / FMath::Max(All, 0.05) * 1.3 - 0.35, 0.0, 1.0), FMath::SmoothStep(0.015, 0.06, 1.0 - Points.N[i].Z));
+		Look[i] = FVector3f(static_cast<float>(Yard),
 			bByRoad[i] ? 0.0f : static_cast<float>(1.0 - FMath::SmoothStep(CityBeachZ - 120.0, CityBeachZ + 60.0, V.Z)), static_cast<float>(FMath::SmoothStep(0.10, 0.28, 1.0 - Points.N[i].Z)));
 	});
 	CityLand::FCounts Counts;
-	CityLand::Append(C.Ground, C.Land, Points, C.Streets.Outward, Open, [&](int32 i) { return Look[i]; }, C.Street, Counts);
+	CityLand::Append(C.Ground, C.Land, Points, C.Streets.Outward, [&](int32 i) { return Look[i]; }, C.Street, Counts);
 	Stats.GroundTriangles = Counts.Land;
 	Stats.FoldedTriangles = Counts.Folded;
 	Stats.WallTriangles = Counts.Walls + Counts.Skirts;
