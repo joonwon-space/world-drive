@@ -10,6 +10,7 @@
 #include "CityStreets.h"
 #include "Components/StaticMeshComponent.h"
 #include "CapturePicture.h"
+#include "CaptureViews.h"
 #include "DriveTestUtils.h"
 #include "DynamicRHI.h"
 #include "Engine/StaticMesh.h"
@@ -40,43 +41,7 @@ namespace WorldDriveCity
 
 	const FVector Origin(-118.495715430707, 34.012023653627, -16.4);
 
-	/** 맵을 주어진 옵션으로 다시 열고 차가 있는 새 월드에서 Seconds 초가 흐를 때까지 기다린다. */
-	class FOpenCity : public IAutomationLatentCommand
-	{
-	public:
-		FOpenCity(FAutomationTestBase& InTest, const FString& InOptions, double InSeconds = 3.0) : Test(InTest), Options(InOptions), Seconds(InSeconds) {}
-		virtual bool Update() override
-		{
-			UWorld* World = FindGameWorld();
-			if (!bAsked)
-			{
-				if (!World) { Test.AddError(TEXT("게임 월드가 없습니다")); return true; }
-				bAsked = true;
-				OldWorld = World;
-				Started = FPlatformTime::Seconds();
-				UGameplayStatics::OpenLevel(World, FName(*UGameplayStatics::GetCurrentLevelName(World, true)), true, Options);
-				return false;
-			}
-			const APlayerController* Pc = World ? World->GetFirstPlayerController() : nullptr;
-			if (World && World != OldWorld.Get(true) && World->HasBegunPlay() && Pc && Cast<AWorldDriveVehiclePawn>(Pc->GetPawn()) && World->GetTimeSeconds() >= Seconds)
-			{
-				return true;
-			}
-			if (FPlatformTime::Seconds() - Started > 180.0)
-			{
-				Test.AddError(FString::Printf(TEXT("맵이 180초 안에 열리지 않았습니다 (%s)"), *Options));
-				return true;
-			}
-			return false;
-		}
-	private:
-		FAutomationTestBase& Test;
-		FString Options;
-		double Seconds;
-		TWeakObjectPtr<UWorld> OldWorld;
-		double Started = 0.0;
-		bool bAsked = false;
-	};
+	using FOpenCity = WorldDriveTest::FReopenMap;
 
 	AWorldDriveGameMode* GameMode()
 	{
@@ -246,6 +211,17 @@ bool FWorldDriveCityLooksTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("층 높이가 사람의 크기를 벗어난 건물"), OddFloor, 0);
 	TestTrue(FString::Printf(TEXT("외벽 색이 건물마다 다르다 (%d가지)"), Colors.Num()), Colors.Num() > Set.Buildings.Num() / 2);
 	TestTrue(FString::Printf(TEXT("창 무늬가 여럿이다 (%d가지)"), Patterns.Num()), Patterns.Num() >= 6);
+	// 해시가 창 칸·층·무늬를 싣는 UV 여덟 값을 모두 본다
+	CityMesh::FCitySection Sec;
+	Sec.V.SetNum(3);
+	Sec.I = { 0, 1, 2 };
+	const uint32 Before = CityMesh::HashSection(Sec, 0);
+	for (int32 i = 0; i < 8; ++i)
+	{
+		CityMesh::FCitySection Moved = Sec;
+		Moved.V[1].Uv[i / 2][i % 2] += 1.0f;
+		TestNotEqual(FString::Printf(TEXT("UV%d.%s 가 바뀌면 해시가 바뀐다"), i / 2, i % 2 ? TEXT("Y") : TEXT("X")), CityMesh::HashSection(Moved, 0), Before);
+	}
 	return true;
 }
 
@@ -422,53 +398,6 @@ bool FWorldDriveCityFailureTest::RunTest(const FString& Parameters)
 
 namespace WorldDriveCity
 {
-	/** 자리: 노드 From → To 의 직선 위, To 에서 Back m 앞, 오른쪽 Right cm, 길 위 Up cm. 보는 곳은 To 에서 Ahead m 지난 곳. */
-	struct FView { const TCHAR* Name; const TCHAR* From; const TCHAR* To; double Back; double Right; double Up; double Ahead; double LookRight; double LookUp; float Fov; /** 비용을 재는 거리 8곳 */ bool bCost; };
-	const FView Views[] = {
-		{ TEXT("city_03_wilshire_2nd"), TEXT("6338433233"), TEXT("123138346"), 38, 330, 160, 60, -200, 700, 80.f, true },
-		{ TEXT("city_04_2nd_broadway"), TEXT("123138346"), TEXT("122738694"), 45, 330, 160, 60, 200, 500, 80.f, true },
-		{ TEXT("city_05_broadway_ocean"), TEXT("122738694"), TEXT("122738692"), 60, 330, 160, 60, 0, 250, 80.f, true },
-		{ TEXT("city_06_ocean_wilshire"), TEXT("122738692"), TEXT("6338433233"), 70, 330, 160, 60, 700, 900, 80.f, true },
-		{ TEXT("city_07_ocean_north"), TEXT("122643203"), TEXT("122773809"), 260, 330, 160, 0, 900, 500, 80.f, true },
-		{ TEXT("city_08_pico"), TEXT("122922097"), TEXT("122563590"), 170, 330, 160, 60, 300, 500, 80.f, true },
-		{ TEXT("city_09_top_downtown"), TEXT("122738692"), TEXT("6338433233"), 760, -9000, 16000, -250, 20000, 0, 70.f, false },
-		{ TEXT("city_10_top_beach"), TEXT("122738692"), TEXT("6338433233"), 300, -36000, 14000, 0, 6000, 0, 75.f, false },
-		{ TEXT("city_11_facade"), TEXT("123138346"), TEXT("122738694"), 240, 700, 175, -205, 2200, 900, 80.f, true },
-		{ TEXT("city_12_homes"), TEXT("122898681"), TEXT("122738697"), 620, 330, 160, -520, 500, 400, 80.f, false },
-		// 양옆이 거의 다 주택·아파트인 길은 도로망 안에 Vicente Terrace 하나다 (OSM 용도로 센 것)
-		{ TEXT("city_13_vicente_homes"), TEXT("122666334"), TEXT("122666332"), 66, 60, 160, -20, 700, 260, 80.f, true } };
-
-	bool PlaceCamera(const FView& V, TWeakObjectPtr<ACameraActor>& Camera)
-	{
-		AWorldDriveGameMode* Gm = GameMode();
-		const FRoadSurfaceBundle& Bundle = Gm->GetNetworkRoadSurface()->GetBundle();
-		const FRoadGraphNode* A = Bundle.Graph.FindNode(V.From);
-		const FRoadGraphNode* B = Bundle.Graph.FindNode(V.To);
-		if (!A || !B)
-		{
-			return false;
-		}
-		const FVector P0 = RoadSurfaceGeo::LonLatHeightToUnrealCm(Bundle.Surface.OriginLonLatHeight, A->LonLatHeight), P1 = RoadSurfaceGeo::LonLatHeightToUnrealCm(Bundle.Surface.OriginLonLatHeight, B->LonLatHeight);
-		const double Len = FVector::Dist2D(P0, P1);
-		const FVector D = (P1 - P0).GetSafeNormal2D(), R(-D.Y, D.X, 0.0);
-		auto At = [&](double PastM, double Right, double Up)
-		{
-			FVector P = P1 + D * PastM * 100.0;
-			P.Z = FMath::Lerp(P1.Z, P0.Z, FMath::Clamp(-PastM * 100.0 / FMath::Max(Len, 1.0), 0.0, 1.0)) + Up;
-			return P + R * Right;
-		};
-		if (!Camera.IsValid())
-		{
-			Camera = Gm->GetWorld()->SpawnActor<ACameraActor>();
-			Camera->GetCameraComponent()->bConstrainAspectRatio = false;
-		}
-		const FVector From = At(-V.Back, V.Right, V.Up), To = At(V.Ahead, V.LookRight, V.LookUp);
-		Camera->SetActorLocationAndRotation(From, (To - From).Rotation());
-		Camera->GetCameraComponent()->SetFieldOfView(V.Fov);
-		Gm->GetWorld()->GetFirstPlayerController()->SetViewTarget(Camera.Get());
-		return true;
-	}
-
 	/**
 	 * 거리 8곳의 비용 (CONSULT-075): 보이는 그대로의 절대값(프레임·GPU·스레드, 중앙값과 95%)과,
 	 * 껍데기의 재질을 단색으로 바꾼 것 · 껍데기의 그림자를 끈 것과의 차. 자리의 순서와 판의 순서를 뒤집어 두 번 재어 더한다.
@@ -478,9 +407,9 @@ namespace WorldDriveCity
 	public:
 		explicit FMeasureCity(FAutomationTestBase& InTest) : Test(InTest)
 		{
-			for (int32 i = 0; i < UE_ARRAY_COUNT(Views); ++i)
+			for (int32 i = 0; i < UE_ARRAY_COUNT(CityViews); ++i)
 			{
-				if (Views[i].bCost) { Spots.Add(i); }
+				if (CityViews[i].bCost) { Spots.Add(i); }
 			}
 			Cells.SetNum(Spots.Num() * Kinds);
 		}
@@ -549,7 +478,7 @@ namespace WorldDriveCity
 				for (FCell& C : Cells) { C.Second = C.Frame.Num(); }
 			}
 			const int32 Kind = Cell(Step) % Kinds;
-			Test.TestTrue(TEXT("카메라 자리"), PlaceCamera(Views[Spots[Cell(Step) / Kinds]], Camera));
+			Test.TestTrue(TEXT("카메라 자리"), PlaceCityCamera(CityViews[Spots[Cell(Step) / Kinds]], Camera));
 			City.SetShellMaterial(Kind == 1 ? Plain.Get() : nullptr);
 			City.SetShellShadows(Kind != 2);
 		}
@@ -586,13 +515,13 @@ namespace WorldDriveCity
 				if (F95 > WorstFrame)
 				{
 					WorstFrame = F95;
-					WorstAt = Views[Spots[i]].Name;
+					WorstAt = CityViews[Spots[i]].Name;
 				}
 				WorstGpu = FMath::Max(WorstGpu, At(A.Gpu, 0.95));
 				AllFrame.Append(A.Frame);
 				AllGpu.Append(A.Gpu);
 				Say(FString::Printf(TEXT("CITYCOST %s: 프레임 %.2f / 95%% %.2f ms | GPU %.2f / 95%% %.2f ms | 게임 스레드 %.2f / %.2f · 렌더 스레드 %.2f / %.2f (기다림 %.2f) · RHI 스레드 %.2f ms | 첫 번째·두 번째 재기의 프레임 %.2f · %.2f ms | 껍데기 재질의 몫 GPU %+.2f ms (단색 %.2f) | 껍데기 그림자의 몫 GPU %+.2f ms (끔 %.2f) · 렌더 스레드 %+.2f ms | 표본 %d·%d·%d"),
-					Views[Spots[i]].Name, At(A.Frame, 0.5), F95, G50, At(A.Gpu, 0.95), At(A.Game, 0.5), At(A.Game, 0.95), At(A.Render, 0.5), At(A.Render, 0.95), At(A.RenderWait, 0.5), At(A.Rhi, 0.5),
+					CityViews[Spots[i]].Name, At(A.Frame, 0.5), F95, G50, At(A.Gpu, 0.95), At(A.Game, 0.5), At(A.Game, 0.95), At(A.Render, 0.5), At(A.Render, 0.95), At(A.RenderWait, 0.5), At(A.Rhi, 0.5),
 					At(TArray<double>(A.Frame.GetData(), A.Second), 0.5), At(TArray<double>(A.Frame.GetData() + A.Second, A.Frame.Num() - A.Second), 0.5),
 					G50 - At(P.Gpu, 0.5), At(P.Gpu, 0.5), G50 - At(N.Gpu, 0.5), At(N.Gpu, 0.5), At(A.Render, 0.5) - At(N.Render, 0.5), A.Frame.Num(), P.Frame.Num(), N.Frame.Num()));
 				Test.TestTrue(TEXT("표본이 있다"), A.Frame.Num() > 40 && P.Frame.Num() > 40 && N.Frame.Num() > 40);
@@ -663,11 +592,11 @@ bool FWorldDriveCityCaptureTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(2.0f));
 		Shoot(TEXT("city_02_driver"), true);
 		TSharedRef<TWeakObjectPtr<ACameraActor>> Camera = MakeShared<TWeakObjectPtr<ACameraActor>>();
-		for (const FView& V : Views)
+		for (const FCityView& V : CityViews)
 		{
 			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, V, Camera]()
 			{
-				TestTrue(FString::Printf(TEXT("카메라 자리 %s"), V.Name), PlaceCamera(V, *Camera));
+				TestTrue(FString::Printf(TEXT("카메라 자리 %s"), V.Name), PlaceCityCamera(V, *Camera));
 				return true;
 			}));
 			ADD_LATENT_AUTOMATION_COMMAND(FEngineWaitLatentCommand(3.0f));

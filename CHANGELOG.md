@@ -6,6 +6,10 @@
 
 > 2026-12-23 저녁 복구: `96f51e3`(WD-030 문서 커밋)의 스크립트 오류로 이 파일이 비워진 채 하루가 지났다. `7c7577a` 판에서 되살리고, 그 사이 병합된 WD-029~044 를 아래에 한꺼번에 적었다(상세는 `docs/management/DEVELOPMENT_RESULTS.md`).
 
+### 추가 — WD-079 1단계: 화면 고정 비용을 재는 도구 (2026-12-26)
+- `win-capture.bat gpu-cost` · `mac-capture.sh gpu-cost`: 도시와 견본의 거리 자리에서 GPU 구간별 시간과, 효과를 하나씩 껐을 때의 차를 CSV 로 남긴다(`WorldDrive.Capture.GpuCost`). 화면 값은 바꾸지 않았다. **Windows 미검증.**
+- `mac-capture.sh` 는 엔진이 단언으로 죽은 채 멈추면 스스로 끝내고 실패로 끝난다. 도시의 껍데기·도색 해시가 창 칸의 UV 까지 본다(값이 바뀌었다).
+
 ### 추가 — PLAY_CITY.bat (2026-12-26)
 - `Scripts\PLAY_CITY.bat`(= `win-play-map.bat city`)로 직접 만든 다운타운 전체를 창으로 연다. 열쇠를 읽지 않고 묻지 않는다. 도시 자료가 없는 옛 패키지는 거부하고, 도시가 지어졌는지는 로그로 확인한다. **배치 파일과 창 실행은 Windows 미검증**(판정 도구는 단위 시험과 Mac 캡처 로그로 확인).
 
