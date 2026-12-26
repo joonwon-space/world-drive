@@ -45,6 +45,6 @@ namespace CityStreets
 		explicit FContext(const FRoadSurfaceBundle& InBundle);
 	};
 
-	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; };
+	struct FCounts { int32 Road = 0; int32 Marking = 0; int32 Curb = 0; /** 비스듬히 고친 폭의 단 (AppendCurbs) */ int32 CurbSteps = 0; };
 	void Append(const FContext& C, TMap<FIntPoint, CityMesh::FCityTileMesh>& Tiles, FCounts& Out);
 }

@@ -1,10 +1,8 @@
 #include "CityMeshes.h"
+#include "RuntimeStaticMesh.h"
 #include "StreetSampleMeshes.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
-#include "MeshDescription.h"
-#include "StaticMeshAttributes.h"
-#include "StaticMeshResources.h"
 
 namespace CityMesh
 {
@@ -50,26 +48,22 @@ namespace CityMesh
 		return N;
 	}
 
-	UStaticMesh* MakeStaticMesh(UObject* Outer, const FName& Name, const FCityTileMesh& Mesh, const FVector& Origin, int32 UvChannels, bool bFullPrecisionUv, TConstArrayView<UMaterialInterface*> Materials)
+	double WorldTileCm(ECitySlot Slot)
 	{
-		if (Mesh.NumTriangles() == 0)
+		switch (Slot)
 		{
-			return nullptr;
+		case ECitySlot::Ground: return 240.0;     // create_city_materials.py GROUND: 풀 240, 콘크리트 300
+		case ECitySlot::Asphalt:
+		case ECitySlot::Paint: return 210.0;      // create_street_materials.py ASPHALT · PAINT
+		case ECitySlot::Concrete: return 300.0;   // 같은 파일의 CONCRETE
+		default: return 170.0;                    // SHELL: 노멀 170, 색 260. UV0 은 창 칸의 번호라 UV 로는 잴 수 없다
 		}
-		UStaticMesh* Out = NewObject<UStaticMesh>(Outer, Name, RF_Transient);
-		FMeshDescription Desc;
-		FStaticMeshAttributes Attr(Desc);
-		Attr.Register();
-		Attr.GetVertexInstanceUVs().SetNumChannels(UvChannels);
-		Desc.ReserveNewVertices(Mesh.NumVertices());
-		Desc.ReserveNewVertexInstances(Mesh.NumVertices());
-		Desc.ReserveNewTriangles(Mesh.NumTriangles());
-		auto Positions = Attr.GetVertexPositions();
-		auto Normals = Attr.GetVertexInstanceNormals();
-		auto Tangents = Attr.GetVertexInstanceTangents();
-		auto Signs = Attr.GetVertexInstanceBinormalSigns();
-		auto Colors = Attr.GetVertexInstanceColors();
-		auto Uvs = Attr.GetVertexInstanceUVs();
+	}
+
+	UStaticMesh* MakeStaticMesh(UObject* Outer, const FName& Name, const FCityTileMesh& Mesh, const FVector& Origin, int32 UvChannels, bool bFullPrecisionUv, TConstArrayView<UMaterialInterface*> Materials, double TextureCm)
+	{
+		TArray<RuntimeStaticMesh::FSlot> Slots;
+		TArray<RuntimeStaticMesh::FSection> Sections;
 		for (int32 s = 0; s < static_cast<int32>(ECitySlot::Num); ++s)
 		{
 			const FCitySection& Sec = Mesh.Sections[s];
@@ -77,41 +71,33 @@ namespace CityMesh
 			{
 				continue;
 			}
-			const FName SlotName(*FString::Printf(TEXT("Slot%d"), s));
-			Out->GetStaticMaterials().Add(FStaticMaterial(Materials.IsValidIndex(s) ? Materials[s] : nullptr, SlotName, SlotName));
-			const FPolygonGroupID Group = Desc.CreatePolygonGroup();
-			Attr.GetPolygonGroupMaterialSlotNames()[Group] = SlotName;
-			TArray<FVertexInstanceID> Ids;
-			Ids.Reserve(Sec.V.Num());
-			for (const FCityVert& V : Sec.V)
+			Slots.Add({ FName(*FString::Printf(TEXT("Slot%d"), s)), Materials.IsValidIndex(s) ? Materials[s] : nullptr, TextureCm > 0.0 ? TextureCm : WorldTileCm(static_cast<ECitySlot>(s)) });
+			Sections.Add({ Sec.V.Num(), Sec.I, [&Sec, &Origin](int32 i, RuntimeStaticMesh::FVertex& Out)
 			{
-				const FVertexID Vid = Desc.CreateVertex();
-				Positions[Vid] = FVector3f(V.P - Origin);
-				const FVertexInstanceID Id = Desc.CreateVertexInstance(Vid);
-				Normals[Id] = V.N;
-				Tangents[Id] = V.T;
-				Signs[Id] = 1.0f;
-				// 메시 만들기는 색을 sRGB 바이트로 바꿔 넣고 셰이더는 바이트를 그대로 읽는다 — 미리 되돌린다 (StreetSampleMeshes.cpp 와 같다)
-				Colors[Id] = FVector4f(FLinearColor::FromSRGBColor(V.C.GetClamped().ToFColor(false)));
-				for (int32 c = 0; c < UvChannels; ++c)
+				const FCityVert& V = Sec.V[i];
+				Out.P = FVector3f(V.P - Origin);
+				Out.N = V.N;
+				Out.T = V.T;
+				Out.C = V.C;
+				for (int32 c = 0; c < static_cast<int32>(UE_ARRAY_COUNT(V.Uv)); ++c)
 				{
-					Uvs.Set(Id, c, V.Uv[c]);
+					Out.Uv[c] = V.Uv[c];
 				}
-				Ids.Add(Id);
-			}
-			for (int32 i = 0; i + 2 < Sec.I.Num(); i += 3)
-			{
-				Desc.CreateTriangle(Group, { Ids[Sec.I[i]], Ids[Sec.I[i + 1]], Ids[Sec.I[i + 2]] });
-			}
+			} });
 		}
-		UStaticMesh::FBuildMeshDescriptionsParams Params;
-		Params.bFastBuild = true;
-		Params.bMarkPackageDirty = false;
-		Params.bCommitMeshDescription = false;
-		UStaticMesh::FBuildMeshDescriptionsLODParams Lod;
-		Lod.bUseFullPrecisionUVs = bFullPrecisionUv;
-		Params.PerLODOverrides.Add(Lod);
-		return Out->BuildFromMeshDescriptions({ &Desc }, Params) && Out->GetRenderData() ? Out : nullptr;
+		return RuntimeStaticMesh::Build(Outer, Name, Slots, MakeConstArrayView(&Sections, 1), UvChannels, bFullPrecisionUv);
+	}
+
+	uint32 HashSection(const FCitySection& Sec, uint32 Seed)
+	{
+		TArray<int32> Q;
+		Q.Reserve(Sec.V.Num() * 5 + Sec.I.Num());
+		for (const FCityVert& V : Sec.V)
+		{
+			Q.Append({ StreetMesh::Quantize(V.P.X, 0.1), StreetMesh::Quantize(V.P.Y, 0.1), StreetMesh::Quantize(V.P.Z, 0.1), StreetMesh::Quantize(V.Uv[2].Y, 1.0), StreetMesh::Quantize(V.C.R + V.C.G * 2.0 + V.C.B * 4.0, 0.01) });
+		}
+		Q.Append(Sec.I);
+		return FCrc::MemCrc32(Q.GetData(), Q.Num() * sizeof(int32), Seed);
 	}
 }
 
@@ -193,7 +179,7 @@ namespace CityShell
 		if (B.Levels > 0)
 		{
 			const double S = ScaleOf(B.Levels);
-			F.bTagIgnored = S < 0.75 || S > 1.35;
+			F.bTagIgnored = S < StreetBuildings::MinFloorScale || S > StreetBuildings::MaxFloorScale;
 			F.Count = F.bTagIgnored ? F.Count : B.Levels;
 		}
 		const double Scale = ScaleOf(F.Count);

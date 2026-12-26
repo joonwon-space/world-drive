@@ -209,11 +209,64 @@ namespace CityStreets
 			}
 		}
 
+		/** 노면 삼각형의 높이를 자리로 찾는다. 노면 밖이면 준 점을 그대로 돌려준다. */
+		class FRoadHeights
+		{
+		public:
+			explicit FRoadHeights(const FContext& InC) : C(InC)
+			{
+				const TArray<int32>& T = C.Bundle.Surface.Triangles;
+				for (int32 t = 0; t + 2 < T.Num(); t += 3)
+				{
+					FBox2D Box(ForceInit);
+					for (int32 k = 0; k < 3; ++k)
+					{
+						Box += FVector2D(C.V[T[t + k]].X, C.V[T[t + k]].Y);
+					}
+					const FIntPoint Lo = CellOf(Box.Min), Hi = CellOf(Box.Max);
+					for (int32 y = Lo.Y; y <= Hi.Y; ++y)
+					{
+						for (int32 x = Lo.X; x <= Hi.X; ++x)
+						{
+							Cells.FindOrAdd(FIntPoint(x, y)).Add(t);
+						}
+					}
+				}
+			}
+			FVector On(const FVector& P) const
+			{
+				const TArray<int32>* List = Cells.Find(CellOf(FVector2D(P.X, P.Y)));
+				for (int32 i = 0; List && i < List->Num(); ++i)
+				{
+					const int32* Tri = &C.Bundle.Surface.Triangles[(*List)[i]];
+					const FVector A = C.V[Tri[0]], B = C.V[Tri[1]], D = C.V[Tri[2]];
+					const double Area = (B.X - A.X) * (D.Y - A.Y) - (B.Y - A.Y) * (D.X - A.X);
+					if (FMath::Abs(Area) < 1.0)
+					{
+						continue;
+					}
+					const double U = ((P.X - A.X) * (D.Y - A.Y) - (P.Y - A.Y) * (D.X - A.X)) / Area, W = ((B.X - A.X) * (P.Y - A.Y) - (B.Y - A.Y) * (P.X - A.X)) / Area;
+					if (U >= -0.0005 && W >= -0.0005 && U + W <= 1.0005)
+					{
+						return FVector(P.X, P.Y, A.Z + (B.Z - A.Z) * U + (D.Z - A.Z) * W);
+					}
+				}
+				return P;
+			}
+		private:
+			static FIntPoint CellOf(const FVector2D& P) { return FIntPoint(FMath::FloorToInt32(P.X / 600.0), FMath::FloorToInt32(P.Y / 600.0)); }
+			const FContext& C;
+			TMap<FIntPoint, TArray<int32>> Cells;
+		};
+
 		void AppendMarkings(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, int32& OutTriangles)
 		{
 			const FLinearColor White(0.60f, 0.60f, 0.57f, 1.0f), Yellow(0.60f, 0.36f, 0.035f, 1.0f);
 			const FVector Lift(0.0, 0.0, 0.8);
-			auto Quad = [&](const FVector& A, const FVector& B, const FVector& D, const FVector& E, const FLinearColor& Color)
+			// 단면 사이의 노면은 평평하지 않다(폭이 바뀌는 곳의 삼각망): 네 점의 높이를 실제 노면에서 읽고, 가운데가 노면과 어긋나면 나눈다.
+			// 곧은 선으로만 이으면 도색이 노면 아래로 들어가 점선처럼 끊겨 보였다 (Wilshire 의 정지선 앞).
+			const FRoadHeights Heights(C);
+			auto Flat = [&](const FVector& A, const FVector& B, const FVector& D, const FVector& E, const FLinearColor& Color)
 			{
 				FCityVert Pts[4];
 				const FVector P[4] = { A, B, D, E };
@@ -226,6 +279,33 @@ namespace CityStreets
 				SectionAt(Tiles, (A + D) * 0.5, ECitySlot::Paint).Quad(Pts[0], Pts[1], Pts[2], Pts[3]);
 				OutTriangles += 2;
 			};
+			TFunction<void(FVector, FVector, FVector, FVector, const FLinearColor&, int32)> Lay = [&](FVector A, FVector B, FVector D, FVector E, const FLinearColor& Color, int32 Depth)
+			{
+				for (FVector* P : { &A, &B, &D, &E })
+				{
+					*P = Heights.On(*P);
+				}
+				auto Off = [&](const FVector& P, const FVector& Q) { const FVector M = (P + Q) * 0.5; return FMath::Abs(Heights.On(M).Z - M.Z); };
+				// 가로(A-B)와 세로(A-E) 가운데 노면에서 더 벗어난 쪽을 나눈다
+				const double Across = FMath::Max(Off(A, B), Off(E, D)), AlongOff = FMath::Max(Off(A, E), Off(B, D));
+				if (Depth >= 6 || FMath::Max(Across, AlongOff) < 0.3)
+				{
+					Flat(A, B, D, E, Color);
+				}
+				else if (Across > AlongOff)
+				{
+					const FVector M0 = (A + B) * 0.5, M1 = (E + D) * 0.5;
+					Lay(A, M0, M1, E, Color, Depth + 1);
+					Lay(M0, B, D, M1, Color, Depth + 1);
+				}
+				else
+				{
+					const FVector M0 = (A + E) * 0.5, M1 = (B + D) * 0.5;
+					Lay(A, B, M1, M0, Color, Depth + 1);
+					Lay(M0, M1, D, E, Color, Depth + 1);
+				}
+			};
+			auto Quad = [&](const FVector& A, const FVector& B, const FVector& D, const FVector& E, const FLinearColor& Color) { Lay(A, B, D, E, Color, 0); };
 			/** 노면을 따라가는 띠: 진행거리 S0~S1, 가운데 선에서 T(cm), 폭 W(cm). */
 			auto Ribbon = [&](const FStrip& E, double S0, double S1, double T, double Width, const FLinearColor& Color)
 			{
@@ -277,6 +357,41 @@ namespace CityStreets
 					{
 						const double Cut = Arm.CutStationMm / 1000.0;
 						Ends.FindOrAdd(Arm.Edge).Add({ Cut, FMath::Abs(Cut - E->S[0]) < FMath::Abs(Cut - E->S.Last()) ? 1.0 : -1.0, bSignal });
+					}
+				}
+			}
+			// 같은 길이 이어지는 이음매(가지 둘)는 엣지의 띠 사이가 2~6 m 비어 있다. 가운데의 두 노란 선을 그 위로 잇는다.
+			// 흰 선은 잇지 않는다 — 이음매의 앞뒤로 차로 수가 달라 어느 선끼리 이을지가 자료에 없다.
+			for (const FRoadSurfaceRegion& R : C.Bundle.Surface.Regions)
+			{
+				if (R.Kind != ERoadSurfaceRegionKind::Junction || !C.Bundle.Surface.JunctionGroups.IsValidIndex(R.Group) || C.Bundle.Surface.JunctionGroups[R.Group].Arms.Num() != 2)
+				{
+					continue;
+				}
+				const FRoadSurfaceJunctionGroup& G = C.Bundle.Surface.JunctionGroups[R.Group];
+				FVector Mid[2], Side[2];
+				bool bTwoWay = true;
+				for (int32 k = 0; k < 2; ++k)
+				{
+					const int32 EdgeIndex = C.Bundle.Graph.FindEdge(G.Arms[k].Edge);
+					bTwoWay &= EdgeIndex != INDEX_NONE && !C.Bundle.Graph.Edges[EdgeIndex].bOneway;
+					const FVector Lv = C.V[G.Arms[k].LeftVertex], Rv = C.V[G.Arms[k].RightVertex];
+					Mid[k] = (Lv + Rv) * 0.5;
+					Side[k] = (Rv - Lv).GetSafeNormal2D();
+				}
+				const double Gap = FVector::Dist2D(Mid[0], Mid[1]);
+				if (!bTwoWay || Gap < 10.0 || Gap > 1200.0)
+				{
+					continue;
+				}
+				Side[1] *= FVector::DotProduct(Side[0], Side[1]) < 0.0 ? -1.0 : 1.0;
+				const int32 Parts = FMath::Max(2, FMath::CeilToInt32(Gap / 60.0));
+				for (const double T : { -9.0, 9.0 })
+				{
+					auto At = [&](int32 i, double Off) { const double F = double(i) / Parts; return FMath::Lerp(Mid[0], Mid[1], F) + FMath::Lerp(Side[0], Side[1], F).GetSafeNormal2D() * Off; };
+					for (int32 i = 0; i < Parts; ++i)
+					{
+						Quad(At(i, T - 5.0), At(i, T + 5.0), At(i + 1, T + 5.0), At(i + 1, T - 5.0), Yellow);
 					}
 				}
 			}
@@ -390,40 +505,196 @@ namespace CityStreets
 			}
 		}
 
-		void AppendCurbs(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, int32& OutTriangles)
+		/** 연석이 따라가는 선의 한 토막. 땅은 진행 방향의 오른쪽. Key 는 이어지는 토막끼리 같은 끝점의 번호 (주행면의 정점, 그 뒤는 새로 만든 점). */
+		struct FCurbPiece
+		{
+			FVector P[2];
+			int32 Key[2];
+		};
+
+		/**
+		 * 도로의 폭은 노드에서 한 번에 바뀐다 (차로 수가 다른 두 엣지가 만나는 곳) — 주행면의 가장자리에 0.6~2.5 m 의 직각 단이 생긴다.
+		 * 연석이 그 단을 그대로 따라가면 계단처럼 보이고 배수로의 끝이 삐져나온다 (CONSULT-075). 보이는 연석만 넓은 쪽에서 비스듬히 좁혀 오게 하고 단과 연석 사이는 보도로 메운다.
+		 * 주행면은 그대로다: 메운 세모(폭 = 단의 깊이)는 보이기만 하고 차는 그 자리의 노면 높이로 지난다.
+		 */
+		void SmoothSteps(const FContext& C, TArray<FCurbPiece>& Pieces, TArray<TArray<FVector>>& OutFills, TArray<FCurbPiece>& OutOldEdges)
+		{
+			TArray<int32> Next, Prev;
+			Next.Init(INDEX_NONE, C.V.Num());
+			Prev.Init(INDEX_NONE, C.V.Num());
+			for (int32 i = 0; i < Pieces.Num(); ++i)
+			{
+				Next[Pieces[i].Key[0]] = i;
+				Prev[Pieces[i].Key[1]] = i;
+			}
+			auto Dir = [&](int32 i) { return (Pieces[i].P[1] - Pieces[i].P[0]).GetSafeNormal2D(); };
+			auto Turn = [](const FVector& A, const FVector& B) { return FMath::RadiansToDegrees(FMath::Atan2(A.X * B.Y - A.Y * B.X, FVector::DotProduct(A, B))); };
+			struct FStep { int32 Piece; bool bNarrows; double Taper; };
+			TArray<FStep> Steps;
+			const int32 Original = Pieces.Num();
+			for (int32 i = 0; i < Original; ++i)
+			{
+				const double Depth = FVector::Dist2D(Pieces[i].P[0], Pieces[i].P[1]);
+				const int32 Before = Prev[Pieces[i].Key[0]], After = Next[Pieces[i].Key[1]];
+				if (Depth < 30.0 || Depth > 300.0 || Before == INDEX_NONE || After == INDEX_NONE)
+				{
+					continue;
+				}
+				const double T0 = Turn(Dir(Before), Dir(i)), T1 = Turn(Dir(i), Dir(After));
+				if (FMath::Abs(T0) < 60.0 || FMath::Abs(T1) < 60.0 || T0 * T1 > 0.0 || FMath::Abs(T0 + T1) > 25.0)
+				{
+					continue;
+				}
+				// 땅은 오른쪽(언리얼 좌표에서 양의 돌기). 왼쪽으로 먼저 꺾이면 도로가 좁아진다: 넓은 쪽은 앞
+				const bool bNarrows = T0 < 0.0;
+				double Run = 0.0;
+				const FVector Along = bNarrows ? Dir(Before) : Dir(After);
+				for (int32 k = bNarrows ? Before : After, n = 0; k != INDEX_NONE && n < 40 && FMath::Abs(Turn(Along, Dir(k))) < 12.0 && Run < 2000.0; ++n)
+				{
+					Run += FVector::Dist2D(Pieces[k].P[0], Pieces[k].P[1]);
+					k = bNarrows ? Prev[Pieces[k].Key[0]] : Next[Pieces[k].Key[1]];
+				}
+				const double Taper = FMath::Min(Depth * 5.0, Run * 0.45);
+				if (Taper > Depth)
+				{
+					Steps.Add({ i, bNarrows, Taper });
+				}
+			}
+			TSet<int32> Gone;
+			TArray<FCurbPiece> Added;
+			int32 NextKey = C.V.Num();
+			for (const FStep& St : Steps)
+			{
+				// 넓은 쪽을 따라 Taper 만큼 간 점까지의 토막을 걷어 낸다
+				const FCurbPiece Step = Pieces[St.Piece];
+				const FVector Inner = St.bNarrows ? Step.P[1] : Step.P[0];
+				const int32 InnerKey = St.bNarrows ? Step.Key[1] : Step.Key[0];
+				TArray<FVector> Fill = { Inner, St.bNarrows ? Step.P[0] : Step.P[1] };
+				OutOldEdges.Add(Step);
+				Gone.Add(St.Piece);
+				double Left = St.Taper;
+				int32 k = St.bNarrows ? Prev[Step.Key[0]] : Next[Step.Key[1]];
+				while (k != INDEX_NONE && !Gone.Contains(k))
+				{
+					FCurbPiece& Q = Pieces[k];
+					const int32 Near = St.bNarrows ? 1 : 0;
+					const double Len = FVector::Dist2D(Q.P[0], Q.P[1]);
+					if (Len > Left + 1.0)
+					{
+						const FVector W = FMath::Lerp(Q.P[Near], Q.P[1 - Near], Left / Len);
+						FCurbPiece Old = Q;
+						Old.P[1 - Near] = W;
+						OutOldEdges.Add(Old);
+						Q.P[Near] = W;
+						Q.Key[Near] = NextKey++;
+						Fill.Add(W);
+						FCurbPiece New;
+						New.P[Near] = Inner;
+						New.Key[Near] = InnerKey;
+						New.P[1 - Near] = W;
+						New.Key[1 - Near] = Q.Key[Near];
+						Added.Add(New);
+						break;
+					}
+					OutOldEdges.Add(Q);
+					Gone.Add(k);
+					Fill.Add(Q.P[1 - Near]);
+					Left -= Len;
+					const int32 Key = Q.Key[1 - Near];
+					k = Key >= C.V.Num() ? INDEX_NONE : St.bNarrows ? Prev[Key] : Next[Key];
+				}
+				OutFills.Add(MoveTemp(Fill));
+			}
+			TArray<FCurbPiece> Kept;
+			for (int32 i = 0; i < Original; ++i)
+			{
+				if (!Gone.Contains(i))
+				{
+					Kept.Add(Pieces[i]);
+				}
+			}
+			Kept.Append(Added);
+			Pieces = MoveTemp(Kept);
+		}
+
+		void AppendCurbs(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
 		{
 			const FRoadSurfaceData& Data = C.Bundle.Surface;
 			const FLinearColor Curb(0.50f, 0.49f, 0.46f, 0.0f), GutterC(0.36f, 0.355f, 0.335f, 0.0f);
 			const FVector Up = FVector::UpVector;
+			TArray<FCurbPiece> Pieces, OldEdges;
 			for (const TArray<int32>* Edges : { &Data.BoundarySide, &Data.BoundaryEnd })
 			{
 				for (int32 e = 0; e + 1 < Edges->Num(); e += 2)
 				{
 					const int32 A = (*Edges)[e], B = (*Edges)[e + 1];
-					const FVector P[2] = { C.V[A], C.V[B] };
-					const FVector O[2] = { C.Outward[A], C.Outward[B] };
-					const FVector Dir = (P[1] - P[0]).GetSafeNormal();
-					const FVector N = -(O[0] + O[1]).GetSafeNormal();
-					FCitySection& S = SectionAt(Tiles, (P[0] + P[1]) * 0.5, ECitySlot::Concrete);
-					auto Strip = [&](double Side0, double H0, double Side1, double H1, const FVector& Normal, const FLinearColor& Color)
-					{
-						FCityVert Pts[4];
-						const FVector Q[4] = { P[0] + O[0] * Side0 + Up * H0, P[1] + O[1] * Side0 + Up * H0, P[1] + O[1] * Side1 + Up * H1, P[0] + O[0] * Side1 + Up * H1 };
-						for (int32 i = 0; i < 4; ++i)
-						{
-							Pts[i].P = Q[i];
-							Pts[i].N = FVector3f(Normal);
-							Pts[i].T = FVector3f(Dir);
-							Pts[i].C = Color;
-						}
-						S.Quad(Pts[0], Pts[1], Pts[2], Pts[3]);
-						OutTriangles += 2;
-					};
-					Strip(0.0, -4.0, 2.0, CurbCm - 2.0, N, Curb);
-					Strip(2.0, CurbCm - 2.0, 4.5, CurbCm, (N + Up).GetSafeNormal(), Curb);
-					Strip(4.5, CurbCm + 0.4, 16.0, CurbCm + 0.4, Up, Curb);
-					Strip(0.0, 0.5, -42.0, 0.6, Up, GutterC);
+					Pieces.Add({ { C.V[A], C.V[B] }, { A, B } });
 				}
+			}
+			TArray<TArray<FVector>> Fills;
+			SmoothSteps(C, Pieces, Fills, OldEdges);
+			Out.CurbSteps = Fills.Num();
+			TMap<int32, FVector> Outward;
+			for (const FCurbPiece& E : Pieces)
+			{
+				const FVector D = (E.P[1] - E.P[0]).GetSafeNormal2D();
+				Outward.FindOrAdd(E.Key[0], FVector::ZeroVector) += FVector(-D.Y, D.X, 0.0);
+				Outward.FindOrAdd(E.Key[1], FVector::ZeroVector) += FVector(-D.Y, D.X, 0.0);
+			}
+			for (const FCurbPiece& E : Pieces)
+			{
+				const FVector O[2] = { Outward[E.Key[0]].GetSafeNormal(), Outward[E.Key[1]].GetSafeNormal() };
+				const FVector Dir = (E.P[1] - E.P[0]).GetSafeNormal();
+				const FVector N = -(O[0] + O[1]).GetSafeNormal();
+				FCitySection& S = SectionAt(Tiles, (E.P[0] + E.P[1]) * 0.5, ECitySlot::Concrete);
+				auto Strip = [&](double Side0, double H0, double Side1, double H1, const FVector& Normal, const FLinearColor& Color)
+				{
+					FCityVert Pts[4];
+					const FVector Q[4] = { E.P[0] + O[0] * Side0 + Up * H0, E.P[1] + O[1] * Side0 + Up * H0, E.P[1] + O[1] * Side1 + Up * H1, E.P[0] + O[0] * Side1 + Up * H1 };
+					for (int32 i = 0; i < 4; ++i)
+					{
+						Pts[i].P = Q[i];
+						Pts[i].N = FVector3f(Normal);
+						Pts[i].T = FVector3f(Dir);
+						Pts[i].C = Color;
+					}
+					S.Quad(Pts[0], Pts[1], Pts[2], Pts[3]);
+					Out.Curb += 2;
+				};
+				Strip(0.0, -4.0, 2.0, CurbCm - 2.0, N, Curb);
+				Strip(2.0, CurbCm - 2.0, 4.5, CurbCm, (N + Up).GetSafeNormal(), Curb);
+				Strip(4.5, CurbCm + 0.4, 16.0, CurbCm + 0.4, Up, Curb);
+				Strip(0.0, 0.5, -42.0, 0.6, Up, GutterC);
+			}
+			// 단을 메운 보도: 땅 재질의 보도 무늬(도로 가장자리에서의 거리)가 그대로 이어진다. 색 0 = 포장
+			auto Slab = [&](const FVector& A, const FVector& B, const FVector& D)
+			{
+				FCitySection& S = SectionAt(Tiles, (A + B + D) / 3.0, ECitySlot::Ground);
+				int32 Ids[3];
+				const FVector P[3] = { A, B, D };
+				for (int32 i = 0; i < 3; ++i)
+				{
+					FCityVert V;
+					V.P = P[i] + Up * (CurbCm + 0.2);
+					V.C = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+					Ids[i] = S.Add(V);
+				}
+				S.Tri(Ids[0], Ids[1], Ids[2]);
+				++Out.Curb;
+			};
+			for (const TArray<FVector>& Fill : Fills)
+			{
+				for (int32 i = 1; i + 1 < Fill.Num(); ++i)
+				{
+					Slab(Fill[0], Fill[i], Fill[i + 1]);
+				}
+			}
+			for (const FCurbPiece& E : OldEdges)
+			{
+				// 땅은 옛 가장자리에서 4 cm 물러나 있다 — 그 틈을 덮는다
+				const FVector D = (E.P[1] - E.P[0]).GetSafeNormal2D(), O(-D.Y * 10.0, D.X * 10.0, 0.0);
+				Slab(E.P[0], E.P[1], E.P[1] + O);
+				Slab(E.P[0], E.P[1] + O, E.P[0] + O);
 			}
 		}
 	}
@@ -432,6 +703,6 @@ namespace CityStreets
 	{
 		AppendRoads(C, Tiles, Out.Road);
 		AppendMarkings(C, Tiles, Out.Marking);
-		AppendCurbs(C, Tiles, Out.Curb);
+		AppendCurbs(C, Tiles, Out);
 	}
 }

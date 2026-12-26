@@ -73,18 +73,18 @@ bool FCityGround::Parse(const FString& Json, const FVector& ExpectedOriginLlh, F
 		OutError = TEXT("땅 파일의 좌표계나 원점이 주행면과 다릅니다.");
 		return false;
 	}
-	const TArray<TSharedPtr<FJsonValue>>* Sources = nullptr;
+	const TArray<TSharedPtr<FJsonValue>>* SourceList = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* TileList = nullptr;
 	const TArray<TSharedPtr<FJsonValue>>* BaseList = nullptr;
 	TArray<int32> Flat;
-	if (!Root->TryGetArrayField(TEXT("sources"), Sources) || !Root->TryGetArrayField(TEXT("tiles"), TileList) || !Root->TryGetArrayField(TEXT("buildings"), BaseList)
+	if (!Root->TryGetArrayField(TEXT("sources"), SourceList) || !Root->TryGetArrayField(TEXT("tiles"), TileList) || !Root->TryGetArrayField(TEXT("buildings"), BaseList)
 		|| !GroundInts(Root, TEXT("vertices_mm"), Flat) || !GroundInts(Root, TEXT("seam_surface_vertex"), Out.SeamSurfaceVertex) || Flat.Num() % 3 != 0 || !Root->TryGetNumberField(TEXT("seam_vertex_count"), Out.SeamVertexCount)
 		|| !Root->TryGetNumberField(TEXT("tile_size_mm"), Out.TileSizeMm) || Out.TileSizeMm <= 0)
 	{
 		OutError = TEXT("땅 파일에 있어야 할 항목이 없거나 숫자가 잘못됐습니다.");
 		return false;
 	}
-	for (const TSharedPtr<FJsonValue>& V : *Sources)
+	for (const TSharedPtr<FJsonValue>& V : *SourceList)
 	{
 		const TSharedPtr<FJsonObject>* Obj = nullptr;
 		FString File, Sha;

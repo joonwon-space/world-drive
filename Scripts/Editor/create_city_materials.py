@@ -375,11 +375,14 @@ if (pat > 4.5 && pat < 5.5)
 	// 주차장: 유리 없는 어두운 틈, 안쪽의 천장 등
 	inner = float3(0.020, 0.019, 0.018); ir = 0.9;
 }
+float wJamb = rough;
 float top = saturate((a.w - p.y) / 0.35);
 inner *= lerp(0.45, 1.0, lerp(top, 1.0, farK));
 float3 jamb = col * 0.55;
+// 깊은 틈의 옆벽·바닥에는 벽의 벽돌·판 무늬와 얼룩을 잇지 않는다 — 먼 그림자 얼룩으로 보였다. 무늬 없는 한 빛깔로 (CONSULT-075)
+if (pat > 4.5 && pat < 5.5) { jamb = VC.rgb * 0.38; wJamb = 0.9; }
 float3 win = lerp(jamb, inner, glassIn);
-float wr = lerp(rough, ir, glassIn);
+float wr = lerp(wJamb, ir, glassIn);
 // 발코니 난간: 벽 앞의 것이므로 창 위에 덧그린다
 if (balcony > 0.5)
 {

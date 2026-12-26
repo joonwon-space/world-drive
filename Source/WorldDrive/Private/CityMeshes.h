@@ -44,8 +44,12 @@ namespace CityMesh
 		int32 NumVertices() const;
 		int32 NumTriangles() const;
 	};
-	/** 실행 중에 만드는 StaticMesh (패키지에서도 되는 빠른 길 — 거리장은 만들어지지 않는다). Materials 는 ECitySlot 순서. 비었거나 실패하면 nullptr. */
-	UStaticMesh* MakeStaticMesh(UObject* Outer, const FName& Name, const FCityTileMesh& Mesh, const FVector& Origin, int32 UvChannels, bool bFullPrecisionUv, TConstArrayView<UMaterialInterface*> Materials);
+	/** 실행 중에 만드는 StaticMesh (RuntimeStaticMesh.h). Materials 는 ECitySlot 순서. TextureCm 은 칸의 재질이 구역 도시의 것이 아닐 때만(바다·산). 비었거나 실패하면 nullptr. */
+	UStaticMesh* MakeStaticMesh(UObject* Outer, const FName& Name, const FCityTileMesh& Mesh, const FVector& Origin, int32 UvChannels, bool bFullPrecisionUv, TConstArrayView<UMaterialInterface*> Materials, double TextureCm = 0.0);
+	/** 재질이 텍스처를 월드 자리에 펴는 타일 가운데 가장 작은 것 (cm). 머티리얼 스크립트의 값과 같아야 한다. */
+	double WorldTileCm(ECitySlot Slot);
+	/** 자리(0.1 cm)·무늬 번호·색·잇는 순서의 해시. 두 PC 가 같은 도시를 만들었는지 로그로 대조한다. */
+	uint32 HashSection(const FCitySection& Sec, uint32 Seed);
 }
 
 namespace CityShell

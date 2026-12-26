@@ -3,6 +3,9 @@ REM Rendered screenshots of the test track on Windows (offline only): runs World
 REM writes the PNG files and capture.log into a NEW folder Saved\Screenshots\WorldDrive\<time>-<random>-offline.
 REM First run on a real Windows PC: 2026-12-22 (WD-022).
 REM   Scripts\win-capture.bat
+REM   Scripts\win-capture.bat city [WIDTHxHEIGHT]        the self-made downtown (WD-078, ?CityDistrict=1): 13 pictures and the frame cost
+REM   Scripts\win-capture.bat city-cost [WIDTHxHEIGHT]   the frame cost only: 8 street views, median and 95 percent, material and shadow share
+REM   Default size of the city modes: 2560x1440. Offline as well. NOT VERIFIED ON WINDOWS (added 2026-12-26, WD-078).
 REM -RenderOffscreen: no window is opened, so this also works from an SSH session (a normal window fails there with
 REM DXGI_ERROR_NOT_CURRENTLY_AVAILABLE because the session has no desktop). The pictures are what the GPU rendered.
 REM No map service is used (-WDIsolatedAutomation, ?WorldSource=Offline). The real map is NOT captured by this script.
@@ -13,21 +16,49 @@ set "ERRORLEVEL="
 if "%UE_ROOT%"=="" set "UE_ROOT=C:\Program Files\Epic Games\UE_5.8"
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "EDITOR=%UE_ROOT%\Engine\Binaries\Win64\UnrealEditor-Cmd.exe"
+set "MODE=offline"
+set "SIZE=1280x720"
+set "URL=/Game/Maps/TestTrack?WorldSource=Offline"
+set "FILTER=WorldDrive.Capture"
+set "EXTRA="
+if "%~1"=="" goto :mode_ready
+if /I "%~1"=="city" goto :mode_city
+if /I "%~1"=="city-cost" goto :mode_cost
+goto :usage
+:mode_cost
+set "EXTRA=-WDCityCostOnly"
+:mode_city
+set "MODE=city"
+if defined EXTRA set "MODE=city-cost"
+set "SIZE=2560x1440"
+if not "%~2"=="" set "SIZE=%~2"
+set "URL=/Game/Maps/TestTrack?CityDistrict=1"
+set "FILTER=WorldDrive.Capture.CityDistrict"
+set "EXTRA=-WDCaptureCity -WDGraphics=medium -ForceRes %EXTRA%"
+:mode_ready
+set "RESX="
+set "RESY="
+for /f "tokens=1,2 delims=x" %%A in ("%SIZE%") do set "RESX=%%A"& set "RESY=%%B"
+if not "%RESX%x%RESY%"=="%SIZE%" goto :usage
+echo %RESX%%RESY%| findstr /R "^[1-9][0-9][0-9][0-9]*$" >nul
+if errorlevel 1 goto :usage
 set "STAMP="
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd-HHmmss"') do set "STAMP=%%T"
 if "%STAMP%"=="" set "STAMP=run"
-set "RUN=%ROOT%\Saved\Screenshots\WorldDrive\%STAMP%-%RANDOM%-offline"
+set "RUN=%ROOT%\Saved\Screenshots\WorldDrive\%STAMP%-%RANDOM%-%MODE%"
 if not exist "%EDITOR%" goto :no_engine
 if exist "%RUN%" goto :run_exists
 mkdir "%RUN%"
 if not exist "%RUN%\" goto :no_folder
-"%EDITOR%" "%ROOT%\WorldDrive.uproject" "/Game/Maps/TestTrack?WorldSource=Offline" -game -RenderOffscreen -ResX=1280 -ResY=720 -ExecCmds="Automation RunTests WorldDrive.Capture; Quit" -unattended -nosplash -nosound -NoP4 -WDIsolatedAutomation "-WDCaptureDir=%RUN%" "-WDCaptureExpect=Offline" -FORCELOGFLUSH "-abslog=%RUN%\capture.log" >nul 2>&1
+"%EDITOR%" "%ROOT%\WorldDrive.uproject" "%URL%" -game -RenderOffscreen -ResX=%RESX% -ResY=%RESY% -ExecCmds="Automation RunTests %FILTER%; Quit" -unattended -nosplash -nosound -NoP4 -WDIsolatedAutomation "-WDCaptureDir=%RUN%" "-WDCaptureExpect=Offline" %EXTRA% -FORCELOGFLUSH "-abslog=%RUN%\capture.log" >nul 2>&1
 set "RC=%ERRORLEVEL%"
 if not exist "%RUN%\capture.log" goto :no_log
 if not "%RC%"=="0" goto :engine_failed
 findstr /C:"TEST COMPLETE. EXIT CODE: 0" "%RUN%\capture.log" >nul 2>&1
 if errorlevel 1 goto :tests_failed
 set "MISSING="
+if "%MODE%"=="city-cost" goto :cost_lines
+if "%MODE%"=="city" goto :city_names
 for %%N in (01_chase 02_driver 03_route_checkpoint 04_route_arrived 05_pause 06_notice 07_vehicle_side 08_vehicle_front34 09_vehicle_rear34 10_steer_left 11_driving_chase 12_driving_driver 13_curve_chase 14_steer_front 15_steer_right 16_driving_side 17_braking_rear 18_coasting_rear 19_reverse 20_lap_arrived 21_stopline_result 22_stopline_overrun 23_stopline_approach 24_stopline_driver 25_attribution_layout 26_network_hud 27_network_end_warning 28_network_loop_arrived 30_network_lap_voided 31_network_left_turn 32_network_open_drill 33_network_open_arrived 34_network_stuck_notice 35_network_missed_checkpoint 36_network_missed_turn 37_map_loading 38_map_no_response 39_settings_default 40_settings_changed 41_settings_volume_zero 42_settings_start_view 43_settings_save_failed 44_minimap 45_full_map 46_full_map_zoom 47_full_map_network) do call :need %%N
 REM 29_map_look_preset (WD-049): the real-map lighting preset previewed on the test track (marked in capture.log)
 for %%N in (29_map_look_preset) do call :need %%N
@@ -35,6 +66,28 @@ if defined MISSING goto :missing
 echo Screenshots: "%RUN%"
 echo RESULT: PASS
 exit /b 0
+
+:city_names
+for %%N in (city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes) do call :need %%N
+if defined MISSING goto :missing
+echo Screenshots: "%RUN%"
+:cost_lines
+REM one CITYCOST line per street view and one CITYCOSTALL line are written to the log
+findstr /C:"CITYCOSTALL" "%RUN%\capture.log" >nul 2>&1
+if errorlevel 1 goto :no_cost
+echo Frame cost: search for CITYCOST in "%RUN%\capture.log"
+echo RESULT: PASS
+exit /b 0
+
+:no_cost
+echo FAILED: no CITYCOSTALL line - see "%RUN%\capture.log"
+echo RESULT: FAIL
+exit /b 1
+
+:usage
+echo Usage: Scripts\win-capture.bat [city^|city-cost] [WIDTHxHEIGHT]
+echo RESULT: FAIL
+exit /b 2
 
 :need
 if not exist "%RUN%\%~1.png" set "MISSING=%MISSING% %~1.png"

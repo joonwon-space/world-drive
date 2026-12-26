@@ -2,6 +2,7 @@
 #include "CityGround.h"
 #include "CityMeshes.h"
 #include "CityStreets.h"
+#include "RuntimeStaticMesh.h"
 #include "StreetBuildings.h"
 #include "TrackAssets.h"
 #include "RoadNetworkSurfaceActor.h"
@@ -108,6 +109,11 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 		OutError = TEXT("구역 도시는 한 번만 만듭니다.");
 		return false;
 	}
+	if (!RuntimeStaticMesh::CanBuild())
+	{
+		OutError = TEXT("화면 없는 패키지 실행에서는 구역 도시의 메시를 만들 수 없습니다.");
+		return false;
+	}
 	const double T0 = FPlatformTime::Seconds();
 	SetActorLocation(Surface.GetActorLocation());
 	const FRoadSurfaceBundle& Bundle = Surface.GetBundle();
@@ -212,6 +218,7 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	Stats.RoadTriangles = Counts.Road;
 	Stats.MarkingTriangles = Counts.Marking;
 	Stats.CurbTriangles = Counts.Curb;
+	Stats.CurbSteps = Counts.CurbSteps;
 	C.GroundN = C.Ground.SmoothNormals();
 	AppendGround(C);
 	AppendFarGround(C);
@@ -249,6 +256,20 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	GroundMaterial->SetTextureParameterValue(TEXT("RoadDistance"), RoadDistance);
 	GroundMaterial->SetVectorParameterValue(TEXT("RoadDistanceAt"), FLinearColor(static_cast<float>(DistanceAt.X), static_cast<float>(DistanceAt.Y), static_cast<float>(DistanceAt.Z), static_cast<float>(DistanceAt.W)));
 	GroundMaterial->SetVectorParameterValue(TEXT("StreetAxis"), FLinearColor(static_cast<float>(C.U.X), static_cast<float>(C.U.Y), 0.0f));
+	{
+		auto HashOf = [](TMap<FIntPoint, FCityTileMesh>& Tiles, ECitySlot Slot)
+		{
+			Tiles.KeySort([](const FIntPoint& A, const FIntPoint& B) { return A.X != B.X ? A.X < B.X : A.Y < B.Y; });
+			uint32 Hash = 0;
+			for (const TPair<FIntPoint, FCityTileMesh>& Pair : Tiles)
+			{
+				Hash = CityMesh::HashSection(Pair.Value[Slot], Hash);
+			}
+			return Hash;
+		};
+		Stats.ShellHash = HashOf(C.Shell, ECitySlot::Shell);
+		Stats.PaintHash = HashOf(C.Street, ECitySlot::Paint);
+	}
 	const double T2 = FPlatformTime::Seconds();
 	Stats.GeometrySeconds = T2 - T1;
 
@@ -290,19 +311,28 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	Stats.MeshSeconds = T3 - T2;
 	Stats.TotalSeconds = T3 - T0;
 	bBuilt = true;
-	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시 (WD-078): 건물 %d채 가운데 %d채(높이 어림 %d, 도로 위로 나온 것 %d, 층수 태그 무시 %d, 뺀 것 %d), 구역 %d + %d, 삼각형 땅 %d · 노면 %d · 도색 %d · 연석 %d · 껍데기 %d, 정점 %d, 섹션 %d, 메시 %.1f MB + 텍스처 %.1f MB. ")
+	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시 (WD-078): 건물 %d채 가운데 %d채(높이 어림 %d, 도로 위로 나온 것 %d, 층수 태그 무시 %d, 뺀 것 %d), 구역 %d + %d, 삼각형 땅 %d · 노면 %d · 도색 %d · 연석 %d(비스듬히 이은 단 %d곳) · 껍데기 %d, 정점 %d, 섹션 %d, 메시 %.1f MB + 텍스처 %.1f MB, 껍데기 해시 %08x · 도색 해시 %08x. ")
 		TEXT("만드는 데 %.2f초 (읽기 %.2f · 도형 %.2f · 메시 %.2f). 도로·건물의 자리와 높이는 OSM + USGS, 겉모습은 지어낸 것. 충돌 없음, 타일 없음."),
 		Stats.BuildingsInFile, Stats.Buildings, Stats.AssumedHeights, Stats.RoadOverlapBuildings, Stats.LevelTagsIgnored, Stats.Skipped.Num(), Stats.StreetTiles, Stats.ShellTiles,
-		Stats.GroundTriangles, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.ShellTriangles, Stats.Vertices, Stats.Sections, Stats.MeshMegabytes, Stats.TextureMegabytes,
+		Stats.GroundTriangles, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.CurbSteps, Stats.ShellTriangles, Stats.Vertices, Stats.Sections, Stats.MeshMegabytes, Stats.TextureMegabytes, Stats.ShellHash, Stats.PaintHash,
 		Stats.TotalSeconds, Stats.ReadSeconds, Stats.GeometrySeconds, Stats.MeshSeconds);
 	return true;
 }
 
-void ACityDistrictActor::SetShellsVisible(bool bVisible)
+void ACityDistrictActor::SetShellMaterial(UMaterialInterface* Material)
 {
 	for (const TPair<FIntPoint, TObjectPtr<UStaticMeshComponent>>& Pair : ShellTiles)
 	{
-		Pair.Value->SetVisibility(bVisible);
+		// 껍데기의 메시는 칸이 하나다. nullptr 을 주면 메시의 원래 재질로 돌아간다
+		Pair.Value->SetMaterial(0, Material);
+	}
+}
+
+void ACityDistrictActor::SetShellShadows(bool bOn)
+{
+	for (const TPair<FIntPoint, TObjectPtr<UStaticMeshComponent>>& Pair : ShellTiles)
+	{
+		Pair.Value->SetCastShadow(bOn);
 	}
 }
 
@@ -560,7 +590,7 @@ void ACityDistrictActor::BuildBackdrop(FBuildContext& C)
 		KeptMaterials.Add(M);
 		TArray<UMaterialInterface*> Materials;
 		Materials.Init(M, static_cast<int32>(ECitySlot::Num));
-		if (UStaticMesh* Static = CityMesh::MakeStaticMesh(this, FName(Name), Mesh, O, 1, true, Materials))
+		if (UStaticMesh* Static = CityMesh::MakeStaticMesh(this, FName(Name), Mesh, O, 1, true, Materials, 900.0))   // 바다의 물결 타일 900 · 2600 cm (create_track_materials.py). 산은 텍스처가 없다
 		{
 			Backdrop.Add(AddMesh(FString(TEXT("City")) + Name, Static, O, false));
 		}

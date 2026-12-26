@@ -84,8 +84,8 @@ case "${1:-offline}" in
   street) MODE=street; MAP_URL="/Game/Maps/TestTrack?StreetSample=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
            FILTER="WorldDrive.Capture.StreetSample"; SPOTS_ARG="-WDCaptureStreet"; SIZE=1920x1080; FORCE_RES="-ForceRes" ;;
   city|city-cost) MODE="$1"; MAP_URL="/Game/Maps/TestTrack?CityDistrict=1"; EXPECT=Offline; ACCESS_ARG="-WDIsolatedAutomation"
-           FILTER="WorldDrive.Capture.CityDistrict"; SPOTS_ARG="-WDCaptureCity"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
-           [ "$MODE" != "city-cost" ] || SPOTS_ARG="-WDCaptureCity -WDCityCostOnly"
+           FILTER="WorldDrive.Capture.CityDistrict"; SPOTS_ARG="-WDCaptureCity -WDGraphics=medium"; SIZE="${WD_CAPTURE_SIZE:-1920x1080}"; FORCE_RES="-ForceRes"
+           [ "$MODE" != "city-cost" ] || SPOTS_ARG="-WDCaptureCity -WDGraphics=medium -WDCityCostOnly"
            [[ "$SIZE" =~ ^[1-9][0-9]{2,3}x[1-9][0-9]{2,3}$ ]] || { echo "거부: WD_CAPTURE_SIZE 는 2560x1440 꼴입니다: $SIZE"; exit 2; } ;;
   cesium|cesium-v1|cesium-spots|cesium-datum|cesium-contact|cesium-detail|cesium-drive)
            MODE="$1"; MAP_URL="/Game/Maps/TestTrack"; EXPECT=Map; ACCESS_ARG=""

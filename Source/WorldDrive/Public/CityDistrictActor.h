@@ -29,6 +29,8 @@ struct FCityDistrictStats
 	int32 RoadTriangles = 0;
 	int32 MarkingTriangles = 0;
 	int32 CurbTriangles = 0;
+	/** 도로의 폭이 직각으로 바뀌는 곳 가운데 연석을 비스듬히 이은 곳 */
+	int32 CurbSteps = 0;
 	int32 ShellTriangles = 0;
 	int32 Vertices = 0;
 	/** 섹션의 수 = 다 보일 때의 드로우 */
@@ -36,6 +38,9 @@ struct FCityDistrictStats
 	/** 정점·인덱스 버퍼와 거리 텍스처의 크기 (셈한 값, MB) */
 	double MeshMegabytes = 0.0;
 	double TextureMegabytes = 0.0;
+	/** 껍데기와 도색의 해시 (CityMesh::HashSection) */
+	uint32 ShellHash = 0;
+	uint32 PaintHash = 0;
 	double ReadSeconds = 0.0;
 	double GeometrySeconds = 0.0;
 	double MeshSeconds = 0.0;
@@ -74,8 +79,9 @@ public:
 
 	/** 자료 밖의 땅 (지어낸 것) */
 	const TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>>& GetFarTiles() const { return FarTiles; }
-	/** 껍데기만 켜고 끈다 (비용 비교용). */
-	void SetShellsVisible(bool bVisible);
+	/** 비용 시험용: 껍데기의 재질을 바꾼다 (nullptr = 원래 재질) · 그림자를 켜고 끈다. */
+	void SetShellMaterial(UMaterialInterface* Material);
+	void SetShellShadows(bool bOn);
 	const TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>>& GetStreetTiles() const { return StreetTiles; }
 	const TMap<FIntPoint, TObjectPtr<UStaticMeshComponent>>& GetShellTiles() const { return ShellTiles; }
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetBackdrop() const { return Backdrop; }
