@@ -1471,11 +1471,11 @@ CONSULT-079 확인에서 승인됐다(P0~P2 없음. 검토자의 계산으로 �
 
 ## WD-079 4단계 · TSR 값을 되돌린다 (D-29) · 2026-12-27
 
-상태: REVIEW_REQUIRED. 브랜치 `review/WD-079-followup`, main `888eb6e`(WD-081)를 합친 위. 지시서 `Saved/Evidence/WD-079/order-4-revert.md`.
+상태: DONE(병합 `379fb96`). 브랜치 `review/WD-079-followup`, main `888eb6e`(WD-081)를 합친 위. 지시서 `Saved/Evidence/WD-079/order-4-revert.md`.
 
 - **바꾼 것**: `sg.AntiAliasingQuality` 낮음 1, 중간 2(WD-079 전의 값). 따로 적었던 `r.TSR.ShadingRejection.Flickering` 줄을 뺐다. 게임의 화면 값은 WD-079 전과 같다.
 - **시험** `WorldDrive.Graphics.ConfigLevels`: 세 단계의 TSR 값(1·2·3)과, 엔진의 그 단계에 깜박임 억제가 어떻게 적혀 있는지(0·1·1)를 본다. 중간이 억제 없는 값으로 다시 내려가면 여기서 막힌다.
 - **남긴 것**: 재는 도구, 떨리는 칸의 표(`gpu-motion-tiles.csv`), 새 자리. 판의 이름을 엔진 단계로 바꿨다: `tsr_low` → `tsr_0`, `tsr_medium` → `tsr_1`, `tsr_old` → `tsr_2`, `add_*` → `tsr_0_*`, `old_no_flicker` → `tsr_2_no_flicker`. 앞의 절과 증거 폴더에는 옛 이름이 남아 있다.
 - **낮음은 고친 것이 아니다**: 단계 1 도 억제가 꺼져 있어 KI-64 의 결함이 예전부터 있었다(67% 에서 0.69%. 58% 는 보지 않음).
-- **성능 숫자**: WD-079 의 프레임 95% 최대 13.6 ms 와 WD-081 의 12.5 ms 는 억제를 끈 단계 0 으로 잰 것이라 이 판에는 맞지 않는다. 되돌린 값의 거리 8곳: (CTO 측정 대기).
-- **확인한 것** (WD-081 을 합친 판): Mac `mac-build`, 격리 전체 시험(기대 목록과 일치). **미검증**: 이 판의 Windows 빌드·시험, RX 590 의 비용과 화면, `gpu-motion` 의 새 이름과 서 있는 차 자리의 실행.
+- **성능 숫자**: WD-079 의 프레임 95% 최대 13.6 ms 와 WD-081 의 12.5 ms 는 억제를 끈 단계 0 으로 잰 것이라 이 판에는 맞지 않는다. 되돌린 값의 거리 8곳: 프레임 95% 최대 16.54 ms(`windows-5/city/`, 수치는 PROJECT_STATUS).
+- **확인한 것** (WD-081 을 합친 판): Mac `mac-build`, 격리 전체 시험(기대 목록과 일치). Windows 빌드·전체 시험, RX 590 의 비용과 횡단보도 사진(CTO). **미검증**: `gpu-motion` 의 새 이름과 서 있는 차 자리의 실행.
