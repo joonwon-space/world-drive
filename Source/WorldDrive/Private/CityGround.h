@@ -25,6 +25,18 @@ struct FCityGround
 		double BaseCm = 0.0;
 		double LowCm = 0.0;
 		double HighCm = 0.0;
+		/** 부두 위의 건물: 세 값이 모두 바닥판의 높이다. 그 아래의 땅은 몇 m 낮거나 없다 */
+		bool bDeck = false;
+	};
+	/** 부두 (땅이 아니다). 자리는 OSM, 높이는 어림 — 언리얼 cm */
+	struct FPier
+	{
+		TArray<FVector2D> Outline;
+		double DeckCm = 0.0;
+		/** 주행면의 가장자리에서 바닥판으로 내려가는 다리의 가운데 선 */
+		TArray<FVector> Bridge;
+		/** 다리가 시작하는 주행면 변의 두 정점 */
+		int32 BridgeSurfaceVertex[2] = { INDEX_NONE, INDEX_NONE };
 	};
 
 	TArray<FIntVector> VerticesMm;
@@ -35,6 +47,12 @@ struct FCityGround
 	TArray<int32> SeamSurfaceVertex;
 	int32 NumTriangles = 0;
 	int32 TileSizeMm = 0;
+	FPier Pier;
+	/** 원점에서의 물의 높이 (cm) */
+	double SeaCm = 0.0;
+	/** 물의 높이: 접평면이라 멀어질수록 낮아진다 (Content/WorldData/Ground/README.md 의 sea) */
+	double SeaZ(double X, double Y) const { return SeaCm - (X * X + Y * Y) / (2.0 * EarthRadiusCm); }
+	static constexpr double EarthRadiusCm = 6.371e8;
 	/** 입력 파일 → SHA-256 */
 	TMap<FString, FString> Sources;
 

@@ -52,7 +52,7 @@ namespace CityMesh
 	{
 		switch (Slot)
 		{
-		case ECitySlot::Ground: return 240.0;     // create_city_materials.py GROUND: 풀 240, 콘크리트 300
+		case ECitySlot::Ground: return 210.0;     // create_city_materials.py GROUND: 아스팔트 210, 풀 240, 콘크리트 300
 		case ECitySlot::Asphalt:
 		case ECitySlot::Paint: return 210.0;      // create_street_materials.py ASPHALT · PAINT
 		case ECitySlot::Concrete: return 300.0;   // 같은 파일의 CONCRETE
@@ -91,10 +91,15 @@ namespace CityMesh
 	uint32 HashSection(const FCitySection& Sec, uint32 Seed)
 	{
 		TArray<int32> Q;
-		Q.Reserve(Sec.V.Num() * 5 + Sec.I.Num());
+		Q.Reserve(Sec.V.Num() * 12 + Sec.I.Num());
 		for (const FCityVert& V : Sec.V)
 		{
-			Q.Append({ StreetMesh::Quantize(V.P.X, 0.1), StreetMesh::Quantize(V.P.Y, 0.1), StreetMesh::Quantize(V.P.Z, 0.1), StreetMesh::Quantize(V.Uv[2].Y, 1.0), StreetMesh::Quantize(V.C.R + V.C.G * 2.0 + V.C.B * 4.0, 0.01) });
+			Q.Append({ StreetMesh::Quantize(V.P.X, 0.1), StreetMesh::Quantize(V.P.Y, 0.1), StreetMesh::Quantize(V.P.Z, 0.1), StreetMesh::Quantize(V.C.R + V.C.G * 2.0 + V.C.B * 4.0, 0.01) });
+			// 창 칸 · 층 높이 · 벽 꼭대기 · 무늬 번호 · 이웃까지의 거리 (m, 1 cm 로)
+			for (const FVector2f& Uv : V.Uv)
+			{
+				Q.Append({ StreetMesh::Quantize(Uv.X, 0.01), StreetMesh::Quantize(Uv.Y, 0.01) });
+			}
 		}
 		Q.Append(Sec.I);
 		return FCrc::MemCrc32(Q.GetData(), Q.Num() * sizeof(int32), Seed);

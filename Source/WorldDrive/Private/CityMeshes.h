@@ -48,7 +48,7 @@ namespace CityMesh
 	UStaticMesh* MakeStaticMesh(UObject* Outer, const FName& Name, const FCityTileMesh& Mesh, const FVector& Origin, int32 UvChannels, bool bFullPrecisionUv, TConstArrayView<UMaterialInterface*> Materials, double TextureCm = 0.0);
 	/** 재질이 텍스처를 월드 자리에 펴는 타일 가운데 가장 작은 것 (cm). 머티리얼 스크립트의 값과 같아야 한다. */
 	double WorldTileCm(ECitySlot Slot);
-	/** 자리(0.1 cm)·무늬 번호·색·잇는 순서의 해시. 두 PC 가 같은 도시를 만들었는지 로그로 대조한다. */
+	/** 자리(0.1 cm)·UV 넷(창 칸·층·무늬 번호, 0.01)·색·잇는 순서의 해시. 두 PC 가 같은 도시를 만들었는지 로그로 대조한다. */
 	uint32 HashSection(const FCitySection& Sec, uint32 Seed);
 }
 

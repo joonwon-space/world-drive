@@ -1,4 +1,5 @@
 #include "CityStreets.h"
+#include "CityLand.h"
 #include "RoadSurfaceData.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -617,7 +618,7 @@ namespace CityStreets
 			Pieces = MoveTemp(Kept);
 		}
 
-		void AppendCurbs(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
+		void AppendCurbs(const FContext& C, const TSet<TPair<int32, int32>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
 		{
 			const FRoadSurfaceData& Data = C.Bundle.Surface;
 			const FLinearColor Curb(0.50f, 0.49f, 0.46f, 0.0f), GutterC(0.36f, 0.355f, 0.335f, 0.0f);
@@ -628,6 +629,11 @@ namespace CityStreets
 				for (int32 e = 0; e + 1 < Edges->Num(); e += 2)
 				{
 					const int32 A = (*Edges)[e], B = (*Edges)[e + 1];
+					if (Open.Contains(TPair<int32, int32>(A, B)))
+					{
+						++Out.OpenEdges;
+						continue;
+					}
 					Pieces.Add({ { C.V[A], C.V[B] }, { A, B } });
 				}
 			}
@@ -635,8 +641,11 @@ namespace CityStreets
 			SmoothSteps(C, Pieces, Fills, OldEdges);
 			Out.CurbSteps = Fills.Num();
 			TMap<int32, FVector> Outward;
+			TMap<int32, int32> Uses;
 			for (const FCurbPiece& E : Pieces)
 			{
+				++Uses.FindOrAdd(E.Key[0], 0);
+				++Uses.FindOrAdd(E.Key[1], 0);
 				const FVector D = (E.P[1] - E.P[0]).GetSafeNormal2D();
 				Outward.FindOrAdd(E.Key[0], FVector::ZeroVector) += FVector(-D.Y, D.X, 0.0);
 				Outward.FindOrAdd(E.Key[1], FVector::ZeroVector) += FVector(-D.Y, D.X, 0.0);
@@ -665,8 +674,37 @@ namespace CityStreets
 				Strip(2.0, CurbCm - 2.0, 4.5, CurbCm, (N + Up).GetSafeNormal(), Curb);
 				Strip(4.5, CurbCm + 0.4, 16.0, CurbCm + 0.4, Up, Curb);
 				Strip(0.0, 0.5, -42.0, 0.6, Up, GutterC);
+				// 보이는 차도 앞에서 끊긴 연석의 마구리
+				for (int32 k = 0; k < 2; ++k)
+				{
+					if (Uses[E.Key[k]] != 1)
+					{
+						continue;
+					}
+					FCityVert Pts[4];
+					const FVector Q[4] = { E.P[k] + Up * -4.0, E.P[k] + O[k] * 2.0 + Up * (CurbCm - 2.0), E.P[k] + O[k] * 4.5 + Up * CurbCm, E.P[k] + O[k] * 16.0 + Up * (CurbCm + 0.4) };
+					const FVector Foot = E.P[k] + O[k] * 16.0 - Up * 4.0;
+					for (int32 i = 0; i < 4; ++i)
+					{
+						Pts[i].P = Q[i];
+						Pts[i].N = FVector3f(k == 0 ? -Dir : Dir);
+						Pts[i].T = FVector3f(O[k]);
+						Pts[i].C = Curb;
+					}
+					FCityVert Last = Pts[0];
+					Last.P = Foot;
+					const int32 Hub = S.Add(Last);
+					int32 Prev = S.Add(Pts[0]);
+					for (int32 i = 1; i < 4; ++i)
+					{
+						const int32 Next = S.Add(Pts[i]);
+						S.Tri(Hub, Prev, Next);
+						Prev = Next;
+						++Out.Curb;
+					}
+				}
 			}
-			// 단을 메운 보도: 땅 재질의 보도 무늬(도로 가장자리에서의 거리)가 그대로 이어진다. 색 0 = 포장
+			// 단을 메운 보도
 			auto Slab = [&](const FVector& A, const FVector& B, const FVector& D)
 			{
 				FCitySection& S = SectionAt(Tiles, (A + B + D) / 3.0, ECitySlot::Ground);
@@ -676,7 +714,7 @@ namespace CityStreets
 				{
 					FCityVert V;
 					V.P = P[i] + Up * (CurbCm + 0.2);
-					V.C = FLinearColor(0.0f, 0.0f, 0.0f, 0.0f);
+					V.C = CityLand::KindColor(CityLand::EKind::Sidewalk);
 					Ids[i] = S.Add(V);
 				}
 				S.Tri(Ids[0], Ids[1], Ids[2]);
@@ -699,10 +737,10 @@ namespace CityStreets
 		}
 	}
 
-	void Append(const FContext& C, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
+	void Append(const FContext& C, const TSet<TPair<int32, int32>>& Open, TMap<FIntPoint, FCityTileMesh>& Tiles, FCounts& Out)
 	{
 		AppendRoads(C, Tiles, Out.Road);
 		AppendMarkings(C, Tiles, Out.Marking);
-		AppendCurbs(C, Tiles, Out);
+		AppendCurbs(C, Open, Tiles, Out);
 	}
 }

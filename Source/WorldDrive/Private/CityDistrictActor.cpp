@@ -1,5 +1,6 @@
 #include "CityDistrictActor.h"
 #include "CityGround.h"
+#include "CityLand.h"
 #include "CityMeshes.h"
 #include "CityStreets.h"
 #include "RuntimeStaticMesh.h"
@@ -25,7 +26,7 @@ using CityMesh::FCityVert;
 namespace
 {
 	/** 해수면: 원점의 지반고가 NAVD88 19.34 m (GeoOrigin.cpp) — 거리 견본과 같은 값 */
-	constexpr double CitySeaZ = -1934.0;
+	constexpr double CitySeaZ = -1935.6;
 	/** 이보다 낮은 땅은 해변으로 본다 (지어낸 구분: 해변의 집들은 약 -14 ~ -16 m, 절벽 위는 -5 m 위) */
 	constexpr double CityBeachZ = -1250.0;
 	constexpr double CityDistanceRangeM = 8.0;
@@ -58,11 +59,12 @@ struct ACityDistrictActor::FBuildContext
 {
 	CityStreets::FContext Streets;
 	FCityGround Ground;
+	FCityLand Land;
 	StreetBuildings::FSet Buildings;
 	TMap<FIntPoint, FCityTileMesh> Street;
 	TMap<FIntPoint, FCityTileMesh> Shell;
 	TMap<FIntPoint, FCityTileMesh> Far;
-	TArray<FVector> GroundN;
+	FCityTileMesh Pier;
 	/** 거리의 축 (Ocean Ave 북서, 그 오른쪽 = 북동). 바다는 W 가 작은 쪽 */
 	FVector2D U = FVector2D(1, 0), W = FVector2D(0, 1);
 	TArray<FVector2D> Ocean;
@@ -102,7 +104,7 @@ UStaticMeshComponent* ACityDistrictActor::AddMesh(const FString& Name, UStaticMe
 	return Comp;
 }
 
-bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString& OutError, const FString& GroundPath)
+bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString& OutError, const FString& GroundPath, const FString& LandPath)
 {
 	if (bBuilt || Stats.BuildingsInFile > 0)
 	{
@@ -122,11 +124,12 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 
 	// ---- 읽기 (파일끼리는 서로 기대지 않으므로 나란히)
 	{
-		FString GroundError, BuildingError, SurfaceSha, RawSha;
-		bool bGround = false, bBuildings = false;
+		FString GroundError, LandError, BuildingError, SurfaceSha, RawSha, GroundSha;
+		bool bGround = false, bLand = false, bBuildings = false;
 		const FString BuildingPath = FPaths::ProjectContentDir() / TEXT("WorldData/Buildings") / FString(BuildingFile) + TEXT(".json");
 		const FString GroundFile = GroundPath.IsEmpty() ? FCityGround::DefaultPath() : GroundPath;
-		ParallelFor(3, [&](int32 i)
+		const FString LandFile = LandPath.IsEmpty() ? FCityLand::DefaultPath() : LandPath;
+		ParallelFor(4, [&](int32 i)
 		{
 			if (i == 0)
 			{
@@ -139,18 +142,26 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 			{
 				bBuildings = StreetBuildings::Load(BuildingFile, Origin, C.Buildings, BuildingError);
 			}
+			else if (i == 2)
+			{
+				FString Text;
+				bLand = FFileHelper::LoadFileToString(Text, *LandFile);
+				LandError = bLand ? FString() : FString(TEXT("길 파일이 없습니다: ")) + LandFile;
+				bLand = bLand && FCityLand::Parse(Text, Origin, C.Land, LandError);
+			}
 			else
 			{
+				GroundSha = FCityGround::FileSha256(GroundFile);
 				SurfaceSha = FCityGround::FileSha256(Bundle.SourcePath);
 				RawSha = CityRawBuildingSha(BuildingPath);
 			}
 		}, EParallelForFlags::Unbalanced);
-		if (!bGround || !bBuildings)
+		if (!bGround || !bLand || !bBuildings)
 		{
-			OutError = !bGround ? GroundError : BuildingError;
+			OutError = !bGround ? GroundError : !bLand ? LandError : BuildingError;
 			return false;
 		}
-		if (!C.Ground.MatchesSources(SurfaceSha, RawSha, OutError))
+		if (!C.Ground.MatchesSources(SurfaceSha, RawSha, OutError) || !C.Land.MatchesGround(C.Ground, GroundSha, OutError))
 		{
 			return false;
 		}
@@ -214,13 +225,17 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 
 	// ---- 도형
 	CityStreets::FCounts Counts;
-	CityStreets::Append(C.Streets, C.Street, Counts);
+	const TSet<TPair<int32, int32>> Open = CityLand::OpenSurfaceEdges(C.Ground, C.Land);
+	CityStreets::Append(C.Streets, Open, C.Street, Counts);
 	Stats.RoadTriangles = Counts.Road;
 	Stats.MarkingTriangles = Counts.Marking;
 	Stats.CurbTriangles = Counts.Curb;
 	Stats.CurbSteps = Counts.CurbSteps;
-	C.GroundN = C.Ground.SmoothNormals();
-	AppendGround(C);
+	Stats.OpenEdges = Counts.OpenEdges;
+	if (!AppendLand(C, Open, OutError))
+	{
+		return false;
+	}
 	AppendFarGround(C);
 
 	TMap<FString, int32> BaseById;
@@ -269,6 +284,7 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 		};
 		Stats.ShellHash = HashOf(C.Shell, ECitySlot::Shell);
 		Stats.PaintHash = HashOf(C.Street, ECitySlot::Paint);
+		Stats.LandHash = CityMesh::HashSection(C.Pier[ECitySlot::Ground], HashOf(C.Street, ECitySlot::Ground));
 	}
 	const double T2 = FPlatformTime::Seconds();
 	Stats.GeometrySeconds = T2 - T1;
@@ -300,6 +316,16 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	{
 		return false;
 	}
+	{
+		const FVector At = CityStreets::TileCenter(CityStreets::TileOf(C.Ground.Pier.Outline[0]));
+		UStaticMesh* Mesh = CityMesh::MakeStaticMesh(this, TEXT("SM_CityPier"), C.Pier, At, 1, true, Slots);
+		if (!Mesh)
+		{
+			OutError = TEXT("부두의 메시를 만들지 못했습니다.");
+			return false;
+		}
+		Pier = AddMesh(TEXT("CityPier"), Mesh, At, true);
+	}
 	for (const TPair<FIntPoint, FCityTileMesh>& Pair : C.Shell)
 	{
 		Stats.ShellTriangles += Pair.Value.NumTriangles();
@@ -311,10 +337,10 @@ bool ACityDistrictActor::Build(const ARoadNetworkSurfaceActor& Surface, FString&
 	Stats.MeshSeconds = T3 - T2;
 	Stats.TotalSeconds = T3 - T0;
 	bBuilt = true;
-	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시 (WD-078): 건물 %d채 가운데 %d채(높이 어림 %d, 도로 위로 나온 것 %d, 층수 태그 무시 %d, 뺀 것 %d), 구역 %d + %d, 삼각형 땅 %d · 노면 %d · 도색 %d · 연석 %d(비스듬히 이은 단 %d곳) · 껍데기 %d, 정점 %d, 섹션 %d, 메시 %.1f MB + 텍스처 %.1f MB, 껍데기 해시 %08x · 도색 해시 %08x. ")
-		TEXT("만드는 데 %.2f초 (읽기 %.2f · 도형 %.2f · 메시 %.2f). 도로·건물의 자리와 높이는 OSM + USGS, 겉모습은 지어낸 것. 충돌 없음, 타일 없음."),
+	UE_LOG(LogWorldDrive, Display, TEXT("구역 도시 (WD-078): 건물 %d채 가운데 %d채(높이 어림 %d, 도로 위로 나온 것 %d, 층수 태그 무시 %d, 뺀 것 %d), 구역 %d + %d, 삼각형 땅·길 %d(턱 %d, 연석 밑에서 뒤집힌 것 %d) · 부두 %d · 노면 %d · 도색 %d · 연석 %d(비스듬히 이은 단 %d곳, 보이는 차도 앞이라 뺀 변 %d) · 껍데기 %d, 정점 %d, 섹션 %d, 메시 %.1f MB + 텍스처 %.1f MB, 껍데기 해시 %08x · 도색 해시 %08x · 땅 해시 %08x. ")
+		TEXT("만드는 데 %.2f초 (읽기 %.2f · 도형 %.2f · 메시 %.2f). 도로·건물의 자리와 높이는 OSM + USGS, 길의 폭과 겉모습은 어림이거나 지어낸 것. 달릴 수 있는 길은 주행면뿐. 충돌 없음, 타일 없음."),
 		Stats.BuildingsInFile, Stats.Buildings, Stats.AssumedHeights, Stats.RoadOverlapBuildings, Stats.LevelTagsIgnored, Stats.Skipped.Num(), Stats.StreetTiles, Stats.ShellTiles,
-		Stats.GroundTriangles, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.CurbSteps, Stats.ShellTriangles, Stats.Vertices, Stats.Sections, Stats.MeshMegabytes, Stats.TextureMegabytes, Stats.ShellHash, Stats.PaintHash,
+		Stats.GroundTriangles, Stats.WallTriangles, Stats.FoldedTriangles, Stats.PierTriangles, Stats.RoadTriangles, Stats.MarkingTriangles, Stats.CurbTriangles, Stats.CurbSteps, Stats.OpenEdges, Stats.ShellTriangles, Stats.Vertices, Stats.Sections, Stats.MeshMegabytes, Stats.TextureMegabytes, Stats.ShellHash, Stats.PaintHash, Stats.LandHash,
 		Stats.TotalSeconds, Stats.ReadSeconds, Stats.GeometrySeconds, Stats.MeshSeconds);
 	return true;
 }
@@ -338,11 +364,14 @@ void ACityDistrictActor::SetShellShadows(bool bOn)
 
 // ---------------------------------------------------------------------------------------------- 땅
 
-void ACityDistrictActor::AppendGround(FBuildContext& C)
+bool ACityDistrictActor::AppendLand(FBuildContext& C, const TSet<TPair<int32, int32>>& Open, FString& OutError)
 {
-	const FCityGround& G = C.Ground;
-	const int32 Num = G.VerticesMm.Num();
-	// 땅의 종류 (지어낸 것): 주변 건물의 용도와 높이로 고른다. 정점 색 R = 마당(잔디·흙), G = 모래, B = 흙 비탈, A = 공원 잔디
+	const CityLand::FPoints Points = CityLand::MakePoints(C.Ground, C.Land);
+	if (Points.Unplaced > 0)
+	{
+		UE_LOG(LogWorldDrive, Warning, TEXT("구역 도시: 길 파일의 점 %d개가 땅의 삼각망 밖에 있습니다 (법선을 위로 둡니다)."), Points.Unplaced);
+	}
+	// 자료에 종류가 없는 땅의 겉모습 (지어낸 것): 주변 건물의 용도와 높이로 고른다 — 마당(잔디·흙), 모래, 흙 비탈
 	const double Cell = 5000.0;
 	TMap<FIntPoint, TArray<int32>> Near;
 	auto CellOf = [Cell](const FVector2D& P) { return FIntPoint(FMath::FloorToInt32(P.X / Cell), FMath::FloorToInt32(P.Y / Cell)); };
@@ -350,15 +379,23 @@ void ACityDistrictActor::AppendGround(FBuildContext& C)
 	{
 		Near.FindOrAdd(CellOf(C.Buildings.Buildings[i].Center())).Add(i);
 	}
-	TArray<FLinearColor> Kind;
-	Kind.SetNum(Num);
-	TArray<FVector> P;
-	P.SetNum(Num);
-	ParallelFor(Num, [&](int32 i)
+	// 해변 높이라도 차도·주차장과 맞닿은 종류 없는 땅은 모래가 아니라 포장으로 본다 (주차장의 통로와 중앙분리대가 모래 띠로 보였다)
+	TArray<bool> bByRoad;
+	bByRoad.Init(false, Points.P.Num());
+	for (const FCityLand::FTile& Tile : C.Land.Tiles)
 	{
-		const FVector V = G.VertexCm(i);
+		for (int32 k = 0; k < Tile.Triangles.Num(); ++k)
+		{
+			if (CityLand::LevelOf(Tile.Kinds[k / 3]) == CityLand::ELevel::Flat) { bByRoad[Tile.Triangles[k]] = true; }
+		}
+	}
+	TArray<FVector3f> Look;
+	Look.SetNum(Points.P.Num());
+	ParallelFor(Look.Num(), [&](int32 i)
+	{
+		const FVector& V = Points.P[i];
 		const FVector2D Q = CityXy(V);
-		double Home = 0.0, All = 0.0, Closest = 1.0e9;
+		double Home = 0.0, All = 0.0;
 		const FIntPoint At = CellOf(Q);
 		for (int32 dx = -1; dx <= 1; ++dx)
 		{
@@ -368,90 +405,26 @@ void ACityDistrictActor::AppendGround(FBuildContext& C)
 				for (int32 k = 0; List && k < List->Num(); ++k)
 				{
 					const StreetBuildings::FBuilding& B = C.Buildings.Buildings[(*List)[k]];
-					const double D = FMath::Sqrt(B.Box.ComputeSquaredDistanceToPoint(Q));
-					const double Weight = FMath::Max(0.0, 1.0 - D / Cell);
+					const double Weight = FMath::Max(0.0, 1.0 - FMath::Sqrt(B.Box.ComputeSquaredDistanceToPoint(Q)) / Cell);
 					All += Weight;
 					Home += CityIsHome(B.Use) ? Weight : 0.0;
-					Closest = FMath::Min(Closest, D);
 				}
 			}
 		}
-		double OceanD = 1.0e12;
-		bool bSeaward = false;
-		for (const FVector2D& O : C.Ocean)
-		{
-			const double D = FVector2D::DistSquared(O, Q);
-			if (D < OceanD)
-			{
-				OceanD = D;
-				bSeaward = FVector2D::DotProduct(Q - O, C.W) < 0.0;
-			}
-		}
-		const float Sand = static_cast<float>(1.0 - FMath::SmoothStep(CityBeachZ - 120.0, CityBeachZ + 60.0, V.Z));
-		const float Slope = static_cast<float>(FMath::SmoothStep(0.10, 0.28, 1.0 - C.GroundN[i].Z));
-		const float Park = bSeaward && Closest > 1800.0 && OceanD < FMath::Square(9000.0) ? 1.0f : 0.0f;
-		Kind[i] = FLinearColor(static_cast<float>(FMath::Clamp(Home / FMath::Max(All, 0.05) * 1.3 - 0.35, 0.0, 1.0)), Sand, Slope, Park);
-		P[i] = V + FVector(0.0, 0.0, CityStreets::CurbCm);
+		Look[i] = FVector3f(static_cast<float>(FMath::Clamp(Home / FMath::Max(All, 0.05) * 1.3 - 0.35, 0.0, 1.0)),
+			bByRoad[i] ? 0.0f : static_cast<float>(1.0 - FMath::SmoothStep(CityBeachZ - 120.0, CityBeachZ + 60.0, V.Z)), static_cast<float>(FMath::SmoothStep(0.10, 0.28, 1.0 - Points.N[i].Z)));
 	});
-	// 도로와 붙은 점은 연석의 윗면 아래로 조금 물린다
-	for (int32 i = 0; i < G.SeamVertexCount; ++i)
+	CityLand::FCounts Counts;
+	CityLand::Append(C.Ground, C.Land, Points, C.Streets.Outward, Open, [&](int32 i) { return Look[i]; }, C.Street, Counts);
+	Stats.GroundTriangles = Counts.Land;
+	Stats.FoldedTriangles = Counts.Folded;
+	Stats.WallTriangles = Counts.Walls + Counts.Skirts;
+	if (!CityLand::AppendPier(C.Ground, C.Land, Points, C.Streets.V, C.Pier[ECitySlot::Ground], OutError))
 	{
-		P[i] += C.Streets.Outward[G.SeamSurfaceVertex[i]] * 4.0 - FVector(0.0, 0.0, 0.8);
+		return false;
 	}
-	TMap<FIntPoint, TMap<int32, int32>> LocalByTile;
-	TMap<TPair<int32, int32>, FIntPoint> Open;   // 한 번만 쓰인 변 = 땅의 끝이나 도로와의 이음
-	for (const FCityGround::FTile& Tile : G.Tiles)
-	{
-		FCitySection& S = C.Street.FindOrAdd(Tile.Tile)[ECitySlot::Ground];
-		TMap<int32, int32>& Local = LocalByTile.Add(Tile.Tile);
-		auto Vert = [&](int32 i)
-		{
-			if (const int32* Found = Local.Find(i))
-			{
-				return *Found;
-			}
-			FCityVert V;
-			V.P = P[i];
-			V.N = FVector3f(C.GroundN[i]);
-			V.C = Kind[i];
-			return Local.Add(i, S.Add(V));
-		};
-		for (int32 t = 0; t + 2 < Tile.Triangles.Num(); t += 3)
-		{
-			const int32* T = &Tile.Triangles[t];
-			S.Tri(Vert(T[0]), Vert(T[1]), Vert(T[2]));
-			for (int32 k = 0; k < 3; ++k)
-			{
-				const int32 A = T[k], B = T[(k + 1) % 3];
-				if (Open.Remove(TPair<int32, int32>(B, A)) == 0)
-				{
-					Open.Add(TPair<int32, int32>(A, B), Tile.Tile);
-				}
-			}
-		}
-		Stats.GroundTriangles += Tile.Triangles.Num() / 3;
-	}
-	// 땅의 끝(구역의 직선)에 치마: 자료 밖의 땅과의 틈을 가린다. 땅은 변의 왼쪽(ENU) = 바깥은 언리얼에서 (-Dy, Dx)
-	for (const TPair<TPair<int32, int32>, FIntPoint>& Edge : Open)
-	{
-		const int32 A = Edge.Key.Key, B = Edge.Key.Value;
-		if (A < G.SeamVertexCount && B < G.SeamVertexCount)
-		{
-			continue;
-		}
-		const FVector D = (P[B] - P[A]).GetSafeNormal2D();
-		FCityVert V[4];
-		const FVector Q[4] = { P[A], P[B], P[B] - FVector(0, 0, 500.0), P[A] - FVector(0, 0, 500.0) };
-		for (int32 i = 0; i < 4; ++i)
-		{
-			V[i].P = Q[i];
-			V[i].N = FVector3f(FVector(-D.Y, D.X, 0.0));
-			V[i].T = FVector3f(D);
-			V[i].C = Kind[i == 0 || i == 3 ? A : B];
-		}
-		C.Street[Edge.Value][ECitySlot::Ground].Quad(V[0], V[1], V[2], V[3]);
-		Stats.GroundTriangles += 2;
-	}
+	Stats.PierTriangles = C.Pier.NumTriangles();
+	return true;
 }
 
 void ACityDistrictActor::AppendFarGround(FBuildContext& C)
@@ -498,11 +471,11 @@ void ACityDistrictActor::AppendFarGround(FBuildContext& C)
 		double Z = At.Z - 10.0;
 		if (At.Z < CityBeachZ && Seaward > 100.0)
 		{
-			Z = FMath::Max(Z - Seaward * 0.03, CitySeaZ - 400.0);
+			Z = FMath::Max(Z - Seaward * 0.03, C.Ground.SeaZ(Q.X, Q.Y) - 400.0 - Seaward * 0.002);
 		}
 		FCityVert& V = Grid[k];
 		V.P = FVector(Q, Z);
-		V.C = FLinearColor(0.45f, At.Z < CityBeachZ ? 1.0f : 0.0f, 0.0f, 0.0f);
+		V.C = CityLand::KindColor(CityLand::EKind::Ground, 0.45f, At.Z < CityBeachZ ? 1.0f : 0.0f);
 	});
 	for (int32 y = 0; y + 1 < Ys.Num(); ++y)
 	{
@@ -517,7 +490,7 @@ void ACityDistrictActor::AppendFarGround(FBuildContext& C)
 			// 큰 묶음으로 모은다 (드로우를 늘리지 않게)
 			const FIntPoint To(FMath::DivideAndRoundDown(FMath::Clamp(Tile.X, Range.Min.X - 1, Range.Max.X), 8) * 8, FMath::DivideAndRoundDown(FMath::Clamp(Tile.Y, Range.Min.Y - 1, Range.Max.Y), 8) * 8);
 			C.Far.FindOrAdd(To)[ECitySlot::Ground].Quad(Grid[A], Grid[A + 1], Grid[A + Xs.Num() + 1], Grid[A + Xs.Num()]);
-			Stats.GroundTriangles += 2;
+			Stats.FarTriangles += 2;
 		}
 	}
 }
@@ -597,14 +570,35 @@ void ACityDistrictActor::BuildBackdrop(FBuildContext& C)
 	};
 	{
 		FCityTileMesh Mesh;
-		FCityVert V[4];
-		const FVector Q[4] = { O - U * 3.0e6 - W * 20000.0, O + U * 3.0e6 - W * 20000.0, O + U * 3.0e6 - W * 4.0e6, O - U * 3.0e6 - W * 4.0e6 };
-		for (int32 i = 0; i < 4; ++i)
+		// 물의 높이는 자료의 것(접평면이라 멀수록 낮다)을 따른다: 평평하게 두면 2 km 밖의 물가가 6 m 넘게 육지로 올라왔다 (WD-081)
+		TArray<double> Us, Ws;
+		for (const double Q : { 0.0, 3.0e4, 6.0e4, 1.0e5, 1.4e5, 1.8e5, 2.2e5, 2.6e5, 3.0e5, 4.0e5, 5.5e5, 8.0e5, 1.2e6, 1.8e6, 2.4e6, 3.0e6 })
 		{
-			V[i].P = Q[i];
-			V[i].T = FVector3f(U);
+			Us.Add(Q);
+			if (Q > 0.0) { Us.Insert(-Q, 0); }
+			Ws.Add(2.0e4 + Q * 1.3);
 		}
-		Mesh[ECitySlot::Ground].Quad(V[0], V[1], V[2], V[3]);
+		FCitySection& S = Mesh[ECitySlot::Ground];
+		for (const double Wq : Ws)
+		{
+			for (const double Uq : Us)
+			{
+				FCityVert V;
+				V.P = O + U * Uq - W * Wq;
+				V.P.Z = C.Ground.SeaZ(V.P.X, V.P.Y);
+				V.T = FVector3f(U);
+				S.Add(V);
+			}
+		}
+		for (int32 w = 0; w + 1 < Ws.Num(); ++w)
+		{
+			for (int32 u = 0; u + 1 < Us.Num(); ++u)
+			{
+				const int32 A = w * Us.Num() + u;
+				S.Tri(A, A + 1, A + Us.Num() + 1);
+				S.Tri(A, A + Us.Num() + 1, A + Us.Num());
+			}
+		}
 		Add(TEXT("Sea"), WorldDriveTrackAssets::SeaMaterial, Mesh);
 	}
 	{

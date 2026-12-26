@@ -61,7 +61,7 @@
 #     전체 주행면을 연습 코스 위 500 m 에 띄우고 운전자가 한 바퀴를 달린다: 고정 스텝이 아닌 프레임에서 완주하는지, 달리는 중의 스크린샷이 써지는지,
 #     판정 도구가 진짜 결과 폴더를 읽는지 본다. 약 5분. 화면에는 볼 것이 없고(차가 허공을 달린다) 프레임 시간은 실제 지도의 성능과 무관하다.
 #   ./Scripts/mac-capture.sh street   # 직접 만든 거리 견본 (WD-076, 맵 옵션 ?StreetSample=1): Ocean Ave 약 200 m 를 열 시점에서. 오프라인 — 자격을 읽지 않고 타일을 만들지 않는다. 1920x1080
-#   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열한 장, 위에서 두 장, 거리 8곳의 프레임·GPU·스레드 시간과 껍데기 재질·그림자의 몫. 오프라인. 1920x1080
+#   ./Scripts/mac-capture.sh city     # 직접 만든 다운타운 전체 (WD-078, ?CityDistrict=1): 거리 높이 열한 장, 위에서 두 장, 주행면 밖(PCH·비탈길·골목·주차장·부두·공원·해안선, WD-081) 일곱 장, 거리 8곳의 프레임·GPU·스레드 시간과 껍데기 재질·그림자의 몫. 오프라인. 1920x1080
 #     WD_CAPTURE_SIZE=2560x1440 으로 크기를 바꾼다. 시간만 재려면 'city-cost' (사진을 찍지 않는다)
 # 실패(엔진 종료 코드, 테스트 실패, 월드 소스 불일치, 접근 위반, PNG 없음)는 0 이 아닌 코드로 끝난다.
 set -uo pipefail
@@ -217,7 +217,7 @@ if [ "$MODE" = "offline" ]; then NAMES="01_chase 02_driver 03_route_checkpoint 0
 # 29_map_look_preset (WD-049): 실제 지도 화면 프리셋의 빛을 연습 코스에서 미리 본 것 (capture.log 의 "[캡처] 29_map_look_preset" 줄)
 [ "$MODE" = "offline" ] && NAMES="$NAMES 29_map_look_preset 44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
 [ "$MODE" = "map" ] && NAMES="44_minimap 45_full_map 46_full_map_zoom 47_full_map_network"
-[ "$MODE" != "city" ] || NAMES="city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes"
+[ "$MODE" != "city" ] || NAMES="city_01_chase city_02_driver city_03_wilshire_2nd city_04_2nd_broadway city_05_broadway_ocean city_06_ocean_wilshire city_07_ocean_north city_08_pico city_09_top_downtown city_10_top_beach city_11_facade city_12_homes city_13_vicente_homes city_14_pch city_15_incline_top city_16_alley city_17_parking city_18_pier city_19_park_edge city_20_top_coast"
 [ "$MODE" != "city-cost" ] || NAMES=""
 COUNT=0
 for N in $NAMES; do

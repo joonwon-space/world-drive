@@ -126,8 +126,32 @@ bool FCityGround::Parse(const FString& Json, const FVector& ExpectedOriginLlh, F
 		B.BaseCm *= 0.1;
 		B.LowCm *= 0.1;
 		B.HighCm *= 0.1;
+		FString Basis;
+		B.bDeck = Row->Num() > 4 && (*Row)[4]->TryGetString(Basis) && Basis == TEXT("deck");
 		Out.Buildings.Add(MoveTemp(B));
 	}
+	const TSharedPtr<FJsonObject>* Pier = nullptr;
+	const TSharedPtr<FJsonObject>* Sea = nullptr;
+	TArray<int32> Outline, Bridge, Seam;
+	if (!Root->TryGetObjectField(TEXT("pier"), Pier) || !Root->TryGetObjectField(TEXT("sea"), Sea) || !(*Sea)->TryGetNumberField(TEXT("up_mm_at_origin"), Out.SeaCm)
+		|| !(*Pier)->TryGetNumberField(TEXT("deck_mm"), Out.Pier.DeckCm) || !GroundInts(*Pier, TEXT("outline_mm"), Outline) || !GroundInts(*Pier, TEXT("bridge_mm"), Bridge)
+		|| !GroundInts(*Pier, TEXT("bridge_seam_surface_vertices"), Seam) || Outline.Num() < 6 || Outline.Num() % 2 != 0 || Bridge.Num() < 6 || Bridge.Num() % 3 != 0 || Seam.Num() != 2)
+	{
+		OutError = TEXT("땅 파일의 부두나 물의 높이가 없거나 잘못됐습니다.");
+		return false;
+	}
+	Out.SeaCm *= 0.1;
+	Out.Pier.DeckCm *= 0.1;
+	for (int32 i = 0; i < Outline.Num(); i += 2)
+	{
+		Out.Pier.Outline.Emplace(Outline[i] * 0.1, -Outline[i + 1] * 0.1);
+	}
+	for (int32 i = 0; i < Bridge.Num(); i += 3)
+	{
+		Out.Pier.Bridge.Emplace(Bridge[i] * 0.1, -Bridge[i + 1] * 0.1, Bridge[i + 2] * 0.1);
+	}
+	Out.Pier.BridgeSurfaceVertex[0] = Seam[0];
+	Out.Pier.BridgeSurfaceVertex[1] = Seam[1];
 	if (Out.Tiles.Num() == 0 || Out.Buildings.Num() == 0 || Out.SeamVertexCount > Num)
 	{
 		OutError = TEXT("땅 파일이 비어 있습니다.");

@@ -208,6 +208,7 @@ ROADS_REL = "Content/WorldData/Roads"
 CASES_REL = "Data/Roads/SurfaceCases"
 BUILDINGS_REL = "Content/WorldData/Buildings"
 GROUND_REL = "Content/WorldData/Ground"
+STREETS_REL = "Content/WorldData/Streets"
 # 낱개 파일로 실려야 하는 도로 데이터 (DefaultGame.ini DirectoriesToAlwaysStageAsNonUFS). 프로젝트 폴더 기준.
 STAGED_REQUIRED = (
     ROADS_REL + "/ocean_ave_roads.json",        # v1 (예전 한 길 — ?RoadSurface=v1 로 돌아갈 길)
@@ -220,9 +221,11 @@ STAGED_REQUIRED = (
     BUILDINGS_REL + "/README.md",               # 건물 데이터의 출처·라이선스 고지 (ODbL)
     GROUND_REL + "/santa_monica_ground.json",   # 구역 도시의 땅 (WD-078, OSM + USGS)
     GROUND_REL + "/README.md",                  # 땅 데이터의 출처·라이선스 고지 (ODbL)
+    STREETS_REL + "/santa_monica_streets.json", # 구역 도시의 길·보도·공원의 면 (WD-081, OSM + USGS)
+    STREETS_REL + "/README.md",                 # 길 데이터의 출처·라이선스 고지 (ODbL)
     CASES_REL + "/Routes/santa_monica_routes.json",   # 통합 시험의 경로 목록 (패키지 게임도 WorldDrive.* 시험을 돈다)
 )
-NOTICES_REL = (ROADS_REL + "/README.md", BUILDINGS_REL + "/README.md", GROUND_REL + "/README.md")
+NOTICES_REL = (ROADS_REL + "/README.md", BUILDINGS_REL + "/README.md", GROUND_REL + "/README.md", STREETS_REL + "/README.md")
 NOTICE_WORDS = ("ODbL", "OpenStreetMap")
 
 
