@@ -72,9 +72,11 @@ namespace WorldDriveGpuCost
 	const FCrop Crops[] = {
 		{ TEXT("city_03"), TEXT("lines"), 0.36, 0.50, 0.25, 0.25 },
 		{ TEXT("city_03"), TEXT("facade"), 0.62, 0.30, 0.25, 0.25 },
+		{ TEXT("city_03"), TEXT("crosswalk"), 0.62, 0.52, 0.16, 0.12 },
 		{ TEXT("city_04"), TEXT("crosswalk"), 0.50, 0.52, 0.25, 0.14 },
 		{ TEXT("street_03"), TEXT("palms"), 0.10, 0.33, 0.25, 0.25 },
 		{ TEXT("street_03"), TEXT("lines"), 0.38, 0.45, 0.25, 0.25 },
+		{ TEXT("street_07"), TEXT("rail"), 0.80, 0.40, 0.16, 0.16 },
 		{ TEXT("street_drive"), TEXT("car"), 0.34, 0.45, 0.32, 0.40 },
 		{ TEXT("street_drive"), TEXT("palms"), 0.05, 0.28, 0.25, 0.25 },
 		{ TEXT("track_"), TEXT("car"), 0.34, 0.45, 0.32, 0.40 },
@@ -653,6 +655,9 @@ namespace WorldDriveGpuCost
 		// ── 이어진 화면 (WDGpuMotion) ──────────────────────────────────────────────
 		/** 한 구간(판 × 자리 × 멈춤/움직임)에서 앞 프레임들의 밝기 */
 		struct FRegionStat { TArray<double> Change, Share, Flicker, Detail, Down; };
+		/** 온 화면을 TileCols x TileRows 칸으로 나눠 16 넘게 바뀐 화소를 센 것 — 화면의 어디가 떨리는지 (KI-64 같은 작은 자리는 온 화면의 평균에 묻힌다) */
+		static constexpr int32 TileCols = 32;
+		static constexpr int32 TileRows = 18;
 		FString PhaseName() const { return bStill ? TEXT("still") : TEXT("move"); }
 		TArray<FCrop> CropsOf(const FString& Spot) const
 		{
@@ -681,6 +686,9 @@ namespace WorldDriveGpuCost
 			for (const FCrop& C : CropsOf(Spot))
 			{
 				const int32 X0 = FMath::FloorToInt32(C.X * Width), Y0 = FMath::FloorToInt32(C.Y * Height), W = FMath::FloorToInt32(C.W * Width) & ~1, H = FMath::FloorToInt32(C.H * Height) & ~1;
+				TArray<int64>* Tiles = C.W >= 1.0 && Got > 2 ? &Hot.FindOrAdd(FString::Printf(TEXT("%s %s|%s"), *Spot, *PhaseName(), S.Id)) : nullptr;
+				if (Tiles && Tiles->IsEmpty()) { Tiles->SetNumZeroed(TileCols * TileRows); }
+				TilePixels = Tiles ? static_cast<double>(W) * H / (TileCols * TileRows) : TilePixels;
 				int64 Change = 0, Big = 0, Flicker = 0, Detail = 0, Down = 0;
 				for (int32 Row = Y0; Row < Y0 + H; ++Row)
 				{
@@ -692,6 +700,7 @@ namespace WorldDriveGpuCost
 						const int32 Step1 = FMath::Abs(A[Col] - B[Col]);
 						Change += Step1;
 						Big += Step1 > 16 ? 1 : 0;
+						if (Tiles && Step1 > 16) { ++(*Tiles)[Row * TileRows / Height * TileCols + Col * TileCols / Width]; }
 						Flicker += FMath::Abs(A[Col] - 2 * B[Col] + D[Col]);
 						Detail += Col > X0 ? FMath::Abs(A[Col] - A[Col - 1]) : 0;
 						Down += Row > Y0 ? FMath::Abs(A[Col] - A[Col - Width]) : 0;
@@ -857,6 +866,17 @@ namespace WorldDriveGpuCost
 				P.Key.Split(TEXT("|"), &Where, &Id);
 				const FRegionStat& R = P.Value;
 				Say(FString::Printf(TEXT("GPUMOTION %s %s: 앞 프레임과의 밝기 차 %.3f (95%% %.3f), 16 넘게 바뀐 화소 %.2f%%, 깜박임 %.3f (95%% %.3f), 이웃 화소의 차 가로 %.3f 세로 %.3f"), *Where, *Id, Mean(R.Change), Quantile(R.Change, 0.95), Mean(R.Share), Mean(R.Flicker), Quantile(R.Flicker, 0.95), Mean(R.Detail), Mean(R.Down)));
+			}
+			for (const TPair<FString, TArray<int64>>& P : Hot)
+			{
+				FString Where, Id, List;
+				P.Key.Split(TEXT("|"), &Where, &Id);
+				TArray<int32> Order;
+				for (int32 i = 0; i < P.Value.Num(); ++i) { Order.Add(i); }
+				Order.StableSort([&](int32 A, int32 B) { return P.Value[A] > P.Value[B]; });
+				for (int32 i = 0; i < 6; ++i) { List += FString::Printf(TEXT(" (%d,%d) %.2f%%"), Order[i] % TileCols, Order[i] / TileCols, 100.0 * P.Value[Order[i]] / (TilePixels * (RunFrames - 2))); }
+				Say(FString::Printf(TEXT("GPUHOT %s %s: 가장 많이 바뀐 칸 (32x18, 왼쪽 위부터)%s"), *Where, *Id, *List));
+				for (int32 i = 0; i < P.Value.Num(); ++i) { PassRows->Add(FString::Printf(TEXT("%s,%s,%d,%d,%.4f"), *Where.Replace(TEXT(" "), TEXT(",")), *Id, i % TileCols, i / TileCols, 100.0 * P.Value[i] / (TilePixels * (RunFrames - 2)))); }
 			}
 			Say(FString::Printf(TEXT("GPUSHOTALL %s: 자리 %d곳 × 판 %d, 이어진 %d프레임, 그림 %d장, 걸린 시간 %.1f분"), *Map, Spots.Num(), Kinds.Num(), RunFrames, Shots.Num(), (FPlatformTime::Seconds() - Opened) / 60.0));
 		}
@@ -1047,6 +1067,8 @@ namespace WorldDriveGpuCost
 		FDelegateHandle Captured;
 		TArray<uint8> Before, Before2;
 		TMap<FString, FRegionStat> Stats;
+		TMap<FString, TArray<int64>> Hot;
+		double TilePixels = 1.0;
 		bool bStill = true;
 		int32 Asked = 0, Got = 0, Broken = 0;
 		uint64 LastFrame = 0;
@@ -1098,7 +1120,7 @@ bool FWorldDriveGpuCostTest::RunTest(const FString& Parameters)
 	UE_LOG(LogWorldDrive, Display, TEXT("[캡처] 월드 소스 %s"), WorldSourceSelection::ToString(Gm->GetWorldSourceDecision().Source));
 	TSharedRef<TArray<FString>> Cost = MakeShared<TArray<FString>>(), Passes = MakeShared<TArray<FString>>();
 	Cost->Add(Motions() ? TEXT("map,spot,switch,phase,region,frame,change_mean,changed_over16_pct,flicker_mean,detail_mean,detail_down_mean") : TEXT("map,spot,switch,frame_p50,frame_p95,gpu_mean,gpu_p50,gpu_p95,cycle_p50,cycle_p95,delta_mean,delta_p50,delta_p95,delta_run1,delta_run2,noise_mean,noise_p50,noise_p95,gpu_mean_run1,gpu_mean_run2,gpu_minus_sum,above_noise,samples,csv_frames"));
-	Passes->Add(TEXT("map,spot,switch,pass,mean,p50,p95"));
+	Passes->Add(Motions() ? TEXT("spot,phase,switch,tile_x,tile_y,changed_over16_pct") : TEXT("map,spot,switch,pass,mean,p50,p95"));
 	for (const FString& Map : MapNames())
 	{
 		if (!Wants(WantMaps, Map, false))
@@ -1114,8 +1136,9 @@ bool FWorldDriveGpuCostTest::RunTest(const FString& Parameters)
 		ADD_LATENT_AUTOMATION_COMMAND(FMeasureGpu(*this, Map, Dir, Cost, Passes));
 		if (Motions())
 		{
-			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dir, Cost]()
+			ADD_LATENT_AUTOMATION_COMMAND(FFunctionLatentCommand([this, Dir, Cost, Passes]()
 			{
+				TestTrue(TEXT("gpu-motion-tiles.csv 를 썼다"), Passes->Num() > 1 && FFileHelper::SaveStringArrayToFile(*Passes, *(Dir / TEXT("gpu-motion-tiles.csv"))));
 				TestTrue(TEXT("gpu-motion.csv 를 썼다"), Cost->Num() > 1 && FFileHelper::SaveStringArrayToFile(*Cost, *(Dir / TEXT("gpu-motion.csv"))));
 				return true;
 			}));
