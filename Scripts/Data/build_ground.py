@@ -32,7 +32,7 @@ import ground_mesh as gm  # noqa: E402
 import road_surface as rs  # noqa: E402
 
 FORMAT = "worlddrive-ground-v1"
-GENERATOR_VERSION = 2
+GENERATOR_VERSION = 3
 OUT = os.path.join(rs.ROOT, "Content", "WorldData", "Ground", "santa_monica_ground.json")
 CACHES = [os.path.join(rs.ROOT, "Data", "Roads", n) for n in ("usgs_3dep_elevation_cache.json", "usgs_3dep_elevation_cache_downtown.json")]
 BBOX = [34.0034, -118.5152, 34.0284, -118.4871]   # 건물 원본의 범위
@@ -48,6 +48,7 @@ SEAM_FLAT_M = 12.0
 SEAM_SLOPE_FAR = 0.5       # 그 다음 SEAM_END_M 까지. 그 밖은 막지 않는다 (절벽)
 SEAM_END_M = 30.0
 PAD_M = 2.5                # 건물의 외곽선이 지나는 삼각형의 점은 그 건물의 땅 높이에서 이만큼 안
+PIN_SLIP_M = 0.3           # 정해 둔 높이가 제한에 밀려도 되는 한도. 이음 SEAM_FLAT_M 안에서는 길이 이긴다
 LIMIT_M = 3.0              # 통과 기준: 기단이 드러나거나 묻히는 한도
 BUILDING_PULL = 10.0       # 건물 한 채가 막을 당기는 세기 (막의 변 무게는 약 1.2). 교차 검증에서 1·3·10 가운데 10 이 가장 나았다
 DEM_PULL = 10.0
@@ -69,6 +70,7 @@ CREST_BACK_M = 3.0         # 절벽 끝은 그 길에서 이만큼 바다 쪽 (�
 PARK_IS_CREST_M = 40.0     # 공원 경계가 PCH 에서 이보다 멀면 절벽 끝으로 본다. 가까운 곳(Incline 남쪽)의 경계는 절벽 아래의 땅 경계다
 CREST_SLOPE = 2.0          # 절벽 면의 가장 가파른 기울기 (63°)
 RAMP_HALF_M = 4.5          # Moomat 한 쪽 차도의 절반 (2차로 + 갓길)
+MOOMAT_BESIDE_M = 8.6      # Moomat 의 두 차도가 이보다 가까우면 한 포장이다 (잰 간격 8.2~8.3 m)
 WALL_FROM_M = 9.0          # 두 중심선이 이만큼 벌어지면 PCH 와 Moomat 이 옹벽으로 갈라져 높이가 달라진다 (잰 간격 9.0~9.2 m 가 80 m 이어진다)
 MOUTH_CLEAR_M = 5.5        # McClure 터널 입구 위를 지나는 Moomat 의 노면과 PCH 노면의 차이 (어림: 통과 높이 4.5 m + 바닥판)
 BRIDGE_CLEAR_M = 5.0       # 부두 다리의 노면에서 아래 Moomat 노면까지 (어림: 통과 높이 4.5 m + 바닥판)
@@ -322,11 +324,12 @@ class Shore:
             raw.append(sum(g / (d + 5.0) for d, _, g in near) / sum(1.0 / (d + 5.0) for d, _, g in near))
         z = [sum(raw[max(0, i - 10):i + 11]) / len(raw[max(0, i - 10):i + 11]) for i in range(len(raw))]
         self.pch, self.pch_z = dots, z
+        # 갈라진 뒤 두 점(20 m)까지는 넓게 둔다: 합쳐진 차도(중심선에서 10.7 m)가 갈라지는 점까지 그 폭이다
         # 차도의 절반 + 보도. 육지 쪽 보도의 자리(중심선에서 5~6 m)에서. Moomat 이 나란히 붙어 오르는 곳은 그 사이에 옹벽이 선다
         up = city.path(MOOMAT[0])
         up = gm.Segments(list(zip(up, up[1:])))
         beside = [(lambda g: g[0] if g else 1e9)(up.nearest(p, 60.0)) for _, p in dots]
-        self.pch_left = lambda i: 13.0 if i < k else min(7.5, max(0.5, beside[i] - RAMP_HALF_M - 0.6)) if beside[i] >= WALL_FROM_M or i > len(dots) - 8 else 7.5
+        self.pch_left = lambda i: 13.0 if i <= k + 2 else min(7.5, max(0.5, beside[i] - RAMP_HALF_M - 0.6)) if beside[i] >= WALL_FROM_M or i > len(dots) - 8 else 7.5
         self._strip("pch", dots, z, self.pch_left, lambda i: 13.0 if i < k else apart[i] + 5.5,
                     avoid=lambda q: beside[-1] < 60.0 and dist(q, path[-1]) < 25.0 and (up.nearest(q[:2], 60.0) or (1e9,))[0] < RAMP_HALF_M + 0.4)     # 터널 입구 앞을 가로지르는 Moomat 의 자리는 비운다
 
@@ -339,7 +342,7 @@ class Shore:
         self.profile = {}
         for name, ids in (("moomat_out", MOOMAT[0]), ("moomat_in", MOOMAT[1]), ("incline", INCLINE)):
             path = city.path(ids)
-            dots = steps(path, 10.0)
+            dots = steps(path, 5.0 if name == "incline" else 10.0)      # Incline 은 PCH 에서 휘어 나가는 곳이 짧다
             total = dots[-1][0]
             low, high = self.pch_height(path[0]), inp.road_edge(path[-1])[1]
             line = self.strips[0][1]
@@ -354,13 +357,23 @@ class Shore:
                 if under:
                     s = max(u[0] for u in under)
                     knots.insert(-1, (s, min(u[1] for u in under) - BRIDGE_CLEAR_M))
+                    if name == "moomat_in":     # 위쪽 끝에서 두 차도가 한 포장으로 붙는다: 높이도 옆 차도와 같다
+                        for t, p in dots:
+                            got = out[0].nearest(p, MOOMAT_BESIDE_M)
+                            if t > s + 15.0 and got and 0.0 < got[2] < 1.0:
+                                knots.insert(-1, (t, out[1][got[1]] + (out[1][got[1] + 1] - out[1][got[1]]) * got[2]))
             z = []
-            for s, _ in dots:
+            for s, p in dots:
+                if s <= free:           # PCH 와 같은 포장: 높이도 PCH 를 따른다
+                    z.append(self.pch_height(p))
+                    continue
                 (a, za), (b, zb) = next(((p, q) for p, q in zip(knots, knots[1:]) if s <= q[0] + 1e-6))
                 z.append(za + (zb - za) * (s - a) / (b - a))
             self.profile[name] = [[round(a, 1), round(b, 2)] for a, b in knots]
             half = 5.5 if name == "incline" else RAMP_HALF_M
             self._strip(name, dots, z, lambda i, h=half: h, lambda i, h=half: h)
+            if name == "moomat_out":
+                out = self.strips[-1][1:3]
         _, line, z, *_ = self.strips[-1]
         dots = steps(city.path(INCLINE_PATH), 10.0)
         self._strip("incline", dots, [(lambda g: z[g[1]] + (z[g[1] + 1] - z[g[1]]) * g[2])(line.nearest(p, 1e4)) for _, p in dots], lambda i: 2.0, lambda i: 2.0)
@@ -463,7 +476,14 @@ class Ground:
                 if x0 <= n[0] <= x1 and y0 <= n[1] <= y1 and n not in tiles and n not in sea:
                     sea.add(n)
                     stack.append(n)
-        self.tiles = tiles = {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)} - sea
+        tiles = {(x, y) for x in range(x0, x1 + 1) for y in range(y0, y1 + 1)} - sea
+        while True:         # 세 이웃 사이에 팬 바깥 칸
+            dent = {t for t in sea if sum(n in tiles for n in ((t[0] + 1, t[1]), (t[0] - 1, t[1]), (t[0], t[1] + 1), (t[0], t[1] - 1))) > 2 and inp.inland_of_coast(((t[0] + 0.5) * TILE_M, (t[1] + 0.5) * TILE_M)) > COAST_REACH_M}
+            if not dent:
+                break
+            tiles |= dent
+            sea -= dent
+        self.tiles = tiles
 
         # 이음의 점이 앞에 온다. 주행면의 정점 그대로
         self.seam_road = sorted({i for e in inp.seam_edges for i in e})
@@ -519,13 +539,13 @@ class Ground:
             d.constrain(a, b)
         # 띠의 옆 변과 물가의 변. 서로 엇갈리거나 점에 바싹 붙는 변은 넣지 않는다 (땅의 끝은 반드시 넣는다)
         placed = gm.Segments([((self.pts[a][0] / 1e3, self.pts[a][1] / 1e3), (self.pts[b][0] / 1e3, self.pts[b][1] / 1e3)) for a, b in edges])
-        self.skipped_edges = 0
+        self.skipped_edges = []
         for a, b in self.pin_edges:
             p, q = ((self.pts[i][0] / 1e3, self.pts[i][1] / 1e3) for i in (a, b))
             if d.crosses_fixed(a, b) or placed.nearest(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2), dist(p, q) / 2 + 1.0):
                 if "sea_edge" in (self.kinds[a], self.kinds[b]):
                     raise ValueError("땅의 끝을 넣지 못했다")
-                self.skipped_edges += 1
+                self.skipped_edges.append([self.kinds[a]] + [round((self.pts[a][k] + self.pts[b][k]) / 2) for k in (0, 1)] + [round(dist(p, q) * 1000)])
                 continue
             d.constrain(a, b)
         size = TILE_M * 1000 * 3
@@ -653,7 +673,7 @@ class Ground:
             z[i] = v
         for i in range(ns, n):
             z[i] = min(max(z[i], lo[i]), hi[i])
-        moved = [(self.kinds[i], self.xy[i], round(z[i] - v, 2)) for i, v in self.pins.items() if abs(z[i] - v) > 0.3]      # 이음 12 m 안에서는 길이 이긴다 (지금은 Moomat 의 점 하나가 0.15 m)
+        moved = [(self.kinds[i], self.xy[i], round(z[i] - v, 2)) for i, v in self.pins.items() if abs(z[i] - v) > PIN_SLIP_M]
         if moved:
             raise ValueError("정해 둔 높이가 제한에 밀렸다: %s" % moved[:5])
         free = [i for i in range(ns, n) if i not in self.pins]
@@ -731,6 +751,7 @@ def document(g, z):
         "tile_size_mm": TILE_M * 1000, "vertex_count": len(up), "triangle_count": len(g.tris), "seam_vertex_count": ns,
         "bluff_assumed_vertices": sorted(i for i, k in g.kinds.items() if k not in ("coast", "sea_edge")),
         "assumed_vertices": {k: sorted(i for i, v in g.kinds.items() if v == k) for k in ("crest", "pch", "incline", "moomat_out", "moomat_in", "coast")},
+        "pin_slip_limit_mm": round(PIN_SLIP_M * 1000), "pinned_up_mm": [[i, round(h * 1000)] for i, h in sorted(g.pins.items())], "pin_edges_skipped": sorted(g.skipped_edges),
         "sea_edge": [i for i in sorted(g.kinds) if g.kinds[i] == "sea_edge"],
         "sea": {"orthometric_m": 0.0, "up_mm_at_origin": round(ORTHO_TO_UP_M * 1000), "earth_radius_m": EARTH_R_M, "note": "물의 높이(up) = up_mm_at_origin - (x² + y²) / (2 × 지구 반지름). 원점에서 2 km 떨어지면 0.31 m 낮다"},
         "ramps_assumed_up_m": sh.profile,
@@ -907,6 +928,12 @@ def measure(doc, inp):
         if abs(k[0]) > 8.5 and all(dist(k[1:3], f[1:3]) > 8.0 for f in far):
             far.append(k)
     m["seam_kink_places"] = far
+    # 정해 둔 높이가 파일에서 지켜졌는가
+    slip = sorted(((abs(pts[i][2] - h), pts[i][0] // 1000, pts[i][1] // 1000) for i, h in doc["pinned_up_mm"]), reverse=True)
+    m["pins"] = len(slip)
+    m["pins_missing"] = len(set(i for k in doc["assumed_vertices"].values() for i in k) | set(sea)) - len(slip)
+    m["pin_slip_mm"] = {"over_20": sum(s[0] > 20 for s in slip), "max": slip[0]}
+    m["pin_edges_skipped"] = {"count": len(doc["pin_edges_skipped"]), "by_kind": {k: sum(e[0] == k for e in doc["pin_edges_skipped"]) for k in sorted({e[0] for e in doc["pin_edges_skipped"]})}}
     # 6) 가파른 땅. 이음의 원뿔이 미치는 곳과 그 밖
     steep = {"over_0.5": 0.0, "over_1.0": 0.0}
     top = (0.0,)
@@ -935,6 +962,8 @@ def failures(m):
     out = ["%s = %s" % (k, m[k]) for k in zero if m[k]]
     if m["road_covered_m2"] > 1e-3:
         out.append("노면을 덮는 땅 %.4f m²" % m["road_covered_m2"])
+    if m["pin_slip_mm"]["max"][0] > PIN_SLIP_M * 1000 or m["pins_missing"]:
+        out.append("정해 둔 높이가 밀렸거나 없다: %s, 없는 것 %d" % (m["pin_slip_mm"], m["pins_missing"]))
     if m["over_3m_not_listed"]:
         out.append("예외 목록에 없는 3 m 초과 건물: " + ", ".join(m["over_3m_not_listed"]))
     return out

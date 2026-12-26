@@ -27,7 +27,7 @@ import ground_mesh as gm  # noqa: E402
 import road_surface as rs  # noqa: E402
 
 FORMAT = "worlddrive-streets-v1"
-GENERATOR_VERSION = 1
+GENERATOR_VERSION = 2
 OUT = os.path.join(rs.ROOT, "Content", "WorldData", "Streets", "santa_monica_streets.json")
 NETWORK = os.path.join(rs.ROOT, "Content", "WorldData", "Roads", "santa_monica_network.json")
 
@@ -52,8 +52,26 @@ HALF_M = {"alley": 2.7, "driveway": 1.6, "drive-through": 1.8, "": 2.7, "parking
 PAVED_USES = ("commercial", "retail")
 TAPER_M = 8.0              # 주행면의 끝 폭에서 어림한 폭까지
 BLUFF_SLOPE = 0.5          # 땅의 삼각형이 이보다 가파르면 비탈면으로 적는다
+BORDER_LOST_M = (40.0, 5.0)    # 못 넣은 경계선의 길이의 한도: 모두 더해서, 하나가. 거의 모두 주행면의 가장자리에 붙은 선이다
 STOP_M = 0.2               # 주행면 가장자리의 변을 나누지 않도록 경계선은 그 앞에서 멈춘다
 GAP_SAND_M, GAP_PARK_M = 5.0, 14.0   # _fill()
+CROSS_STEP_M = 2.0
+CROSS_LIMIT = 0.12         # 차도의 가로 기울기가 이보다 크면 예외 목록에 까닭이 있어야 한다
+CROSS_EXCEPTIONS = [       # (이름, way, 까닭). 자료 없이 다듬지 않는다 (CONSULT-076)
+    ("북서쪽 끝", [13338768, 397470299, 1053897875], "Adelaide Drive 와 Ocean Avenue 의 끝. 나란한 두 길의 높이 차를 잰 자료가 없어 그 사이를 비탈로 이었다. 땅의 근거가 둘레의 집뿐이다"),
+    ("Appian Way", [523855796, 1425502777, 43050925, 742373265, 115434023, 1441849304], "절벽에서 해변으로 내려가는 비탈을 가로지르는 길. 노면을 깎은 높이의 자료가 없어 비탈이 그대로 길을 지난다"),
+    ("Moomat Ahiko Way 위쪽 끝의 연결로", [23113706], "비탈에 놓인 짧은 일방통행 연결로. 노면의 높이 자료가 없다"),
+    ("Seaside Terrace", [384961290], "비탈을 오르는 길. 가로로 평평한지 알 수 있는 자료가 없다"),
+    ("Moomat Ahiko Way 의 부두 다리 아래", [709496376], "나란한 두 차도가 다리 아래의 통과 높이에 맞춰 서로 다른 높이로 지나고(어림), 그 사이가 이어져 있다"),
+    ("Arcadia Terrace", [1008250864], "비탈 위의 짧은 길. 노면의 높이 자료가 없다"),
+]
+KIND_BASIS = {             # 면의 종류가 무엇에 근거하는가
+    "osm_area": ["scrub", "sand", "park", "grass", "pitch", "track", "water"],
+    "osm_line_assumed_width": ["service", "path", "steps", "plaza", "sidewalk", "cycleway", "road"],
+    "assumed": ["verge", "paved", "parking"],
+    "slope": ["bluff"], "none": ["ground"],
+    "note": "assumed: verge·paved 는 차도와 보도의 사이라는 것만 실제이고 잔디·포장이라는 것은 지어냈다. parking 은 통로의 선을 넓힌 것. sand·park 에도 원본의 면 밖을 채운 삼각형이 있다 (tiles[].filled)"}
+TREE_CLEAR_M = 0.6         # 실제 나무의 중심과 차도 끝 사이
 TREE_STEP_M = {"verge": 10.0, "paved": 14.0}
 ROW_STEP_M = 8.0
 
@@ -287,6 +305,16 @@ class Streets:
     def _widths(self):
         walks = [(a, b) for t, p in self.use.values() if t.get("footway") == "sidewalk" for a, b in zip(p, p[1:])]
         walks = gm.Segments(walks)
+        planted = [(q, q) for n, (t, q) in sorted(self.city.nodes.items()) if t.get("natural") == "tree"]
+        planted += [(q, q) for w, (t, p, _) in sorted(self.city.ways.items()) if t.get("natural") == "tree_row" for _, q in bg.steps(p, ROW_STEP_M)]
+        driven = [(w, a, b) for w, (t, p) in sorted(self.use.items()) if self._kind(t)[0] == "road" for a, b in zip(p, p[1:])]
+        nearest, trunks = gm.Segments([(a, b) for _, a, b in driven]), {}
+        for q, _ in planted:            # 실제 나무마다 가장 가까운 차도와 그 쪽
+            got = nearest.nearest(q, 12.0)
+            if got:
+                w, a, b = driven[got[1]]
+                key = w, "left" if gm.orient(a, b, q) > 0 else "right"
+                trunks[key] = min(trunks.get(key, 1e9), got[0])
         self.width = {}         # way → {"left","right"(차도 끝), "walk_left","walk_right"(보도 중심), "source"}
         for w, (t, p) in self.use.items():
             kind, sub = self._kind(t)
@@ -310,7 +338,7 @@ class Streets:
                 n = lanes or (1 if one else LANES_DEFAULT[h])
                 out["lanes_used"] = n
                 half = n * LANE_M / 2.0
-                parked = 0.0 if h in ("trunk", "trunk_link", "secondary_link") or one and n == 1 and h != "residential" else PARK_LANE_M
+                parked = 0.0 if h in ("trunk", "trunk_link", "secondary_link") or one and n == 1 and h != "residential" or t.get("expressway") == "yes" or w in bg.INCLINE else PARK_LANE_M
                 for name, side in (("left", L), ("right", R)):
                     walk = mid(side["walk"]) if len(side["walk"]) * 3 >= len(dots) else None
                     wall = mid(side["wall"], 0.1)
@@ -319,6 +347,8 @@ class Streets:
                         d = min(d, walk - SIDEWALK_HALF_M - CURB_GAP_M)
                     if wall is not None:
                         d = min(d, wall - WALL_GAP_M)
+                    if (w, name) in trunks:         # 실제 나무가 선 자리는 차도가 아니다. 다만 차로는 남긴다
+                        d = min(d, max(half, trunks[w, name] - TREE_CLEAR_M))
                     out[name] = round(max(d, 2.7), 2)
                     out["walk_" + name] = walk
                     out["wall_" + name] = wall
@@ -507,9 +537,10 @@ class Streets:
         for a, b in lines:
             o.line(mm(a), mm(b))
         self.dropped, self.borders = o.dropped, len(lines)
+        self.lost = sorted([(a[0] + b[0]) // 2, (a[1] + b[1]) // 2, round(dist(a, b))] for a, b in o.lost)
         n0 = len(self.gp)
         base = [None] * n0
-        kinds, tris, homes = [], [], []
+        kinds, tris, homes, filled = [], [], [], []
         slope = [math.sqrt(sum(c * c for c in bg.slope_of(*(self.gp[i] for i in t)))) for t in self.gt]
         low = [False] * len(self.prims)
         up = {}
@@ -532,18 +563,22 @@ class Streets:
             for i in self.idx.near(q[0], q[1], q[0], q[1]):
                 if self.prims[i].rank > rank and self.prims[i].has(q):
                     rank = self.prims[i].rank
-            if rank == 0:
+            fill = rank == 0
+            if fill:
                 rank = self._fill(q)
             if rank in (RANK["scrub"], RANK["park"]) and slope[at[0]] > BLUFF_SLOPE:
                 rank = 1
+            filled.append(fill and rank > 1)
             kinds.append(rank)
             tris.append(t)
             homes.append(self.gtile[at[0]])
         used = sorted({i for t in tris for i in t if i >= n0})
         new = {i: n0 + k for k, i in enumerate(used)}
         self.extra = [(o.p[i + 3][0], o.p[i + 3][1], up[i]) for i in used]
-        self.out = {}
-        for tile, rank, t in sorted(zip(homes, kinds, (tuple(new.get(i, i) for i in t) for t in tris))):
+        self.out, self.filled = {}, {}
+        for tile, rank, t, fill in sorted(zip(homes, kinds, (tuple(new.get(i, i) for i in t) for t in tris), filled)):
+            if fill:
+                self.filled.setdefault(tile, {}).setdefault(KINDS[rank], []).append(len(self.out.get(tile, {}).get(rank, ())) // 3)
             self.out.setdefault(tile, {}).setdefault(rank, []).extend(t)
 
     def _fill(self, q):
@@ -577,6 +612,7 @@ class Streets:
             for n in self.city.ways[w][2]:
                 count[n] = count.get(n, 0) + 1
         roads, walks, crossings = [], [], []
+        ramps = {abs(w) for ids in [bg.PCH, bg.PCH_SEA, bg.INCLINE, bg.INCLINE_PATH] + bg.MOOMAT for w in ids}
         for w, (t, p) in sorted(self.use.items()):
             kind, sub = self._kind(t)
             wd = self.width[w]
@@ -607,6 +643,7 @@ class Streets:
                               "lanes": wd["lanes"], "lanes_used": wd.get("lanes_used"), "lanes_forward": num("lanes:forward"), "lanes_backward": num("lanes:backward"), "lanes_both_ways": num("lanes:both_ways"),
                               "turn_lanes": t.get("turn:lanes", ""), "turn_lanes_forward": t.get("turn:lanes:forward", ""), "turn_lanes_backward": t.get("turn:lanes:backward", ""),
                               "left_mm": round(wd["left"] * 1000), "right_mm": round(wd["right"] * 1000), "maxspeed": t.get("maxspeed", ""), "flush_bridge": w in self.flush,
+                              "height_source": "driving_surface" if all(driven) else "assumed_ramp" if w in ramps else "driving_surface_and_ground" if any(driven) else "ground_interpolated",
                               "joints": joints, "on_surface": runs(driven), "points_mm": pts})
             elif sub == "crossing":
                 crossings.append({"id": w, "markings": t.get("crossing:markings", ""), "signals": t.get("crossing:signals", ""), "island": t.get("crossing:island", ""), "on_surface": runs(driven), "points_mm": pts})
@@ -723,16 +760,44 @@ def document(s):
         "coordinate_system": s.doc["coordinate_system"], "tile_size_mm": bg.TILE_M * 1000,
         "kinds": KINDS, "ground_vertex_count": len(s.gp), "extra_vertex_count": len(s.extra), "triangle_count": sum(len(t) for k in s.out.values() for t in k.values()) // 3,
         "assumed_widths_m": {"lane": LANE_M, "parking_lane": PARK_LANE_M, "half": HALF_M, "lanes_default": LANES_DEFAULT},
-        "border_pieces": s.borders, "border_pieces_dropped": s.dropped,
+        "border_pieces": s.borders, "border_pieces_dropped": s.dropped, "border_pieces_dropped_at": s.lost,
+        "kind_basis": KIND_BASIS, "crossfall": crossfall_list(s, roads), "trees_on_assumed_road": trees_on_road(s, objects),
+        "heights_note": "길의 높이는 잰 것이 아니다. 주행면 위가 아니면 땅 파일의 면에서 읽은 값이고, 그 땅은 이웃한 건물·길에서 어림했다 (roads[].height_source)",
         "omitted_ways": [list(o) for o in s.omit], "flush_bridges": s.flush,
         "tunnel_mouths": mouths(s),
     }
     compact = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
     rows = lambda name, v: '"%s":[\n%s\n]' % (name, ",\n".join(compact(x) for x in v))
     parts = [compact(head)[1:-1], '"extra_vertices_mm":' + compact([c for p in s.extra for c in p]),
-             '"tiles":[\n' + ",\n".join('{"tile":%s,"faces":{%s}}' % (compact(c), ",".join('"%s":%s' % (KINDS[r], compact(t)) for r, t in sorted(k.items()))) for c, k in sorted(s.out.items())) + "\n]",
+             '"tiles":[\n' + ",\n".join('{"tile":%s,"filled":%s,"faces":{%s}}' % (compact(c), compact(s.filled.get(c, {})), ",".join('"%s":%s' % (KINDS[r], compact(t)) for r, t in sorted(k.items()))) for c, k in sorted(s.out.items())) + "\n]",
              rows("roads", roads), rows("crossings", crossings), rows("controls", controls), rows("turn_restrictions", bans), rows("objects", objects)]
     return "{" + ",\n".join(parts) + "}\n"
+
+
+def face_tin(s):
+    pts = list(s.gp) + list(s.extra)
+    faces = [(KINDS[r], tuple(t[i:i + 3])) for k in s.out.values() for r, t in k.items() for i in range(0, len(t), 3)]
+    return pts, faces, gm.Tin([(p[0] / 1000.0, p[1] / 1000.0) for p in pts], [t for _, t in faces], 10.0)
+
+
+def crossfall_list(s, roads):
+    """가로 기울기가 CROSS_LIMIT 를 넘는 구간. 까닭은 CROSS_EXCEPTIONS 에 사람이 적은 것만 붙는다."""
+    s.faces = face_tin(s)
+    bad = [x for x in cross_sections({"roads": roads}, *s.faces, s.inp) if x[0] > CROSS_LIMIT]
+    rows = []
+    for name, ways, why in CROSS_EXCEPTIONS:
+        for w in ways:
+            mine = [x for x in bad if x[3] == w]
+            if mine:
+                rows.append({"way": w, "place": name, "length_m": round(sum(x[7] for x in mine)), "length_over_20_m": round(sum(x[7] for x in mine if x[0] > 0.2)), "max": max(x[0] for x in mine),
+                             "box_m": [math.floor(min(x[5] for x in mine)), math.floor(min(x[6] for x in mine)), math.ceil(max(x[5] for x in mine)), math.ceil(max(x[6] for x in mine))], "why": why})
+    return {"limit": CROSS_LIMIT, "step_m": CROSS_STEP_M, "exceptions": rows}
+
+
+def trees_on_road(s, objects):
+    _, faces, tin = s.faces
+    at = lambda o: tin.find((o[1] / 1000.0, o[2] / 1000.0))
+    return [[o[1], o[2], o[4]] for o in objects if o[0] == "tree" and (lambda g: g and faces[g[0]][0] == "road")(at(o))]
 
 
 def mouths(s):
@@ -869,14 +934,81 @@ def measure(doc, ground, inp):
     m["road_grade"] = {"samples": len(steep), "over_0.10": sum(x[0] > 0.10 for x in steep), "over_0.15": sum(x[0] > 0.15 for x in steep), "over_0.20": sum(x[0] > 0.20 for x in steep)}
     seen = set()
     m["steepest_roads"] = [x for x in steep if not (x[1] in seen or seen.add(x[1]))][:12]
+    # 차도 폭 전체의 가로 기울기와, 2 m 간격으로 잰 길을 따른 기울기
+    cross = cross_sections(doc, pts, faces, tin, inp)
+    metres = lambda i, over: round(sum(x[7] for x in cross if x[i] > over))
+    m["crossfall"] = {"measured_m": round(sum(x[7] for x in cross)), "m_over_0.12": metres(0, 0.12), "m_over_0.20": metres(0, 0.20), "m_over_0.30": metres(0, 0.30), "edge_to_center_m_over_0.20": metres(1, 0.20), "max": max(cross)[:1] + max(cross)[3:7]}
+    m["grade_every_2m"] = {"m_over_0.12": metres(2, 0.12), "m_over_0.20": metres(2, 0.20), "max": (lambda x: [x[2]] + list(x[3:7]))(max(cross, key=lambda x: x[2]))}
+    allowed = {e["way"]: e for e in doc["crossfall"]["exceptions"]}
+    m["crossfall_exceptions"] = [[e["way"], e["place"], e["length_m"], e["max"]] for e in allowed.values()]
+    m["crossfall_not_listed"] = []
+    for x in cross:
+        e = allowed.get(x[3])
+        if x[0] > CROSS_LIMIT and not (e and e["why"] and x[0] <= e["max"] + 0.005 and e["box_m"][0] <= x[5] <= e["box_m"][2] and e["box_m"][1] <= x[6] <= e["box_m"][3]):
+            m["crossfall_not_listed"].append([x[0], x[3], x[4], x[5], x[6]])
+    m["crossfall_not_listed"].sort(reverse=True)
+    trees = [[o[1], o[2], o[4]] for o in doc["objects"] if o[0] == "tree" and (lambda g: g and faces[g[0]][0] == "road")(tin.find((o[1] / 1000.0, o[2] / 1000.0)))]
+    m["trees_on_road"], m["trees_on_road_not_listed"] = len(trees), len([t for t in trees if t not in doc["trees_on_assumed_road"]])
     # 6) 물건
     kinds = {}
     for o in doc["objects"]:
         kinds[o[0] + "/" + o[4]] = kinds.get(o[0] + "/" + o[4], 0) + 1
     m["objects"] = kinds
+    m["border_dropped_m"] = {"total": round(sum(x[2] for x in doc["border_pieces_dropped_at"]) / 1000.0, 2), "longest": max(((x[2] / 1000.0, x[0] // 1000, x[1] // 1000) for x in doc["border_pieces_dropped_at"]), default=(0.0, 0, 0)), "unrecorded": doc["border_pieces_dropped"] - len(doc["border_pieces_dropped_at"])}
     m["border_pieces_dropped"] = "%d / %d" % (doc["border_pieces_dropped"], doc["border_pieces"])
     m["thin_under_5mm"] = sum(a / max(dist(pts[t[k]], pts[t[(k + 1) % 3]]) for k in range(3)) < 5.0 for a, (_, t) in zip(twice, faces))
     return m
+
+
+def cross_sections(doc, pts, faces, tin, inp):
+    """차도를 따라 CROSS_STEP_M 마다, 차도 폭 전체를 1 m 이하 간격으로 가로질러 잰다. 주행면 위는 주행면의 높이를 쓴다 (주행면끼리의 구간은 우리가 만든 것이 아니라 뺀다).
+
+    돌려주는 것: [(이웃한 두 점 사이의 가장 큰 기울기, 가운데와 차도 끝 사이의 기울기, 길을 따른 기울기, way, 이름, x, y, 표본이 맡은 길이)]
+    """
+    road = gm.Tin([(p[0] / 1000.0, p[1] / 1000.0) for p in inp.road_mm], inp.road_tris)
+
+    def at(p):
+        got = road.find(p)
+        if got:
+            return sum(inp.road_mm[i][2] * w for i, w in zip(inp.road_tris[got[0]], got[1])) / 1000.0, "surface"
+        got = tin.find(p)
+        if got is None:
+            return None
+        kind, t = faces[got[0]]
+        return sum(pts[i][2] * w for i, w in zip(t, got[1])) / 1000.0, kind
+    out = []
+    for r in doc["roads"]:
+        if r["kind"] != "road":
+            continue
+        line = [(r["points_mm"][i] / 1000.0, r["points_mm"][i + 1] / 1000.0) for i in range(0, len(r["points_mm"]), 3)]
+        total = sum(dist(a, b) for a, b in zip(line, line[1:]))
+        count = max(1, math.ceil(total / CROSS_STEP_M))
+        step, left, right = total / count, r["left_mm"] / 1000.0 - 0.1, r["right_mm"] / 1000.0 - 0.1
+        n = math.ceil(left + right)
+        offs = sorted([-right + (left + right) * k / n for k in range(n + 1)] + [0.0])
+        k, done, last = 0, 0.0, None
+        for i in range(count):
+            s = (i + 0.5) * step
+            while k < len(line) - 2 and done + dist(line[k], line[k + 1]) < s:
+                done += dist(line[k], line[k + 1])
+                k += 1
+            a, b = line[k], line[k + 1]
+            d = dist(a, b)
+            u = ((b[0] - a[0]) / d, (b[1] - a[1]) / d)
+            c = (a[0] + u[0] * (s - done), a[1] + u[1] * (s - done))
+            row = [(o, at((c[0] - u[1] * o, c[1] + u[0] * o))) for o in offs]
+            mid = at(c)
+            if mid is None:
+                last = None
+                continue
+            row = [(o, q if q and q[1] in ("road", "surface") else None) for o, q in row]
+            pairs = [(abs(q[0] - p[0]) / (o - w)) for (w, p), (o, q) in zip(row, row[1:]) if p and q and not p[1] == q[1] == "surface" and o - w > 0.2]
+            ends = [abs(q[0] - mid[0]) / abs(o) for o, q in (row[0], row[-1]) if q and abs(o) > 0.5 and not q[1] == mid[1] == "surface"]
+            along = abs(mid[0] - last) / step if last is not None and mid[1] != "surface" else 0.0
+            last = mid[0]
+            if pairs:
+                out.append((round(max(pairs), 3), round(max(ends, default=0.0), 3), round(along, 3), r["id"], r["name"], round(c[0], 1), round(c[1], 1), step))
+    return out
 
 
 def failures(m):
@@ -887,6 +1019,12 @@ def failures(m):
         out.append("주행면을 덮는 면 %.4f m²" % m["road_covered_m2"])
     if m["height_off_ground_mm"]["way"] > 20.0:
         out.append("땅에서 %.1f mm 뜨거나 묻힌 길" % m["height_off_ground_mm"]["way"])
+    if m["crossfall_not_listed"]:
+        out.append("예외 목록에 없는 차도의 가로 기울기 %d%% 초과 %d곳, 가장 큰 것 %s" % (CROSS_LIMIT * 100, len(m["crossfall_not_listed"]), m["crossfall_not_listed"][0]))
+    if m["trees_on_road_not_listed"]:
+        out.append("차도 위의 나무 %d그루가 목록에 없다" % m["trees_on_road_not_listed"])
+    if m["border_dropped_m"]["unrecorded"] or m["border_dropped_m"]["total"] > BORDER_LOST_M[0] or m["border_dropped_m"]["longest"][0] > BORDER_LOST_M[1]:
+        out.append("못 넣은 경계선 %s" % m["border_dropped_m"])
     return out
 
 

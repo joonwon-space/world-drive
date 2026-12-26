@@ -247,7 +247,11 @@ class Overlay(Delaunay):
         for a, b in edges:
             self.constrain(a, b)
         self.walls = {(min(a, b) + 3, max(a, b) + 3) for a, b in walls}
-        self.dropped = 0
+        self.dropped, self.lost = 0, []         # lost = 넣지 못한 조각의 두 끝
+
+    def _lose(self, a, b):
+        self.dropped += 1
+        self.lost.append((a, b))
 
     def _same(self, q):
         x, y, best = q[0] // self.NEAR, q[1] // self.NEAR, None
@@ -337,8 +341,18 @@ class Overlay(Delaunay):
     def line(self, q0, q1):
         """선분을 넣는다. 넣지 못한 조각의 수는 dropped 에 쌓인다."""
         a, b = self.point(q0), self.point(q1)
+        n = math.sqrt((q1[0] - q0[0]) ** 2 + (q1[1] - q0[1]) ** 2)
+        for back in (100, 300, 1000, 3000, 10000, 30000):       # 끝이 walls 에 붙은 선은 떨어지는 곳까지 끝만 당긴다
+            if (a is None) == (b is None) or back > n / 2:
+                break
+            s, e = (q0, q1) if a is None else (q1, q0)
+            q = tuple(round(s[k] + (e[k] - s[k]) * back / n) for k in (0, 1))
+            i = self.point(q)
+            if i is not None:
+                self._lose(s, q)
+                a, b = (i, b) if a is None else (a, i)
         if a is None or b is None:
-            self.dropped += 1
+            self._lose(q0, q1)
             return
         todo, turns = [(a, b)], 0
         while todo:
@@ -347,7 +361,7 @@ class Overlay(Delaunay):
                 continue
             turns += 1
             if turns > 4000:
-                self.dropped += 1
+                self._lose(self.p[a], self.p[b])
                 return
             if self.edge(a, b):
                 self.fixed.add((min(a, b), max(a, b)))
@@ -356,13 +370,13 @@ class Overlay(Delaunay):
             if hit is None:
                 self.constrain(a - 3, b - 3)
             elif hit == -1:
-                self.dropped += 1
+                self._lose(self.p[a], self.p[b])
             elif isinstance(hit, int):
                 todo += [(hit, b), (a, hit)]
             else:
                 v = self._meet(a, b, *hit)
                 if v is None or v in (a, b):
-                    self.dropped += 1
+                    self._lose(self.p[a], self.p[b])
                 else:
                     todo += [(v, b), (a, v)]
 

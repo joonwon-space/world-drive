@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""길·물가·공원 생성기 검증 (WD-078 1b). 네트워크를 쓰지 않는다. 약 1분.   python3 -I Scripts/Data/test_streets.py"""
+"""길·물가·공원 생성기 검증 (WD-078 1b). 네트워크를 쓰지 않는다. 약 2분.   python3 -I Scripts/Data/test_streets.py"""
 import copy
 import json
 import math
@@ -78,9 +78,44 @@ class Downtown(unittest.TestCase):
         self.assertIn("edges_used_twice_same_way", text)
         self.assertIn("넓이의 합", text)
 
+        def tree(doc):
+            r = next(r for r in doc["roads"] if r["id"] == 23008980)["points_mm"]
+            doc["objects"].append(["tree"] + r[60:63] + ["osm", ""])
+        self.assertIn("나무", broken(tree))
+
         def hole(doc):
             del doc["tiles"][60]["faces"]["road"][:3]
         self.assertIn("open_edges_inside", broken(hole))
+
+    def test_report_sees_a_wedge_in_the_road(self):
+        """땅과 길이 함께 솟으면 2 cm 기준은 통과한다. 가로 기울기가 잡아야 한다 (CONSULT-076)."""
+        doc, ground = copy.deepcopy(self.doc), copy.deepcopy(self.ground)
+        n, v = doc["ground_vertex_count"], doc["extra_vertices_mm"]
+        for g, z in ((ground["vertices_mm"], 0), (v, 0)):
+            for i in range(0, len(g), 3):
+                if math.dist((g[i], g[i + 1]), (-718000, 642000)) < 5000:       # 고친 PCH 쐐기 (-724, 639) 의 자리
+                    g[i + 2] += 1500
+        self.assertEqual(len(ground["vertices_mm"]), 3 * n)
+        self.assertIn("가로 기울기", " ".join(bs.failures(bs.measure(doc, ground, self.inp))))
+
+    def test_steep_roads_are_listed_with_a_reason(self):
+        listed = self.doc["crossfall"]["exceptions"]
+        self.assertEqual({e["place"] for e in listed}, {name for name, _, _ in bs.CROSS_EXCEPTIONS})
+        self.assertTrue(all(len(e["why"]) > 20 for e in listed))
+        ramps = {abs(w) for ids in (bs.bg.PCH, bs.bg.PCH_SEA, bs.bg.INCLINE, bs.bg.MOOMAT[0]) for w in ids}
+        self.assertFalse(ramps & {e["way"] for e in listed}, "평평하게 정해 둔 길은 예외가 될 수 없다")
+        self.assertLess(sum(e["length_m"] for e in listed), 900)
+
+    def test_file_says_what_is_assumed(self):
+        self.assertEqual({k for ks in self.doc["kind_basis"].values() if isinstance(ks, list) for k in ks}, set(bs.KINDS))
+        by = {r["id"]: r["height_source"] for r in self.doc["roads"]}
+        self.assertEqual({by[w] for w in (23008980, 13374902, 1033720995)}, {"assumed_ramp"})
+        self.assertEqual(set(by.values()), {"driving_surface", "driving_surface_and_ground", "assumed_ramp", "ground_interpolated"})
+        for t in self.doc["tiles"]:
+            for k, at in t["filled"].items():
+                self.assertIn(k, ("sand", "park"))
+                self.assertLess(max(at), len(t["faces"][k]) // 3)
+        self.assertEqual(self.doc["border_pieces_dropped"], len(self.doc["border_pieces_dropped_at"]))
 
     def test_known_places(self):
         way = self.inp.city.ways

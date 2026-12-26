@@ -51,7 +51,9 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 주행면과 같다(원점 
 | `bluff_assumed_vertices` | 높이를 어림한 선의 점 (절벽 위 선, PCH, Incline, Moomat). `assumed_vertices` 가 그것을 종류별로 나눈 것이고 `coast`(물가)가 더 있다 |
 | `sea_edge` | 땅이 끝나는 선의 점 번호, 북서 → 남동 차례 |
 | `sea` | 물의 높이. 접평면이라 멀어질수록 낮아진다(2 km 에서 0.31 m) |
-| `ramps_assumed_up_m` | 길마다 [아래에서의 거리 m, 높이 m] |
+| `ramps_assumed_up_m` | 길마다 [아래에서의 거리 m, 높이 m]. 둘째 점까지는 PCH 와 같은 포장이라 PCH 의 높이를 따른다 |
+| `pinned_up_mm`, `pin_slip_limit_mm` | 정해 둔 높이 [점, 높이]. `--report` 가 실제 점과 비교하고 한도를 넘으면 실패한다 |
+| `pin_edges_skipped` | 넣지 못한 띠의 옆 변 [종류, 가운데 x, y, 길이 mm] |
 | `pier` | `outline_mm` [x, y, …], `deck_mm`, `bridge_mm` [x, y, z, …](위 → 아래), `bridge_seam_surface_vertices` = 다리가 시작하는 주행면 변의 두 정점 |
 | `exceptions` | `over_limit`: base 기준으로 기단이 3 m 넘게 드러나거나 묻히는 건물과 까닭. `rejected_ground`: 땅의 자료로 쓰지 않은 건물과 까닭 |
 
@@ -63,8 +65,8 @@ UTF-8 JSON 하나. 길이는 정수 mm, 좌표계는 주행면과 같다(원점 
 4. ENU → 언리얼은 Y 를 뒤집으므로 감는 방향이 바뀐다. 주행면과 같은 방향으로 맞춘다.
 5. 건물의 바닥은 `ground_mm`(건물 파일)이 아니라 여기의 `base_mm` 을 쓴다. 건물 파일의 값에는 지구의 휨이 빠져 있어 북서쪽 끝에서 0.5 m 높고, 틀린 자료가 그대로 있다.
 6. 기단은 `base - 최저` 만큼 아래로 내려야 뜨지 않는다. 예외 건물은 벽을 더 내리거나 옹벽을 세워야 한다.
-7. 땅은 육지 쪽으로는 200 m 칸의 직선에서, 바다 쪽으로는 `sea_edge` 에서 끝난다. 길에서 250 m 안에는 끝이 없다. 동쪽 가장자리의 칸 (4, 0)은 건물도 길도 가까이 없어 비어 있고, 이웃 세 칸 사이에 팬 모양이다. 물은 `sea` 의 높이로 따로 그린다.
+7. 땅은 육지 쪽으로는 200 m 칸의 직선에서, 바다 쪽으로는 `sea_edge` 에서 끝난다. 길에서 250 m 안에는 끝이 없다. 물은 `sea` 의 높이로 따로 그린다.
 8. 연석이 없다. 길과 땅은 같은 높이로 만난다. 보이는 연석을 얹으면 그 뒤의 보이는 땅과 이 땅의 높이가 달라진다.
 9. 패키지에 넣으려면 스테이징 목록(`Config/DefaultGame.ini`)과 패키지 점검의 필수 목록에 이 폴더를 더해야 한다.
-10. **1단계의 파일과 달라진 것** (`generator_version` 2): 형식 이름과 이미 있던 필드의 뜻은 그대로다. `sources` 의 `Data/Roads/santa_monica_downtown_osm.json` 이 `Data/City/santa_monica_city_osm.json` 으로 바뀌었고, `buildings` 의 근거에 `deck` 이 늘었고, 위의 필드가 더해졌다. 점과 구역의 수가 다르므로 수를 박아 두지 않는다. 바다 쪽 구역은 칸이 다 차 있지 않다.
+10. **1단계의 파일과 달라진 것** (`generator_version` 3): 형식 이름은 같아서 1단계의 읽는 코드로 **읽히지만, 그대로 그리면 부두 건물 38채가 공중에 뜬다. 읽는 쪽을 고쳐야 한다.** `deck` 인 건물은 바닥·최저·최고가 모두 부두 바닥판의 높이라, 바닥판과 기둥을 함께 그리거나 건물을 빼야 한다(CONSULT-076: 아래 땅에서 3.5~9.0 m 위, 7채는 아래에 땅이 없다). 껍데기의 지금 시험은 이것을 잡지 못한다. `sources` 의 `Data/Roads/santa_monica_downtown_osm.json` 이 `Data/City/santa_monica_city_osm.json` 으로 바뀌었고, `buildings` 의 근거에 `deck` 이 늘었고, 위의 필드가 더해졌다. 점과 구역의 수가 다르므로 수를 박아 두지 않는다. 바다 쪽 구역은 칸이 다 차 있지 않다.
 11. 보이는 땅은 이 삼각망 대신 `Content/WorldData/Streets` 의 면을 그린다. 같은 높이의 면을 종류별로 나눈 것이라 둘을 함께 그리면 깜빡인다. 밟는 땅은 이 파일을 쓴다.

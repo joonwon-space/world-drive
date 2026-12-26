@@ -2,6 +2,7 @@
 """땅 생성기 검증 (WD-078). 네트워크를 쓰지 않는다. 약 50초.   python3 -I Scripts/Data/test_ground.py"""
 import copy
 import json
+import math
 import os
 import random
 import sys
@@ -116,6 +117,15 @@ class Lines(unittest.TestCase):
         self.assertEqual(area, 2 * 100000 ** 2)
         self.assertTrue(all(o.edge(a, b) for a, b in o.fixed))
 
+    def test_overlay_keeps_a_line_whose_end_touches_a_wall(self):
+        """끝점 하나가 주행면 가장자리에 1 mm 로 붙은 100 m 선을 통째로 버린 적이 있다 (CONSULT-076 뒤에 찾음)."""
+        pts = [(0, 0), (100000, 0), (100000, 100000), (0, 100000)]
+        o = gm.Overlay(pts, [(0, 1), (1, 2), (2, 3), (3, 0)], [(0, 1)])
+        o.line((50000, 1), (50000, 90000))
+        self.assertLess(sum(math.dist(a, b) for a, b in o.lost), 400)
+        self.assertEqual(o.dropped, len(o.lost))
+        self.assertIn((50000, 90000), o.p)
+
     def test_overlay_does_not_split_walls(self):
         pts = [(0, 0), (10000, 0), (10000, 10000), (0, 10000)]
         o = gm.Overlay(pts, [(0, 1), (1, 2), (2, 3), (3, 0), (0, 2)], [(0, 2)])
@@ -170,6 +180,17 @@ class Downtown(unittest.TestCase):
             d = self.inp.inland_of_coast((v[3 * i] / 1000.0, v[3 * i + 1] / 1000.0))
             if d > 60.0:
                 self.assertGreater(v[3 * i + 2], level(i))
+
+    def test_report_sees_a_moved_pin(self):
+        doc = copy.deepcopy(self.doc)
+        i = doc["assumed_vertices"]["pch"][100]
+        doc["vertices_mm"][3 * i + 2] += 15000
+        self.assertIn("정해 둔 높이", " ".join(bg.failures(bg.measure(doc, self.inp))))
+
+    def test_no_dent_in_the_inland_rim(self):
+        owned = {tuple(t["tile"]) for t in self.doc["tiles"]}
+        for x, y in {(x + dx, y + dy) for x, y in owned for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))} - owned:
+            self.assertLess(sum(n in owned for n in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1))), 3)
 
     def test_ramps_are_level_across_and_clear_each_other(self):
         """PCH·Incline·Moomat 의 띠는 가로로 평평하고, 부두 다리와 터널 입구 위에는 통과 높이가 있다."""
