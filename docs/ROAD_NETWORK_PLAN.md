@@ -2070,7 +2070,7 @@ li = inner + 0.5              (가)에서 그 방향의 차로는 [inner, inner 
 | California Incline | `e1290364468` | 정 | 3차로 f1 / b2 의 1차로 | 1.75 → 3.5 |
 | Ocean Ave | `e397470298` | 역 | 4차로 f3 / b1 의 1차로 | 1.75 → 5.25 |
 | Wilshire Blvd | `e397489020` · `e397489021` · `e404024406` · `e404024408` | 정 | 4차로 f1 / b3 의 1차로 | 1.75 → 5.25 |
-| Wilshire Blvd | `e404024407_35` | 역 | 4차로 f3 / b1 의 1차로 | 1.75 → 5.25 |
+| Wilshire Blvd | `e404024407_35` (WD-080 부터 `e404024407_0`) | 역 | 4차로 f3 / b1 의 1차로 | 1.75 → 5.25 |
 
 - 20개 모두 **그 방향이 1차로이고 반대 방향이 2차로 이상**이다. WD-054 가 안쪽으로 옮긴 37개 가운데 이 20개가 제자리(WD-054 전)로 돌아갔고, **17개는 안쪽에 남았다**(그 방향이 2차로 이상 — 예: Ocean Ave 의 5차로 f2 / b3 정방향 7.0 → 5.25 m, 6차로 f2 / b4 정방향 8.75 → 5.25 m: `b` 가 이미 (나)의 그 방향 차로 안이다).
 - 음수인 기본 차로는 전과 같이 일방통행 `e13463299`(`through|right` 의 왼쪽 직진 차로) 하나다.
@@ -2156,3 +2156,11 @@ WD_PHYSICS_ARGS="-UseFixedTimeStep -FPS=30" … ./Scripts/mac-isolated-test.sh W
 - **WD-056 이전의 패키지도 `map` 실행이 허용된다** (15.9 와 같은 까닭 — 충돌면이 같아 주행면 수준을 올리지 않았다). 화면으로 확인할 때는 패키지가 이 지시서 뒤의 것인지 빌드 표시로 확인한다.
 - 사람 주행: 없다.
 - `li` 받침과 공용 차로의 식은 지금 데이터에서 한 번도 일하지 않는다 — 합성 엣지로만 확인했다.
+
+## 16. 넓힘 — 4th St ~ Lincoln Blvd (WD-080, 2026-12-26)
+
+- **범위**: 네 모퉁이 노드 4th × Santa Monica, 4th × Wilshire, Lincoln × Wilshire, Lincoln × Santa Monica 를 잇는 사각형(`EXTENSION_CORNER_NODES`). 새 교차로 12곳. 바깥으로 나가는 길은 교차로에서 12 m 만에 끊긴다.
+- **원본**: 다운타운 원본에 없는 길은 `Data/City` 의 OSM, 고도 캐시에 없는 점은 `Data/Elevation` 의 USGS 격자에서 읽는다. 엣지마다 `elevation_source` 에 적는다. 요청은 하지 않는다.
+- **높이 규칙 둘**: 넓히기 전의 엣지는 이웃 세 점의 평균(그대로), 새 엣지는 거리 ±10 m 의 평균(`height_smoothing: distance_mean_10m`). OSM 의 점이 1 m 남짓으로 붙은 자리에서 세 점 평균은 없는 경사를 만든다(7th × Arizona 에서 실제 약 2% 가 10.4%). 사람이 달려 본 길의 높이는 바꾸지 않기로 했다(CTO 결정).
+- 도로망을 다시 만들면 이어서: `build_road_surface.py`(`--surface`, `--cases`) → 과제 파일의 `network.sha256` → `export_surface_routes.py` → `build_buildings.py` 둘 → `build_ground.py` → `build_streets.py`. 기록 열쇠는 `drill_record_keys.py` 로 본다.
+- 앞 장들의 개수(198 경로, 26곳, 187 경로, 238 방향 등)는 그때의 값이다. 지금 값과 달라진 것은 `docs/management/DEVELOPMENT_RESULTS.md` 의 WD-080 2단계.
