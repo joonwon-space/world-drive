@@ -30,7 +30,7 @@
  *   gpu-passes.csv : 자리 × 판마다 GPU 구간별 시간 (엔진의 CSV 프로파일러가 남긴 GPU 통계. 그래픽 큐만 — 비동기 컴퓨트는 들어가지 않는다)
  *   gpu-cost.csv   : 자리 × 판마다 프레임·GPU 시간, "그대로" 와의 차(1회·2회·합친 것), 그 자리의 잡음, GPU 평균 - 구간의 합
  *   raw/           : "그대로" 판의 프레임별 CSV 원본
- * "그대로" 는 판 목록의 처음·가운데·끝에서 세 번 잰다(base · base_mid · base_end). 견주는 값은 셋을 합친 것이고, 셋의 벌어짐이 잡음이다 — 그보다 작은 차는 "구분 안 됨".
+ * "그대로" 는 판 목록의 처음·가운데·끝에서 세 번 잰다(base · base_mid · base_end). 견주는 값은 셋을 합친 것이고, 셋의 벌어짐(평균은 1회와 2회의 차도)이 잡음이다 — 그보다 작은 차는 "구분 안 됨".
  * 판끼리의 차는 더할 수 없다(겹친다). 함께 쓸 값은 조합 판으로 잰다.
  * -WDGpuPictures 를 주면 재지 않고 같은 판들의 사진을 남긴다 (화질 비교, FMeasureGpu::Picture). 게임 시간을 초당 60프레임으로 고정해 모든 판이 같은 자리·같은 걸음으로 찍힌다:
  *   <자리>_<판>_still_1~4.png : 멈춘 카메라의 이어진 네 프레임 (깜박임)   <자리>_<판>_move_1~4.png : 길을 따라 시속 50 km 로 나아가는 이어진 네 프레임 (잔상). 마지막 것은 still 과 같은 자리다
@@ -640,9 +640,11 @@ namespace WorldDriveGpuCost
 					const double Values[3] = { X.M, X.P50, X.P95 };
 					for (int32 i = 0; i < 3; ++i) { Low[i] = FMath::Min(Low[i], Values[i]); High[i] = FMath::Max(High[i], Values[i]); }
 				}
-				const FStat Base = Stat(All), Spread = { High[0] - Low[0], High[1] - Low[1], High[2] - Low[2] };
+				const double Drift = Mean(One[1]) - Mean(One[0]);
+				// 셋의 벌어짐만으로는 작게 나올 때가 있다. 평균은 1회와 2회의 차도 넘어야 구분된 것으로 본다
+				const FStat Base = Stat(All), Spread = { FMath::Max(High[0] - Low[0], FMath::Abs(Drift)), High[1] - Low[1], High[2] - Low[2] };
 				Noise.Add(Spread, Share);
-				Say(FString::Printf(TEXT("GPUNOISE %s %s: \"그대로\" 세 번의 벌어짐 평균 %.2f · 중앙 %.2f · 95%% %.2f ms, 1회와 2회의 차 %+.2f ms"), *Map, *SpotName(Spot), Spread.M, Spread.P50, Spread.P95, Mean(One[1]) - Mean(One[0])));
+				Say(FString::Printf(TEXT("GPUNOISE %s %s: 잡음 평균 %.2f · 중앙 %.2f · 95%% %.2f ms (\"그대로\" 세 번의 벌어짐. 평균은 1회와 2회의 차 %+.2f 와 견주어 큰 것)"), *Map, *SpotName(Spot), Spread.M, Spread.P50, Spread.P95, Drift));
 				for (int32 k = 0; k < K; ++k)
 				{
 					const FCell& C = Row[k];
