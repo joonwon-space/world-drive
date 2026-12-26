@@ -91,6 +91,8 @@ graph TD
 | `RoadLaneModel` | `WorldDriveRoad/` | 차로 모델 (WD-054, D-20): 새 주행면에서 차를 놓는 차로의 자리 — 방향별 차로 수(`lanes:forward/backward`)·회전 전용 차로(`turn:lanes`)·차로 폭(설정 `[WorldDrive.Guidance] LaneWidthM`). **충돌면의 폭과 별개**다. 시작·복귀 자리(`FRoadSurfaceIndex::FindRecoveryPoint`)와 시험 운전자·자리 캡처가 쓴다. v1 은 `RoadLane::ResetLaneOffsetCm` 그대로. 순수 함수 (docs/ROAD_NETWORK_PLAN.md 15장) |
 | `ARoadNetworkSurfaceActor` | `WorldDriveRoad/` | 새 주행면의 보이지 않는 충돌 (메시 섹션 1개, 받은 삼각망 그대로) |
 | `UWorldDriveHUDWidget` | `WorldDriveUI/` | 속도·기어·입력 표시 |
+| `FDriveMapSource` | `WorldDrive/` (Private) | 미니맵·전체 지도의 자료를 만드는 유일한 곳 (WD-077). `AWorldDriveGameMode::UsesGoogleTiles()` 가 참이면 만들지 않는다. 주행면·과제가 바뀔 때만 다시 만든다 |
+| `UDriveMapWidget`, `DriveMap.h` | `WorldDriveUI/` | 지도 한 장 그리기, 시점·글자 배치의 순수 계산. 도로 모듈을 모른다 |
 
 ### 입력 → 물리 연산
 
